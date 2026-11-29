@@ -31,7 +31,7 @@ flowchart TB
 
     subgraph server["MCP server — Node.js 24 · TypeScript"]
         TRANSPORT["Transport<br/>stdio · Express HTTP<br/>rate limiting · dedup cache"]
-        TOOLS["22 tool handlers"]
+        TOOLS["23 tool handlers"]
         GATES["Quality gates<br/>grounding · references · BP · form patterns"]
     end
 
@@ -338,7 +338,7 @@ flowchart LR
 
 | Mode | `MCP_SERVER_MODE` | Tools exposed | Typical host |
 |---|---|---|---|
-| Full | `full` (default) | all 22 | developer VM |
+| Full | `full` (default) | all 23 | developer VM |
 | Read-only | `read-only` | 14 — everything except the eight `LOCAL_TOOLS` (build, BP, tests, SQL, trace, reindex, workspace, verify) | Azure App Service |
 | Write-only | `write-only` | up to 12 — the eight `LOCAL_TOOLS` + the four `ALWAYS_TOOLS` (`get_object_info`, `labels`, `d365fo_file`, `find_references`) | hybrid local companion |
 
@@ -350,7 +350,7 @@ server would search by name it says so and points there. Its cross-references ar
 the developer's last Visual Studio build with cross-references.
 
 A second, independent axis controls how many of those tools are worth advertising.
-`MCP_TOOL_PROFILE=core` publishes only the create-and-build loop (17 tools) instead of all 22, with
+`MCP_TOOL_PROFILE=core` publishes only the create-and-build loop (18 tools) instead of all 23, with
 `MCP_EXTRA_TOOLS` adding individual ones back; `isToolEnabled()` in `serverMode.ts` combines both
 axes and is the single predicate used by the ListTools filter, the runtime call gate and the
 startup banner. It exists because hosts stop sending the tool catalogue inline past a limit (VS

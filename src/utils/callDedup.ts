@@ -37,6 +37,7 @@ export const MUTATING_TOOLS = new Set([
   'update_symbol_index',    // changes what every index-backed read resolves
   'trigger_db_sync',
   'labels',                 // action create / update / rename
+  'tfvc',                   // undo / delete rewrite or remove files on disk
 ]);
 
 /**
@@ -58,6 +59,7 @@ export const DEDUP_EXCLUDED_TOOLS = new Set([
   'd365fo_file', // create/modify/generate — never dedup writes
   'axdb_sql',    // every query re-reads live data
   'trace_d365fo', // start/stop/status/analyze answer the machine's state now
+  'tfvc',         // status and work items change with every edit and check-in
   'labels', 'undo_last_modification',
   'update_symbol_index', 'build_d365fo_project', 'trigger_db_sync',
   'run_bp_check', 'run_systest_class', 'review_workspace_changes',

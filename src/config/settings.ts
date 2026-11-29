@@ -18,6 +18,7 @@
 
 import { SQL_SETTINGS } from './sqlSettings.js';
 import { TRACE_SETTINGS } from './traceSettings.js';
+import { TFVC_SETTINGS } from './tfvcSettings.js';
 
 export type SettingType = 'string' | 'path' | 'boolean' | 'int' | 'list' | 'enum';
 
@@ -37,6 +38,7 @@ export type SectionId =
   | 'bridge'
   | 'sql'
   | 'trace'
+  | 'tfvc'
   | 'behavior'
   | 'azure';
 
@@ -135,6 +137,11 @@ export const SECTIONS: Section[] = [
     id: 'trace',
     title: 'ETW performance trace (optional)',
     description: 'Capture and analyse an ETW trace of X++ methods and SQL on this D365FO VM.',
+  },
+  {
+    id: 'tfvc',
+    title: 'TFVC source control (optional)',
+    description: 'Pending changes, check-in and work items for metadata under Team Foundation Version Control.',
   },
   {
     id: 'behavior',
@@ -820,15 +827,15 @@ export const SETTINGS: Setting[] = [
     type: 'enum',
     label: 'Tool profile',
     description:
-      'How many tools this server advertises. "full" publishes all 22 (axdb_sql and trace_d365fo only once configured). "core" publishes only the plan → discover → ' +
-      'write → build → verify loop (17 tools) and leaves out the specialist ones (extension_info, analyze_code, ' +
+      'How many tools this server advertises. "full" publishes all 23 (axdb_sql, trace_d365fo and tfvc only once configured). "core" publishes only the plan → discover → ' +
+      'write → build → verify loop (18 tools) and leaves out the specialist ones (extension_info, analyze_code, ' +
       'validate_code, security_info, run_systest_class). Worth switching ' +
       'when the workspace runs several MCP servers at once: hosts stop sending the tool catalogue inline past a ' +
       'limit (VS Code: ~100 tools) and make the model search for tools first, which costs a round trip per tool.',
     default: 'full',
     choices: [
-      { value: 'full', hint: 'all 22 tools' },
-      { value: 'core', hint: '17-tool create-and-build loop' },
+      { value: 'full', hint: 'all 23 tools' },
+      { value: 'core', hint: '18-tool create-and-build loop' },
     ],
   },
   {
@@ -1264,6 +1271,8 @@ export const SETTINGS: Setting[] = [
   ...SQL_SETTINGS,
   // ── trace ────────────────────────────────────────────────────────────────
   ...TRACE_SETTINGS,
+  // ── tfvc ─────────────────────────────────────────────────────────────────
+  ...TFVC_SETTINGS,
 ];
 
 const BY_PATH = new Map(SETTINGS.flatMap(s => (s.path ? [[s.path, s] as const] : [])));

@@ -1,0 +1,26 @@
+import type { Setting } from './settings.js';
+
+export const TFVC_SETTINGS: Setting[] = [
+  { path: 'tfvc.enabled', env: 'D365FO_TFVC_ENABLED', section: 'tfvc', tier: 'advanced', type: 'boolean',
+    label: 'Enable the TFVC tool',
+    description: 'Publish the optional tfvc tool: pending changes, add/delete/undo/diff and check-in with work items for a D365FO VM whose metadata is under Team Foundation Version Control (a local workspace). Also lets d365fo_file(action="undo") and get_workspace_info(changes=true) use TFVC for files outside git.',
+    default: false },
+  { path: 'tfvc.tfPath', env: 'D365FO_TF_PATH', section: 'tfvc', tier: 'advanced', type: 'path',
+    label: 'Path of TF.exe (leave empty to find it)',
+    description: 'Team Explorer\'s TF.exe. Left empty, it is found with vswhere and then in the usual Visual Studio 2022/2019 folders.' },
+  { path: 'tfvc.collectionUrl', env: 'D365FO_TFVC_COLLECTION', section: 'tfvc', tier: 'advanced', type: 'string',
+    label: 'Azure DevOps collection URL (leave empty to read it from the workspace)',
+    description: 'e.g. https://dev.azure.com/<organization>. Left empty, it is read from `tf vc workfold`. Used for the work item REST calls.' },
+  { path: 'tfvc.extraPaths', env: 'D365FO_TFVC_EXTRA_PATHS', section: 'tfvc', tier: 'advanced', type: 'list',
+    label: 'Extra folders the TFVC tool may touch (comma-separated)',
+    description: 'By default the tool acts only inside the active model\'s folder (plus its descriptor) and the active .rnrproj\'s folder. List more folders here, e.g. the folders of other custom models.' },
+  { path: 'tfvc.resolveState', env: 'D365FO_TFVC_RESOLVE_STATE', section: 'tfvc', tier: 'advanced', type: 'string',
+    label: 'Override for the state a resolved work item moves to (leave empty)',
+    description: 'Normally the state comes from the work item type, as Visual Studio does it: the transition from the current state whose actions contain Microsoft.VSTS.Actions.Checkin. Set this only to force one state for every resolve.' },
+  { path: 'tfvc.timeoutSeconds', env: 'D365FO_TFVC_TIMEOUT', section: 'tfvc', tier: 'advanced', type: 'int',
+    label: 'Timeout of one TF.exe command in seconds (10–1800)',
+    description: 'A check-in of many files over a slow link can take minutes.', default: 300 },
+  { path: 'tfvc.pat', env: 'AZURE_DEVOPS_PAT', section: 'tfvc', tier: 'secret', type: 'string',
+    label: 'Azure DevOps personal access token',
+    description: 'Needed for check-in (passed to TF.exe as /login) and for the work item REST calls, when the VM holds no cached credentials. Scopes: Code (read & write) and Work Items (read & write). Stored in config/secrets.json; never logged or returned.' },
+];

@@ -87,8 +87,9 @@ describe('tool profile', () => {
     // get_workspace_info(changes=true) and build_d365fo_project(dbSync), all
     // three of which are already core. The loop lost no capability.
     // 16 with axdb_sql, which only appears once SQL is configured; 17 with
-    // trace_d365fo, which only appears once tracing is enabled.
-    expect(core).toHaveLength(17);
+    // trace_d365fo, which only appears once tracing is enabled; 18 with tfvc, which only appears
+    // once TFVC is enabled.
+    expect(core).toHaveLength(18);
   });
 
   it('every CORE_TOOLS entry is a published tool (no ghosts after a rename)', () => {

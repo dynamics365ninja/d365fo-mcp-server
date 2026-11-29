@@ -990,6 +990,7 @@ async function main() {
           { name: 'run_bp_check',                 desc: 'Run Microsoft Best Practices (xppbp.exe) analysis' },
           { name: 'axdb_sql',                     desc: 'Optional: query AxDB on the dev VM (shown only when SQL is configured)' },
           { name: 'trace_d365fo',                 desc: 'Optional: ETW trace of X++/SQL time on the dev VM (shown only when tracing is enabled)' },
+          { name: 'tfvc',                         desc: 'Optional: TFVC pending changes and check-in with work items (shown only when TFVC is enabled)' },
           { name: 'run_systest_class',            desc: 'Execute unit tests using SysTestConsole' },
         ]},
         { icon: '🧪', category: 'Code Quality & Grounding', tools: [

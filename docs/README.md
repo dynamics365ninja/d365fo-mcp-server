@@ -21,7 +21,7 @@ flowchart LR
 | [Quick start](QUICK_START.md) | Connect to a deployed server in two minutes, or install on your D365FO VM in ten |
 | [Setup guide](SETUP.md) | Scenarios A–F in detail: Azure client, hybrid, local HTTP, UDE, local stdio, multi-instance · Claude Code |
 | [Usage examples](USAGE_EXAMPLES.md) | Five end-to-end scenarios with measured cost and the model to use |
-| [Tool reference](MCP_TOOLS.md) | All 22 tools, their modes and example prompts |
+| [Tool reference](MCP_TOOLS.md) | All 23 tools, their modes and example prompts |
 
 ## ⚙️ Configuration
 

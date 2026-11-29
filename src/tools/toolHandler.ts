@@ -36,6 +36,7 @@ import { dbSyncTool } from './sdlc/dbSync.js';
 import { runBpCheckTool } from './sdlc/runBpCheck.js';
 import { axdbSqlTool } from './sdlc/axdbSql.js';
 import { traceD365foTool } from './sdlc/traceD365fo.js';
+import { tfvcTool } from './sdlc/tfvcTool.js';
 import { sysTestRunnerTool } from './sdlc/sysTestRunner.js';
 import { reviewWorkspaceChangesTool } from './sdlc/reviewWorkspaceChanges.js';
 import { undoLastModificationTool } from './sdlc/undoLastModification.js';
@@ -44,8 +45,7 @@ import { prepareTool } from './prepare/prepare.js';
 import { getWorkspaceInfoTool } from './readers/getWorkspaceInfo.js';
 import { recordToolStart, startMetricsLogging, recordCallSequence, occurrencesInEpoch, reportSlowCall } from '../utils/toolMetrics.js';
 import {
-  DEDUP_EXCLUDED_TOOLS, DEDUP_TTL_MS,
-  dedupKey, getDedupedResult, storeDedupResult, appendNote,
+  DEDUP_EXCLUDED_TOOLS, DEDUP_TTL_MS, dedupKey, getDedupedResult, storeDedupResult, appendNote,
   getInFlight, registerInFlight, clearInFlight,
   MUTATING_TOOLS, currentWriteEpoch, bumpWriteEpoch,
 } from '../utils/callDedup.js';
@@ -60,7 +60,6 @@ const WRITE_CAPABLE_TOOLS = new Set(['d365fo_file', 'labels']);
 import { buildProgressMessage } from '../utils/toolProgressMessage.js';
 import { createProgressReporter, startProgressHeartbeat } from '../utils/progressReporter.js';
 import { describeDbWait } from '../utils/startupProgress.js';
-
 
 /**
  * Extract workspace path from GitHub Copilot _meta.
@@ -377,6 +376,7 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       case 'run_bp_check':          return await runBpCheckTool(request.params.arguments as any, context);
       case 'axdb_sql':              return await axdbSqlTool(request.params.arguments, context);
       case 'trace_d365fo':          return await traceD365foTool(request.params.arguments, context);
+      case 'tfvc':                  return await tfvcTool(request.params.arguments);
       case 'run_systest_class':
         return await sysTestRunnerTool(request.params.arguments as any, context);
       case 'review_workspace_changes':

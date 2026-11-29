@@ -446,7 +446,7 @@ working directory upward.
 | Topic | Documentation |
 |---|---|
 | Every `.mcp.json` option | [MCP_CONFIG.md](MCP_CONFIG.md) |
-| All 22 tools | [MCP_TOOLS.md](MCP_TOOLS.md) |
+| All 23 tools | [MCP_TOOLS.md](MCP_TOOLS.md) |
 | Real workflows | [USAGE_EXAMPLES.md](USAGE_EXAMPLES.md) |
 | ISV / multi-model setups | [CUSTOM_EXTENSIONS.md](CUSTOM_EXTENSIONS.md) |
 | Automated index refresh | [SETUP_AZURE.md § pipelines](SETUP_AZURE.md#azure-devops-pipelines) |
