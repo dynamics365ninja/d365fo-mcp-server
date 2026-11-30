@@ -224,6 +224,14 @@ those are called out explicitly below.
   into; a table extension is no longer written without its methods.
   When the object already exists, the suggested `modify` call reports the same problem
   instead of leaving the methods out without a word.
+- **A comment with a `(` after a method's signature no longer renames the method.** Creating
+  a class, table or table extension from `sourceCode` named each method after the word
+  before the last `(` of its signature, comments included, so
+  `List subDictMethodList(boolean _firstOnly = false) // … reasons (stop early)` was written
+  as a method named `reasons`. The parameter list is now found with comment and string
+  content ignored, as the braces already were. Splitting every shipped class back into its
+  methods (36,570 classes in seven packages) now names all of them as shipped; 14 classes
+  came out with a wrong name before.
 - **`add-method` with several methods no longer merges them at a `{` in a single-quoted
   string.** `d365fo_file(action="modify")` splits a `sourceCode` holding several methods
   into one `add-method` each, but its splitter recognized only double-quoted strings. A
