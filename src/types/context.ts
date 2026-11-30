@@ -64,6 +64,11 @@ export interface XppServerContext {
    * index rather than the empty in-memory stub.
    */
   dbReady?: Promise<void>;
+  /**
+   * Set when a client spawned a server nobody has set up (src/server/firstRunHint.ts):
+   * sent as the initialize `instructions` and put in front of tool results.
+   */
+  firstRunHint?: string;
 }
 
 

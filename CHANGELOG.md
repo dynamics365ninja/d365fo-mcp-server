@@ -29,6 +29,28 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`d365fo-mcp serve` runs the stdio server for an MCP client, and the server is ready to be
+  listed in the GitHub MCP Registry** (#1346). An npm installation had no stdio entry: the
+  `d365fo-mcp` command opens the interactive menu, and `start` prints prompts to stdout and runs
+  HTTP. `serve` never prompts, keeps stdout for the protocol, and finds the installation `setup`
+  configured by itself (an npm-installed server looks for its config inside the package; until
+  now only the `D365FO_CONFIG` that setup writes into `.mcp.json` bridged the two).
+  `--instance <name>` serves an instance, and a `D365FO_CONFIG` the client sets still wins. The
+  new `server.json` describes the npm package for the registry, `package.json` carries the
+  matching `mcpName`, and the release workflow publishes the listing after `npm publish`, without
+  blocking the release if the registry is down. The listing appears from the first release that
+  includes this. See docs/SETUP.md, Scenario E.
+- **A server started before `setup` has run says so where the agent reads it** (#1346). With no
+  configuration file and no metadata index, a stdio server started anyway, answered some calls
+  through the C# bridge and returned empty results for the rest; the only hint was on stderr,
+  which a user in the client never sees. It now sends a note in the `instructions` of its
+  initialize result, in front of the first tool result of the session and in front of every
+  `get_workspace_info` result, naming the command to run (`npx d365fo-mcp setup`, or
+  `npm run setup` in a git checkout), the Node.js 24 requirement, and that the server must be
+  restarted afterwards. Tools are not refused. It never shows on an HTTP server, on a server that
+  read a configuration file or has `DB_PATH`, `METADATA_PATH` or blob storage set in its
+  environment, or on one with a real index (5 MB or more; the empty database the server creates
+  on its own first start does not count).
 - **`validate_code` reports an interface method written with `;` instead of a body
   (INT001).** X++ interface methods have an empty body, `public void run(str _a) { }`. An
   agent used to C# writes `void run(str _a);`, and the compiler then stops with a fatal
@@ -102,6 +124,12 @@ those are called out explicitly below.
   edits). See docs/TFVC.md.
 
 ### Changed
+- **`setup` run through `npx` writes a `.mcp.json` entry that survives npm pruning its cache**
+  (#1346). It used to write `node <npx cache>\dist\index.js`, a path npm may delete at any
+  time, after which the editor could no longer start the server. Run from the npx cache, `setup`
+  and `instance add` now write `npx -y d365fo-mcp serve` with the same `D365FO_CONFIG`. A git
+  checkout or a global install (`npm install -g`) keeps the direct path. If your `.mcp.json`
+  points into a folder named `_npx`, re-run setup or switch to the `serve` form.
 - **`get_object_info` on a form lists its methods 15 at a time, like a class.** The control
   tree was already capped at 150, but every form method was listed, and through the bridge
   each one came with up to 400 characters of source. A platform form such as `SalesTable`

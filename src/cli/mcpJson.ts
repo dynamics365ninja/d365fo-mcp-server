@@ -6,11 +6,9 @@
  */
 import * as fs from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { paths, repoRoot } from './context.js';
+import { isNpxCache, paths, repoRoot } from './context.js';
 import type { SettingsStore } from './settingsStore.js';
 import { p } from './ui.js';
-
-const distEntryWin = (): string => resolve(repoRoot, 'dist', 'index.js');
 
 /**
  * A stdio server entry.
@@ -21,11 +19,25 @@ const distEntryWin = (): string => resolve(repoRoot, 'dist', 'index.js');
  * over the config file, which is how a per-solution override (a different
  * D365FO_MODEL_NAME, say) is expressed.
  */
-export function stdioServer(store: SettingsStore, extraEnv?: Record<string, string>): Record<string, unknown> {
+export function stdioServer(
+  store: SettingsStore,
+  extraEnv?: Record<string, string>,
+  codeRoot: string = repoRoot,
+): Record<string, unknown> {
+  const env = { D365FO_CONFIG: store.configPath, ...extraEnv };
+  // Run from the npx cache (`npx d365fo-mcp setup`), the package directory is
+  // a cache entry npm may delete at any time; a path into it would stop working
+  // with no warning. `serve` resolves the same installation from wherever npx
+  // puts the package next time. A checkout or a global install keeps the
+  // direct path: it is stable, and it pins the server to the version that built
+  // the bridge and the index.
+  if (isNpxCache(codeRoot)) {
+    return { command: 'npx', args: ['-y', 'd365fo-mcp', 'serve'], env };
+  }
   return {
     command: 'node',
-    args: [distEntryWin()],
-    env: { D365FO_CONFIG: store.configPath, ...extraEnv },
+    args: [resolve(codeRoot, 'dist', 'index.js')],
+    env,
   };
 }
 
