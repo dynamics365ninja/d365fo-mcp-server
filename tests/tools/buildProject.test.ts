@@ -848,7 +848,8 @@ describe('build_d365fo_project', () => {
     it('fails a compiled build whose forms break their pattern, naming form, control and property', async () => {
       patternScanMock.mockResolvedValue({ errors: [COLUMNS_MODE], formsChecked: 3, unreadable: [] });
       const { state, collected, text } = await build();
-      expect(patternScanMock).toHaveBeenCalledWith(PKG, MODEL_NAME);
+      // The third argument is the symbol index, for the DataMethod check (none in this context).
+      expect(patternScanMock).toHaveBeenCalledWith(PKG, MODEL_NAME, undefined);
       expect(state.formPatternErrors).toEqual([COLUMNS_MODE]);
       expect(collected.isError).toBe(true);
       expect(text).toContain('❌ Compiled; form pattern errors a pipeline build rejects');

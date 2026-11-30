@@ -1115,7 +1115,7 @@ async function odataActionsMissingAfterBuild(ctx: XppcBuildContext, modelName: s
 async function formPatternErrorsAfterBuild(ctx: XppcBuildContext, modelName: string): Promise<FormPatternBuildError[]> {
   const started = Date.now();
   try {
-    const r = await scanFormPatternErrors(ctx.customPackagesPath, modelName);
+    const r = await scanFormPatternErrors(ctx.customPackagesPath, modelName, ctx.toolContext?.symbolIndex);
     if (r.unreadable.length > 0) {
       await buildLog('WARN', `Form pattern check of ${modelName} could not read ${r.unreadable.length} item(s): ${r.unreadable.slice(0, 5).join('; ')}`);
     }
@@ -1134,6 +1134,10 @@ function describeFormPatternSection(errors: FormPatternBuildError[], blocking: b
     `${describeFormPatternErrors(errors)}\n` +
     'Fix each property or control on the form (object_patterns(domain="form", action="validate") shows the full report ' +
     'and the fix), then build again.' +
+    (errors.some(e => e.rule === 'FDM001')
+      ? ' FDM001 is a control DataMethod the full build cannot resolve: a display/edit method a table extension class ' +
+        'declares is bound as <ExtensionClass>.<method> (an incremental build does not recompile the form and misses it).'
+      : '') +
     (blocking ? '' : ' FORM_PATTERN_ENFORCE is off, so this result is not an error.') + '\n';
 }
 

@@ -1174,6 +1174,7 @@ MyRentEquipmentId newId = numSeq.num();
       'ALWAYS use form extensions — never modify standard forms (overlayering is blocked)',
       'Form extension file: AxFormExtension XML — holds new controls, data sources, property overrides',
       'Form extension class: [ExtensionOf(formStr(Target))] — holds CoC logic for form methods',
+      'Display/edit methods defined in table extension classes must be referenced as <ExtensionClass>.<method> in DataMethod (e.g. ContosoCustTable_Extension.contosoName, not contosoName). A bare name passes an incremental build and fails the pipeline\'s full build: "The data method \'contosoName\' was not found on the data source". d365fo_file rewrites a bare name to Class.method when exactly one extension class declares it, and refuses it when none or several do.',
       'Use get_object_info(objectType="form", name=formName, options={searchControl:"..."}) to find exact control names before extending',
       'New controls: add via d365fo_file(action="modify", operation="add-control", parentControl="TabGeneral") — the control type is checked against the parent container\'s sub-pattern',
       'Data sources: add via d365fo_file(action="modify", operation="add-data-source")',
