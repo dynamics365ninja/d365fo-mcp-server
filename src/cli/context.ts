@@ -24,6 +24,15 @@ const __cliDir = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = resolve(__cliDir, '../..');
 
 /**
+ * Whether `dir` lies in npm's npx cache (`<cache>/_npx/<hash>/node_modules/…`).
+ * Code there is transient: npm prunes the cache, and the next `npx` may unpack
+ * the package somewhere else.
+ */
+export function isNpxCache(dir: string): boolean {
+  return /[\\/]_npx[\\/]/.test(dir);
+}
+
+/**
  * True when the CLI runs from a git checkout — sources, devDependencies (tsx)
  * and `git pull` are all available, so setup/update/index run the TypeScript
  * directly.

@@ -112,6 +112,7 @@ export function createXppMcpServer(context: XppServerContext): Server {
         prompts: {},
         logging: {},
       },
+      ...(context.firstRunHint ? { instructions: context.firstRunHint } : {}),
     }
   );
 

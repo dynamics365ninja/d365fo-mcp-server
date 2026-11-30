@@ -244,6 +244,26 @@ Scenario C, then:
 }
 ```
 
+From an npm installation the same entry can run through the CLI instead, with no paths at all:
+
+```json
+{
+  "servers": {
+    "d365fo-mcp-tools": {
+      "command": "npx",
+      "args": ["-y", "d365fo-mcp", "serve"]
+    }
+  }
+}
+```
+
+`d365fo-mcp serve` runs the stdio server on the installation `setup` configured (it finds the
+config through the data directory setup recorded) and never prompts. Add `"--instance", "<name>"`
+to serve an instance. A `D365FO_CONFIG` in the `env` block still wins. `setup` writes this form
+itself when you ran it through `npx`, because a path into npm's npx cache stops working when npm
+prunes the cache. Started before `setup` has run, the server tells the agent so in its first answer
+and in `get_workspace_info`, with the command to run.
+
 The database paths and `workspace.solutionsPath` come from the config file; the `env` block only
 has to say which config to load. `workspace.solutionsPath` is scanned for `.rnrproj` files at
 startup; the MCP roots protocol delivers the open workspace automatically. Switch projects without

@@ -22,7 +22,7 @@ vi.mock('dotenv', () => ({
 }));
 
 import dotenv from 'dotenv';
-import { loadEnv } from '../../src/utils/loadEnv.js';
+import { configurationFileFound, loadEnv } from '../../src/utils/loadEnv.js';
 
 const mockConfig = vi.mocked(dotenv.config);
 
@@ -127,6 +127,16 @@ describe('fallback behaviour', () => {
   it('does NOT fall back on success even when ENV_FILE is not set', () => {
     loadEnv(FAKE_CALLER_URL);
     expect(mockConfig).toHaveBeenCalledTimes(1);
+  });
+  it('reports a configuration file found when the .env was read', () => {
+    loadEnv(FAKE_CALLER_URL);
+    expect(configurationFileFound()).toBe(true);
+  });
+
+  it('reports no configuration file when neither the .env nor the fallback exists', () => {
+    mockConfig.mockReturnValue({ error: new Error('ENOENT') } as any);
+    loadEnv(FAKE_CALLER_URL);
+    expect(configurationFileFound()).toBe(false);
   });
 });
 

@@ -16,6 +16,7 @@
  *   d365fo-mcp tools [name]     a running server's tools, or one tool's arguments
  *   d365fo-mcp call <tool> …    call one tool from a shell and print its answer
  *   d365fo-mcp start [name]     run the root server or an instance
+ *   d365fo-mcp serve [-i name]  stdio server for an MCP client to spawn
  *   d365fo-mcp update [--yes]   git pull + npm install + build (+ bridge/index)
  *   d365fo-mcp index [name]     rebuild the metadata index (--all: all instances)
  *   d365fo-mcp instance …       add | list | run | rebuild | upgrade
@@ -29,6 +30,7 @@ import { indexCommand } from './commands/indexCmd.js';
 import { instanceAddCommand, instanceListCommand, instanceUpgradeCommand } from './commands/instance.js';
 import { sessionCommand } from './commands/session.js';
 import { setupCommand } from './commands/setup.js';
+import { serveCommand } from './commands/serve.js';
 import { startCommand } from './commands/start.js';
 import { updateCommand } from './commands/update.js';
 import { askSelect, p } from './ui.js';
@@ -111,6 +113,11 @@ program.command('start')
   .argument('[instance]', "instance name, or 'root' for the repo-level .env")
   .description('Start the server in the foreground (HTTP mode)')
   .action(startCommand);
+
+program.command('serve')
+  .option('-i, --instance <name>', "serve an instance instead of the root server ('root' selects the root server)")
+  .description('Run the server over stdio for an MCP client that spawns it (never prompts, keeps stdout for the protocol)')
+  .action(serveCommand);
 
 program.command('update')
   .option('-y, --yes', 'non-interactive: accept defaults, skip the reindex question')

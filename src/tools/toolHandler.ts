@@ -1,5 +1,6 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { withFirstRunNotice } from '../server/firstRunHint.js';
 import type { XppServerContext } from '../types/context.js';
 import { getConfigManager } from '../utils/configManager.js';
 import {
@@ -104,10 +105,6 @@ function extractWorkspaceFromMeta(meta: any): string | null {
 }
 
 /**
- * Centralized tool handler that dispatches to individual tool implementations
- */
-
-/**
  * Published tools that answer from IN-REPO STATIC DATA and so must not queue
  * behind dbReady. VERIFIED LIVE (2026-08-25): five parallel first calls at
  * server start all exceeded 120 s and were pushed to the background, including
@@ -133,7 +130,7 @@ const SELF_REPORTING_TOOLS = new Set(['build_d365fo_project']);
 export function registerToolHandler(server: Server, context: XppServerContext): void {
   startMetricsLogging();
 
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+  server.setRequestHandler(CallToolRequestSchema, withFirstRunNotice(context.firstRunHint, async (request, extra) => {
     const toolName = request.params.name;
     const configManager = getConfigManager();
 
@@ -494,5 +491,5 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       clearInFlight(callKey);
     }
     return capped;
-  });
+  }));
 }

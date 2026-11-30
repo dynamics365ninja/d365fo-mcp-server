@@ -113,6 +113,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # server.json (the GitHub MCP Registry entry) names the same version twice:
+      # the listing's and the npm package's. Both follow the tag here, so no
+      # release ever edits it by hand.
       - name: Sync package version with the tag
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
@@ -120,8 +123,44 @@ jobs:
           if [ "$CURRENT" != "$TAG_VERSION" ]; then
             npm version --no-git-tag-version "$TAG_VERSION"
           fi
+          node -e '
+            const fs = require("fs");
+            const s = JSON.parse(fs.readFileSync("server.json", "utf8"));
+            s.version = process.argv[1];
+            for (const p of s.packages ?? []) p.version = process.argv[1];
+            fs.writeFileSync("server.json", JSON.stringify(s, null, 2) + "\n");
+          ' "$TAG_VERSION"
 
       # No --provenance flag: trusted publishing attests provenance automatically
       # for a public repo publishing a public package.
       - name: Publish
         run: npm publish --access public
+
+      # The GitHub MCP Registry listing (server.json), which is what the GitHub
+      # Copilot app installs from. It runs after npm publish because the registry
+      # checks the published package's `mcpName` against server.json's `name`.
+      # GitHub OIDC (the id-token above) proves the io.github.dynamics365ninja
+      # namespace, so there is no secret. Non-blocking: a registry outage must
+      # never fail a release whose npm package is already out; re-run the job to
+      # retry the listing.
+      - name: Install mcp-publisher
+        continue-on-error: true
+        id: mcp-publisher
+        env:
+          # Pinned on purpose; bump deliberately. An old binary fails login
+          # with "invalid audience".
+          MCP_PUBLISHER_VERSION: v1.8.1
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          curl --fail --location --silent --show-error --output "$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive"
+
+      - name: Publish to the GitHub MCP Registry
+        if: steps.mcp-publisher.outcome == 'success'
+        continue-on-error: true
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

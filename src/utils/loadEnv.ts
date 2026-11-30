@@ -65,6 +65,18 @@ let writePolicySource: {
   envFileWins: boolean;
 } | null = null;
 
+let configurationFileRead: boolean | null = null;
+
+/**
+ * Whether loadEnv() read any configuration file — the JSON config or a .env.
+ * False means the server runs on the real environment alone, which for a stdio
+ * server nobody configured is the first-run state (see
+ * src/server/firstRunHint.ts). Null before loadEnv() has run.
+ */
+export function configurationFileFound(): boolean | null {
+  return configurationFileRead;
+}
+
 /**
  * The files the write policy (workspace models, cross-model consent) is read
  * from, for messages that tell the user where to change it. Null before
@@ -264,10 +276,11 @@ export function loadEnv(callerImportMetaUrl: string): void {
   // corrupt the MCP JSON-RPC channel in stdio mode (writes to process.stdout
   // before the MCP stdio redirects are set up).
   const result = dotenv.config({ path: envPath, quiet: true });
+  let envFileRead = !result.error;
   if (result.error && !process.env.ENV_FILE) {
     // Only fall back to process.cwd() when ENV_FILE wasn't explicitly set;
     // an explicit-but-missing file should surface as an error, not fall back silently.
-    dotenv.config({ quiet: true });
+    envFileRead = !dotenv.config({ quiet: true }).error;
   }
 
   // Resolve relative paths in key variables relative to the .env file's
@@ -291,6 +304,7 @@ export function loadEnv(callerImportMetaUrl: string): void {
 
   const files = resolveConfigFiles(envDir);
   unreadableConfig = files.unreadable;
+  configurationFileRead = envFileRead || files.config !== null;
 
   // Remember where the write policy may be edited while the server runs, and
   // which of its keys the real environment owns. See reloadWritePolicy().
