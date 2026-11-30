@@ -115,6 +115,11 @@ describe('the DataMethod rule', () => {
     expect(await checkFormDataMethods(unbound.replace('<DataSource></DataSource>', ''), fake)).toEqual([]);
   });
 
+  it('leaves the kernel record methods (titleFields, parentTitleFields) bare', async () => {
+    expect(await verdictOf('titleFields')).toBe('ok');
+    expect(await verdictOf('parentTitleFields')).toBe('ok');
+  });
+
   it('takes the data source a control inherits from its container', async () => {
     const xml = `<AxForm xmlns:i="x"><Name>ContosoRentForm</Name><Design><Controls>
       <AxFormControl xmlns="" i:type="AxFormGridControl"><Name>Grid</Name><DataSource>${TABLE}</DataSource><Controls>
@@ -190,6 +195,25 @@ public class ${TABLE} extends common
 const BASE_FORM_XML = `<?xml version="1.0" encoding="utf-8"?>
 <AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
 	<Name>ContosoRentForm</Name>
+	<SourceCode>
+		<Methods>
+			<Method>
+				<Name>contosoFormMethod</Name>
+				<Source><![CDATA[edit Name contosoFormMethod(boolean _set, Name _value) { return _value; }]]></Source>
+			</Method>
+		</Methods>
+		<DataSources xmlns="">
+			<DataSource>
+				<Name>${TABLE}</Name>
+				<Methods>
+					<Method>
+						<Name>contosoFormDsName</Name>
+						<Source><![CDATA[display Name contosoFormDsName(${TABLE} _record) { return ''; }]]></Source>
+					</Method>
+				</Methods>
+			</DataSource>
+		</DataSources>
+	</SourceCode>
 	<DataSources>
 		<AxFormDataSource xmlns="">
 			<Name>${TABLE}</Name>
@@ -232,6 +256,8 @@ beforeAll(async () => {
     await write('AxClass', 'ContosoCustTable_Extension', classXml('ContosoCustTable_Extension', 'tableStr(CustTable)', ['contosoCustName'])),
     // A FORM extension of a form that shares the table's name: not an extension of the table.
     await write('AxClass', 'ContosoRentTableForm_Extension', classXml('ContosoRentTableForm_Extension', `formStr(${TABLE})`, ['contosoFormOnly'])),
+    // An extension class of the base form: shipped forms bind its methods as Class.method.
+    await write('AxClass', 'ContosoRentForm_Extension', classXml('ContosoRentForm_Extension', 'formStr(ContosoRentForm)', ['contosoFormExtName'])),
     // A data source extension of the base form: its display method is the data source's.
     await write('AxClass', 'ContosoRentFormDs_Extension', classXml('ContosoRentFormDs_Extension', `formDataSourceStr(ContosoRentForm, ${TABLE})`, ['contosoDsName'])),
   ];
@@ -261,6 +287,28 @@ describe('the writers, against the real index', () => {
     const r = await gate(xml);
     expect(r.findings).toEqual([]);
     expect(r.xml).toBe(xml);
+  });
+
+  // Shipped forms declare most display methods on the form data source, in <SourceCode><DataSources>:
+  // read only from <AxFormDataSource>, all 17 on the SalesTable form were reported as missing.
+  it('leaves a method the BASE form declares on its data source (in its source code) bare', async () => {
+    const r = await gate(formExtension(extensionControl('ContosoFormDsName', 'contosoFormDsName')));
+    expect(r.findings).toEqual([]);
+  });
+
+  // xppc resolves a DataMethod against the form's own methods even on a data-source-bound control
+  // (ProjUtil's editPeriod), and shipped forms bind a form extension class's method as Class.method
+  // (VendEditInvoicePSN_Extension.PSNVendorName): 245 errors on shipped forms before.
+  it('leaves a form-level method bare, and accepts Class.method on an extension class of the form', async () => {
+    const xml = formExtension(extensionControl('ContosoFormMethod', 'contosoFormMethod')
+      + extensionControl('ContosoFormExt', 'ContosoRentForm_Extension.contosoFormExtName'));
+    expect((await gate(xml)).findings).toEqual([]);
+    const missing = await gate(formExtension(extensionControl('ContosoFormExt', 'ContosoRentForm_Extension.contosoNowhere')));
+    expect(missing.blocking.map(f => f.verdict)).toEqual(['missing']);
+  });
+
+  it('accepts Class.method whatever the casing of the class name', async () => {
+    expect((await gate(formExtension(extensionControl('ContosoOk', 'contosorenttable_extension.contosoRentName')))).findings).toEqual([]);
   });
 
   it('refuses a method two extension classes declare', async () => {

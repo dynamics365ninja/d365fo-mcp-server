@@ -32,6 +32,11 @@ export interface DataMethodLookup {
   classExtendsTable(className: string, table: string): Promise<boolean | undefined>;
   /** Whether the class declares the method. */
   classDeclares(className: string, method: string): Promise<boolean>;
+  /**
+   * Whether the class is [ExtensionOf(formStr(<Form>))] or [ExtensionOf(formDataSourceStr(<Form>, …))] of
+   * this form: shipped forms bind their methods as Class.method too (VendEditInvoicePSN_Extension.PSNVendorName).
+   */
+  classExtendsForm?(className: string): Promise<boolean>;
 }
 
 export type DataMethodVerdict =
@@ -95,6 +100,13 @@ function dataSourceOf(xml: string, ref: ControlRef): string | undefined {
 
 const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/**
+ * Display methods every record has from the kernel (xRecord), so no table in the index declares them.
+ * A census of all 19,045 control DataMethods of the shipped forms and form extensions found these two
+ * (161 controls, the HeaderTitle of the details patterns) and no other kernel method.
+ */
+const KERNEL_RECORD_METHODS = new Set(['titlefields', 'parenttitlefields']);
+
 /** Check every control DataMethod of a form or form-extension document. Unparseable XML gives no findings. */
 export async function checkFormDataMethods(xml: string, lookup: DataMethodLookup): Promise<DataMethodFinding[]> {
   const root = parseNodes(xml);
@@ -135,6 +147,11 @@ async function judge(base: Base, lookup: DataMethodLookup): Promise<DataMethodFi
     const extendsTable = await lookup.classExtendsTable(className, table);
     // A class the index does not know (not yet indexed, or another model's): no verdict.
     if (extendsTable === undefined) return undefined;
+    if (!extendsTable && (await lookup.classExtendsForm?.(className))) {
+      return (await lookup.classDeclares(className, method))
+        ? undefined
+        : { ...base, verdict: 'missing', message: `DataMethod '${dataMethod}' on ${where}: ${className} declares no method '${method}'.` };
+    }
     if (!extendsTable) {
       const classes = await lookup.extensionClassesDeclaring(table, method);
       const onTable = await lookup.tableDeclares(table, method);
@@ -152,6 +169,7 @@ async function judge(base: Base, lookup: DataMethodLookup): Promise<DataMethodFi
     return undefined;
   }
 
+  if (KERNEL_RECORD_METHODS.has(dataMethod.toLowerCase())) return undefined;
   if (await lookup.dataSourceDeclares(dataSource, dataMethod)) return undefined;
   const onTable = await lookup.tableDeclares(table, dataMethod);
   if (onTable === undefined || onTable) return undefined;
