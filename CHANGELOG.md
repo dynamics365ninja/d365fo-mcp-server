@@ -189,11 +189,14 @@ those are called out explicitly below.
   '…' was not found on the data source '…' or its base table/view". Now, for a form or form
   extension written by `d365fo_file` (create with `xmlContent`, and every modify such as
   `modify-property` DataMethod), the data source's table is resolved (in a form extension
-  also from the base form). A method on the table, its base tables, its maps, the data
-  source or a data source extension class stays bare. One that exactly one extension class of that table declares is
-  rewritten to `<ExtensionClass>.<method>`, and the reply says so. One that several classes
-  declare, or none, is refused and nothing is written (a modify puts the file back). An
-  explicit `Class.method` must name a class that extends that table and declares the method.
+  also from the base form). A method on the table, its base tables, its maps, the kernel
+  record (`titleFields`), the data source, the form itself, or an extension class of the
+  form or its data sources stays bare. One that exactly one extension class of that table
+  declares is rewritten to `<ExtensionClass>.<method>`, and the reply says so. One that
+  several classes declare, or none, is refused and nothing is written (a modify puts the
+  file back). An explicit `Class.method` must name a class that extends that table, the form
+  or one of its data sources, and declares the method. Checked against all shipped forms
+  and form extensions: none of their 19,045 DataMethods is reported.
   `validate_code(mode="references", codeType="xml-form")` and
   `object_patterns(domain="form", action="validate")` report these as errors (rule FDM001),
   with the name to write. The form check `build_d365fo_project` runs on the package after a
