@@ -29,8 +29,10 @@ Every path that `add`, `delete`, `undo` and `checkin` accept must be inside:
 
 `diff`, `history` and `view` only read, so they accept any mapped file.
 
-A Microsoft model, a packages root or a drive root is never in scope. Paths are absolute files:
-no folders, no `*`/`?` wildcards, no `;` version specs. A check-in without `paths` takes every
+A Microsoft model, a packages root or a drive root is never in scope, and neither is a project or
+extra folder that holds one of them or lies inside a Microsoft model or package. Paths are absolute
+files: no folders, no `*`/`?` wildcards, no `;` version specs, and `diff`, `history` and `view`
+take no network (`\\server\share`) paths. A check-in without `paths` takes every
 **pending** change in scope — detected adds must be pended with `add` first.
 
 ## Work items
@@ -69,7 +71,10 @@ working on January 27, 2027.
 `status`, `add`, `delete`, `undo` and the `diff` of pending edits work offline in a local workspace.
 `checkin`, the work item calls, `history`, `view` and `diff` with a version need the server: without cached credentials on the VM, set the PAT. It is passed
 to TF.exe as `/login` only for the commands that reach the server, sent to the REST API only as a Basic authorization
-header, and masked in every output. Never paste it into the chat.
+header, and masked in every output. Never paste it into the chat. TF.exe is given the token on its
+command line, so while such a command runs, administrators of the VM and other processes of the same
+user can read it there: use a token of one organization, with only these two scopes and a short
+lifetime.
 
 **Whose workspace.** A check-in runs in the VM's workspace, so the PAT's user must be allowed to
 use it. When the workspace belongs to someone else, TF.exe refuses with TF204017 and the tool
@@ -83,5 +88,6 @@ workspaces). `history`,
 which needs no permission on the workspace.
 
 With the tool enabled, `d365fo_file(action="undo")` also reverts a file outside git that has a
-pending TFVC change (`tf vc undo`), and `get_workspace_info(changes=true)` lists the TFVC changes in
+pending TFVC change (`tf vc undo`) when the file is inside the scope (outside it the undo is
+refused), and `get_workspace_info(changes=true)` lists the TFVC changes in
 scope with the diff of the pending edits.

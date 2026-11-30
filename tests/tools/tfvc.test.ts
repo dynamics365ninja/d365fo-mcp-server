@@ -209,6 +209,30 @@ describe('tfvc scope', () => {
     expect(s.notes.join(' ')).toMatch(/Microsoft model/);
   });
 
+  it('refuses a project or extra folder that reaches the packages root or a Microsoft model', () => {
+    const tooWide = [
+      'K:\\AosService', `${PLD}\\ApplicationSuite`, `${PLD}\\ApplicationSuite\\Foundation\\AxClass`,
+      `${PLD}\\ApplicationSuite\\Descriptor`,
+    ];
+    const s = buildScope({
+      modelName: 'ContosoExt', projectPath: 'K:\\AosService\\ContosoRent.rnrproj', packageRoots: [PLD], extraPaths: tooWide,
+    }, inventory);
+    expect(s.roots.map(r => r.kind)).toEqual(['model', 'descriptor']);
+    expect(s.notes).toHaveLength(tooWide.length + 1);
+    // A folder of a custom package, or one beside the packages, is still accepted.
+    const ok = buildScope({
+      modelName: null, projectPath: null, packageRoots: [PLD], extraPaths: [`${PLD}\\ContosoExt`, 'K:\\Repos\\ContosoRent'],
+    }, inventory);
+    expect(ok.roots.map(r => r.path)).toEqual([`${PLD}\\ContosoExt`, 'K:\\Repos\\ContosoRent']);
+  });
+
+  it('reads no network path: looking at a share would send the Windows credentials to it', () => {
+    const r = checkPaths(['\\\\contoso-host\\share\\a.xml', '//contoso-host/share/a.xml'], null, () => false);
+    expect(r.accepted).toEqual([]);
+    // The forward-slash spelling is refused earlier, as not a local path.
+    expect(r.refused.map(x => x.reason)).toEqual(['a network path', 'not an absolute local path']);
+  });
+
   it('refuses wildcards, version specs, relative and out-of-scope paths', () => {
     const r = checkPaths([
       `${PLD}\\ContosoExt\\ContosoExt\\AxClass\\A.xml`,

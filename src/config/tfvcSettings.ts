@@ -22,5 +22,5 @@ export const TFVC_SETTINGS: Setting[] = [
     description: 'A check-in of many files over a slow link can take minutes.', default: 300 },
   { path: 'tfvc.pat', env: 'AZURE_DEVOPS_PAT', section: 'tfvc', tier: 'secret', type: 'string',
     label: 'Azure DevOps personal access token',
-    description: 'Needed for check-in (passed to TF.exe as /login) and for the work item REST calls, when the VM holds no cached credentials. Scopes: Code (read & write) and Work Items (read & write). Stored in config/secrets.json; never logged or returned.' },
+    description: 'Needed for check-in (passed to TF.exe as /login) and for the work item REST calls, when the VM holds no cached credentials. Scopes: Code (read & write) and Work Items (read & write). Stored in config/secrets.json; never logged or returned. TF.exe takes it on its command line, which administrators of the VM and other processes of the same user can read while a command runs.' },
 ];

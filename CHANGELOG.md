@@ -76,7 +76,8 @@ those are called out explicitly below.
   reported on its own and does not undo the changeset). Every path of add, delete, undo and
   check-in must be inside the active model, its descriptor, the active project folder or
   `tfvc.extraPaths`, so a check-in can never sweep up the Microsoft packages of an unignored
-  PackagesLocalDirectory. `history`, `view` and `diff` with a version read a file's changesets
+  PackagesLocalDirectory; a project or extra folder that reaches a packages root or a
+  Microsoft model is ignored. `history`, `view` and `diff` with a version read a file's changesets
   and its older content, for debugging; being read-only they accept any mapped file, and they
   read through the server path, so they work even when the VM's workspace belongs to another
   user. A check-in into such a workspace is refused by TF.exe (TF204017); the tool then says so
@@ -128,7 +129,8 @@ those are called out explicitly below.
 - **`d365fo_file(action="undo")` and `get_workspace_info(changes=true)` understand TFVC.** With
   the `tfvc` tool enabled, undo of a file outside git that has a pending TFVC change runs
   `tf vc undo` (an edit goes back to the server version; a pending add is un-pended and the file
-  deleted only if this session created it), and the changes view lists the TFVC pending and
+  deleted only if this session created it) when the file is inside the tool's scope, and is
+  refused outside it; and the changes view lists the TFVC pending and
   detected changes in scope with the diff of the pending edits, where it used to say there was
   nothing to review.
 

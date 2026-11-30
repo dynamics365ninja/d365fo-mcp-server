@@ -225,6 +225,15 @@ async function undoViaTfvc(
 ): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean } | null> {
   const pending = await tfvcPendingChange(absolutePath);
   if (!pending) return null;
+  if (!pending.inScope) {
+    // A file this session created is still the ledger's to remove, as without TFVC.
+    if (lookupCreatedArtifact(absolutePath)) return null;
+    return {
+      content: [{ type: 'text', text: 'Refusing to undo ' + absolutePath + ': it has a pending TFVC change, but it is outside the TFVC scope ' +
+        '(the active model folder, its descriptor, the active project folder and tfvc.extraPaths). Nothing was changed.' }],
+      isError: true,
+    };
+  }
   const res = await tfvcUndoFile(pending.tf, pending.config, absolutePath);
   if (res.code !== 0) {
     return {

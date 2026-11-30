@@ -55,6 +55,7 @@ vi.mock('../../src/metadata/modelInventory.js', async importOriginal => {
 });
 
 const { tfvcTool, tfvcDeps } = await import('../../src/tools/sdlc/tfvcTool.js');
+const { undoLastModificationTool } = await import('../../src/tools/sdlc/undoLastModification.js');
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text);
 
 describe.runIf(process.platform === 'win32')('tfvc checkin', () => {
@@ -255,6 +256,47 @@ $/Proj/ContosoNew.xml
     expect(r.code).toBe('TFVC_BAD_INPUT');
     expect(r.message).toMatch(/diff take paths \(a list\)/);
     expect(r.issues.length).toBeGreaterThan(0);
+  });
+
+  it('never lets TF.exe prompt: a sign-in dialog would hang the hidden process', async () => {
+    await tfvcTool(args);
+    await tfvcTool({ action: 'delete', paths: [file], confirmed: true });
+    await tfvcTool({ action: 'history', path: file });
+    const prompting = env.calls.filter(c => !c.args.includes('/noprompt')).map(c => c.args.slice(0, 2).join(' '));
+    expect(env.calls.map(c => c.args[1])).toEqual(expect.arrayContaining(['status', 'workfold', 'delete', 'history']));
+    expect(prompting).toEqual([]);
+  });
+
+  it('undoes through d365fo_file only a pending change inside the scope', async () => {
+    const outside = 'C:\\Users\\dev\\source\\repos\\ContosoOther\\ContosoOther.rnrproj';
+    const refused = await undoLastModificationTool({ filePath: outside }, {} as never);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toMatch(/outside the TFVC scope/);
+    expect(env.calls.some(c => c.args[1] === 'undo')).toBe(false);
+
+    const done = await undoLastModificationTool({ filePath: file }, {} as never);
+    expect(done.isError).toBeUndefined();
+    expect(env.calls.find(c => c.args[1] === 'undo')!.args).toEqual(['vc', 'undo', '/noprompt', file]);
+  });
+
+  it('reads the collection from the workspace for every call, so a switched project is not answered from the old one', async () => {
+    await tfvcTool({ action: 'workitem', ids: [10] });
+    await tfvcTool({ action: 'workitem', ids: [10] });
+    expect(env.calls.filter(c => c.args[1] === 'workfold')).toHaveLength(2);
+  });
+
+  it('cuts a changeset with very many items, keeping the file that was asked about', async () => {
+    const own = '$/Proj/Metadata/ContosoExt/ContosoExt/AxClass/ContosoRentHelper.xml';
+    env.historyOutput = [
+      '-------------------------------------------------------------------------------',
+      'Changeset: 4000', 'User: dev.user', '', 'Items:',
+      ...Array.from({ length: 200 }, (_, i) => `  add $/Proj/Metadata/ContosoExt/ContosoExt/AxClass/ContosoImport${i}.xml`),
+      `  add ${own}`, '',
+    ].join('\r\n');
+    const [changeset] = parse(await tfvcTool({ action: 'history', path: file })).changesets;
+    expect(changeset.itemsTotal).toBe(201);
+    expect(changeset.items).toHaveLength(50);
+    expect(changeset.items[0].path).toBe(own);
   });
 
   it('explains a workspace owned by another user instead of calling it a failed login', async () => {

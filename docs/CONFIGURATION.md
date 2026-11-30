@@ -214,7 +214,7 @@ Pending changes, check-in and work items for metadata under Team Foundation Vers
 | `tfvc.extraPaths` | advanced | `D365FO_TFVC_EXTRA_PATHS` | — | By default the tool acts only inside the active model's folder (plus its descriptor) and the active .rnrproj's folder. List more folders here, e.g. the folders of other custom models. |
 | `tfvc.resolveState` | advanced | `D365FO_TFVC_RESOLVE_STATE` | — | Normally the state comes from the work item type, as Visual Studio does it: the transition from the current state whose actions contain Microsoft.VSTS.Actions.Checkin. Set this only to force one state for every resolve. |
 | `tfvc.timeoutSeconds` | advanced | `D365FO_TFVC_TIMEOUT` | `300` | A check-in of many files over a slow link can take minutes. |
-| `tfvc.pat` | secret | `AZURE_DEVOPS_PAT` | — | Needed for check-in (passed to TF.exe as /login) and for the work item REST calls, when the VM holds no cached credentials. Scopes: Code (read & write) and Work Items (read & write). Stored in config/secrets.json; never logged or returned. |
+| `tfvc.pat` | secret | `AZURE_DEVOPS_PAT` | — | Needed for check-in (passed to TF.exe as /login) and for the work item REST calls, when the VM holds no cached credentials. Scopes: Code (read & write) and Work Items (read & write). Stored in config/secrets.json; never logged or returned. TF.exe takes it on its command line, which administrators of the VM and other processes of the same user can read while a command runs. |
 
 ### Quality gates
 

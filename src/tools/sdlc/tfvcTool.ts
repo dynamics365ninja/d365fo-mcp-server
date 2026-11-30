@@ -15,7 +15,7 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { TfvcInputSchema, tfvcContract, type TfvcInput } from './tfvc/contract.js';
 import {
   isAuthFailure, isUnmapped, parseChangesetId, parseDetectedChanges, parseHistory, parsePendingXml, parseWorkfold, serverPathFor,
-  workspacePermissionDenied, type TfPendingChange,
+  workspacePermissionDenied, type TfChangeset, type TfPendingChange,
 } from './tfvc/parse.js';
 import {
   adoError, adoRequest, buildWorkItemPatch, checkinTargetState, parseWorkItemsBatch, workItemTypeUrl, workItemUrl,
@@ -47,7 +47,12 @@ export async function currentScope(config: TfvcConfig): Promise<TfvcScope> {
   try { projectPath = await cm.getProjectPath(); } catch { /* no project detected */ }
   let customRoot: string | null = null;
   try { customRoot = await cm.getCustomPackagesPath(); } catch { /* not configured */ }
-  return buildScope({ modelName: cm.getModelName(), projectPath, packageRoots: [customRoot, cm.getPackagePath()], extraPaths: config.extraPaths });
+  // On a UDE the Microsoft packages are a third root; the scope has to know them to keep out.
+  let microsoftRoot: string | null = null;
+  try { microsoftRoot = await cm.getMicrosoftPackagesPath(); } catch { /* not configured */ }
+  return buildScope({
+    modelName: cm.getModelName(), projectPath, packageRoots: [customRoot, cm.getPackagePath(), microsoftRoot], extraPaths: config.extraPaths,
+  });
 }
 
 export interface ScopedStatus {
@@ -57,8 +62,18 @@ export interface ScopedStatus {
   errors: string[];
 }
 
-const cwdFor = (p: string) => {
-  try { return fs.statSync(p).isDirectory() ? p : path.dirname(p); } catch { return path.dirname(p); }
+/**
+ * The folder to run TF.exe in for a path: the path itself or its nearest existing folder. A pending
+ * delete may have taken its folder with it, and execFile cannot start in a folder that is gone.
+ */
+const cwdFor = (p: string): string => {
+  let current = p;
+  for (;;) {
+    try { if (fs.statSync(current).isDirectory()) return current; } catch { /* gone: try the parent */ }
+    const parent = path.dirname(current);
+    if (parent === current) return current;
+    current = parent;
+  }
 };
 
 /**
@@ -73,14 +88,14 @@ export async function scopedStatus(tf: string, scope: TfvcScope, config: TfvcCon
     if (!root.file && !fs.existsSync(root.path)) continue;
     const base = ['vc', 'status', root.path, ...(root.file ? [] : ['/recursive'])];
     const options = { cwd: cwdFor(root.path), timeoutMs: config.timeoutMs };
-    const xml = await runTf(tf, [...base, '/format:xml'], options);
+    const xml = await runTf(tf, [...base, '/format:xml', '/noprompt'], options);
     const out = `${xml.stdout}\n${xml.stderr}`;
     if (xml.code !== 0 && !/<Status\b/i.test(xml.stdout)) {
       if (isUnmapped(out)) result.unmapped.push(root.path);
       else result.errors.push(`${root.path}: ${clip(out.trim(), 600)}`);
       continue;
     }
-    const detailed = await runTf(tf, [...base, '/format:detailed'], options);
+    const detailed = await runTf(tf, [...base, '/format:detailed', '/noprompt'], options);
     if (detailed.code !== 0) result.errors.push(`${root.path} (detected changes): ${clip(`${detailed.stdout}\n${detailed.stderr}`.trim(), 600)}`);
     const parsed = { pending: parsePendingXml(xml.stdout), detected: detailed.code === 0 ? parseDetectedChanges(detailed.stdout) : [] };
     for (const [kind, list] of [['pending', parsed.pending], ['detected', parsed.detected]] as const) {
@@ -95,17 +110,26 @@ export async function scopedStatus(tf: string, scope: TfvcScope, config: TfvcCon
   return result;
 }
 
-let cachedCollection: string | undefined;
-
-async function collectionUrl(tf: string, scope: TfvcScope, config: TfvcConfig): Promise<string | undefined> {
+/**
+ * The collection of the workspace that maps `dir`. Read every time: the active project can change
+ * while the server runs, and work items must be updated in the collection the check-in went to.
+ */
+async function collectionUrl(tf: string, dir: string | undefined, config: TfvcConfig): Promise<string | undefined> {
   if (config.collectionUrl) return config.collectionUrl;
-  if (cachedCollection) return cachedCollection;
-  const dir = scope.roots.map(r => (r.file ? path.dirname(r.path) : r.path)).find(p => fs.existsSync(p));
   if (!dir) return undefined;
-  const res = await runTf(tf, ['vc', 'workfold'], { cwd: dir, timeoutMs: config.timeoutMs });
-  cachedCollection = parseWorkfold(res.stdout).collection;
-  return cachedCollection;
+  const res = await runTf(tf, ['vc', 'workfold', '/noprompt'], { cwd: cwdFor(dir), timeoutMs: config.timeoutMs });
+  return parseWorkfold(res.stdout).collection;
 }
+
+const firstFolder = (scope: TfvcScope) =>
+  scope.roots.map(r => (r.file ? path.dirname(r.path) : r.path)).find(p => fs.existsSync(p));
+
+/** Entries of one status list in a reply; a scope with thousands of detected files would not fit. */
+const MAX_LISTED_CHANGES = 300;
+const changeList = (key: 'pending' | 'detected' | 'detectedNotIncluded', changes: TfPendingChange[]) => ({
+  [key]: changes.slice(0, MAX_LISTED_CHANGES).map(changeView),
+  ...(changes.length > MAX_LISTED_CHANGES ? { [`${key}Total`]: changes.length } : {}),
+});
 
 const scopeView = (scope: TfvcScope) => ({ model: scope.model ?? null, roots: scope.roots.map(r => ({ kind: r.kind, path: r.path })) });
 const changeView = (c: TfPendingChange) => ({ path: c.local, change: c.changes.join(' '), ...(c.item ? { server: c.item } : {}) });
@@ -113,7 +137,7 @@ const changeView = (c: TfPendingChange) => ({ path: c.local, change: c.changes.j
 async function status(tf: string, scope: TfvcScope, config: TfvcConfig) {
   const s = await scopedStatus(tf, scope, config);
   return reply({
-    scope: scopeView(scope), pending: s.pending.map(changeView), detected: s.detected.map(changeView),
+    scope: scopeView(scope), ...changeList('pending', s.pending), ...changeList('detected', s.detected),
     ...(s.unmapped.length ? { unmapped: s.unmapped } : {}), ...(s.errors.length ? { errors: s.errors } : {}),
     ...(scope.notes.length ? { notes: scope.notes } : {}),
     nextStep: s.detected.length
@@ -131,14 +155,14 @@ async function onFiles(input: Extract<TfvcInput, { action: 'add' | 'delete' | 'u
   if (input.action === 'diff' && input.version) return await versionDiff(check.accepted, input.version, tf, config);
   const options: Record<typeof input.action, string[]> = {
     add: ['vc', 'add', '/noprompt'],
-    delete: ['vc', 'delete'],
+    delete: ['vc', 'delete', '/noprompt'],
     undo: ['vc', 'undo', '/noprompt'],
     diff: ['vc', 'diff', '/format:unified', '/noprompt'],
   };
   const args = [...options[input.action], ...check.accepted];
   if (commandLength(tf, args) > MAX_COMMAND_CHARS) return fail('TFVC_TOO_MANY_FILES', 'The file list is too long for one command line; split it into several calls.');
   // The pending-change diff is local: the baseline sits in the local workspace.
-  const res = await runTf(tf, args, { cwd: path.dirname(check.accepted[0]), timeoutMs: config.timeoutMs });
+  const res = await runTf(tf, args, { cwd: cwdFor(path.dirname(check.accepted[0])), timeoutMs: config.timeoutMs });
   if (input.action === 'diff') {
     const text = stripBom(`${res.stdout}${res.stderr ? `\n${res.stderr}` : ''}`);
     if (res.code !== 0 && !res.stdout.trim()) return fail('TFVC_DIFF_FAILED', clip(text.trim()), { exitCode: res.code });
@@ -182,7 +206,7 @@ function serverFailure(out: string): Reply | undefined {
  * the workspace (which may belong to someone else), only on the server items.
  */
 async function toServer(files: string[], tf: string, config: TfvcConfig): Promise<{ items: string[]; collection: string } | Reply> {
-  const res = await runTf(tf, ['vc', 'workfold'], { cwd: path.dirname(files[0]), timeoutMs: config.timeoutMs });
+  const res = await runTf(tf, ['vc', 'workfold', '/noprompt'], { cwd: cwdFor(path.dirname(files[0])), timeoutMs: config.timeoutMs });
   const wf = parseWorkfold(res.stdout);
   const collection = config.collectionUrl ?? wf.collection;
   if (!collection) return fail('TFVC_COLLECTION_UNKNOWN', 'The collection URL could not be read from the workspace; set D365FO_TFVC_COLLECTION and restart MCP.');
@@ -209,10 +233,11 @@ async function versionDiff(files: string[], version: string, tf: string, config:
   // permission on the workspace itself.
   const args = ['vc', 'diff', '/format:unified', '/noprompt', `/version:${range}`, ...server.items];
   if (commandLength(tf, args) > MAX_COMMAND_CHARS) return fail('TFVC_TOO_MANY_FILES', 'The file list is too long for one command line; split it into several calls.');
-  const res = await runTf(tf, args, { cwd: path.dirname(files[0]), timeoutMs: config.timeoutMs, pat: config.pat });
+  const res = await runTf(tf, args, { cwd: cwdFor(path.dirname(files[0])), timeoutMs: config.timeoutMs, pat: config.pat });
   const text = stripBom(`${res.stdout}${res.stderr ? `\n${res.stderr}` : ''}`);
   if (res.code !== 0) {
-    const known = serverFailure(text);
+    // Once there is a diff on stdout, its lines are file content, not an error message from TF.
+    const known = serverFailure(/^@@ /m.test(res.stdout) ? res.stderr : text);
     if (known) return known;
     if (!res.stdout.trim()) return fail('TFVC_DIFF_FAILED', clip(text.trim()), { exitCode: res.code });
   }
@@ -227,7 +252,7 @@ async function history(input: Extract<TfvcInput, { action: 'history' }>, tf: str
   const server = await toServer([file], tf, config);
   if (isReply(server)) return server;
   const res = await runTf(tf, ['vc', 'history', server.items[0], '/noprompt', '/format:detailed', `/stopafter:${input.top}`, `/collection:${server.collection}`],
-    { cwd: path.dirname(file), timeoutMs: config.timeoutMs, pat: config.pat });
+    { cwd: cwdFor(path.dirname(file)), timeoutMs: config.timeoutMs, pat: config.pat });
   const out = `${res.stdout}\n${res.stderr}`;
   if (res.code !== 0) {
     const known = serverFailure(out);
@@ -236,11 +261,22 @@ async function history(input: Extract<TfvcInput, { action: 'history' }>, tf: str
   const changesets = parseHistory(res.stdout);
   if (res.code !== 0 && !changesets.length) return fail('TFVC_HISTORY_FAILED', `tf history exited ${res.code}.`, { output: tfOutput(res) });
   return reply({
-    path: file, server: server.items[0], changesets,
+    path: file, server: server.items[0], changesets: changesets.map(c => boundedItems(c, server.items[0])),
     // A format this parser does not know is still worth showing rather than an empty list.
     ...(!changesets.length && res.stdout.trim() ? { output: tfOutput(res) } : {}),
     nextStep: 'view(path, version="C<id>") shows the file at a changeset; diff(paths=[path], version="C<a>~C<b>") compares two.',
   });
+}
+
+/** Items listed per changeset: an import or a merge changeset can hold thousands. */
+const MAX_CHANGESET_ITEMS = 50;
+
+/** The changeset with at most MAX_CHANGESET_ITEMS items, the file asked about first. */
+function boundedItems(changeset: TfChangeset, server: string) {
+  if (changeset.items.length <= MAX_CHANGESET_ITEMS) return changeset;
+  const own = (item: TfChangeset['items'][number]) => item.path.toLowerCase() === server.toLowerCase();
+  const items = [...changeset.items.filter(own), ...changeset.items.filter(i => !own(i))].slice(0, MAX_CHANGESET_ITEMS);
+  return { ...changeset, items, itemsTotal: changeset.items.length };
 }
 
 const VIEW_CHARS = 80_000;
@@ -255,7 +291,7 @@ async function view(input: Extract<TfvcInput, { action: 'view' }>, tf: string, c
   const temp = path.join(os.tmpdir(), `tfvc-view-${process.pid}-${Date.now()}-${path.basename(file)}`);
   try {
     const res = await runTf(tf, ['vc', 'view', server.items[0], `/version:${input.version}`, `/output:${temp}`, '/noprompt', `/collection:${server.collection}`],
-      { cwd: path.dirname(file), timeoutMs: config.timeoutMs, pat: config.pat });
+      { cwd: cwdFor(path.dirname(file)), timeoutMs: config.timeoutMs, pat: config.pat });
     const out = `${res.stdout}\n${res.stderr}`;
     if (res.code !== 0) {
       const known = serverFailure(out);
@@ -362,7 +398,7 @@ async function checkin(input: Extract<TfvcInput, { action: 'checkin' }>, tf: str
   }
   if (!files.length) {
     return fail('TFVC_NOTHING_TO_CHECKIN', 'There are no pending changes in scope.', {
-      scope: scopeView(scope), ...(s.detected.length ? { detected: s.detected.map(changeView), hint: 'These are only detected: pend them with add/delete first.' } : {}),
+      scope: scopeView(scope), ...(s.detected.length ? { ...changeList('detected', s.detected), hint: 'These are only detected: pend them with add/delete first.' } : {}),
       ...(s.unmapped.length ? { unmapped: s.unmapped } : {}),
     });
   }
@@ -372,7 +408,7 @@ async function checkin(input: Extract<TfvcInput, { action: 'checkin' }>, tf: str
   let collection: string | undefined;
   if (items.length) {
     if (!config.pat) return fail('TFVC_PAT_MISSING', `Work items need the Azure DevOps REST API. ${AUTH_MESSAGE}`);
-    collection = await collectionUrl(tf, scope, config);
+    collection = await collectionUrl(tf, path.dirname(files[0]), config);
     if (!collection) return fail('TFVC_COLLECTION_UNKNOWN', 'The collection URL could not be read from the workspace; set D365FO_TFVC_COLLECTION (e.g. https://dev.azure.com/<organization>) and restart MCP.');
     const planned = await planWorkItems(items, input.resolveState, collection, config.pat, config);
     if (planned.errors.length) {
@@ -385,7 +421,7 @@ async function checkin(input: Extract<TfvcInput, { action: 'checkin' }>, tf: str
     return reply({
       dryRun: true, comment, files, workItems: plan.map(planView),
       ...(notIncluded > 0 ? { pendingNotIncluded: notIncluded } : {}),
-      ...(s.detected.length ? { detectedNotIncluded: s.detected.map(changeView) } : {}),
+      ...(s.detected.length ? changeList('detectedNotIncluded', s.detected) : {}),
       ...(!config.pat ? { warning: 'No AZURE_DEVOPS_PAT is set: the check-in works only if the VM has cached credentials.' } : {}),
       nextStep: 'Show this to the user. Only after they agree, call checkin again with the same arguments and dryRun=false.',
     });
@@ -393,7 +429,7 @@ async function checkin(input: Extract<TfvcInput, { action: 'checkin' }>, tf: str
 
   const args = ['vc', 'checkin', `/comment:${comment}`, '/noprompt', ...files];
   if (commandLength(tf, args) > MAX_COMMAND_CHARS) return fail('TFVC_TOO_MANY_FILES', 'The file list is too long for one command line; check in in several parts with paths.');
-  const res = await runTf(tf, args, { cwd: path.dirname(files[0]), timeoutMs: config.timeoutMs, pat: config.pat });
+  const res = await runTf(tf, args, { cwd: cwdFor(path.dirname(files[0])), timeoutMs: config.timeoutMs, pat: config.pat });
   const out = `${res.stdout}\n${res.stderr}`;
   const changeset = parseChangesetId(out);
   if (!changeset) {
@@ -421,7 +457,7 @@ async function checkin(input: Extract<TfvcInput, { action: 'checkin' }>, tf: str
 
 async function workitem(input: Extract<TfvcInput, { action: 'workitem' }>, tf: string, scope: TfvcScope, config: TfvcConfig) {
   if (!config.pat) return fail('TFVC_PAT_MISSING', AUTH_MESSAGE);
-  const collection = await collectionUrl(tf, scope, config);
+  const collection = await collectionUrl(tf, firstFolder(scope), config);
   if (!collection) return fail('TFVC_COLLECTION_UNKNOWN', 'The collection URL could not be read from the workspace; set D365FO_TFVC_COLLECTION and restart MCP.');
   const ids = [...new Set(input.ids)];
   const res = await adoRequest('GET', workItemsBatchUrl(collection, ids), config.pat, undefined, tfvcDeps.fetcher);
@@ -501,20 +537,24 @@ async function enabledTf(): Promise<{ tf: string; config: TfvcConfig } | undefin
   }
 }
 
-/** The pending TFVC change of one file, if it is under a TFVC mapping and has one. */
-export async function tfvcPendingChange(filePath: string): Promise<{ tf: string; config: TfvcConfig; change: TfPendingChange } | undefined> {
+/**
+ * The pending TFVC change of one file, if it is under a TFVC mapping and has one. `inScope` says
+ * whether the file is one the tool may change: undo through d365fo_file obeys the same scope.
+ */
+export async function tfvcPendingChange(filePath: string): Promise<{ tf: string; config: TfvcConfig; change: TfPendingChange; inScope: boolean } | undefined> {
   const env = await enabledTf();
   if (!env) return undefined;
-  const res = await runTf(env.tf, ['vc', 'status', filePath, '/format:xml'], { cwd: path.dirname(filePath), timeoutMs: env.config.timeoutMs });
+  const res = await runTf(env.tf, ['vc', 'status', filePath, '/format:xml', '/noprompt'], { cwd: cwdFor(path.dirname(filePath)), timeoutMs: env.config.timeoutMs });
   if (!/<Status\b/i.test(res.stdout)) return undefined;
   const key = normalizeWindowsPath(filePath);
   const change = parsePendingXml(res.stdout).find(c => normalizeWindowsPath(c.local) === key);
-  return change ? { ...env, change } : undefined;
+  if (!change) return undefined;
+  return { ...env, change, inScope: inScope(filePath, await currentScope(env.config)) };
 }
 
 /** `tf vc undo` of one file. */
 export async function tfvcUndoFile(tf: string, config: TfvcConfig, filePath: string): Promise<TfResult> {
-  return runTf(tf, ['vc', 'undo', '/noprompt', filePath], { cwd: path.dirname(filePath), timeoutMs: config.timeoutMs });
+  return runTf(tf, ['vc', 'undo', '/noprompt', filePath], { cwd: cwdFor(path.dirname(filePath)), timeoutMs: config.timeoutMs });
 }
 
 /**
@@ -530,15 +570,25 @@ export async function tfvcWorkspaceChanges(): Promise<string | undefined> {
   const s = await scopedStatus(env.tf, scope, env.config);
   const mapped = scope.roots.length > s.unmapped.length;
   if (!mapped) return undefined;
-  if (!s.pending.length && !s.detected.length) return `No TFVC changes in scope (${scope.roots.map(r => r.path).join(', ')}).`;
-  const lines = [`TFVC changes in scope — ${scope.roots.map(r => r.path).join(', ')}`];
-  if (s.pending.length) lines.push('', `## Pending (${s.pending.length})`, ...s.pending.map(c => `  • [${c.changes.join(' ')}] ${c.local}`));
-  if (s.detected.length) lines.push('', `## Detected, not pended (${s.detected.length})`, ...s.detected.map(c => `  • [${c.changes.join(' ')}] ${c.local}`));
+  // A status that failed is not "no changes".
+  const failed = s.errors.length ? ['', '## TFVC status failed for part of the scope', ...s.errors.map(e => `  • ${e}`)] : [];
+  if (!s.pending.length && !s.detected.length) {
+    return s.errors.length
+      ? ['The TFVC changes could not be read.', ...failed].join('\n')
+      : `No TFVC changes in scope (${scope.roots.map(r => r.path).join(', ')}).`;
+  }
+  const lines = [`TFVC changes in scope — ${scope.roots.map(r => r.path).join(', ')}`, ...failed];
+  const listed = (changes: TfPendingChange[]) => [
+    ...changes.slice(0, MAX_LISTED_CHANGES).map(c => `  • [${c.changes.join(' ')}] ${c.local}`),
+    ...(changes.length > MAX_LISTED_CHANGES ? [`  … ${changes.length - MAX_LISTED_CHANGES} more`] : []),
+  ];
+  if (s.pending.length) lines.push('', `## Pending (${s.pending.length})`, ...listed(s.pending));
+  if (s.detected.length) lines.push('', `## Detected, not pended (${s.detected.length})`, ...listed(s.detected));
   const edits = s.pending.filter(c => c.changes.some(x => /^edit$/i.test(x)) && c.type !== 'folder').map(c => c.local);
   if (edits.length) {
     const args = ['vc', 'diff', '/format:unified', '/noprompt', ...edits];
     if (commandLength(env.tf, args) <= MAX_COMMAND_CHARS) {
-      const diff = await runTf(env.tf, args, { cwd: path.dirname(edits[0]), timeoutMs: env.config.timeoutMs });
+      const diff = await runTf(env.tf, args, { cwd: cwdFor(path.dirname(edits[0])), timeoutMs: env.config.timeoutMs });
       lines.push('', '## Diff of the pending edits', clip(diff.stdout, DIFF_CHARS));
     }
   }

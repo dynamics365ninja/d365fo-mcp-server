@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { findModel, isMicrosoftModel, scanDescriptors, type ModelInventory } from '../../../metadata/modelInventory.js';
+import { isFileUnderRoot } from '../../../utils/pathContainment.js';
 
 export interface ScopeRoot {
   path: string;
@@ -40,16 +41,39 @@ export function isAbsoluteWindowsPath(p: string): boolean {
   return /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/])/.test(p);
 }
 
-/** Is `p` the root itself or below it? Lexical, after normalisation (so `..` cannot climb out). */
+/**
+ * Is `p` the root itself or below it? The same lexical-or-realpath rule the write path uses
+ * (`..` cannot climb out, and a symlinked model folder matches under either spelling).
+ */
 export function isWithin(p: string, root: ScopeRoot): boolean {
+  return isListedWithin(p, root) || (!root.file && isFileUnderRoot(p, root.path));
+}
+
+/** The same, by the paths as written. */
+function isListedWithin(p: string, root: ScopeRoot): boolean {
   const target = normalizeWindowsPath(p);
   const base = normalizeWindowsPath(root.path);
-  if (target === base) return true;
-  return !root.file && target.startsWith(`${base}\\`);
+  return root.file ? target === base : startsWith(target, base);
+}
+
+/** Both already normalised: is `target` the folder `base` or below it? */
+const startsWith = (target: string, base: string) => target === base || target.startsWith(`${base}\\`);
+
+/** A folder as given and, when it is a link, as resolved; normalised. */
+function spellings(folder: string): string[] {
+  const given = normalizeWindowsPath(folder);
+  try {
+    const real = normalizeWindowsPath(fs.realpathSync(folder));
+    return real === given ? [given] : [given, real];
+  } catch {
+    return [given];
+  }
 }
 
 export function inScope(p: string, scope: TfvcScope): boolean {
-  return scope.roots.some(r => isWithin(p, r));
+  // Every root as written before any root on disk: a status can list thousands of files, and
+  // resolving links for each root that does not hold a file costs about a millisecond.
+  return scope.roots.some(r => isListedWithin(p, r)) || scope.roots.some(r => isWithin(p, r));
 }
 
 export function buildScope(inputs: ScopeInputs, inventory: ModelInventory = scanDescriptors(inputs.packageRoots)): TfvcScope {
@@ -73,17 +97,42 @@ export function buildScope(inputs: ScopeInputs, inventory: ModelInventory = scan
     roots.push({ path: extra, kind: 'extra' });
   }
   const packagesRoot = inventory.roots[0];
-  // A configured extra folder that is a whole packages root would defeat the point.
-  const tooWide = new Set(inventory.roots.map(normalizeWindowsPath));
+  // The model folder and descriptor come from a custom model; the others are whatever was
+  // detected or configured, and a folder that is too wide would defeat the point.
   const kept = roots.filter(r => {
-    const wide = tooWide.has(normalizeWindowsPath(r.path)) || /^[a-z]:$/.test(normalizeWindowsPath(r.path));
-    if (wide) notes.push(`Ignored ${r.path}: a packages root or drive root cannot be in scope.`);
-    return !wide;
+    if (r.kind === 'model' || r.kind === 'descriptor') return true;
+    const reason = refusedRoot(r.path, inventory);
+    if (reason) notes.push(`Ignored ${r.path}: ${reason}.`);
+    return !reason;
   });
   return { roots: kept, ...(model ? { model } : {}), ...(packagesRoot ? { packagesRoot } : {}), notes };
 }
 
 export interface PathCheck { accepted: string[]; refused: Array<{ path: string; reason: string }> }
+
+/**
+ * Why a folder cannot be a scope root, or undefined when it can. A configured or detected folder
+ * must not reach what the scope exists to protect: a drive, a packages root or a folder above it,
+ * a Microsoft model or a folder holding one, or a package that only has Microsoft models.
+ */
+function refusedRoot(root: string, inventory: ModelInventory): string | undefined {
+  const forms = spellings(root);
+  if (forms.some(f => /^[a-z]:$/.test(f))) return 'a packages root or drive root cannot be in scope';
+  const packagesRoots = inventory.roots.flatMap(spellings);
+  if (packagesRoots.some(r => forms.some(f => startsWith(r, f)))) {
+    return 'a packages root or drive root cannot be in scope, nor a folder above a packages root';
+  }
+  const customPackages = new Set(inventory.models.filter(m => !isMicrosoftModel(m)).map(m => m.packageName.toLowerCase()));
+  for (const m of inventory.models.filter(isMicrosoftModel)) {
+    const model = normalizeWindowsPath(m.modelFolder);
+    const microsoftOnly = !customPackages.has(m.packageName.toLowerCase());
+    const pkg = normalizeWindowsPath(path.win32.join(m.root, m.packageName));
+    if (forms.some(f => startsWith(model, f) || startsWith(f, model) || (microsoftOnly && startsWith(f, pkg)))) {
+      return `it reaches the Microsoft model ${m.name}`;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Explicit paths for add/delete/undo/diff/checkin: absolute, files only, no TF wildcards or
@@ -98,6 +147,9 @@ export function checkPaths(paths: string[], scope: TfvcScope | null, isDirectory
     const p = raw.trim();
     if (!isAbsoluteWindowsPath(p)) { refused.push({ path: raw, reason: 'not an absolute local path' }); continue; }
     if (/[*?;]/.test(p)) { refused.push({ path: raw, reason: 'wildcards (* ?) and version specs (;) are not accepted' }); continue; }
+    // Reading is open to any mapped file, but a local workspace is never on a share, and merely
+    // looking at \\host\share would send the user's Windows credentials to that host.
+    if (!scope && /^[\\/]{2}/.test(p)) { refused.push({ path: raw, reason: 'a network path' }); continue; }
     if (scope && !inScope(p, scope)) { refused.push({ path: raw, reason: 'outside the active model, its descriptor, the active project folder and the configured extra folders' }); continue; }
     if (isDirectory(p)) { refused.push({ path: raw, reason: 'a folder; pass the files' }); continue; }
     const key = normalizeWindowsPath(p);
