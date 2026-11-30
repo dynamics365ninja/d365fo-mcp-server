@@ -66,6 +66,7 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   run_systest_class:                12000,
   axdb_sql:                         'uncapped', // the handler bounds its own JSON (boundedSqlResult); a cut here would slice it into invalid JSON
   trace_d365fo:                     'uncapped', // bounded by boundedAnalysis, same reason
+  tfvc:                             'uncapped', // the handler clips TF output and diffs inside its JSON; a cut here would break the JSON
   default:                          5000,
 };
 

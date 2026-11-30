@@ -109,4 +109,6 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   build_d365fo_project:             write('Build D365FO project', { idempotent: true, openWorld: true }),
   run_systest_class:                write('Run SysTest unit tests', { openWorld: true }),
   trace_d365fo:                     write('ETW performance trace', { destructive: true }),
+  // checkin reaches Azure DevOps; undo/delete discard or remove local work.
+  tfvc:                             write('TFVC source control (status/add/delete/undo/diff/checkin)', { destructive: true, openWorld: true }),
 };

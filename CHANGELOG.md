@@ -75,7 +75,31 @@ those are called out explicitly below.
   the model is excluded and that removing it from the list is the user's decision. The
   model of the workspace's own project cannot be excluded. Re-read before every write, like
   `workspace.models`.
-
+- **New optional `tfvc` tool: pending changes, history and check-in with work items for metadata
+  under TFVC.** On a VM whose PackagesLocalDirectory and projects sit in a TFVC local workspace,
+  the agent can list pending and detected changes (`status`), pend adds and deletes, undo, diff,
+  and check in (`checkin`, dry run by default) — then link each work item to the changeset and,
+  for `resolve`, move it to the state Visual Studio would: the transition from its current state
+  whose actions contain `Microsoft.VSTS.Actions.Checkin` (TF.exe 17.x has no `/associate` or
+  `/resolve`, so this goes through the REST API after the check-in; a failed work item update is
+  reported on its own and does not undo the changeset). Every path of add, delete, undo and
+  check-in must be inside the active model, its descriptor, the active project folder or
+  `tfvc.extraPaths`, so a check-in can never sweep up the Microsoft packages of an unignored
+  PackagesLocalDirectory; a project or extra folder that reaches a packages root or a
+  Microsoft model is ignored. `history`, `view` and `diff` with a version read a file's changesets
+  and its older content, for debugging; being read-only they accept any mapped file, and they
+  read through the server path, so they work even when the VM's workspace belongs to another
+  user. A check-in into such a workspace is refused by TF.exe (TF204017); the tool then says so
+  and lists the ways out instead of reporting a login failure. `tfignore` suggests a `.tfignore`
+  without writing it; packages without a descriptor (usually binary ISV packages, which may be
+  under version control) are left commented out for the user to decide. Published only when
+  `tfvc.enabled` (`D365FO_TFVC_ENABLED`) is true. New settings: `D365FO_TF_PATH`,
+  `D365FO_TFVC_COLLECTION`, `D365FO_TFVC_EXTRA_PATHS`, `D365FO_TFVC_RESOLVE_STATE` (override
+  only), `D365FO_TFVC_TIMEOUT` and the secret `AZURE_DEVOPS_PAT` (passed to TF.exe as an OAuth
+  login), needed for check-in, work items, history and older versions when the VM has no cached
+  credentials. `d365fo-mcp config tfvc` asks for the token right after enabling the tool, with
+  hidden input; left empty, the tool stays local (status, add, delete, undo, diff of pending
+  edits). See docs/TFVC.md.
 
 ### Changed
 - **`get_object_info` on a form lists its methods 15 at a time, like a class.** The control
@@ -118,6 +142,13 @@ those are called out explicitly below.
   `workspace.models` and `workspace.allowCrossModelWrite` now go into the JSON config next
   to `D365FO_CONFIG`. They are re-read from it before every write, like the `.env`, so an
   edit applies without a restart, and the refusal names the config file's path.
+- **`d365fo_file(action="undo")` and `get_workspace_info(changes=true)` understand TFVC.** With
+  the `tfvc` tool enabled, undo of a file outside git that has a pending TFVC change runs
+  `tf vc undo` (an edit goes back to the server version; a pending add is un-pended and the file
+  deleted only if this session created it) when the file is inside the tool's scope, and is
+  refused outside it; and the changes view lists the TFVC pending and
+  detected changes in scope with the diff of the pending edits, where it used to say there was
+  nothing to review.
 
 ### Fixed
 - **`project add-object` finds a security policy, configuration key, license code, macro,

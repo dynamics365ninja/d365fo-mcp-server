@@ -38,9 +38,10 @@ describe('tool inventory contract', () => {
     // unpublished into get_object_info(options.method) and prepare(fieldsHint).
     // Every one of those handlers stays routable under its old name.
     // 21 with axdb_sql, which is published only once SQL is configured; 22 with
-    // trace_d365fo, published only once tracing is enabled.
-    expect(mcpServerToolNames).toHaveLength(22);
-    expect(startupCatalogToolNames).toHaveLength(22);
+    // trace_d365fo, published only once tracing is enabled; 23 with tfvc, published only once
+    // TFVC is enabled.
+    expect(mcpServerToolNames).toHaveLength(23);
+    expect(startupCatalogToolNames).toHaveLength(23);
   });
 
   it('never states a tool count that disagrees with the published inventory', () => {
@@ -165,8 +166,9 @@ describe('tool inventory contract', () => {
     // trigger_db_sync left the published surface, and each fold landed in a tool
     // whose locality already covered it (get_workspace_info and
     // build_d365fo_project are LOCAL; d365fo_file is in ALWAYS_TOOLS). 7 with
-    // axdb_sql, which needs the local bridge; 8 with trace_d365fo (logman on the VM).
-    expect(LOCAL_TOOLS.size).toBe(8);
+    // axdb_sql, which needs the local bridge; 8 with trace_d365fo (logman on the VM); 9 with tfvc
+    // (TF.exe and the workspace on the VM).
+    expect(LOCAL_TOOLS.size).toBe(9);
     expect(mcpServerToolNames.filter(name => !LOCAL_TOOLS.has(name))).toHaveLength(14);
   });
 
@@ -259,9 +261,9 @@ describe('tool inventory contract', () => {
       // read tool CLAIMS to be read-only; a write tool simply must not.
       expect([true, undefined], `'${toolName}' readOnlyHint must be true or absent`)
         .toContain(a.readOnlyHint);
-      // Only the tools that reach a UDE environment's cloud runtime are open-world
-      // (the hint is then omitted, true being the spec default).
-      const openWorld = ['build_d365fo_project', 'run_systest_class'];
+      // Only the tools that reach a UDE environment's cloud runtime, and tfvc (Azure DevOps on
+      // check-in), are open-world (the hint is then omitted, true being the spec default).
+      const openWorld = ['build_d365fo_project', 'run_systest_class', 'tfvc'];
       expect(a.openWorldHint, `'${toolName}' openWorldHint`).toBe(openWorld.includes(toolName) ? undefined : false);
     }
     // No orphan annotations for tools that no longer exist

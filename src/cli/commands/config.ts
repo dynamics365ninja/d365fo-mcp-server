@@ -13,6 +13,7 @@ import { askSelect, p } from '../ui.js';
 import { listXppConfigs, xppConfigDir } from '../xppConfig.js';
 import { readAosWebConfig } from '../aosWebConfig.js';
 import { configureSql } from '../sqlSetup.js';
+import { configureTfvc } from '../tfvcSetup.js';
 
 const xppConfigNameSetting = settingByPath('environment.xppConfigName')!;
 const envTypeSetting = settingByPath('environment.type')!;
@@ -100,6 +101,13 @@ export async function configCommand(
     saveStore(store);
     p.log.success(`Saved ${store.configPath}`);
     p.outro('Restart the server for SQL configuration changes to take effect.');
+    return;
+  }
+  if (section === 'tfvc') {
+    await configureTfvc(store);
+    saveStore(store);
+    p.log.success(`Saved ${store.configPath}`);
+    p.outro('Restart the server (or Visual Studio) for the change to take effect.');
     return;
   }
   await askSettings(store, [

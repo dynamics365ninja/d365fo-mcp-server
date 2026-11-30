@@ -140,7 +140,7 @@ Transport, timeouts and logging of the MCP server process.
 | Key | Asked | Env var | Default | Description |
 | --- | --- | --- | --- | --- |
 | `server.mode` | advanced | `MCP_SERVER_MODE` | `full` | Which half of the toolset this process exposes. "full" is a single local server; the hybrid deployment splits into an Azure "read-only" instance plus a local "write-only" companion that owns the C# bridge. Values: `full` — all tools — single local server; `read-only` — search/inspect only — Azure-hosted shared index; `write-only` — create/modify/build only — local companion. |
-| `server.toolProfile` | advanced | `MCP_TOOL_PROFILE` | `full` | How many tools this server advertises. "full" publishes all 22 (axdb_sql and trace_d365fo only once configured). "core" publishes only the plan → discover → write → build → verify loop (17 tools) and leaves out the specialist ones (extension_info, analyze_code, validate_code, security_info, run_systest_class). Worth switching when the workspace runs several MCP servers at once: hosts stop sending the tool catalogue inline past a limit (VS Code: ~100 tools) and make the model search for tools first, which costs a round trip per tool. Values: `full` — all 22 tools; `core` — 17-tool create-and-build loop. |
+| `server.toolProfile` | advanced | `MCP_TOOL_PROFILE` | `full` | How many tools this server advertises. "full" publishes all 23 (axdb_sql, trace_d365fo and tfvc only once configured). "core" publishes only the plan → discover → write → build → verify loop (18 tools) and leaves out the specialist ones (extension_info, analyze_code, validate_code, security_info, run_systest_class). Worth switching when the workspace runs several MCP servers at once: hosts stop sending the tool catalogue inline past a limit (VS Code: ~100 tools) and make the model search for tools first, which costs a round trip per tool. Values: `full` — all 23 tools; `core` — 18-tool create-and-build loop. |
 | `server.extraTools` | advanced | `MCP_EXTRA_TOOLS` | — | Tool names to publish in addition to the core profile, e.g. security_info,run_systest_class. Ignored when the tool profile is "full". |
 | `server.port` | setup | `PORT` | `8080` | Port for the HTTP transport. Only relevant when clients connect over http://localhost:<port>/mcp/ — an IDE that spawns the server itself uses stdio and ignores this. |
 | `server.host` | advanced | `HOST` | `0.0.0.0` | Interface the HTTP transport binds to. Left unset it follows the API key: 0.0.0.0 once a key (or ALLOW_UNAUTHENTICATED) is configured, which is what a container or App Service needs, and 127.0.0.1 when neither is, so an unauthenticated server stays off the network. Setting it to a public interface without a key is refused at startup. |
@@ -201,6 +201,20 @@ Capture and analyse an ETW trace of X++ methods and SQL on this D365FO VM.
 | `trace.outputDir` | advanced | `D365FO_TRACE_DIR` | — | Where captures are written. A capture grows by tens of MB per second, so pick a drive with space. Left empty, the folder the agent proposes when it first needs one is remembered for this installation. |
 | `trace.maxSeconds` | advanced | `D365FO_TRACE_MAX_SECONDS` | `120` | A running capture is stopped after this many seconds even if nobody stops it. |
 | `trace.maxSizeMB` | advanced | `D365FO_TRACE_MAX_SIZE_MB` | `4096` | logman stops the capture by itself when the file reaches this size. |
+
+### TFVC source control (optional)
+
+Pending changes, check-in and work items for metadata under Team Foundation Version Control.
+
+| Key | Asked | Env var | Default | Description |
+| --- | --- | --- | --- | --- |
+| `tfvc.enabled` | advanced | `D365FO_TFVC_ENABLED` | `false` | Publish the optional tfvc tool: pending changes, add/delete/undo/diff and check-in with work items for a D365FO VM whose metadata is under Team Foundation Version Control (a local workspace). Also lets d365fo_file(action="undo") and get_workspace_info(changes=true) use TFVC for files outside git. |
+| `tfvc.tfPath` | advanced | `D365FO_TF_PATH` | — | Team Explorer's TF.exe. Left empty, it is found with vswhere and then in the usual Visual Studio 2022/2019 folders. |
+| `tfvc.collectionUrl` | advanced | `D365FO_TFVC_COLLECTION` | — | e.g. https://dev.azure.com/<organization>. Left empty, it is read from `tf vc workfold`. Used for the work item REST calls. |
+| `tfvc.extraPaths` | advanced | `D365FO_TFVC_EXTRA_PATHS` | — | By default the tool acts only inside the active model's folder (plus its descriptor) and the active .rnrproj's folder. List more folders here, e.g. the folders of other custom models. |
+| `tfvc.resolveState` | advanced | `D365FO_TFVC_RESOLVE_STATE` | — | Normally the state comes from the work item type, as Visual Studio does it: the transition from the current state whose actions contain Microsoft.VSTS.Actions.Checkin. Set this only to force one state for every resolve. |
+| `tfvc.timeoutSeconds` | advanced | `D365FO_TFVC_TIMEOUT` | `300` | A check-in of many files over a slow link can take minutes. |
+| `tfvc.pat` | secret | `AZURE_DEVOPS_PAT` | — | Needed for check-in (passed to TF.exe as /login) and for the work item REST calls, when the VM holds no cached credentials. Scopes: Code (read & write) and Work Items (read & write). Stored in config/secrets.json; never logged or returned. TF.exe takes it on its command line, which administrators of the VM and other processes of the same user can read while a command runs. |
 
 ### Quality gates
 
@@ -338,6 +352,14 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "outputDir": "",
     "maxSeconds": 120,
     "maxSizeMB": 4096
+  },
+  "tfvc": {
+    "enabled": false,
+    "tfPath": "",
+    "collectionUrl": "",
+    "extraPaths": "",
+    "resolveState": "",
+    "timeoutSeconds": 300
   }
 }
 ```
@@ -354,6 +376,9 @@ Downloading a pre-built index from blob storage instead of building it locally.
   },
   "behavior": {
     "groundingSecret": "<secret>"
+  },
+  "tfvc": {
+    "pat": "<secret>"
   }
 }
 ```

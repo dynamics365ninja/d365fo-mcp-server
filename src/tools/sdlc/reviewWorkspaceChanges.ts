@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import util from 'util';
 import path from 'path';
 import { getConfigManager } from '../../utils/configManager.js';
+import { tfvcWorkspaceChanges } from './tfvcTool.js';
 
 const execFileAsync = util.promisify(execFile);
 
@@ -98,6 +99,9 @@ export const reviewWorkspaceChangesTool = async (params: any, _context?: any) =>
     // very often not under source control at all, and "there is no diff to show"
     // is the honest answer to that, not a failure the agent should retry.
     if (!repoRoot) {
+      // Not git: the model may be under TFVC (when the tfvc tool is enabled).
+      const tfvc = directoryPath ? undefined : await tfvcWorkspaceChanges();
+      if (tfvc) return { content: [{ type: 'text', text: tfvc }] };
       return {
         content: [{
           type: 'text',

@@ -8,6 +8,7 @@ import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { isFileUnderRoot } from '../../utils/pathContainment.js';
 import { lookupCreatedArtifact, forgetCreatedArtifact, type CreatedArtifact } from '../../workspace/createdArtifactLedger.js';
 import { removeCompilerMetadataFor } from './compilerMetadataPrune.js';
+import { tfvcPendingChange, tfvcUndoFile } from './tfvcTool.js';
 
 /** The line an undo appends when it also removed the element's compiler-metadata copy. */
 function compilerCopyNote(removed: string | null): string {
@@ -100,6 +101,10 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
       // "not inside a git repository" error — the non-git path never deletes an
       // arbitrary or pre-existing file.
       // (Corpus: eval/corpus/runs/2026-07-21T__L3-custom-service-basic__a2a4131.json.)
+      // A model under TFVC (a local workspace on PackagesLocalDirectory) is not in git either:
+      // a file with a pending TFVC change is reverted with tf vc undo, when the tfvc tool is enabled.
+      const tfvcResult = await undoViaTfvc(absolutePath, context);
+      if (tfvcResult) return tfvcResult;
       const ledgerResult = await undoViaLedger(absolutePath, context);
       if (ledgerResult) return ledgerResult;
       return {
@@ -206,6 +211,49 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
     };
   }
 };
+
+/**
+ * TFVC undo path: the file has a pending change in a TFVC workspace (only looked up when the tfvc
+ * tool is enabled). An edit or delete goes back to the server version — like git checkout, that
+ * drops every uncommitted change in the file. A pending add is un-pended; the file itself is then
+ * deleted only if this session created it (the ledger rule), otherwise it stays as a detected add.
+ * Returns null when TFVC does not apply, so the caller falls back to the ledger.
+ */
+async function undoViaTfvc(
+  absolutePath: string,
+  context: XppServerContext,
+): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean } | null> {
+  const pending = await tfvcPendingChange(absolutePath);
+  if (!pending) return null;
+  if (!pending.inScope) {
+    // A file this session created is still the ledger's to remove, as without TFVC.
+    if (lookupCreatedArtifact(absolutePath)) return null;
+    return {
+      content: [{ type: 'text', text: 'Refusing to undo ' + absolutePath + ': it has a pending TFVC change, but it is outside the TFVC scope ' +
+        '(the active model folder, its descriptor, the active project folder and tfvc.extraPaths). Nothing was changed.' }],
+      isError: true,
+    };
+  }
+  const res = await tfvcUndoFile(pending.tf, pending.config, absolutePath);
+  if (res.code !== 0) {
+    return {
+      content: [{ type: 'text', text: 'tf vc undo failed for ' + absolutePath + ' (exit ' + res.code + '):\n' + (res.stdout + '\n' + res.stderr).trim().slice(0, 1500) }],
+      isError: true,
+    };
+  }
+  const changes = pending.change.changes.join(' ');
+  if (pending.change.changes.some(c => /^add$/i.test(c))) {
+    const ledger = await undoViaLedger(absolutePath, context);
+    if (ledger) return { ...ledger, content: [{ type: 'text', text: 'Undid the pending TFVC add (tf vc undo). ' + ledger.content[0].text }] };
+    return {
+      content: [{ type: 'text', text: 'Undid the pending TFVC add of ' + absolutePath + ' (tf vc undo). The file is still on disk, now a detected change outside version control; this session did not create it, so it was not deleted.' }],
+    };
+  }
+  await cleanupIndexAfterUndo(context, absolutePath, fs.existsSync(absolutePath) ? 'reverted' : 'deleted');
+  return {
+    content: [{ type: 'text', text: 'Reverted ' + absolutePath + ' to its TFVC server version (tf vc undo of pending ' + changes + '). Every uncommitted change in the file is gone.\nSymbol index updated to reflect the reverted state.' }],
+  };
+}
 
 /**
  * Non-git undo path. Safe by construction: it acts ONLY on a file that a

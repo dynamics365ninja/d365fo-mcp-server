@@ -243,6 +243,10 @@ const SQL_CONFIGURED_ALLOWANCE = 330;
 // allowance for an opt-in surface asserted on its own, not part of TOTAL_BUDGET.
 // Measured 381 chars for the tool (schema, description, annotations).
 const TRACE_ENABLED_ALLOWANCE = 400;
+// tfvc likewise: published only once tfvc.enabled is true. Its parameters live in its contract
+// (action=contract), so the published surface is the action enum, description and annotations.
+// Measured 457 chars with history and view in the action enum.
+const TFVC_ENABLED_ALLOWANCE = 500;
 const LARGEST_TOOL_BUDGET = 5_780;
 
 async function getTools(): Promise<Array<{ name: string }>> {
@@ -278,6 +282,21 @@ describe('tool schema token budget', () => {
       // eslint-disable-next-line no-console
       console.error(`[tool-budget] trace_d365fo ${traceChars} chars`);
       expect(JSON.stringify(tools).length).toBeLessThan(TOTAL_BUDGET + TRACE_ENABLED_ALLOWANCE);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('adds no more than the tfvc allowance once TFVC is enabled', async () => {
+    vi.stubEnv('D365FO_TFVC_ENABLED', 'true');
+    try {
+      const tools = await getTools();
+      expect(tools.map(t => t.name)).toContain('tfvc');
+      expect(tools.length).toBe(21);
+      const tfvcChars = JSON.stringify(tools.find(t => t.name === 'tfvc')).length;
+      // eslint-disable-next-line no-console
+      console.error(`[tool-budget] tfvc ${tfvcChars} chars`);
+      expect(JSON.stringify(tools).length).toBeLessThan(TOTAL_BUDGET + TFVC_ENABLED_ALLOWANCE);
     } finally {
       vi.unstubAllEnvs();
     }

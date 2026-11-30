@@ -419,7 +419,7 @@ sent unless you pass `--workspace <path>`, because the server derives the packag
 
 | Topic | Documentation |
 |---|---|
-| All 22 tools | [MCP_TOOLS.md](MCP_TOOLS.md) |
+| All 23 tools | [MCP_TOOLS.md](MCP_TOOLS.md) |
 | Real-world tool chains (CoC, forms, security, reports) | [USAGE_EXAMPLES.md](USAGE_EXAMPLES.md) |
 | Full `.mcp.json` reference | [MCP_CONFIG.md](MCP_CONFIG.md) |
 | Every setting and its environment variable | [CONFIGURATION.md](CONFIGURATION.md) |

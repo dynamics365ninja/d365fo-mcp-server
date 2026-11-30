@@ -131,6 +131,10 @@ If configured, use \`axdb_sql\` on the development VM to debug: inspect persiste
 
 To find why something is slow, use \`trace_d365fo\` if it is published (fetch its contract first) instead of adding timer code, CoC wrappers or info() calls: start, reproduce the scenario (yourself, or ask the user in manual mode), stop, analyze. A trace the user brings from another environment (a customer's production) is analysed with analyze and file, after they copy it into the trace folder. Captures hold customer data: never copy them off the VM; delete them when done.
 
+### Optional TFVC (only when configured)
+
+If \`tfvc\` is published, the model is under TFVC: fetch its contract first. Check in only when the user asks, after showing the dry run (files and work items) and getting their agreement. Never ask for the PAT in the chat.
+
 ## Non-Negotiable Code Rules (always enforced)
 
 - \`today()\` → \`DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())\`

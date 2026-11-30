@@ -1,11 +1,11 @@
 <sub>[README](../README.md) › [Docs](README.md) › Tool reference</sub>
 
-# 🧰 Tool reference — 22 tools
+# 🧰 Tool reference — 23 tools
 
 Every tool the server exposes, grouped by purpose. The AI agent picks tools automatically — the
 *example prompts* show what to ask to trigger them; you never name tools yourself. The optional
-`axdb_sql` and `trace_d365fo` count toward the total but are published only once configured — see
-[SDLC & Build](#️-sdlc--build-6).
+`axdb_sql`, `trace_d365fo` and `tfvc` count toward the total but are published only once configured — see
+[SDLC & Build](#️-sdlc--build-7).
 
 | Area | Tools |
 |---|---|
@@ -17,7 +17,7 @@ Every tool the server exposes, grouped by purpose. The AI agent picks tools auto
 | [📈 Pattern Analysis](#-pattern-analysis-1) | `object_patterns` |
 | [📝 File Operations](#-file-operations-1) | `d365fo_file` |
 | [🔐 Security & Extensions](#-security--extensions-5) | `security_info` · `extension_info` · `validate_object_naming` · `get_workspace_info` · `verify_d365fo_project` |
-| [🏗️ SDLC & Build](#️-sdlc--build-6) | `build_d365fo_project` · `run_bp_check` · `run_systest_class` · `axdb_sql` · `trace_d365fo` · `update_symbol_index` |
+| [🏗️ SDLC & Build](#️-sdlc--build-7) | `build_d365fo_project` · `run_bp_check` · `run_systest_class` · `axdb_sql` · `trace_d365fo` · `tfvc` · `update_symbol_index` |
 | [✅ Quality & Grounding](#-quality--grounding-2) | `prepare` · `validate_code` |
 
 > [!TIP]
@@ -26,7 +26,7 @@ Every tool the server exposes, grouped by purpose. The AI agent picks tools auto
 > [!NOTE]
 > **C# bridge first:** on Windows D365FO VMs, the bridge-backed read tools (marked †) query the live `IMetadataProvider` (always-fresh metadata) and `DYNAMICSXREFDB` (compiler-resolved cross-references), falling back to SQLite transparently on Azure/Linux. Without the bridge, the xref-backed tools read a SQLite export of `DYNAMICSXREFDB` when `D365FO_XREF_SQLITE_PATH` names one (as current as that export; the `_Source:` line gives its date). All write operations go exclusively through the bridge. See [ARCHITECTURE.md](ARCHITECTURE.md).
 >
-> **Server modes:** `full` = all 22 tools · `read-only` (Azure) = everything except the eight local build/verify tools · `write-only` (hybrid companion) = those eight local tools plus the four always-on ones (`get_object_info`, `labels`, `d365fo_file`, `find_references`). Independently, **`MCP_TOOL_PROFILE=core`** publishes only the 17-tool create-and-build loop, for workspaces that already run other MCP servers. See [MCP_CONFIG.md](MCP_CONFIG.md).
+> **Server modes:** `full` = all 23 tools · `read-only` (Azure) = everything except the nine local build/verify tools · `write-only` (hybrid companion) = those nine local tools plus the four always-on ones (`get_object_info`, `labels`, `d365fo_file`, `find_references`). Independently, **`MCP_TOOL_PROFILE=core`** publishes only the 18-tool create-and-build loop, for workspaces that already run other MCP servers. See [MCP_CONFIG.md](MCP_CONFIG.md).
 
 ---
 
@@ -191,7 +191,7 @@ Two things shared by `create` and `modify`:
 | `get_workspace_info` | Detected paths, model, project, server mode + **index staleness warning** — call first in every session · `diagnostics: true` additionally lists the model's `<ModuleReferences>` — the packages xppc will resolve types against · `changes: true` returns the uncommitted X++ diff (`git diff HEAD`) plus per-file rollback hints instead of the configuration, and says so plainly when the workspace is not a git work tree | *"Check my workspace configuration"* · *"Review my changes"* |
 | `verify_d365fo_project` | Objects exist on disk and in the `.rnrproj` | *"Verify everything we created is in the project"* |
 
-## 🏗️ SDLC & Build (6)
+## 🏗️ SDLC & Build (7)
 
 **On UDE, `build_d365fo_project` also accepts `deploy: true`.** A UDE runs its code, and the tests `run_systest_class` sends there, in the environment's cloud runtime, so a change counts only once it is deployed. After a successful build, `deploy: true` deploys the package that holds the model (only that package) through Power Platform Tools for Visual Studio, the library Visual Studio deploys with, signed in with the same Dataverse sign-in as `run_systest_class` (`environment.dataverseUrl`), which on Windows is kept between sessions (`D365FO_DATAVERSE_TOKEN_CACHE`). The default is a Dev package without a database sync, about 3 minutes. With `dbSync: true` as well it is a Release package with a full sync in the environment, about 20 minutes, needed after a table, view, data entity, enum or EDT change. Requirements: Power Platform Tools for Visual Studio and Windows PowerShell 5.1, both present on a UDE machine. The full status log is saved next to the build log, and its path is in the result. Example: *"Build and deploy, then run ContosoRentEquipmentTest"*.
 
@@ -214,6 +214,7 @@ Two things shared by `create` and `modify`:
 | `run_systest_class` | Execute SysTest unit tests via `SysTestConsole.exe`, or the versioned `SysTestConsole.<version>.exe` current platforms ship, run with `/unattended` and reported per method. Reads the red-first phase off the results rather than asking for a flag: while the scaffold's `this.fail(...)` lines are still there it reports **Red phase confirmed**, and if every method passes on a class created in this session it warns that a test passing on its first run has proven nothing about its assertion. When the runner cannot start at all, it names the assembly-binding fault behind it instead of blaming the test model. On UDE, where SysTestConsole has no local AOS to run against, it runs the tests in the environment's cloud runtime the way Visual Studio does — against the code deployed there, with `testMethod` running one method alone — after `environment.dataverseUrl` is set and you sign in once in the browser. On Windows that sign-in is kept encrypted for your user (`D365FO_DATAVERSE_TOKEN_CACHE`), so later sessions and an unattended agent renew it silently. There, `className` also takes several classes of one model, comma-separated, and sends them as one run: the environment runs one test operation at a time at about a minute each, so a model's classes one call each queue up, and one run reports a line per class plus the methods that failed | *"Run the MyServiceTest class"*, *"Run MyServiceTest, MyHelperTest and MyBatchTest"* |
 | `axdb_sql` | **Optional — published only once SQL is configured.** Read-only live SQL against AxDB on the development VM, through the bridge with Windows authentication: `contract` (strict schema and rules), `status`, `schema` (physical columns, keys, defaults), `query` (one parameterized SELECT, bounded rows, run in a transaction that is always rolled back). For debugging persisted data — data is changed through the application or X++. [Setup and policy](AXDB_SQL.md) | *"What did my posting class write to CUSTTRANS for USMF?"* |
 | `trace_d365fo` | **Optional — published only once `trace.enabled` is true.** Measures where X++ and SQL time goes with an ETW capture on the development VM, instead of timer code or CoC wrappers: `contract`, `start` (`mode: auto` — the agent reproduces the scenario itself, e.g. through a browser extension; `mode: manual` — the user does it in the client while the capture runs), `stop`, `status`, `analyze` (runs the bridge binary in its own process: per-thread method enter/exit pairing, exclusive/inclusive time, SQL time by statement and by caller, statements repeated in loops, row fetch; never parameter values) and `delete`. Captures stop by themselves at a time and size limit. Without a folder, or without space on it, `start` lists the drives and the chosen folder is remembered. [Setup and accuracy](TRACE.md) | *"Trace the BOM calculation batch for a minute and tell me where the time goes"* |
+| `tfvc` | **Optional — published only once `tfvc.enabled` is true.** Team Foundation Version Control for a local workspace on the VM: `contract`, `status` (pending and detected changes), `add`, `delete`, `undo`, `diff` (also against older versions), `history` and `view` (a file's changesets and its content at a version), `checkin` (comment required, dry run by default; links work items and resolves them to the state Visual Studio would, via the REST API) and `workitem`, plus `tfignore` (a suggested `.tfignore`, never written). Every path must be inside the active model, its descriptor, the active project folder or a configured extra folder — never the PackagesLocalDirectory root. [Setup](TFVC.md) | *"Check in my changes for work item 1234 and resolve it"* |
 | `update_symbol_index` | Re-index file(s) changed **outside** this server, without a restart — `d365fo_file` create/modify already refresh the index themselves, so no follow-up call is needed after a write | *"I edited that table in Visual Studio — re-index it"* |
 
 ## ✅ Quality & Grounding (2)
