@@ -91,7 +91,7 @@ export function buildScope(inputs: ScopeInputs, inventory: ModelInventory = scan
   } else {
     notes.push('No active model: only the project folder and the configured extra folders are in scope.');
   }
-  if (inputs.projectPath) roots.push({ path: path.dirname(inputs.projectPath), kind: 'project' });
+  if (inputs.projectPath) roots.push({ path: path.win32.dirname(inputs.projectPath), kind: 'project' });
   for (const extra of inputs.extraPaths) {
     if (!isAbsoluteWindowsPath(extra)) { notes.push(`Ignored extra folder ${extra}: not an absolute path.`); continue; }
     roots.push({ path: extra, kind: 'extra' });
