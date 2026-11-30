@@ -28,6 +28,11 @@ export function registerCustomModel(modelName: string): void {
   console.error(`[ModelClassifier] Registered "${modelName}" as custom model (auto-detected)`);
 }
 
+/** The models registered as custom at run time (workspace and custom packages root). */
+export function getAutoDetectedCustomModels(): string[] {
+  return [...autoDetectedCustomModels];
+}
+
 /**
  * Clear all auto-detected custom models (for test isolation)
  */

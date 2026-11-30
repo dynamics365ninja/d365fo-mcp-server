@@ -15,6 +15,7 @@ import { normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
 import { describeKernelEdt } from '../../knowledge/kernelEdts.js';
 import { integerText } from '../../utils/integerText.js';
 import { binaryIsvNotice, isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
+import { diskFallbackNote, indexFromDisk, prependNote } from './diskFallback.js';
 
 const GetEdtInfoArgsSchema = z.object({
   edtName: z.string().describe('Name of the Extended Data Type (EDT)'),
@@ -54,6 +55,12 @@ export async function getEdtInfoTool(request: CallToolRequest, context: XppServe
     // SQLite index is both a real answer and the honest one.
     const sqliteResult = getEdtFromIndex(symbolIndex, edtName, modelName);
     if (sqliteResult) return sqliteResult;
+
+    // Index miss: an EDT written outside this server is in the model folder before it is in
+    // the index. Indexing the file also fills edt_metadata (see diskFallback.ts).
+    const diskPath = await indexFromDisk('edt', edtName, modelName, context);
+    const fromDisk = diskPath ? getEdtFromIndex(symbolIndex, edtName, modelName) : null;
+    if (diskPath && fromDisk) return prependNote(fromDisk, diskFallbackNote(diskPath));
 
     return {
       content: [{

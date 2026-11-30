@@ -13,6 +13,7 @@ import { COMPACT_METHODS_HINT, SOURCE_UNAVAILABLE_HINT, INDEXED_BODIES_HINT, ful
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 import { methodOffsetPastEndNote, methodRangeText } from '../../utils/payloadBudget.js';
+import { diskFallbackNote, indexFromDisk, prependNote } from './diskFallback.js';
 
 const METHOD_PAGE_SIZE = 15;
 
@@ -63,7 +64,18 @@ export async function classInfoTool(request: CallToolRequest, context: XppServer
     }
 
     // Query database next
-    const classSymbol = symbolIndex.getSymbolByName(args.className, 'class');
+    let classSymbol = symbolIndex.getSymbolByName(args.className, 'class');
+
+    // Index miss: a class written outside this server is in the model folder before it is
+    // in the index. Index that file and answer from it (see diskFallback.ts).
+    let diskNote = '';
+    if (!classSymbol) {
+      const diskPath = await indexFromDisk('class', args.className, undefined, context);
+      if (diskPath) {
+        classSymbol = symbolIndex.getSymbolByName(args.className, 'class');
+        if (classSymbol) diskNote = diskFallbackNote(diskPath);
+      }
+    }
 
     if (!classSymbol) {
       const typeMismatch = buildObjectTypeMismatchMessage(symbolIndex.getReadDb(), args.className);
@@ -80,7 +92,10 @@ export async function classInfoTool(request: CallToolRequest, context: XppServer
 
     // compact=true (default): serve entirely from DB — no filesystem access, instant response
     if (args.compact !== false) {
-      return buildDbOnlyResponse(args.className, classSymbol, symbolIndex, args.methodOffset ?? 0, 'compact');
+      return prependNote(
+        await buildDbOnlyResponse(args.className, classSymbol, symbolIndex, args.methodOffset ?? 0, 'compact'),
+        diskNote,
+      );
     }
 
     // compact=false: parse XML for source bodies, with timeout guard to avoid hanging
@@ -98,12 +113,15 @@ export async function classInfoTool(request: CallToolRequest, context: XppServer
 
     if (!classInfo.success || !classInfo.data) {
       // Fallback to DB when XML not available (build agent, no D365FO install, timeout)
-      return buildDbOnlyResponse(args.className, classSymbol, symbolIndex, args.methodOffset ?? 0, 'source-unavailable');
+      return prependNote(
+        await buildDbOnlyResponse(args.className, classSymbol, symbolIndex, args.methodOffset ?? 0, 'source-unavailable'),
+        diskNote,
+      );
     }
 
     const cls = classInfo.data;
 
-    let output = `# Class: ${cls.name}\n\n`;
+    let output = `${diskNote}# Class: ${cls.name}\n\n`;
     
     if (cls.extends) {
       output += `**Extends:** ${cls.extends}\n`;

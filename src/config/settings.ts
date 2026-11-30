@@ -647,6 +647,19 @@ export const SETTINGS: Setting[] = [
     default: true,
   },
   {
+    path: 'index.reindexChangedOnStartup',
+    env: 'REINDEX_CHANGED_ON_STARTUP',
+    section: 'index',
+    tier: 'advanced',
+    type: 'boolean',
+    label: 'Re-index changed custom models on start',
+    description:
+      'Shortly after start, re-index the files of the custom models of the workspace that changed while the server was ' +
+      'not running (a git pull, a branch switch, a Visual Studio session), in the background, as ' +
+      'update_symbol_index(model) does. Off = the index stays as it was until update_symbol_index runs.',
+    default: true,
+  },
+  {
     path: 'index.labelLanguages',
     env: 'LABEL_LANGUAGES',
     section: 'index',

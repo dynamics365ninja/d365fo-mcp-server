@@ -119,6 +119,7 @@ What gets extracted into the SQLite index and where it is stored.
 | --- | --- | --- | --- | --- |
 | `index.extractMode` | setup | `EXTRACT_MODE` | `all` | Scope of the metadata extraction. "all" gives full cross-reference search over the standard application but takes 1–2 hours and produces a multi-GB database; "custom" indexes only your own models and finishes in minutes. Values: `all` — standard + custom — full search, 1–2 h build; `custom` — custom models only — minutes; `standard` — Microsoft models only. |
 | `index.includeLabels` | setup | `INCLUDE_LABELS` | `true` | Builds the labels database so labels(action="search") and label reuse work. Disabling it speeds up the build and shrinks the index, at the cost of label lookup. |
+| `index.reindexChangedOnStartup` | advanced | `REINDEX_CHANGED_ON_STARTUP` | `true` | Shortly after start, re-index the files of the custom models of the workspace that changed while the server was not running (a git pull, a branch switch, a Visual Studio session), in the background, as update_symbol_index(model) does. Off = the index stays as it was until update_symbol_index runs. |
 | `index.labelLanguages` | setup | `LABEL_LANGUAGES` | `en-US` | Comma-separated language codes, or `all` for every language shipped with the model. Each extra language multiplies the label table (~125 MB apiece) — indexing only the languages you actually ship keeps the database small. `labels(action="create")` follows the same list: a translation for a language the label file does not have yet is written only when it is listed here (or passed in `languages`), and a new label file starts with every listed language. |
 | `index.binaryIsvModels` | advanced | `BINARY_ISV_MODELS` | — | ISV models shipped as compiled output only (bin\\*.dll, no object XML), as names or masks by module or model name (`ContosoIsv*,!ContosoIsvDemo`). `d365fo-mcp index` then dumps them with BinaryModelExtractor (Windows, built on first use with the .NET SDK) from the packages path and imports their signatures, forms, security and labels after the normal extraction, so a full rebuild no longer drops them. Empty = off. See docs/BINARY_ISV_MODELS.md. |
 | `index.binaryIsvDumpPath` | advanced | `BINARY_ISV_DUMP_PATH` | — | A folder written by BinaryModelExtractor on another Windows machine or in a pipeline. When set, `d365fo-mcp index` imports it as it is instead of dumping on this machine, so it also works on Linux, macOS and UDE. Relative paths resolve from the installation (or instance) directory. |
@@ -282,6 +283,7 @@ Downloading a pre-built index from blob storage instead of building it locally.
   "index": {
     "extractMode": "all",
     "includeLabels": true,
+    "reindexChangedOnStartup": true,
     "labelLanguages": [
       "en-US"
     ],
