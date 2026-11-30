@@ -68,7 +68,10 @@ working on January 27, 2027.
 | `tfvc.timeoutSeconds` | `D365FO_TFVC_TIMEOUT` | One TF.exe command, default 300 s. |
 | `tfvc.pat` (secret) | `AZURE_DEVOPS_PAT` | Personal access token: Code (read & write), Work Items (read & write). |
 
-`status`, `add`, `delete`, `undo` and the `diff` of pending edits work offline in a local workspace.
+`status`, `add`, `delete`, `undo` and the `diff` of pending edits are local-workspace commands and
+run without the PAT. When TF.exe needs the server for one of them and has no cached sign-in, the
+tool answers `TFVC_AUTH`: connect to the collection once in Visual Studio on the VM.
+A file outside every working folder mapping is answered with `TFVC_UNMAPPED`.
 `checkin`, the work item calls, `history`, `view` and `diff` with a version need the server: without cached credentials on the VM, set the PAT. It is passed
 to TF.exe as `/login` only for the commands that reach the server, sent to the REST API only as a Basic authorization
 header, and masked in every output. Never paste it into the chat. TF.exe is given the token on its

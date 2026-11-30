@@ -151,6 +151,14 @@ those are called out explicitly below.
   nothing to review.
 
 ### Fixed
+- **The `tfvc` tool names an unmapped file and a missing sign-in.** A diff of pending
+  changes for a file outside every working folder mapping went to the server and came back
+  as `TFVC_DIFF_FAILED` with TF30063 "not authorized"; it now answers `TFVC_UNMAPPED`, as
+  `add`, `delete` and `undo` do for such a file. A local command refused for want of a
+  sign-in answers `TFVC_AUTH` and says to connect in Visual Studio, since these commands
+  do not use the PAT. A single file TF.exe could not process is `TFVC_COMMAND_FAILED`, no
+  longer `TFVC_PARTIAL`, and `status` no longer suggests a check-in when nothing in scope
+  is mapped.
 - **`project add-object` finds a security policy, configuration key, license code, macro,
   tile, KPI, service, service group, aggregate measurement or business event on disk.**
   The on-disk lookup kept its own list of object type folders, which knew 30 of the types

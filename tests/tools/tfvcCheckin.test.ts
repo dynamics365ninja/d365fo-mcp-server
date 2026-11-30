@@ -4,13 +4,18 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // TF.exe and the configuration stand in for the VM: nothing here runs tf or reaches Azure DevOps.
-const env = vi.hoisted(() => ({ root: '', calls: [] as Array<{ args: string[]; pat?: string }>, checkinOutput: '', statusXml: '', statusDetailed: '', historyOutput: '', checkinCode: 0 }));
+const env = vi.hoisted(() => ({ root: '', calls: [] as Array<{ args: string[]; pat?: string }>, checkinOutput: '', statusXml: '', statusDetailed: '', historyOutput: '', checkinCode: 0, fail: {} as Record<string, { code: number; stderr: string }>, mappings: true }));
 
 vi.mock('../../src/tools/sdlc/tfvc/tfExe.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../src/tools/sdlc/tfvc/tfExe.js')>()),
   locateTf: vi.fn(async () => 'TF.exe'),
   runTf: vi.fn(async (_tf: string, args: string[], options: { pat?: string }) => {
     env.calls.push({ args, pat: options.pat });
+    const failure = env.fail[args[1]];
+    if (failure) return { stdout: '', timedOut: false, ...failure };
+    if (args[1] === 'workfold' && !env.mappings) {
+      return { code: 0, stdout: 'Workspace : DEVVM (dev.user)\nCollection: https://dev.azure.com/contoso/\nThis workspace has no working folder mappings.\n', stderr: '', timedOut: false };
+    }
     if (args[1] === 'status') return { code: 0, stdout: args.includes('/format:xml') ? env.statusXml : env.statusDetailed, stderr: '', timedOut: false };
     if (args[1] === 'workfold') {
       const stdout = `Workspace : DEVVM (other.user)\nCollection: https://dev.azure.com/contoso/\n $/Proj/Metadata: ${env.root}\n $/Proj/Project: C:\\Users\\dev\\source\\repos\n`;
@@ -83,6 +88,8 @@ $/Proj/ContosoNew.xml
     env.checkinOutput = 'Checking in edit: ContosoRentHelper.xml\r\n\r\nChangeset #4711 checked in.\r\n';
     env.calls = [];
     env.checkinCode = 0;
+    env.fail = {};
+    env.mappings = true;
     patches.length = 0;
     failPatchFor = undefined;
     vi.stubEnv('D365FO_TFVC_ENABLED', 'true');
@@ -297,6 +304,45 @@ $/Proj/ContosoNew.xml
     expect(changeset.itemsTotal).toBe(201);
     expect(changeset.items).toHaveLength(50);
     expect(changeset.items[0].path).toBe(own);
+  });
+
+  it('answers a diff of an unmapped file without running tf diff, which would go to the server', async () => {
+    env.mappings = false;
+    const r = parse(await tfvcTool({ action: 'diff', paths: [file] }));
+    expect(r).toMatchObject({ code: 'TFVC_UNMAPPED', unmapped: [file] });
+    expect(env.calls.some(c => c.args[1] === 'diff')).toBe(false);
+  });
+
+  it('names a missing sign-in of a local command, without telling the user to set a PAT it does not use', async () => {
+    env.fail.diff = { code: 100, stderr: 'TF30063: You are not authorized to access dev.azure.com/contoso.' };
+    const r = parse(await tfvcTool({ action: 'diff', paths: [file] }));
+    expect(r.code).toBe('TFVC_AUTH');
+    expect(r.message).toMatch(/does not use the PAT/);
+    expect(r.message).toMatch(/Visual Studio/);
+  });
+
+  it('calls an exit 1 partial only when there are several files', async () => {
+    env.fail.undo = { code: 1, stderr: 'No pending changes were found.' };
+    const other = path.join(path.dirname(file), 'ContosoOther.xml');
+    expect(parse(await tfvcTool({ action: 'undo', paths: [file], confirmed: true })).code).toBe('TFVC_COMMAND_FAILED');
+    expect(parse(await tfvcTool({ action: 'undo', paths: [file, other], confirmed: true })).code).toBe('TFVC_PARTIAL');
+  });
+
+  it('reports a command on an unmapped file as unmapped, keeping what TF.exe said', async () => {
+    env.mappings = false;
+    env.fail.delete = { code: 1, stderr: 'The item could not be found in your workspace.' };
+    const r = parse(await tfvcTool({ action: 'delete', paths: [file], confirmed: true }));
+    expect(r).toMatchObject({ code: 'TFVC_UNMAPPED', unmapped: [file] });
+    expect(r.output).toMatch(/could not be found/);
+  });
+
+  it('does not suggest a check-in when nothing in scope is mapped', async () => {
+    env.fail.status = { code: 100, stderr: 'There is no working folder mapping for the folder.' };
+    const r = parse(await tfvcTool({ action: 'status' }));
+    expect(r.unmapped.length).toBeGreaterThan(0);
+    expect(r.nextStep).toMatch(/nothing to pend or check in/);
+    env.fail = {};
+    expect(parse(await tfvcTool({ action: 'status' })).nextStep).toMatch(/checkin/);
   });
 
   it('explains a workspace owned by another user instead of calling it a failed login', async () => {
