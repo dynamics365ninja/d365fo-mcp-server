@@ -28,6 +28,8 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+## [1.26.0] — 2026-11-30
+
 ### Added
 - **`d365fo-mcp serve` runs the stdio server for an MCP client, and the server is ready to be
   listed in the GitHub MCP Registry** (#1346). An npm installation had no stdio entry: the
