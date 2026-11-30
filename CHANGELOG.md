@@ -29,6 +29,15 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`validate_code` reports an interface method written with `;` instead of a body
+  (INT001).** X++ interface methods have an empty body, `public void run(str _a) { }`. An
+  agent used to C# writes `void run(str _a);`, and the compiler then stops with a fatal
+  "'{' expected" plus errors on the implementing classes and the callers that never name
+  the semicolon. The new error-severity rule looks only after an `interface` declaration,
+  inside its braces or after them, the way AxClass XML stores the methods. Over the 67,290
+  AxClass files of a platform install it reports nothing. With every shipped interface
+  method's body replaced by `;`, it finds 6,838 of the 6,842 (the four it misses return a
+  .NET generic type). The rule count in docs/ARCHITECTURE.md is 57.
 - **`d365fo-mcp index` indexes binary ISV models, also from an npm install, and `setup`
   offers the ones it finds.** Models shipped as compiled output only (`bin\*.dll`, no
   object XML) could be indexed signatures-only only by hand from a git checkout: the npm
@@ -93,6 +102,13 @@ those are called out explicitly below.
   edits). See docs/TFVC.md.
 
 ### Changed
+- **`get_object_info` on a form lists its methods 15 at a time, like a class.** The control
+  tree was already capped at 150, but every form method was listed, and through the bridge
+  each one came with up to 400 characters of source. A platform form such as `SalesTable`
+  has 180 methods, so the method list was most of the answer. Now the first 15 are shown
+  with "180, showing 1–15", a line names the next `methodOffset`, and
+  `options={methodOffset: 15}` returns the next page. The summary still counts every
+  method. A form with 15 methods or fewer looks as before.
 - **A workspace can develop several models: its test model, or a solution split across
   models, is written into like its main model (#1332).** The server treated the model of
   the workspace's project as the only one it develops. `create` replaced an explicit
@@ -135,6 +151,16 @@ those are called out explicitly below.
   nothing to review.
 
 ### Fixed
+- **`project add-object` finds a security policy, configuration key, license code, macro,
+  tile, KPI, service, service group, aggregate measurement or business event on disk.**
+  The on-disk lookup kept its own list of object type folders, which knew 30 of the types
+  `create` writes. For the other ten, `d365fo_file(action="project",
+  operation="add-object")` answered "no such file on disk" for a file `create` had just
+  written, so a security policy created with `xmlContent` could be in no project with no
+  way to register it. Reads and deletes that go through the same lookup missed those types
+  too. Now `create`, the project registration and the lookup share one map
+  (`src/metadata/aotFolders.ts`), and a test fails when a `create` object type has no
+  folder in it.
 - **A new project imports the build tasks of the Visual Studio tools installed now, not
   those of an older project.** `d365fo_file(action="project", operation="create")` copied the
   build-tasks `.targets` name from an existing project of the model, which after a Visual
