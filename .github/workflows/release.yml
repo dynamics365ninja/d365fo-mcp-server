@@ -133,8 +133,21 @@ jobs:
 
       # No --provenance flag: trusted publishing attests provenance automatically
       # for a public repo publishing a public package.
+      #
+      # Skipped when this version is already on npm, which npm would refuse
+      # anyway: that makes re-running this job safe, and it is how a failed
+      # registry listing below gets retried.
       - name: Publish
-        run: npm publish --access public
+        run: |
+          set -euo pipefail
+          PKG=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          if curl --fail --silent --output /dev/null -H 'Accept: application/json' \
+            "https://registry.npmjs.org/$PKG/$VERSION"; then
+            echo "$PKG@$VERSION is already on npm; skipping npm publish."
+          else
+            npm publish --access public
+          fi
 
       # The GitHub MCP Registry listing (server.json), which is what the GitHub
       # Copilot app installs from. It runs after npm publish because the registry
@@ -142,7 +155,7 @@ jobs:
       # GitHub OIDC (the id-token above) proves the io.github.dynamics365ninja
       # namespace, so there is no secret. Non-blocking: a registry outage must
       # never fail a release whose npm package is already out; re-run the job to
-      # retry the listing.
+      # retry the listing (the npm step above skips an existing version).
       - name: Install mcp-publisher
         continue-on-error: true
         id: mcp-publisher
@@ -158,9 +171,42 @@ jobs:
           tar xzf "$archive" mcp-publisher
           rm -f "$archive"
 
+      # The registry rejects a version that npm does not serve yet, and npm takes
+      # a while to serve a version it has just accepted (v1.26.0 failed when the
+      # registry checked 2 seconds after npm publish). So wait until the URL the
+      # registry checks, registry.npmjs.org/<package>/<version>, returns the
+      # version, then publish, retrying in case npm's CDN still serves the
+      # registry an older answer.
       - name: Publish to the GitHub MCP Registry
         if: steps.mcp-publisher.outcome == 'success'
         continue-on-error: true
         run: |
+          set -euo pipefail
+          PKG=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          for i in $(seq 1 30); do
+            if curl --fail --silent --output /dev/null -H 'Accept: application/json' \
+              "https://registry.npmjs.org/$PKG/$VERSION"; then
+              echo "npm serves $PKG@$VERSION."
+              break
+            fi
+            if [ "$i" = 30 ]; then
+              echo "::warning::npm still does not serve $PKG@$VERSION after 5 minutes; trying the registry anyway."
+              break
+            fi
+            echo "Waiting for npm to serve $PKG@$VERSION ($i/30)..."
+            sleep 10
+          done
+
           ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+          for attempt in 1 2 3; do
+            if ./mcp-publisher publish; then
+              exit 0
+            fi
+            if [ "$attempt" != 3 ]; then
+              echo "Registry publish failed (attempt $attempt/3); retrying in 30 seconds..."
+              sleep 30
+            fi
+          done
+          echo "::warning::Could not publish $PKG@$VERSION to the MCP Registry; re-run this job to retry."
+          exit 1
