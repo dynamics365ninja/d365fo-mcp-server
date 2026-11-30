@@ -559,11 +559,36 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
     let axdb;
     try { axdb = resolveAxDbConfig(); }
     catch (error) { console.error(`[AxDB] SQL configuration unavailable: ${error}`); }
+    // UDE: a platform update writes a new XPP config whose FrameworkDirectory is the new
+    // platform folder. The bridge re-reads it (at most once a minute, see BridgeClient) and
+    // restarts on the new platform instead of serving the old one until the server restarts.
+    // Paths pinned in .mcp.json context are the user's choice and are not followed.
+    const ctx = configMgr.getContext();
+    const followXppConfig = devEnvType === 'ude' && !ctx?.microsoftPackagesPath;
+    const resolveLaunchPaths = followXppConfig
+      ? async () => {
+          const { XppConfigProvider } = await import('./utils/xppConfigProvider.js');
+          const { existsSync } = await import('fs');
+          const { join } = await import('path');
+          const cfg = await new XppConfigProvider()
+            .getActiveConfig(process.env.XPP_CONFIG_NAME || undefined, { quiet: true });
+          const custom = ctx?.customPackagesPath || cfg?.customPackagesPath;
+          if (!cfg?.microsoftPackagesPath || !custom) return null;
+          const bin = join(cfg.microsoftPackagesPath, 'bin');
+          return {
+            packagesPath: custom,
+            referencePackagesPath: cfg.microsoftPackagesPath,
+            binPath: existsSync(bin) ? bin : undefined,
+          };
+        }
+      : undefined;
+
     const bridge = await createBridgeClient({
       axdb,
       packagesPath,
       referencePackagesPath,
       binPath,
+      resolveLaunchPaths,
       xrefServer,
       xrefDatabase,
       logFile: configMgr.getContext()?.bridgeLogFile ?? undefined,
