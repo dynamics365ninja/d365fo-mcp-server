@@ -105,8 +105,8 @@ those are called out explicitly below.
 
 ### Fixed
 - **`project add-object` finds a security policy, configuration key, license code, macro,
-  tile, KPI, service, service group or aggregate measurement on disk.** The on-disk lookup
-  kept its own list of object type folders, which knew 30 of the types `create` writes. For
+  tile, KPI, service, service group, aggregate measurement or business event on disk.** The
+  on-disk lookup kept its own list of object type folders, which knew 30 of the types `create` writes. For
   the other ten, `d365fo_file(action="project", operation="add-object")` answered "no such
   file on disk" for a file `create` had just written, so a security policy created with
   `xmlContent` could be in no project with no way to register it. Reads and deletes that go
