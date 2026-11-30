@@ -38,6 +38,9 @@ export const stripBom = (s: string) => s.replace(/^﻿/gm, '');
 const tfOutput = (r: TfResult) => clip(`${r.stdout}${r.stderr ? `\n${r.stderr}` : ''}`.trim());
 const AUTH_MESSAGE = 'The Azure DevOps server refused the request (no or invalid credentials). Ask the user to create a PAT (Code read & write, Work Items read & write) and set AZURE_DEVOPS_PAT (or tfvc.pat in config/secrets.json), then restart MCP. Never ask for the PAT in the chat.';
 
+/** The local commands run without the PAT, so a refused sign-in cannot be answered by setting one. */
+const LOCAL_AUTH_MESSAGE = 'TF.exe needed the Azure DevOps server for this command and has no cached sign-in for it. This command does not use the PAT: ask the user to connect to the collection once in Visual Studio on this VM, then retry. Never ask for a password or token in the chat.';
+
 /** Test seam: the REST transport. */
 export const tfvcDeps: { fetcher: Fetcher } = { fetcher: (url, init) => fetch(url, init) };
 
@@ -136,13 +139,18 @@ const changeView = (c: TfPendingChange) => ({ path: c.local, change: c.changes.j
 
 async function status(tf: string, scope: TfvcScope, config: TfvcConfig) {
   const s = await scopedStatus(tf, scope, config);
+  // The roots scopedStatus asked about; when all of them are unmapped there is nothing to check in.
+  const queried = scope.roots.filter(r => r.file || fs.existsSync(r.path)).length;
+  const nothingMapped = !s.errors.length && s.unmapped.length === queried;
   return reply({
     scope: scopeView(scope), ...changeList('pending', s.pending), ...changeList('detected', s.detected),
     ...(s.unmapped.length ? { unmapped: s.unmapped } : {}), ...(s.errors.length ? { errors: s.errors } : {}),
     ...(scope.notes.length ? { notes: scope.notes } : {}),
-    nextStep: s.detected.length
-      ? 'Detected changes are not pended yet: add (new files) or delete (removed files) the ones that belong to this work, then checkin with dryRun.'
-      : 'checkin with dryRun=true shows what would be checked in.',
+    nextStep: nothingMapped
+      ? 'No folder in scope is under a TFVC working folder mapping on this VM, so there is nothing to pend or check in. Ask the user to map it, or to check the active model and tfvc.extraPaths.'
+      : s.detected.length
+        ? 'Detected changes are not pended yet: add (new files) or delete (removed files) the ones that belong to this work, then checkin with dryRun.'
+        : 'checkin with dryRun=true shows what would be checked in.',
   });
 }
 
@@ -152,7 +160,12 @@ async function onFiles(input: Extract<TfvcInput, { action: 'add' | 'delete' | 'u
   const readOnly = input.action === 'diff';
   const check = checkPaths(input.paths, readOnly ? null : scope);
   if (check.refused.length) return fail('TFVC_PATH_REFUSED', 'Nothing was done: some paths are not accepted.', { refused: check.refused, scope: scopeView(scope) });
-  if (input.action === 'diff' && input.version) return await versionDiff(check.accepted, input.version, tf, config);
+  if (input.action === 'diff') {
+    if (input.version) return await versionDiff(check.accepted, input.version, tf, config);
+    // Asked first: for an unmapped file TF.exe 17.14 goes to the server and answers "not authorized".
+    const unmapped = await unmappedReply(check.accepted, tf, config);
+    if (unmapped) return unmapped;
+  }
   const options: Record<typeof input.action, string[]> = {
     add: ['vc', 'add', '/noprompt'],
     delete: ['vc', 'delete', '/noprompt'],
@@ -165,13 +178,19 @@ async function onFiles(input: Extract<TfvcInput, { action: 'add' | 'delete' | 'u
   const res = await runTf(tf, args, { cwd: cwdFor(path.dirname(check.accepted[0])), timeoutMs: config.timeoutMs });
   if (input.action === 'diff') {
     const text = stripBom(`${res.stdout}${res.stderr ? `\n${res.stderr}` : ''}`);
-    if (res.code !== 0 && !res.stdout.trim()) return fail('TFVC_DIFF_FAILED', clip(text.trim()), { exitCode: res.code });
+    if (res.code !== 0 && !res.stdout.trim()) return signInFailure(text) ?? fail('TFVC_DIFF_FAILED', clip(text.trim()), { exitCode: res.code });
     return reply({ diff: clip(text, DIFF_CHARS), ...(text.length > DIFF_CHARS ? { truncated: true } : {}) });
   }
-  // TF.exe exits 1 when only some items succeeded.
   if (res.code !== 0) {
-    return fail(res.code === 1 ? 'TFVC_PARTIAL' : 'TFVC_COMMAND_FAILED', `tf ${input.action} exited ${res.code}${res.timedOut ? ' (timed out)' : ''}.`,
-      { files: check.accepted, output: tfOutput(res) });
+    const output = tfOutput(res);
+    const known = signInFailure(output) ?? await unmappedReply(check.accepted, tf, config, output);
+    if (known) return known;
+    // TF.exe exits 1 both when only some items succeeded and when none did; with one file there is no "some".
+    const partial = res.code === 1 && check.accepted.length > 1;
+    return fail(partial ? 'TFVC_PARTIAL' : 'TFVC_COMMAND_FAILED',
+      `tf ${input.action} exited ${res.code}${res.timedOut ? ' (timed out)' : ''}: it did not succeed for ` +
+      `${partial ? 'some or all of the files' : check.accepted.length > 1 ? 'the files' : 'the file'}. status shows what is pending now.`,
+      { files: check.accepted, output });
   }
   return reply({
     done: input.action, files: check.accepted, output: tfOutput(res),
@@ -179,6 +198,24 @@ async function onFiles(input: Extract<TfvcInput, { action: 'add' | 'delete' | 'u
       ? { nextStep: 'The files on disk changed: refresh the index with update_symbol_index(filePath) for each of them before reading them back.' }
       : {}),
   });
+}
+
+/** TFVC_AUTH for a local command TF.exe refused to run without a sign-in; undefined otherwise. */
+function signInFailure(output: string): Reply | undefined {
+  return /TF30063|TF30064|TF400813/.test(output) ? fail('TFVC_AUTH', LOCAL_AUTH_MESSAGE, { output: clip(output.trim(), 600) }) : undefined;
+}
+
+/**
+ * TFVC_UNMAPPED when no working folder mapping covers any of the files; undefined when one does, or
+ * when the mappings cannot be read. `vc workfold` answers from the local workspace cache.
+ */
+async function unmappedReply(files: string[], tf: string, config: TfvcConfig, output?: string): Promise<Reply | undefined> {
+  const res = await runTf(tf, ['vc', 'workfold', '/noprompt'], { cwd: cwdFor(path.dirname(files[0])), timeoutMs: config.timeoutMs });
+  if (res.code !== 0 && !isUnmapped(`${res.stdout}\n${res.stderr}`)) return undefined;
+  const { mappings } = parseWorkfold(res.stdout);
+  if (files.some(f => serverPathFor(f, mappings))) return undefined;
+  return fail('TFVC_UNMAPPED', 'Nothing was done: no TFVC working folder mapping of this workspace covers these files.',
+    { unmapped: files, ...(output ? { output } : {}) });
 }
 
 /**
