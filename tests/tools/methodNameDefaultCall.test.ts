@@ -94,3 +94,39 @@ public static ContosoPeriodService construct()
     expect(method.source).toContain('CustAccount _account,');
   });
 });
+
+// A comment after the signature that holds a '(' named the method after the last
+// word before it: SysDictMethod's `subDictMethodList(boolean _firstOnly = false)
+// // … (stop searching … if only "if any" …)` came out as a method named `reasons`.
+describe('a comment after the signature does not rename the method', () => {
+  const sig = 'List subDictMethodList(boolean _firstOnly = false)  // true for performance reasons (stop early)';
+
+  it('methods after the class body', () => {
+    const src = `public class ContosoDictHelper
+{
+}
+${sig}
+{
+    return new List(Types::Class);
+}
+public void run() // calls subDictMethodList(true)
+{
+}`;
+    expect(names(src)).toEqual(['subDictMethodList', 'run']);
+  });
+
+  it('methods inside the class body', () => {
+    const src = `public class ContosoDictHelper
+{
+    ${sig}
+    {
+        return new List(Types::Class);
+    }
+
+    public void run() /* see subDictMethodList(true) */
+    {
+    }
+}`;
+    expect(names(src)).toEqual(['subDictMethodList', 'run']);
+  });
+});
