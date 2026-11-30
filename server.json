@@ -7,13 +7,13 @@
     "url": "https://github.com/dynamics365ninja/d365fo-mcp-server",
     "source": "github"
   },
-  "version": "1.25.1",
+  "version": "1.26.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "d365fo-mcp",
-      "version": "1.25.1",
+      "version": "1.26.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

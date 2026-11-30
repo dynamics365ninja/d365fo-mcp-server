@@ -263,8 +263,9 @@ export class XmlTemplateGenerator {
 
       const methodSource = rest.substring(pos, bodyEnd + 1).trim();
 
-      // Extract method name: last identifier before the parameter list's '('
-      const parenIdx = parameterListOpenIndex(sigText);
+      // Extract method name: last identifier before the parameter list's '(',
+      // found on the masked copy so a '(' in a comment after the signature does not count.
+      const parenIdx = parameterListOpenIndex(maskedRest.substring(pos, nextBrace));
       const nameMatch =
         parenIdx !== -1 ? sigText.substring(0, parenIdx).match(/(\w+)\s*$/) : null;
       const methodName = nameMatch ? nameMatch[1] : `method${methods.length + 1}`;
@@ -346,7 +347,8 @@ export class XmlTemplateGenerator {
       const bodyEnd = matchingBraceIndex(maskedBody, nextBrace);
       if (bodyEnd === -1) throw unclosedBlockError(classDeclaration, classOpenIdx + 1 + nextBrace);
 
-      const parenIdx = parameterListOpenIndex(sigText);
+      // On the masked copy: a '(' in a comment after the signature is not the parameter list.
+      const parenIdx = parameterListOpenIndex(maskedBody.substring(pos, nextBrace));
       if (parenIdx !== -1) {
         // The block is a method (sigText contains a '(' — it's a parameter list).
         // Collect member-variable lines that appeared before the method signature.
