@@ -23,6 +23,7 @@ import { findBaseObjectXml, findBaseFormXml } from '../../utils/baseObjectXml.js
 import { describeTableAlreadyBound } from './formDataSourceNote.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
+import { recheckWrittenForm } from './formDataMethodGate.js';
 import {
   bridgeValidateAfterWrite, canBridgeModify,
   bridgeAddField, bridgeSetProperty, bridgeReplaceCode,
@@ -1948,6 +1949,8 @@ async function runModify(
     const preImage: string | null = await timer.time('pre-write image',
       async () => readForMatching(actualFilePath).catch(() => null));
     if (outcome?.captureOriginal && outcome.originalBytes === undefined) outcome.originalBytes = await fs.readFile(actualFilePath).catch(() => null);
+    // The form as it was, so the DataMethods this write introduces can be judged (formDataMethodGate.ts).
+    const formBefore = objectType === 'form' || objectType === 'form-extension' ? await fs.readFile(actualFilePath, 'utf-8').catch(() => null) : null;
     let _bridgeRetried = false;
     const addMethodOrXml = (methodName: string, source: string) =>
       addMethodWithXmlFallback(context.bridge, objectType, objectName, actualFilePath, methodName, source);
@@ -3341,6 +3344,11 @@ async function runModify(
     }
 
     console.error(`[modify_d365fo_file] ✅ Bridge ${operation}: ${bridgeResult.message}`);
+    if (formBefore !== null) {
+      const dm = await recheckWrittenForm(actualFilePath, formBefore, objectType, objectName, symbolIndex, `${operation} on ${objectType} ${objectName}`);
+      if (dm.error) { if (context.bridge) void debouncedRefresh.refresh(context.bridge); throw new Error(dm.error); }
+      if (dm.note) noteAutoCorrection(autoCorrectNotes, dm.note);
+    }
 
     // Tags on the element this operation added or edited (explicit `tags`, else D365FO_DEFAULT_TAG for an add).
     const tagsNote = bridgeResult.skipped === true ? '' : await timer.time('tags', () => applyOperationTags(actualFilePath, operation, args as any));

@@ -40,6 +40,7 @@ import { enforceGrounding } from '../../utils/provenanceStore.js';
 import { gateOnFormPatternErrors, isFormPatternEnforceEnabled } from '../analysis/validateFormPattern.js';
 import { gateOnControlElementOrder } from '../../validation/formControlElementOrder.js';
 import { validateFormExtensionControlShape, buildFormExtensionShapeError } from '../../utils/formExtensionShapeValidator.js';
+import { describeBlockingDataMethods, gateFormDataMethods } from './formDataMethodGate.js';
 import { gateOnReferenceErrors } from './resolveReferences.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import { resolveEdtBaseType, resolveEdtEnumType, heuristicEdtBaseType, isEnumName, bridgeEdtBaseType } from '../smart/generateSmartTable.js';
@@ -2129,6 +2130,23 @@ export async function handleCreateD365File(
         }
         formPatternWarnings += `\n⚠️ ${shapeError}\n`;
       }
+    }
+
+    // A control DataMethod naming a display/edit method that only a table extension class
+    // declares is written <ExtensionClass>.<method>; one declared nowhere, or by several such
+    // classes, is refused. A bare name passes an incremental build and fails the pipeline's full
+    // one (formDataMethodGate.ts).
+    if (args.objectType === 'form' || args.objectType === 'form-extension') {
+      const existing = args.overwrite ? await fs.readFile(normalizedFullPath, 'utf-8').catch(() => null) : null;
+      const dm = await gateFormDataMethods(xmlContent, args.objectType, finalObjectName, context?.symbolIndex, existing);
+      if (dm.blocking.length > 0) {
+        return {
+          content: [{ type: 'text', text: describeBlockingDataMethods(dm.blocking, `d365fo_file(action="create", ${args.objectType} ${finalObjectName})`) }],
+          isError: true,
+        };
+      }
+      xmlContent = dm.xml;
+      formPatternWarnings += dm.note;
     }
 
     // Debug: Log XML content length

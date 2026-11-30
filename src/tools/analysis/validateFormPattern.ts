@@ -21,6 +21,7 @@ import { resolveSubPattern } from '../../knowledge/formPatterns/index.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { readXmlFile } from '../../utils/indexedXmlLookup.js';
+import { dataMethodViolation, findFormDataMethodErrors } from '../write/formDataMethodGate.js';
 import {
   walkFormDesign,
   type FormControlNode,
@@ -160,6 +161,10 @@ export async function validateFormPatternTool(
   }
 
   const report = await validateFormPatternXml(formXml);
+  // Control DataMethods a full xppc build rejects (formDataMethodGate.ts) — the pipeline's verdict too.
+  for (const f of await findFormDataMethodErrors(formXml, context?.symbolIndex)) {
+    report.violations.push(dataMethodViolation(f));
+  }
   return {
     isError: hasPatternErrors(report),
     content: [{ type: 'text', text: formatReport(report, source) }],

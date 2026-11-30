@@ -23,6 +23,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { XppServerContext } from '../../types/context.js';
 import { validateXppTool } from './validateXpp.js';
 import { resolveReferencesTool } from '../write/resolveReferences.js';
+import { describeDataMethodFinding, findFormDataMethodErrors } from '../write/formDataMethodGate.js';
 import { lookupSymbolNocase, type DbLike } from '../../utils/symbolLookup.js';
 import { isKernelEnum } from '../../knowledge/kernelEnums.js';
 import { isKernelEdt } from '../../knowledge/kernelEdts.js';
@@ -403,6 +404,13 @@ async function runReferenceCheck(request: CallToolRequest, context: XppServerCon
   // XML (xml-table or xml-any) → use the XML-aware reference checker
   const contextName = a.context as string | undefined;
   const { violations, verified } = resolveXmlReferences(a.code as string, contextName, context);
+  // A control DataMethod is a reference too: to a display/edit method of the data source's
+  // table, or — written <ExtensionClass>.<method> — of a table extension class.
+  if (codeType === 'xml-form') {
+    for (const f of await findFormDataMethodErrors(a.code as string, context.symbolIndex)) {
+      violations.push({ element: 'DataMethod', value: f.dataMethod, detail: describeDataMethodFinding(f), severity: 'error' });
+    }
+  }
 
   if (violations.length === 0) {
     return {

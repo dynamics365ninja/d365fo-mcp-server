@@ -181,6 +181,28 @@ those are called out explicitly below.
   nothing to review.
 
 ### Fixed
+- **A form control bound to a display method of a table extension class is written
+  `<ExtensionClass>.<method>`, and checked everywhere, so the pipeline build no longer fails
+  on it.** A display/edit method that an `[ExtensionOf(tableStr(<Table>))]` class adds was
+  written as the bare `<DataMethod>` name. The incremental local build, which does not
+  recompile the form, passed; the pipeline's full xppc build failed with "The data method
+  '…' was not found on the data source '…' or its base table/view". Now, for a form or form
+  extension written by `d365fo_file` (create with `xmlContent`, and every modify such as
+  `modify-property` DataMethod), the data source's table is resolved (in a form extension
+  also from the base form). A method on the table, its base tables, its maps, the kernel
+  record (`titleFields`), the data source, the form itself, or an extension class of the
+  form or its data sources stays bare. One that exactly one extension class of that table
+  declares is rewritten to `<ExtensionClass>.<method>`, and the reply says so. One that
+  several classes declare, or none, is refused and nothing is written (a modify puts the
+  file back). An explicit `Class.method` must name a class that extends that table, the form
+  or one of its data sources, and declares the method. Checked against all shipped forms
+  and form extensions: none of their 19,045 DataMethods is reported.
+  `validate_code(mode="references", codeType="xml-form")` and
+  `object_patterns(domain="form", action="validate")` report these as errors (rule FDM001),
+  with the name to write. The form check `build_d365fo_project` runs on the package after a
+  successful build now covers every form and form extension of the model, so the ones
+  already there are found too. Errors that were already in a file do not block an unrelated
+  modify; the reply lists them.
 - **The `tfvc` tool names an unmapped file and a missing sign-in.** A diff of pending
   changes for a file outside every working folder mapping went to the server and came back
   as `TFVC_DIFF_FAILED` with TF30063 "not authorized"; it now answers `TFVC_UNMAPPED`, as

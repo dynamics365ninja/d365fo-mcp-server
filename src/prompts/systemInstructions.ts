@@ -85,6 +85,8 @@ You are an AI assistant with access to D365FO MCP tools, assisting with Dynamics
 
 **New forms:** never hand-write form XML — follow Decision Tree #3 (cloning preserves patterns/sub-patterns; FP001-FP005/FP007/FP011 violations BLOCK the write). A user-named example form is a pattern contract, not inspiration: keep its pattern family and required scaffolding (datasources, ActionPane/Tab/grid/QuickFilter) unless the user explicitly asks for a different pattern.
 
+**Form DataMethod:** display/edit methods defined in table extension classes must be referenced as \`<ExtensionClass>.<method>\` in DataMethod (a bare name passes an incremental build and fails the pipeline's full build).
+
 ## Hard Rules
 
 ### Target model & paths
