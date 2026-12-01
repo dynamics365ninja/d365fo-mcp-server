@@ -563,23 +563,17 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
     // platform folder. The bridge re-reads it (at most once a minute, see BridgeClient) and
     // restarts on the new platform instead of serving the old one until the server restarts.
     // Paths pinned in .mcp.json context are the user's choice and are not followed.
-    const ctx = configMgr.getContext();
-    const followXppConfig = devEnvType === 'ude' && !ctx?.microsoftPackagesPath;
-    const resolveLaunchPaths = followXppConfig
+    const startedXpp = devEnvType === 'ude' && !configMgr.getContext()?.microsoftPackagesPath
+      ? await configMgr.getActiveXppConfig()
+      : null;
+    const startedPackagesPath = packagesPath;
+    const resolveLaunchPaths = startedXpp && startedPackagesPath
       ? async () => {
-          const { XppConfigProvider } = await import('./utils/xppConfigProvider.js');
-          const { existsSync } = await import('fs');
-          const { join } = await import('path');
-          const cfg = await new XppConfigProvider()
-            .getActiveConfig(process.env.XPP_CONFIG_NAME || undefined, { quiet: true });
-          const custom = ctx?.customPackagesPath || cfg?.customPackagesPath;
-          if (!cfg?.microsoftPackagesPath || !custom) return null;
-          const bin = join(cfg.microsoftPackagesPath, 'bin');
-          return {
-            packagesPath: custom,
-            referencePackagesPath: cfg.microsoftPackagesPath,
-            binPath: existsSync(bin) ? bin : undefined,
-          };
+          const { udeLaunchPaths } = await import('./bridge/udeLaunchPaths.js');
+          return udeLaunchPaths(
+            { config: startedXpp, packagesPath: startedPackagesPath },
+            process.env.XPP_CONFIG_NAME || undefined,
+          );
         }
       : undefined;
 

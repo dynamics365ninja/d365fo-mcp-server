@@ -122,10 +122,9 @@ export class XppConfigProvider {
   /**
    * Get the active XPP config.
    * If configName is provided, selects that specific config.
-   * Otherwise auto-selects the newest. `quiet` skips the several-configs warning, for callers
-   * that re-read the config periodically (the bridge's platform check).
+   * Otherwise auto-selects the newest.
    */
-  async getActiveConfig(configName?: string, options: { quiet?: boolean } = {}): Promise<XppEnvironmentConfig | null> {
+  async getActiveConfig(configName?: string): Promise<XppEnvironmentConfig | null> {
     const configs = await this.listConfigs();
     if (configs.length === 0) return null;
 
@@ -138,7 +137,7 @@ export class XppConfigProvider {
 
     // Warn when multiple configs exist and none is pinned, since auto-selection
     // can be unpredictable across multiple running server instances.
-    if (configs.length > 1 && !options.quiet) {
+    if (configs.length > 1) {
       const names = configs.map(c => c.fullFilename).join(', ');
       console.warn(
         `[XppConfigProvider] XPP_CONFIG_NAME is not set and ${configs.length} configs were found ` +

@@ -115,6 +115,8 @@ const HEALTHCHECK_MS = envIntZero('BRIDGE_HEALTHCHECK_MS', 0);      // idle ping
 const MAX_RESTARTS = envInt('BRIDGE_MAX_RESTARTS', 3);              // max child respawns per minute
 const PLATFORM_CHECK_MS = envIntZero('BRIDGE_PLATFORM_CHECK_MS', 60_000); // platform-change check (0 = disabled)
 const RESTART_WINDOW_MS = 60_000;
+/** A platform that failed to start is tried again after this many check intervals. */
+const FAILED_PLATFORM_BACKOFF = 10;
 const PING_TIMEOUT_MS = 5_000;
 const RETRY_BASE_DELAY_MS = 250;
 const KILL_GRACE_MS = envInt('BRIDGE_KILL_GRACE_MS', 2_000);        // stdin-end → SIGTERM
@@ -208,6 +210,24 @@ export function launchFingerprint(paths: BridgeLaunchPaths): string {
     .toLowerCase();
 }
 
+/** Just the launch paths of `from`, all three set, so assigning them replaces every one. */
+function launchPaths(from: BridgeLaunchPaths): BridgeLaunchPaths {
+  return {
+    packagesPath: from.packagesPath,
+    referencePackagesPath: from.referencePackagesPath,
+    binPath: from.binPath,
+  };
+}
+
+/** The same paths with junctions and symlinks followed. */
+function realLaunchPaths(from: BridgeLaunchPaths): BridgeLaunchPaths {
+  return {
+    packagesPath: realPathOrSelf(from.packagesPath),
+    referencePackagesPath: from.referencePackagesPath && realPathOrSelf(from.referencePackagesPath),
+    binPath: from.binPath && realPathOrSelf(from.binPath),
+  };
+}
+
 export interface BridgeClientOptions {
   axdb?: AxDbConfig;
   /** Path to the D365MetadataBridge.exe (auto-detected if omitted) */
@@ -284,6 +304,10 @@ export class BridgeClient extends EventEmitter {
   private startedFingerprint: string | undefined;
   private lastPlatformCheck = 0;
   private platformCheck: Promise<void> | null = null;
+  /** The folders the running child loaded, junctions resolved: the way back from a failed switch. */
+  private startedRealPaths: BridgeLaunchPaths | undefined;
+  /** The paths as configured. They stay watched even while the child runs on resolved ones. */
+  private watchedPaths: BridgeLaunchPaths;
 
   public readonly options: BridgeClientOptions;
 
@@ -292,6 +316,7 @@ export class BridgeClient extends EventEmitter {
   constructor(options: BridgeClientOptions) {
     super();
     this.options = options;
+    this.watchedPaths = launchPaths(options);
   }
 
   /** Whether the bridge process is running and the metadata provider initialized */
@@ -330,6 +355,7 @@ export class BridgeClient extends EventEmitter {
     const exePath = this.resolveBridgeExe();
     this.startedExePath = exePath;
     this.startedFingerprint = launchFingerprint(this.options);
+    this.startedRealPaths = realLaunchPaths(this.options);
     this.lastPlatformCheck = Date.now();
     const args = [
       '--packages-path', this.options.packagesPath,
@@ -654,7 +680,7 @@ export class BridgeClient extends EventEmitter {
    * kept answering from the old platform until the server restarted, and the old folder could
    * not be removed. At most once per platformCheckMs, and only while no call is in flight (a
    * restart rejects in-flight calls), this re-reads the launch paths and restarts on a change.
-   * A failed check or restart is logged and never fails the call that triggered it.
+   * A failed check or switch is logged and never fails the call that triggered it.
    */
   private followPlatformChange(): Promise<void> {
     if (this.platformCheck) return this.platformCheck;
@@ -668,23 +694,17 @@ export class BridgeClient extends EventEmitter {
     this.platformCheck = (async () => {
       this.lastPlatformCheck = Date.now();
       try {
-        const current: BridgeLaunchPaths = {
-          packagesPath: this.options.packagesPath,
-          referencePackagesPath: this.options.referencePackagesPath,
-          binPath: this.options.binPath,
-        };
-        const next = (await this.options.resolveLaunchPaths?.()) ?? current;
+        const next = (await this.options.resolveLaunchPaths?.()) ?? this.watchedPaths;
         if (launchFingerprint(next) === this.startedFingerprint) return;
+        // A link that points nowhere, or a folder still being filled: keep the running child.
+        if (!fs.existsSync(next.binPath ?? path.join(next.packagesPath, 'bin'))) return;
         if (this.pending.size > 0 || this._disposed) {
           this.lastPlatformCheck = 0; // a call started meanwhile: try again on the next one
           return;
         }
         const bin = realPathOrSelf(next.binPath ?? path.join(next.packagesPath, 'bin'));
         console.error(`[BridgeClient] The platform changed (bin ${bin}). Restarting the bridge on it.`);
-        this.options.packagesPath = next.packagesPath;
-        this.options.referencePackagesPath = next.referencePackagesPath;
-        this.options.binPath = next.binPath;
-        await this.restart();
+        await this.switchPlatform(next);
       } catch (err) {
         console.error(`[BridgeClient] Platform check failed: ${err instanceof Error ? err.message : err}`);
       }
@@ -692,6 +712,37 @@ export class BridgeClient extends EventEmitter {
       this.platformCheck = null;
     });
     return this.platformCheck;
+  }
+
+  /**
+   * Restart the child on `next`. A restart ends the old child first, so when the new platform
+   * does not start, or starts without the metadata the old one had, go back to the folders
+   * that worked: otherwise nothing would call the bridge again and it would stay unavailable
+   * until the server restarts.
+   */
+  private async switchPlatform(next: BridgeLaunchPaths): Promise<void> {
+    const previous = this.startedRealPaths ?? launchPaths(this.options);
+    const watched = this.watchedPaths;
+    const hadMetadata = this.metadataAvailable;
+    Object.assign(this.options, launchPaths(next));
+    try {
+      await this.restart();
+      if (hadMetadata && !this.metadataAvailable) throw new Error('it started without metadata');
+      this.watchedPaths = launchPaths(next);
+    } catch (err) {
+      console.error(
+        `[BridgeClient] The new platform did not start (${err instanceof Error ? err.message : err}). ` +
+        'Going back to the previous one; it is tried again later.',
+      );
+      Object.assign(this.options, previous);
+      this.watchedPaths = watched;
+      try {
+        await this.restart();
+      } finally {
+        const intervalMs = this.options.platformCheckMs ?? PLATFORM_CHECK_MS;
+        this.lastPlatformCheck = Date.now() + (FAILED_PLATFORM_BACKOFF - 1) * intervalMs;
+      }
+    }
   }
 
   /** Periodic idle ping (BRIDGE_HEALTHCHECK_MS > 0) — proactively respawns a dead/wedged child. */
