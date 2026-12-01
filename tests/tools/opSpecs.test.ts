@@ -59,7 +59,7 @@ describe('lookupOpSpec', () => {
   });
 
   it('answers an objectType that takes no extra properties without pretending otherwise', () => {
-    const spec = lookupOpSpec('tile');
+    const spec = lookupOpSpec('form-extension');
     expect(spec).toContain('no extra `properties`');
     expect(spec).toContain('table');
   });

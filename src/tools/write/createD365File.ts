@@ -10,6 +10,7 @@ import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
+import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { fieldPropertiesFromSpecs, applyFieldPropertyPatches } from '../xml/tableFieldPropertyEdit.js';
 import * as path from 'path';
@@ -655,6 +656,23 @@ function dataEntityCreateNotes(objectType: string, properties: unknown): string 
       `${ignored.join(', ')}. Anything else can be set afterwards with modify (modify-property / ` +
       `add-data-source / add-field).`
     : '';
+}
+
+/** Notes for a tile create: the `properties` keys it did not read, and a missing label. */
+function tileCreateNotes(objectType: string, properties: unknown, tileName: string): string {
+  if (objectType !== 'tile') return '';
+  const props = properties as Record<string, any> | undefined;
+  const ignored = findIgnoredTileProperties(props);
+  return (
+    (ignored.length
+      ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the tile generator does not read: ` +
+        `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="tile").`
+      : '') +
+    (props?.label
+      ? ''
+      : `\n⚠️ ${tileName} has no <Label>. A tile is user-facing: delete it (d365fo_file action="delete") ` +
+        `and create it again with properties.label = a label id.`)
+  );
 }
 
 /**
@@ -2422,6 +2440,7 @@ export async function handleCreateD365File(
             labelAutoNote +
             extensibleEnumOrderingWarning(args.objectType, args.properties, finalObjectName) +
             dataEntityCreateNotes(args.objectType, args.properties) +
+            (args.xmlContent ? '' : tileCreateNotes(args.objectType, args.properties, finalObjectName)) +
             stagingNote +
             projectMessage +
             verifyNote +
