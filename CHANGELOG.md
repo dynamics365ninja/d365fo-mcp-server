@@ -47,6 +47,19 @@ those are called out explicitly below.
   case with a captured copy existed, and those cases no longer do. The old cases, copies,
   fixtures and run records were deleted from the repository; they remain in git history.
 
+### Fixed
+- **Creating a table with only one title field set no longer writes the same field into
+  both.** The C# bridge defaulted `TitleField1` and `TitleField2` to the first two fields
+  and then applied the caller's value over one of them, so `titleField1` set to the second
+  field gave that field twice (and `titleField2` set to the first field did the same). The
+  reply listed the pair as a best-practice default, and xppbp then reported
+  `BPErrorTableTitleField2NotDeclared`. The default now fills only the title field you did
+  not set, with a different field. The fix is in the bridge, so rebuild it: `d365fo-mcp
+  update` asks for this, or stop the MCP server, run `dotnet build
+  "<repo>\bridge\D365MetadataBridge\D365MetadataBridge.csproj" -c Release` (plus `-o` for
+  an npm install) and start the server again. Tables already created this way keep the
+  duplicate: change one of the two with `d365fo_file(action="modify")`.
+
 ### Security
 - **Upgrading to 1.26.2 or later is recommended for every installation.** 1.26.2 tightens
   which names and file paths the tools accept; see its *Fixed* entries.

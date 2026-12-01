@@ -528,11 +528,18 @@ namespace D365MetadataBridge.Services
             }
 
             // ── BP: TitleField1/TitleField2 — first two non-RecId fields ──
-            var titleCandidates = fieldNames
-                .Where(n => !n.Equals("RecId", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (titleCandidates.Count > 0) axTable.TitleField1 = titleCandidates[0];
-            if (titleCandidates.Count > 1) axTable.TitleField2 = titleCandidates[1];
+            // A title field the caller named is theirs (applied with extraProperties
+            // below). The default fills only the other one, and never with the same
+            // field: xppbp reports a pair naming one field twice as
+            // BPErrorTableTitleField2NotDeclared.
+            var callerTitle1 = CallerProperty(extraProperties, "TitleField1");
+            var callerTitle2 = CallerProperty(extraProperties, "TitleField2");
+            var titleCandidates = new Queue<string>(fieldNames.Where(n =>
+                !n.Equals("RecId", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(n, callerTitle1, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(n, callerTitle2, StringComparison.OrdinalIgnoreCase)));
+            if (callerTitle1 == null && titleCandidates.Count > 0) axTable.TitleField1 = titleCandidates.Dequeue();
+            if (callerTitle2 == null && titleCandidates.Count > 0) axTable.TitleField2 = titleCandidates.Dequeue();
 
             // ── Add indexes + track unique/clustered for PrimaryIndex/ClusteredIndex ──
             string? uniqueIndexName = null;
@@ -3876,6 +3883,10 @@ namespace D365MetadataBridge.Services
             }
             return true;
         }
+
+        /// <summary>The value the caller passed for a property, matched ignoring case; null when absent.</summary>
+        private static string? CallerProperty(Dictionary<string, string>? properties, string name) =>
+            properties?.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
 
         private bool SetAxEnumProperty(AxEnum en, string prop, string value)
         {
