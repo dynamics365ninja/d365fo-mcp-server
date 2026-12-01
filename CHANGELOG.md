@@ -30,7 +30,16 @@ those are called out explicitly below.
 
 ## [1.26.2] — 2026-12-01
 
+### Added
+- **The MCP Registry listing also offers a remote server** (#1346). Beside the local npm
+  entry, `server.json` now has a `streamable-http` entry for a server you or your team host,
+  for example on Azure: the client asks for the host name (`https://<host>/mcp/`) and an
+  optional API key, sent as `X-Api-Key`. See docs/SETUP.md, Scenario E.
+
 ### Fixed
+- **A streamable HTTP client no longer reports "Failed to open SSE stream" against the HTTP
+  server.** The server has no server-to-client stream and answered a client's `GET /mcp` with
+  404; it now answers 405, which such a client takes as "no stream" (#1346).
 - **Every tool refuses a path where an argument takes a name.** For the arguments that name
   a model, a package, an object, a label file or a language (`objectName`, the `name` of
   `get_object_info` and `generate_object`, `modelName`, `model`, `packageName`,

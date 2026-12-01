@@ -202,6 +202,12 @@ export class CustomHttpTransport implements Transport {
     // Apply rate limiting
     this.app.use('/mcp', apiRateLimiter);
 
+    // There is no server-to-client stream. A streamable HTTP client asks for one with
+    // GET and expects 405 when there is none; it reports a 404 as a failure.
+    this.app.get('/mcp', (_req: Request, res: Response) => {
+      res.status(405).set('Allow', 'POST').end();
+    });
+
     // MCP endpoint - direct JSON-RPC
     this.app.post('/mcp', async (req: Request, res: Response): Promise<void> => {
       // Declare here so the catch block can clean it up regardless of where an error fires

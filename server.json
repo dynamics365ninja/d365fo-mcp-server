@@ -25,5 +25,24 @@
         }
       ]
     }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{server_host}/mcp/",
+      "variables": {
+        "server_host": {
+          "description": "Host name of your D365FO MCP server, e.g. your-server.azurewebsites.net",
+          "isRequired": true
+        }
+      },
+      "headers": [
+        {
+          "name": "X-Api-Key",
+          "description": "API key, if your server enforces one",
+          "isSecret": true
+        }
+      ]
+    }
   ]
 }
