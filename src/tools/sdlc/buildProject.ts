@@ -296,6 +296,9 @@ interface BuildJobState {
   // start, with the server and database read from the configuration then; `result` is set by the
   // close handler once the -xrefonly pass has run. Absent: the build was started without it.
   xref?: XrefDatabase & { result?: XrefPassResult };
+  // PID of the -xrefonly pass while it runs (phase 'finalizing'). It can outlast
+  // FINALIZING_GRACE_MS on a large model, so a waiter treats the build as live while it is.
+  xrefPid?: number;
 }
 
 /** Where xppc writes cross-references. Unset fields fall back to xppc's own defaults (local server, DYNAMICSXREFDB). */
@@ -1315,7 +1318,14 @@ async function resolveXrefDatabase(): Promise<XrefDatabase> {
  * Runs `xppc -xrefonly` for the model and waits for it. Never throws: whatever goes wrong is a
  * 'failed' result, because the compile it follows has already succeeded and that verdict stands.
  */
-async function runXrefPass(ctx: XppcBuildContext, modelName: string, db: XrefDatabase, buildLogFile: string): Promise<XrefPassResult> {
+async function runXrefPass(
+  ctx: XppcBuildContext,
+  modelName: string,
+  db: XrefDatabase,
+  buildLogFile: string,
+  /** Told the pass's PID once it is spawned, so the build state can show it is alive. */
+  onSpawn?: (pid: number) => Promise<void>,
+): Promise<XrefPassResult> {
   const outputFile = buildLogFile.replace('.log', '.xref.log');
   const errLog = buildLogFile.replace('.log', '.xref.err');
   const started = Date.now();
@@ -1331,8 +1341,11 @@ async function runXrefPass(ctx: XppcBuildContext, modelName: string, db: XrefDat
     fd = openSyncFs(outputFile, 'a');
     const outFd = fd;
     let timedOut = false;
+    // Awaited before returning, so this "running" write can never land after the caller's final state.
+    let spawnNoted: Promise<void> = Promise.resolve();
     const exitCode = await new Promise<number>((resolve) => {
       const child = spawn(ctx.xppcExe, args, { detached: false, windowsHide: true, stdio: ['ignore', outFd, outFd] });
+      if (child.pid && onSpawn) spawnNoted = onSpawn(child.pid).catch(() => { /* the pass runs regardless */ });
       const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* already gone */ } }, XREF_PASS_TIMEOUT_MS);
       timer.unref?.();
       child.on('error', () => { clearTimeout(timer); resolve(-1); });
@@ -1340,6 +1353,7 @@ async function runXrefPass(ctx: XppcBuildContext, modelName: string, db: XrefDat
     });
     closeSyncFs(fd);
     fd = undefined;
+    await spawnNoted;
 
     const errContent = await readFile(errLog, 'utf-8').catch(() => '');
     const outContent = await readFile(outputFile, 'utf-8').catch(() => '');
@@ -1606,7 +1620,11 @@ async function spawnXppcForState(ctx: XppcBuildContext, state: BuildJobState): P
       // together, and before an AOS restart, which does not depend on it.
       let xref = liveState.xref;
       if (xref && modelName === liveState.targetModel) {
-        const result = await runXrefPass(ctx, modelName, xref, state.logFile);
+        const result = await runXrefPass(ctx, modelName, xref, state.logFile, async (xrefPid) => {
+          if (await ownsBuild(liveState, customPackagesPath)) {
+            await writeBuildState({ ...liveState, phase: 'finalizing', xrefPid }, customPackagesPath);
+          }
+        });
         if (!(await ownsBuild(liveState, customPackagesPath))) return;
         xref = { ...xref, result };
         await buildLog(result.status === 'updated' ? 'INFO' : 'WARN',
@@ -2200,9 +2218,13 @@ async function waitForBuildCompletion(
       const finalizing = state.phase === 'finalizing';
       // A restart workflow finalizes for as long as its server lives (sync,
       // restart, readiness), so only the owner's death makes it an orphan.
+      // So does the xref pass, for as long as its xppc runs: a large model takes longer
+      // than FINALIZING_GRACE_MS, and the build is not orphaned while it does.
       const settled = state.restartWorkflow
         ? buildIsLive(state)
-        : !finalizing && (!state.pid || isProcessAlive(state.pid));
+        : finalizing
+        ? !!state.xrefPid && isProcessAlive(state.xrefPid) && buildIsLive(state)
+        : !state.pid || isProcessAlive(state.pid);
       if (settled) {
         pidDeadSince = null;
       } else {
@@ -2540,7 +2562,8 @@ async function buildAgainAfterRunningBuild(
 function describeBuildProgress(state: BuildJobState, startedAt: number): string {
   const elapsed = Math.round((Date.now() - startedAt) / 1000);
   const what = state.phase === 'finalizing'
-    ? restartStageLabel(state) ?? 'finalizing (runtime metadata)'
+    ? (state.xrefPid ? 'compiled; refreshing cross-references (xppc -xrefonly)' : undefined) ??
+      restartStageLabel(state) ?? 'finalizing (runtime metadata)'
     : state.fullBuild ? 'full build' : 'incremental';
   return `🔨 Building ${state.modelName} — ${what}, ${elapsed}s elapsed`;
 }

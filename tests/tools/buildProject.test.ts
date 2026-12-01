@@ -965,6 +965,18 @@ describe('build_d365fo_project', () => {
       expect(text).toContain(`✅ ${XREF_DB} on ${XREF_SERVER} refreshed for ${MODEL_NAME}`);
     });
 
+    // The pass can outlast FINALIZING_GRACE_MS on a large model; a waiter that saw only
+    // 'finalizing' with no live process would call the build orphaned while it still ran.
+    it('records the pass as a live process while it runs, and drops it from the final state', async () => {
+      const { state } = await build({ xref: true });
+      const states = writeFileMock.mock.calls
+        .filter((c: any[]) => c[0].includes('d365build_state'))
+        .map((c: any[]) => JSON.parse(c[1]));
+      expect(states.some(s => s.status === 'running' && s.phase === 'finalizing' && s.xrefPid === 43)).toBe(true);
+      expect(state.status).toBe('succeeded');
+      expect(state.xrefPid).toBeUndefined();
+    });
+
     it('does nothing extra without xref: true', async () => {
       const { state, text } = await build();
       expect(spawnMock).toHaveBeenCalledTimes(1);

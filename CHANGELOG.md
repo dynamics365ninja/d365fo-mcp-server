@@ -38,8 +38,9 @@ those are called out explicitly below.
   when set, else the UDE XPP config, else xppc's own default (the local `DYNAMICSXREFDB`).
   The pass runs only after a successful compile, and a failure there is a warning: the
   build stays green, and the result names the target database and xppc's last output lines.
-  It adds time (on one model, writing cross-references turned a 16 s build into 51 s),
-  which is why it is opt-in. A `D365FO_XREF_SQLITE_PATH` export is not updated
+  It adds time (measured on one model: a 27 s compile, then a 61 s cross-reference pass),
+  which is why it is opt-in. While it runs, progress says so, and a waiting call keeps
+  waiting for as long as the pass's xppc is alive. A `D365FO_XREF_SQLITE_PATH` export is not updated
   by it. The compile itself is unchanged.
 
 ### Changed
