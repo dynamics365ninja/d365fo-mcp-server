@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`get_workspace_info` on a server nobody has set up no longer contradicts the first-run
+  hint** (#1346). The hint at the top of the result says to run `npx d365fo-mcp setup`; the same
+  result then ended with "YOU MUST STOP … the configured model name "null" is a placeholder" and
+  pointed at `.mcp.json`, so a new user got two different instructions. While the hint shows, that
+  block is left out. On a configured server with no model name, the block now says that no model
+  name is configured or detected instead of calling `"null"` a placeholder, and names the server's
+  configuration file next to `.mcp.json`.
+
 ## [1.26.0] — 2026-11-30
 
 ### Added
