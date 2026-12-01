@@ -6,6 +6,9 @@
  * original line ending so VCS diffs only highlight the intentional changes.
  */
 
+/** A line ending as the writers use it. */
+export type Eol = '\r\n' | '\n';
+
 /**
  * Detect the dominant line ending in a file's content.
  * Any CRLF present is treated as evidence the whole file is CRLF; falls back
