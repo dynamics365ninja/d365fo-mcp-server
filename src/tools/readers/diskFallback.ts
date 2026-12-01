@@ -14,6 +14,7 @@
 
 import type { XppServerContext } from '../../types/context.js';
 import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
+import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 import { indexOneFile } from '../sdlc/updateSymbolIndex.js';
 
 /**
@@ -27,6 +28,12 @@ export async function indexFromDisk(
   modelName: string | undefined,
   context: XppServerContext,
 ): Promise<string | null> {
+  try {
+    // Indexed under another casing: nothing is missing, and indexing the file again on
+    // every such read would be a write per read.
+    const canonical = canonicalSymbolName(context.symbolIndex.getReadDb(), name, [objectType]);
+    if (canonical && canonical !== name) return null;
+  } catch { /* no usable index — look on disk */ }
   let diskPath: string | null;
   try {
     diskPath = await findD365FileOnDisk(objectType, name, modelName);

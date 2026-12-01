@@ -14,6 +14,7 @@ import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 import { methodOffsetPastEndNote, methodRangeText } from '../../utils/payloadBudget.js';
 import { diskFallbackNote, indexFromDisk, prependNote } from './diskFallback.js';
+import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const METHOD_PAGE_SIZE = 15;
 
@@ -63,8 +64,17 @@ export async function classInfoTool(request: CallToolRequest, context: XppServer
       return bridgeResult;
     }
 
-    // Query database next
-    let classSymbol = symbolIndex.getSymbolByName(args.className, 'class');
+    // Query database next. X++ names are case-insensitive and this lookup is not: fall
+    // back to the indexed spelling, which the method lookups below need too.
+    const findClass = () => {
+      const exact = symbolIndex.getSymbolByName(args.className, 'class');
+      if (exact) return exact;
+      const canonical = canonicalSymbolName(symbolIndex.getReadDb(), args.className, ['class']);
+      if (!canonical || canonical === args.className) return exact;
+      args.className = canonical;
+      return symbolIndex.getSymbolByName(canonical, 'class');
+    };
+    let classSymbol = findClass();
 
     // Index miss: a class written outside this server is in the model folder before it is
     // in the index. Index that file and answer from it (see diskFallback.ts).
@@ -72,7 +82,7 @@ export async function classInfoTool(request: CallToolRequest, context: XppServer
     if (!classSymbol) {
       const diskPath = await indexFromDisk('class', args.className, undefined, context);
       if (diskPath) {
-        classSymbol = symbolIndex.getSymbolByName(args.className, 'class');
+        classSymbol = findClass();
         if (classSymbol) diskNote = diskFallbackNote(diskPath);
       }
     }

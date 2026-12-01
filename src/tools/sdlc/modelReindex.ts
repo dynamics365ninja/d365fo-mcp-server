@@ -60,7 +60,9 @@ export async function resolveModelFolder(
     let packages: fs.Dirent[] = [];
     try { packages = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
     for (const pkg of packages) {
-      if (!pkg.isDirectory()) continue;
+      // A package linked into the packages root (a junction or symlink to a repository)
+      // is not a "directory" to a Dirent; existsSync below follows the link.
+      if (!pkg.isDirectory() && !pkg.isSymbolicLink()) continue;
       const candidate = path.join(root, pkg.name, model);
       if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) return candidate;
     }
@@ -175,6 +177,9 @@ export async function reindexModel(model: string, context: XppServerContext, opt
   const failures: string[] = [];
   const names: string[] = [];
   for (const fp of [...changed, ...deleted]) {
+    // Types indexed without a parser finish in microtasks; yield so requests are served
+    // between files, however many changed.
+    await new Promise(resolve => setImmediate(resolve));
     const result = await indexOneFile(fp, context);
     if (result.isError) failures.push(result.text);
     else if (!result.skipped) names.push(path.basename(fp).replace(/\.(label\.txt|xml)$/i, ''));
@@ -202,7 +207,7 @@ export async function reindexModel(model: string, context: XppServerContext, opt
   };
 }
 
-/** A changed file must be newer than the last index update by this much (clock skew, in-flight writes). */
+/** A file changed this shortly before the model's stamp is read again (clock skew, writes in flight). */
 const STARTUP_TOLERANCE_MS = 60_000;
 
 /**
@@ -218,14 +223,22 @@ export async function reindexChangedModels(
   models: string[],
   context: XppServerContext,
 ): Promise<string[]> {
-  const lastIndexedAt = Date.parse(context.symbolIndex.getLastIndexedAt?.() ?? '');
-  if (!Number.isFinite(lastIndexedAt)) return [];
+  const index = context.symbolIndex;
+  // Only for a model with no stamp of its own (an index built before stamps existed):
+  // every write moves last_indexed_at, so it can hide an older change.
+  const fallback = Date.parse(index.getLastIndexedAt?.() ?? '');
   const lines: string[] = [];
   for (const model of models) {
     await new Promise(resolve => setImmediate(resolve));
     try {
-      const result = await reindexModel(model, context, { unrecordedSince: lastIndexedAt + STARTUP_TOLERANCE_MS });
+      const synced = Date.parse(index.getModelSyncedAt?.(model) ?? '');
+      const since = Number.isFinite(synced) ? synced : fallback;
+      if (!Number.isFinite(since)) continue;
+      const startedAt = new Date().toISOString();
+      const result = await reindexModel(model, context, { unrecordedSince: since - STARTUP_TOLERANCE_MS });
       const text = result.content[0]?.text ?? '';
+      // A failed file stays unrecorded, so the stamp must not move past it.
+      if (!result.isError && !text.includes('file(s) failed')) index.setModelSyncedAt?.(model, startedAt);
       if (result.isError || !/re-indexed from/.test(text)) continue;
       const indexed = /Indexed : (\d+)/.exec(text)?.[1] ?? '?';
       const removed = /Removed : (\d+)/.exec(text)?.[1] ?? '?';
