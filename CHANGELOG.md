@@ -105,6 +105,15 @@ those are called out explicitly below.
   "<repo>\bridge\D365MetadataBridge\D365MetadataBridge.csproj" -c Release` (plus `-o` for
   an npm install) and start the server again. Tables already created this way keep the
   duplicate: change one of the two with `d365fo_file(action="modify")`.
+- **Writing a method no longer flattens a multi-line `select` to one level.** The
+  formatter that re-indents method source before it is stored dropped each line's own
+  leading whitespace and gave every line that continues a statement exactly one level, so
+  the `join`, `where` and `&&` lines of a nested select all landed in one column under the
+  `select`. A continuation now keeps the offset you wrote from the statement's first line;
+  only a line you did not indent deeper than that first line still gets one level. This
+  covers `add-method`, `add-display-method`, `add-table-method`, methods passed to
+  `create`, and data entity method edits. Methods already written flat stay that way
+  until you rewrite them. (#1380)
 
 ### Security
 - **Upgrading to 1.26.2 or later is recommended for every installation.** 1.26.2 tightens

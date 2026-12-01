@@ -44,6 +44,17 @@
 
 const INDENT_UNIT = '    ';
 
+/** Width of a line's leading whitespace in columns, a tab counting as one indent level. */
+function leadingWidth(raw: string): number {
+  let width = 0;
+  for (const c of raw) {
+    if (c === ' ') width++;
+    else if (c === '\t') width += INDENT_UNIT.length;
+    else break;
+  }
+  return width;
+}
+
 /** A `{ … }` block currently open, and whether a case label is open inside it. */
 interface OpenBlock {
   /** The block is a switch body, so `case`/`default` labels indent their bodies. */
@@ -138,10 +149,12 @@ function isCaseLabel(trimmed: string): boolean {
  * True for a statement end (`;`), a brace, a label/`case` colon, a comment-only
  * line (which strips to nothing), a macro line, and a one-line attribute — false
  * for anything that reads as the middle of a statement (`if (a`,
- * `select firstonly t`, `&& b`, `_p1,`). A line the caller wrapped therefore
- * gets one extra level; the level does not accumulate, because the flag is
- * re-derived from the previous line each time, which is what shipped platform
- * code does for a three-line `if` condition.
+ * `select firstonly t`, `&& b`, `_p1,`). A line the caller wrapped flush left
+ * therefore gets one extra level; the level does not accumulate, because the
+ * flag is re-derived from the previous line each time, which is what shipped
+ * platform code does for a three-line `if` condition. A continuation the caller
+ * indented deeper than the statement's first line keeps that offset instead
+ * (see `reindentXppSource`).
  */
 function terminatesStatement(code: string): boolean {
   if (code === '') return true; // comment-only line, or the body of a block comment
@@ -187,6 +200,8 @@ export function reindentXppSource(source: string, baseDepth = 1): string {
   let continues = false;
   /** A `/* …` from an earlier line is still open, so this line is prose. */
   let inBlockComment = false;
+  /** The caller's leading width on the first line of the current statement. */
+  let statementStartWidth = 0;
 
   for (const raw of lines) {
     const trimmed = raw.trim();
@@ -214,9 +229,19 @@ export function reindentXppSource(source: string, baseDepth = 1): string {
     // at block depth, not one level in — `if (a\n    && b)\n{` puts the `{`
     // under the `if`, not under the `&&`.
     const isBraceOnlyStart = code.startsWith('{') || code.startsWith('}');
-    const continuationIndent = continues && !isBraceOnlyStart ? 1 : 0;
+    // A continuation keeps the caller's offset from the statement's first line,
+    // so a multi-line select keeps its `join` / `where` / `&&` levels apart;
+    // forcing one level put them all in a single column. Only a line the caller
+    // did not indent deeper than that first line falls back to one level.
+    let continuationPad = '';
+    if (continues && !isBraceOnlyStart) {
+      const offset = leadingWidth(raw) - statementStartWidth;
+      continuationPad = offset > 0 ? ' '.repeat(offset) : INDENT_UNIT;
+    } else if (!continues) {
+      statementStartWidth = leadingWidth(raw);
+    }
 
-    out.push(INDENT_UNIT.repeat(depthNow() + continuationIndent) + trimmed);
+    out.push(INDENT_UNIT.repeat(depthNow()) + continuationPad + trimmed);
     continues = !terminatesStatement(code);
 
     // Braces after the leading closes: opens push a block, further closes pop.
