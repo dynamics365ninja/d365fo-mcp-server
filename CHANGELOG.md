@@ -29,6 +29,15 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+- **Every tool refuses a path where an argument takes a name.** For the arguments that name
+  a model, a package, an object, a label file or a language (`objectName`, the `name` of
+  `get_object_info` and `generate_object`, `modelName`, `model`, `packageName`,
+  `labelFileId`, `language` and the like), a value holding `/` or `\`, or equal to `.` or
+  `..`, is now refused before the tool runs, with a message naming the argument. Pass the
+  name alone; paths go in `filePath`, `projectPath` or `packagePath`.
+- **`update_symbol_index(filePath)` refuses a file outside the configured package roots**, as
+  the `filePath` of `get_object_info` already does. A file in a repository checkout needs its
+  root configured (`context.customPackagesPath` / `D365FO_CUSTOM_PACKAGES_PATH`).
 - **The C# bridge follows a platform update instead of serving the old platform until the
   server restarts.** The bridge loads the platform DLLs once, when it starts, and keeps
   them loaded and locked. After a UDE platform update (a new XPP config whose

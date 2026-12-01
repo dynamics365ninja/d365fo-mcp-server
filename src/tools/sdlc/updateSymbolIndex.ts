@@ -7,6 +7,7 @@ import type { XppSymbol } from '../../metadata/types.js';
 import { renderMethodSignature } from '../../metadata/xppDeclaration.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { getLastRefreshStartedAt } from '../../bridge/debouncedRefresh.js';
+import { assertReadRootAllowed } from '../../utils/pathContainment.js';
 
 // Tool registration (name, description, inputSchema) lives in
 // src/server/toolSchemas/updateSymbolIndex.ts — the single source of truth for tool
@@ -220,6 +221,27 @@ async function refreshBridgeForBatch(
     return { note: `Bridge refresh skipped: ${e?.message ?? e}`, redundant: false };
   }
 }
+
+/**
+ * update_symbol_index as a client calls it: every filePath must be under a configured
+ * package root, because the file is read into the index and later reads answer from it.
+ * The server's own callers use updateSymbolIndexTool with paths they have checked.
+ */
+export const updateSymbolIndexRequest = async (params: any, context: XppServerContext) => {
+  for (const filePath of normalizeFilePaths(params?.filePath)) {
+    const allowed = await assertReadRootAllowed(filePath);
+    if (!allowed.ok) {
+      return {
+        content: [{
+          type: 'text',
+          text: `❌ update_symbol_index: filePath rejected, nothing was indexed.\n${allowed.reason}`,
+        }],
+        isError: true,
+      };
+    }
+  }
+  return updateSymbolIndexTool(params, context);
+};
 
 export const updateSymbolIndexTool = async (params: any, context: XppServerContext) => {
   const filePaths = normalizeFilePaths(params?.filePath);

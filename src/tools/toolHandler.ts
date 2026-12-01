@@ -31,7 +31,7 @@ import { extensionInfoTool } from './readers/extensionInfo.js';
 import { getKnowledgeTool } from './knowledge/getKnowledge.js';
 import { validateObjectNamingTool } from './analysis/validateObjectNaming.js';
 import { verifyD365ProjectTool } from './sdlc/verifyD365Project.js';
-import { updateSymbolIndexTool } from './sdlc/updateSymbolIndex.js';
+import { updateSymbolIndexRequest } from './sdlc/updateSymbolIndex.js';
 import { buildProjectTool } from './sdlc/buildProject.js';
 import { dbSyncTool } from './sdlc/dbSync.js';
 import { runBpCheckTool } from './sdlc/runBpCheck.js';
@@ -51,6 +51,7 @@ import {
   MUTATING_TOOLS, currentWriteEpoch, bumpWriteEpoch,
 } from '../utils/callDedup.js';
 import { capToolResponse } from './responseCaps.js';
+import { refusePathAsName } from '../utils/nameArguments.js';
 
 /**
  * Tools whose call can WRITE to the model. Used only to pick the right wording
@@ -247,6 +248,8 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       };
     }
 
+    const pathAsName = refusePathAsName(toolName, request.params.arguments); // every tool, one place
+    if (pathAsName) return pathAsName;
     // Loop detection + duplicate-call dedup
     const callKey = dedupKey(toolName, request.params.arguments);
     // Captured HERE, not after the tool runs: it tags this occurrence in the
@@ -363,7 +366,7 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       case 'verify_d365fo_project':
         return verifyD365ProjectTool(request, context);
       case 'update_symbol_index':
-        return await updateSymbolIndexTool(request.params.arguments as any, context);
+        return await updateSymbolIndexRequest(request.params.arguments as any, context);
       case 'build_d365fo_project':
         // Streams progress while xppc runs, so a build longer than any timeout
         // still completes inside this one call instead of handing back a stub.
