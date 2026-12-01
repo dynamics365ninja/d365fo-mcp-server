@@ -239,6 +239,8 @@ export interface AddControlDataGroupVerdict {
   dataGroup: string;
   /** Datasource the field group resolves against, when the parent declares one */
   dataSource?: string;
+  /** Table of that datasource, when the form's own <DataSources> names it */
+  table?: string;
   /** Control name the compiler generates for this field: <DataGroup>_<DataField> */
   generatedName: string;
   /** True when the requested controlName is exactly the generated one — a certain build error */
@@ -246,8 +248,8 @@ export interface AddControlDataGroupVerdict {
 }
 
 /**
- * Pre-flight for add-control: refuse to hand-add a BOUND control under a
- * container that carries <DataGroup>.
+ * Pre-flight for add-control: find the <DataGroup> a BOUND control would be added
+ * under, so the caller can refuse a field that group lists (write/dataGroupGate).
  *
  * Such a container is populated by the compiler from that table field group —
  * one control per member, named `<DataGroup>_<FieldName>`. Adding the field to
@@ -292,9 +294,15 @@ export async function checkAddControlAgainstDataGroup(
   if (!dataGroup) return null;
 
   const generatedName = `${dataGroup}_${controlDataField}`;
+  const dataSource = parent?.properties?.DataSource;
+  const declared = parsed.AxForm.DataSources?.AxFormDataSource;
+  const table = (Array.isArray(declared) ? declared : [declared]).find(
+    (d: any) => dataSource && String(d?.Name ?? '').toLowerCase() === dataSource.toLowerCase(),
+  )?.Table;
   return {
     dataGroup,
-    dataSource: parent?.properties?.DataSource,
+    dataSource,
+    table: typeof table === 'string' && table ? table : undefined,
     generatedName,
     exactNameCollision: (controlName ?? '').toLowerCase() === generatedName.toLowerCase(),
   };

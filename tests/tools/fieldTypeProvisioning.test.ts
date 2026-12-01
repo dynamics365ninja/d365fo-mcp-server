@@ -243,6 +243,53 @@ describe('d365fo_file modify add-field', () => {
     expect(text(r)).toContain('Created EDT ContosoAgreementRecId (Int64, extends RefRecId');
   });
 
+  // NoYes is defined by the runtime: no AxEnum file, so no index row. It used to be
+  // "created" as an empty model enum, which also took the field's label.
+  it('creates nothing for a kernel enum, which the index never lists', async () => {
+    known.delete('NoYes');
+    createsWithPrefix();
+    mockModify.mockResolvedValue({ content: [{ type: 'text', text: 'field added' }] });
+    const r: any = await d365foFileTool(
+      call({ action: 'modify', objectType: 'table-extension', objectName: 'CustTable.ContosoExt', operation: 'add-field', fieldName: 'ContosoPriority', fieldEnumType: 'NoYes', fieldLabel: 'Priority' }),
+      ctx,
+    );
+    expect(mockCreate).not.toHaveBeenCalled();
+    const sent = (mockModify.mock.calls[0][0] as CallToolRequest).params.arguments as any;
+    expect(sent).toMatchObject({ fieldEnumType: 'NoYes', fieldLabel: 'Priority' });
+    expect(text(r)).not.toContain('Created');
+  });
+
+  it('writes an enum field when a kernel enum is named as the EDT', async () => {
+    known.delete('NoYes');
+    createsWithPrefix();
+    mockModify.mockResolvedValue({ content: [{ type: 'text', text: 'field added' }] });
+    const r: any = await d365foFileTool(
+      call({ action: 'modify', objectType: 'table', objectName: 'ContosoClaim', operation: 'add-field', fieldName: 'Approved', fieldType: 'NoYes' }),
+      ctx,
+    );
+    await d365foFileTool(
+      call({ action: 'create', objectType: 'table', objectName: 'ContosoClaim', properties: { fields: [{ name: 'Approved', edt: 'NoYes' }] } }),
+      ctx,
+    );
+    expect(createCalls().map(c => c.objectType)).toEqual(['table']);
+    const sent = (mockModify.mock.calls[0][0] as CallToolRequest).params.arguments as any;
+    expect(sent.fieldEnumType).toBe('NoYes');
+    expect(sent).not.toHaveProperty('fieldType');
+    expect(createCalls()[0].properties.fields).toEqual([{ name: 'Approved', type: 'Enum', enumType: 'NoYes' }]);
+    expect(text(r)).toContain('NoYes is an enum, not an EDT');
+  });
+
+  // Field names such as SortOrder are also kernel enum names: only a named type counts.
+  it('does not read a field name as a kernel enum', async () => {
+    createsWithPrefix();
+    mockModify.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
+    await d365foFileTool(
+      call({ action: 'modify', objectType: 'table', objectName: 'ContosoClaim', operation: 'add-field', fieldName: 'SortOrder', fieldBaseType: 'Integer' }),
+      ctx,
+    );
+    expect(createCalls()[0]).toMatchObject({ objectType: 'edt', objectName: 'SortOrder' });
+  });
+
   it('does nothing for a field whose EDT exists', async () => {
     mockModify.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
     await d365foFileTool(call({ action: 'modify', objectType: 'table', objectName: 'ContosoClaim', operation: 'add-field', fieldName: 'ItemId', fieldType: 'ItemId' }), ctx);

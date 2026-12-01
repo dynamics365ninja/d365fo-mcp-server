@@ -48,6 +48,23 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **`add-control` no longer refuses a field that is outside the parent's field group.**
+  Under a base-form container with `<DataGroup>` (the `Grid` of `CustGroup`, for example)
+  every bound control was refused without reading the group, and the suggested removal of
+  the field from that group could not be followed. Only a field the group lists, in the
+  table or in a table extension, has a generated control there, and only that is refused
+  now. Other fields are written, with a note not to add them to the group as well. The call
+  is still refused when the membership cannot be read, and the refusal says which of the two
+  it is.
+- **A field typed `NoYes` no longer gets a new, empty enum of its own.** `NoYes` and the
+  other enums the X++ runtime defines have no AOT file, so the symbol index never lists
+  them. The step that creates missing field types took `fieldEnumType="NoYes"` for a missing
+  enum, created an empty model enum (`NoYes` with the model prefix), bound the field to it
+  and moved the field's label onto it. Such a name is now used as written and the field
+  keeps its label. A kernel enum named as the EDT (`edt`, or `fieldType` on `add-field`)
+  was created as a model EDT the same way; the field is now written as an enum field and
+  the reply says so. If an earlier call created such a type, point the field at the kernel
+  enum with `modify-field` and delete the model object.
 - **`d365fo_file(action="create", objectType="tile")` writes a tile that builds.** It
   answered with success, but the file used the `Metadata.V6` namespace, `<TileType>` instead
   of `<Type>` and a refresh frequency of `600`, so the compiler could not load it. It also
