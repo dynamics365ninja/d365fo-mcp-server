@@ -167,6 +167,77 @@ export function describeNonRun(output: string, targetName?: string): string {
   return '';
 }
 
+/** Does the output report anything — a finding line, or a non-zero tally? */
+function hasIssues(output: string): boolean {
+  // xppbp emits either "BPError..."/XML <Diagnostic severity="error"> or
+  // "BestPractices Warning/Error: ..." — both count as a violation.
+  return /BPError|<Diagnostic|severity="error"|BestPractices (Warning|Error):/i.test(output)
+    || /severity\s*[:=]\s*error/i.test(output)
+    || /^Warnings:\s*[1-9]/m.test(output)
+    || /^Errors:\s*[1-9]/m.test(output);
+}
+
+/** How an xppbp process ended, when it did not end with exit code 0 (execFile's error fields). */
+export interface XppbpFailure {
+  code?: number | string | null;
+  signal?: string | null;
+  killed?: boolean;
+  message?: string;
+}
+
+/** The closing tally of a run that got to the end. */
+const TALLY_PATTERN = /^\s*Errors:\s*\d+\s*$/m;
+
+/** e.g. "MetadataProvider Fatal Error: No module with the name … could be found". */
+const FATAL_LINE_PATTERN = /^\s*(?:\w+ )?Fatal Error:/m;
+
+/**
+ * An xppbp run that broke off, as a sentence — or '' when it finished.
+ *
+ * "No findings" is a pass only when the checker reached the end. A crashed run
+ * prints no findings either, and with the exit code unread it came back as
+ * `✅ BP Check passed`.
+ *
+ * xppbp 7.0.7996.33 exited 0 on every completed run probed (with warnings, and
+ * with an "element not found" error), 1 on a rejected argument and 6 on a fatal
+ * error. A non-zero exit is still accepted when the run printed its tally AND
+ * reported something: those findings are real, and they cannot read as a pass.
+ */
+export function describeFailedRun(output: string, failure?: XppbpFailure): string {
+  const how = !failure ? ''
+    : failure.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'xppbp printed more output than the server can hold, and was stopped'
+    : failure.killed ? 'xppbp was stopped before it finished (the time limit is 5 minutes per run)'
+    : typeof failure.code === 'number' ? `xppbp exited with code ${failure.code}`
+    : failure.signal ? `xppbp was terminated by ${failure.signal}`
+    : `xppbp could not be run (${failure.message ?? failure.code})`;
+  if (FATAL_LINE_PATTERN.test(output)) {
+    return `${how || 'xppbp finished'} after reporting a fatal error, so the check is incomplete.`;
+  }
+  if (failure && !(TALLY_PATTERN.test(output) && hasIssues(output))) {
+    return `${how} without a completed result, so the absence of findings below proves nothing.`;
+  }
+  if (!output.trim()) {
+    return 'xppbp printed nothing, so there is no evidence that any rule ran.';
+  }
+  return '';
+}
+
+/**
+ * Does a run_bp_check reply say that something went unchecked? A refusal or a
+ * broken-off run starts with "❌", a batch marks the object, a build result puts
+ * the reply under its best-practices heading, and a diff with nothing in it never
+ * starts xppbp. Such a reply with no finding in it is no evidence of a clean
+ * object — the eval oracle must not score it as one.
+ */
+export function replyLeavesBpUnchecked(reply: string): boolean {
+  const text = reply.replace(/^﻿/, '').trim();
+  return text === ''
+    || text.startsWith('❌')
+    || text.startsWith('✅ Nothing to check')
+    || /^❌ BP Check\b|── ❌ NOT CHECKED|^⚠️ bpCheck requested but could not run/m.test(text)
+    || /^--- Best practices \(bpCheck=true\)[^\n]*\n❌/m.test(text);
+}
+
 /** Elements xppbp reported as not compiled (its CompilerMetadataMissing warning). */
 export function uncompiledElements(output: string): string[] {
   const names = new Set<string>();
@@ -772,27 +843,30 @@ export const runBpCheckTool = async (params: any, context: any) => {
     // One entry per object; `null` is the unfiltered whole-model run.
     const runTargets: Array<{ name: string; elementType: string } | null> = targets.length > 0 ? targets : [null];
 
-    const combinedByTarget = await withOperationLock(
+    const runs = await withOperationLock(
       `bp:${modelName}`,
       async () => {
         // The flag style is a property of the installed xppbp, not of the object:
         // once one works, later objects in the batch start from it instead of
         // paying the fallback chain again.
         let preferredStyle = 0;
-        const outputs: string[] = [];
+        const results: Array<{ output: string; failure?: XppbpFailure }> = [];
 
         for (const target of runTargets) {
           let combined = '';
+          let failure: XppbpFailure | undefined;
           for (let i = preferredStyle; i < styles.length; i++) {
             const args = styles[i].build(target);
             console.error(`[run_bp_check] Attempt ${i + 1} (${styles[i].label}) for ${selector(target)}: "${xppbpPath}" ${args.join(' ')}`);
             let stdout = '';
             let stderr = '';
+            failure = undefined;
             try {
               ({ stdout, stderr } = await tryXppbp(xppbpPath, args));
             } catch (e: any) {
               stdout = e.stdout ?? '';
               stderr = e.stderr ?? '';
+              failure = e;
             }
             combined = [stdout, stderr].filter(Boolean).join('\n').trim();
             if (!HELP_TEXT_PATTERN.test(combined) && combined !== '') {
@@ -800,12 +874,13 @@ export const runBpCheckTool = async (params: any, context: any) => {
               break;
             }
           }
-          outputs.push(combined);
+          results.push({ output: combined, failure });
         }
 
-        return outputs;
+        return results;
       },
     );
+    const combinedByTarget = runs.map(r => r.output);
 
     // If the first target still shows help text, no flag style works on this
     // xppbp at all — report that once rather than per object.
@@ -819,6 +894,16 @@ export const runBpCheckTool = async (params: any, context: any) => {
       };
     }
 
+    // Judged once, on xppbp's own output: a rejection it explains (describeNonRun),
+    // else a run that broke off (describeFailedRun).
+    const verdicts = runs.map((r, i) => {
+      const rejected = describeNonRun(r.output, runTargets[i]?.name);
+      return rejected
+        ? { reason: rejected, brokeOff: false }
+        : { reason: describeFailedRun(r.output, r.failure), brokeOff: true };
+    });
+    const nonRunByTarget = verdicts.map(v => v.reason);
+
     // Pipeline parity (bpPipelineParity.ts): the OperationalDomain/SubscriberAccessLevel
     // rules the pipeline's newer BP packages have and this xppbp lacks go INTO the output,
     // as detail lines, so every reader below (verdict, findings section, build summary)
@@ -829,20 +914,12 @@ export const runBpCheckTool = async (params: any, context: any) => {
       modelName,
       targets: runTargets,
       outputs: combinedByTarget,
-      skip: combinedByTarget.map((o, i) => !!describeNonRun(o, runTargets[i]?.name)),
+      skip: nonRunByTarget.map(Boolean),
       indexFormAllLocal: db ? form => formDataSourcesAllLocal(form, db) : undefined,
       labelsCompiled: labelResult.success,
       parse: parseBpFindings,
     });
     for (let i = 0; i < combinedByTarget.length; i++) combinedByTarget[i] += parity.appended[i];
-
-    // xppbp emits either "BPError..."/XML <Diagnostic severity="error"> or
-    // "BestPractices Warning/Error: ..." — both count as a violation.
-    const hasIssues = (output: string) =>
-      /BPError|<Diagnostic|severity="error"|BestPractices (Warning|Error):/i.test(output)
-      || /severity\s*[:=]\s*error/i.test(output)
-      || /^Warnings:\s*[1-9]/m.test(output)
-      || /^Errors:\s*[1-9]/m.test(output);
 
     const header = `Model: ${modelName}` + (resolvedProjectPath ? `\nProject: ${resolvedProjectPath}` : '');
 
@@ -865,7 +942,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
     const dataDir: string | undefined = context?.symbolIndex?.dataDir;
     const perTarget = combinedByTarget.map(o => parseBpFindings(o));
     const baselineSound = !!dataDir
-      && combinedByTarget.every((o, i) => !describeNonRun(o, runTargets[i]?.name)
+      && combinedByTarget.every((o, i) => !nonRunByTarget[i]
         && (perTarget[i].length > 0 || !hasIssues(o)));
     let view: { delta: KeyedDelta<ParsedBpFinding>; freshKeys: Set<string> } | undefined;
     if (baselineSound) {
@@ -882,12 +959,15 @@ export const runBpCheckTool = async (params: any, context: any) => {
     if (runTargets.length === 1) {
       const combined = combinedByTarget[0];
       const target = runTargets[0];
-      const notRun = describeNonRun(combined, target?.name);
+      const notRun = nonRunByTarget[0];
       if (notRun) {
+        const headline = verdicts[0].brokeOff
+          ? '❌ BP Check did NOT complete — this is not a pass.'
+          : '❌ BP Check did NOT run — nothing was verified.';
         return {
           content: [{
             type: 'text',
-            text: `❌ BP Check did NOT run — nothing was verified.\n\n${header}` +
+            text: `${headline}\n\n${header}` +
               (target ? `\nFilter: ${selector(target)}` : '') +
               `\n\n${notRun}\n\n${combined || '(no output)'}`,
           }],
@@ -918,8 +998,6 @@ export const runBpCheckTool = async (params: any, context: any) => {
 
     // Batch: one preamble, findings grouped per object (#828).
     const { preamble, bodies } = splitSharedPreamble(combinedByTarget);
-    // Not `.map(describeNonRun)` — that would pass the array index as the target name.
-    const nonRunByTarget = combinedByTarget.map((output, i) => describeNonRun(output, runTargets[i]?.name));
     const notRunCount = nonRunByTarget.filter(Boolean).length;
     const issueCount = combinedByTarget.filter((o, i) => !nonRunByTarget[i]
       && (view ? freshOf(i).length > 0 : hasIssues(o))).length;

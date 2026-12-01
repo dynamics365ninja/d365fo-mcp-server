@@ -196,7 +196,12 @@ describe('generate recommends the file create writes', () => {
     expect(created.isError, created.content[0].text).toBeFalsy();
     expect(outcome.finalObjectName).toBe('CtsoRentEquipmentJob');
     expect(recommendedPath(preview)).toBe(outcome.filePath);
-    const written = await fs.readFile(outcome.filePath!, 'utf-8');
+    // The reply names the file the Windows way; the file itself is under the temp
+    // root on any OS. It used to be written to the backslash string, which on
+    // Linux is one file named after the whole path, in the current directory.
+    const written = await fs.readFile(
+      path.join(custom, 'ContosoCore', 'Contoso Core', 'AxClass', 'CtsoRentEquipmentJob.xml'), 'utf-8',
+    );
     expect(written).toContain('<Name>CtsoRentEquipmentJob</Name>');
     expect(preview).toContain('<Name>CtsoRentEquipmentJob</Name>');
   });
