@@ -77,6 +77,58 @@ describe('judgeBp', () => {
     expect(judgeBp(reply, { ignoreObjects: ['ContosoEvalBatchTest'] }).ok).toBe(true);
   });
 
+  // The xppbp part of the entity-security build reply of 2026-12-01, verbatim. The
+  // task was scored pass: the first finding's rule name has no BP prefix.
+  const NON_BP_LINES = [
+    '5 elements processed.',
+    "BestPractices Warning: AxDataEntityView dynamics://DataEntityView/ContosoEvalSyncCustomerEntity: DataEntityDuplicateLabelCheck: The data entity 'ContosoEvalSyncCustomerEntity' uses the same label value as the following data entities: CustCustomerEntity",
+    'BestPractices Warning: AxTable dynamics://Table/ContosoEvalSyncCustomer: BPErrorDeveloperDocumentationNotDefined: The mandatory property DeveloperDocumentation is not specified.',
+    'BestPractices Warning: AxTable dynamics://Table/ContosoEvalSyncCustomer: BPErrorTableMissingFormRef: No form ref is specified.',
+    '',
+    'BPErrorDeveloperDocumentationNotDefined: 1',
+    'BPErrorTableMissingFormRef: 1',
+    'DataEntityDuplicateLabelCheck: 1',
+    '',
+    'Warnings: 3',
+    'Errors: 0',
+  ];
+  const NON_BP_REPLY = ['⚠️ BP Check completed with issues', '', ...NON_BP_LINES].join('\n');
+  const ALLOWED = ['BPErrorTableMissingFormRef', 'BPErrorDeveloperDocumentationNotDefined'];
+
+  it('fails on a finding whose rule name has no BP prefix', () => {
+    const result = judgeBp(NON_BP_REPLY, { allow: ALLOWED });
+
+    expect(result.ok).toBe(false);
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]).toContain('DataEntityDuplicateLabelCheck');
+  });
+
+  it('lets a task allow such a rule, in the raw reply and in the new-findings listing', () => {
+    const allow = [...ALLOWED, 'DataEntityDuplicateLabelCheck'];
+
+    expect(judgeBp(NON_BP_REPLY, { allow }).ok).toBe(true);
+    expect(judgeBp(delta(0, NON_BP_LINES), { allow }).ok).toBe(true);
+    expect(judgeBp(delta(0, NON_BP_LINES), { allow: ALLOWED }).findings).toHaveLength(1);
+  });
+
+  it('knows nothing when xppbp counted more findings than could be read', () => {
+    const reply = `⚠️ BP Check completed with issues\n\n${XPPBP_LINE}\n\nWarnings: 2\nErrors: 0`;
+
+    expect(judgeBp(reply, { allow: ['BPErrorTableMissingFormRef'] }).ok).toBeNull();
+  });
+
+  it('counts a tally that stands in for unnamed detail lines by its number', () => {
+    const unnamed = "BestPractices Warning: AxClass dynamics://Class/ContosoEvalHandler/Method/run: [(1,1),(1,2)]: The parameter '_e' is not used.";
+    const reply = [
+      '⚠️ BP Check completed with issues', '', unnamed, unnamed, '',
+      'BPParameterNotUsed: 2', '', 'Warnings: 2', 'Errors: 0', '',
+      // A later section of the build reply: its totals are not xppbp's.
+      '--- Database sync (dbSync) ---', 'Warnings: 40',
+    ].join('\n');
+
+    expect(judgeBp(reply, { allow: ['BPParameterNotUsed'] }).ok).toBe(true);
+  });
+
   it.each([
     ['no report', undefined],
     ['a check that did not run', '❌ BP Check did NOT run — nothing was verified.'],
