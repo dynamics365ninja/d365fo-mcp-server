@@ -166,7 +166,12 @@ jobs:
         run: |
           set -euo pipefail
           archive="mcp-publisher_linux_amd64.tar.gz"
+          # The download is retried on every error: v1.26.2 lost its listing to a
+          # single "error: 618" from GitHub's asset server, a code curl's own
+          # --retry does not count as transient. Each attempt starts again from
+          # this URL, so it follows a freshly issued redirect.
           curl --fail --location --silent --show-error --output "$archive" \
+            --retry 5 --retry-delay 10 --retry-all-errors \
             "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/$archive"
           tar xzf "$archive" mcp-publisher
           rm -f "$archive"
@@ -177,24 +182,27 @@ jobs:
       # registry checks, registry.npmjs.org/<package>/<version>, returns the
       # version, then publish, retrying in case npm's CDN still serves the
       # registry an older answer.
+      # npm has taken more than 5 minutes to serve an accepted version (v1.26.1,
+      # v1.26.2), so the wait allows 15.
       - name: Publish to the GitHub MCP Registry
         if: steps.mcp-publisher.outcome == 'success'
+        id: registry-publish
         continue-on-error: true
         run: |
           set -euo pipefail
           PKG=$(node -p "require('./package.json').name")
           VERSION=$(node -p "require('./package.json').version")
-          for i in $(seq 1 30); do
+          for i in $(seq 1 90); do
             if curl --fail --silent --output /dev/null -H 'Accept: application/json' \
               "https://registry.npmjs.org/$PKG/$VERSION"; then
               echo "npm serves $PKG@$VERSION."
               break
             fi
-            if [ "$i" = 30 ]; then
-              echo "::warning::npm still does not serve $PKG@$VERSION after 5 minutes; trying the registry anyway."
+            if [ "$i" = 90 ]; then
+              echo "::warning::npm still does not serve $PKG@$VERSION after 15 minutes; trying the registry anyway."
               break
             fi
-            echo "Waiting for npm to serve $PKG@$VERSION ($i/30)..."
+            echo "Waiting for npm to serve $PKG@$VERSION ($i/90)..."
             sleep 10
           done
 
@@ -210,3 +218,13 @@ jobs:
           done
           echo "::warning::Could not publish $PKG@$VERSION to the MCP Registry; re-run this job to retry."
           exit 1
+
+      # Both steps above are non-blocking, so the run stays green when either
+      # fails. This says so on the run's summary page, whichever of the two it was.
+      - name: Report a missing MCP Registry listing
+        if: steps.mcp-publisher.outcome == 'failure' || steps.registry-publish.outcome == 'failure'
+        run: |
+          message="${GITHUB_REF_NAME} was NOT published to the GitHub MCP Registry. Re-run the 'Publish to npm' job to retry; it skips the npm publish."
+          echo "::warning title=MCP Registry listing missing::$message"
+          echo "> [!WARNING]" >> "$GITHUB_STEP_SUMMARY"
+          echo "> $message" >> "$GITHUB_STEP_SUMMARY"
