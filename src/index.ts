@@ -834,6 +834,9 @@ async function main() {
       // Resolve dbReady AFTER context is patched — tools can now run with real index.
       resolveDbReady();
       log.ok(`Database loaded in ${Date.now() - dbLoadStart} ms — all tools fully operational`);
+      // Files changed while the server was down (git pull, branch switch, VS) are
+      // re-indexed once in the background, so reads do not miss them.
+      void import('./tools/sdlc/modelReindex.js').then(m => m.scheduleStartupReindex(stubContext, line => log.detail(line)));
 
       // The in-memory stub symbol index is also unreachable once swapped.
       try { stubIndex.close(); } catch { /* ignore */ }
@@ -977,6 +980,7 @@ async function main() {
         if (status.ok) log.ok(status.summary); else log.warn(status.summary);
         if (status.detail) log.detail(status.detail);
         logXrefSqlite(context);
+        void import('./tools/sdlc/modelReindex.js').then(m => m.scheduleStartupReindex(context, line => log.detail(line)));
       }
       console.log('');
 

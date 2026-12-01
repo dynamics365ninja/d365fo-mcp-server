@@ -53,6 +53,26 @@ those are called out explicitly below.
   bridge goes back to the previous one and tries again later. `BRIDGE_PLATFORM_CHECK_MS`
   (`bridge.platformCheckMs`) sets the interval, 0 turns the check off. A failed check is
   logged and never fails the call.
+- **`get_object_info` finds a class, form or EDT that was written outside the server, and
+  files changed while the server was down are indexed at start.** An object written by
+  Visual Studio, a script, another tool or a git pull is in the model folder before it is
+  in the symbol index. The table, enum, view, query and map readers already looked on disk
+  on an index miss. The class, form and EDT readers answered "not found" until someone ran
+  `update_symbol_index`, and an agent then took the object for missing or created it
+  again. Now these three readers look in the model folder on a miss, index that one file
+  (as `update_symbol_index(filePath)` does) and answer from it, with a line saying so. And
+  15 s after start, a background pass re-indexes, one model at a time, the files of the
+  custom models of the workspace that changed since that model was last built or checked
+  at start. It reuses `update_symbol_index(model)` but does not read a whole model whose
+  files were indexed by the full build. An index built before this version falls back to
+  the time of its latest write, until a pass or a rebuild records the model. Files deleted
+  meanwhile are removed only when the index holds their absolute path (indexed one by
+  one); rows of the full build stay until the next build. A model where nothing changed
+  costs one directory walk. The class reader now also finds a class asked for in another
+  casing. `update_symbol_index(model)` no longer scans the whole symbol table to list a
+  model's files (seconds on a large index), and now finds a model whose package folder is
+  a junction. Set `REINDEX_CHANGED_ON_STARTUP=false` (`index.reindexChangedOnStartup`) to
+  turn the pass off.
 
 ### Security
 - **SECURITY.md lists GHSA-39ch-33j7-5292 and names 1.26.x as the supported version.** It

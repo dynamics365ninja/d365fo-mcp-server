@@ -18,7 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import type { XppServerContext } from '../../types/context.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
-import { isCustomModel } from '../../utils/modelClassifier.js';
+import { getAutoDetectedCustomModels, getCustomModels, isCustomModel } from '../../utils/modelClassifier.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
 import { indexOneFile, isAotFolder } from './updateSymbolIndex.js';
@@ -60,7 +60,9 @@ export async function resolveModelFolder(
     let packages: fs.Dirent[] = [];
     try { packages = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
     for (const pkg of packages) {
-      if (!pkg.isDirectory()) continue;
+      // A package linked into the packages root (a junction or symlink to a repository)
+      // is not a "directory" to a Dirent; existsSync below follows the link.
+      if (!pkg.isDirectory() && !pkg.isSymbolicLink()) continue;
       const candidate = path.join(root, pkg.name, model);
       if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) return candidate;
     }
@@ -89,7 +91,17 @@ export function listModelFiles(folder: string): string[] {
   return files;
 }
 
-export async function reindexModel(model: string, context: XppServerContext) {
+export interface ReindexOptions {
+  /**
+   * Epoch ms. A file with no recorded mtime counts as changed only when it is newer than
+   * this. Without it, such a file is always read (the first pass reads the whole model).
+   * The startup pass sets it to the index's last update, so a model the full build indexed
+   * (which records no per-file mtimes) is not read in full on every start.
+   */
+  unrecordedSince?: number;
+}
+
+export async function reindexModel(model: string, context: XppServerContext, options: ReindexOptions = {}) {
   const fail = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
 
   // A Microsoft model is tens of thousands of files and changes only with a platform
@@ -115,12 +127,15 @@ export async function reindexModel(model: string, context: XppServerContext) {
   const { symbolIndex } = context;
   const onDisk = listModelFiles(folder);
   const recorded = symbolIndex.getIndexedFileMtimes?.(model) ?? new Map<string, number>();
-  const firstPass = recorded.size === 0;
+  const since = options.unrecordedSince;
+  const firstPass = recorded.size === 0 && since === undefined;
 
   const changed = onDisk.filter(fp => {
     const was = recorded.get(fp.toLowerCase());
-    if (was === undefined) return true;
-    try { return fs.statSync(fp).mtimeMs !== was; } catch { return false; }
+    try {
+      if (was === undefined) return since === undefined || fs.statSync(fp).mtimeMs > since;
+      return fs.statSync(fp).mtimeMs !== was;
+    } catch { return false; }
   });
 
   // Rows for files that are gone: what the symbols table holds for the model, the
@@ -162,6 +177,9 @@ export async function reindexModel(model: string, context: XppServerContext) {
   const failures: string[] = [];
   const names: string[] = [];
   for (const fp of [...changed, ...deleted]) {
+    // Types indexed without a parser finish in microtasks; yield so requests are served
+    // between files, however many changed.
+    await new Promise(resolve => setImmediate(resolve));
     const result = await indexOneFile(fp, context);
     if (result.isError) failures.push(result.text);
     else if (!result.skipped) names.push(path.basename(fp).replace(/\.(label\.txt|xml)$/i, ''));
@@ -187,4 +205,95 @@ export async function reindexModel(model: string, context: XppServerContext) {
     content: [{ type: 'text', text: lines.join('\n') }],
     ...(failures.length > 0 && failures.length === changed.length + deleted.length ? { isError: true } : {}),
   };
+}
+
+/** A file changed this shortly before the model's stamp is read again (clock skew, writes in flight). */
+const STARTUP_TOLERANCE_MS = 60_000;
+
+/**
+ * Bring the index in line with files changed while the server was not running (a git pull,
+ * a branch switch, a Visual Studio session), once, in the background after start-up.
+ *
+ * Runs reindexModel for each model, one at a time with a yield between models, so a
+ * request is never queued behind more than one model's walk. A model whose files are all
+ * indexed costs one directory walk and one stat per file. Returns one log line per model
+ * that changed, and never throws.
+ */
+export async function reindexChangedModels(
+  models: string[],
+  context: XppServerContext,
+): Promise<string[]> {
+  const index = context.symbolIndex;
+  // Only for a model with no stamp of its own (an index built before stamps existed):
+  // every write moves last_indexed_at, so it can hide an older change.
+  const fallback = Date.parse(index.getLastIndexedAt?.() ?? '');
+  const lines: string[] = [];
+  for (const model of models) {
+    await new Promise(resolve => setImmediate(resolve));
+    try {
+      const synced = Date.parse(index.getModelSyncedAt?.(model) ?? '');
+      const since = Number.isFinite(synced) ? synced : fallback;
+      if (!Number.isFinite(since)) continue;
+      const startedAt = new Date().toISOString();
+      const result = await reindexModel(model, context, { unrecordedSince: since - STARTUP_TOLERANCE_MS });
+      const text = result.content[0]?.text ?? '';
+      // A failed file stays unrecorded, so the stamp must not move past it.
+      if (!result.isError && !text.includes('file(s) failed')) index.setModelSyncedAt?.(model, startedAt);
+      if (result.isError || !/re-indexed from/.test(text)) continue;
+      const indexed = /Indexed : (\d+)/.exec(text)?.[1] ?? '?';
+      const removed = /Removed : (\d+)/.exec(text)?.[1] ?? '?';
+      lines.push(`${model}: ${indexed} changed or new, ${removed} deleted`);
+    } catch (err) {
+      lines.push(`${model}: skipped (${err instanceof Error ? err.message : err})`);
+    }
+  }
+  return lines;
+}
+
+/** Delay after start-up before the background pass, so it does not compete with the first requests. */
+const STARTUP_REINDEX_DELAY_MS = 15_000;
+
+/** At most this many models are checked at start-up. */
+const STARTUP_REINDEX_MAX_MODELS = 20;
+
+/**
+ * The custom models this workspace develops: the configured model, the models registered
+ * as custom at run time, and the CUSTOM_MODELS entries that are names (not masks).
+ */
+export function workspaceCustomModels(configuredModel?: string | null): string[] {
+  const names = [
+    ...(configuredModel ? [configuredModel] : []),
+    ...getAutoDetectedCustomModels(),
+    ...getCustomModels().filter(m => !m.includes('*') && !m.startsWith('!')),
+  ];
+  const seen = new Set<string>();
+  return names.filter(n => {
+    const key = n.toLowerCase();
+    if (seen.has(key) || !isCustomModel(n)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, STARTUP_REINDEX_MAX_MODELS);
+}
+
+/**
+ * Schedule reindexChangedModels once, STARTUP_REINDEX_DELAY_MS after start-up, unless
+ * REINDEX_CHANGED_ON_STARTUP=false. The timer is unref'd, so it never keeps the process alive.
+ */
+export function scheduleStartupReindex(
+  context: XppServerContext,
+  log: (line: string) => void,
+  delayMs = STARTUP_REINDEX_DELAY_MS,
+): void {
+  if (process.env.REINDEX_CHANGED_ON_STARTUP?.trim().toLowerCase() === 'false') return;
+  const timer = setTimeout(async () => {
+    try {
+      const configMgr = getConfigManager();
+      const configured = configMgr.getModelName() ?? (await configMgr.getAutoDetectedModelName());
+      const lines = await reindexChangedModels(workspaceCustomModels(configured), context);
+      for (const line of lines) log(`Re-indexed files changed since the last index: ${line}`);
+    } catch (err) {
+      log(`Start-up re-index skipped: ${err instanceof Error ? err.message : err}`);
+    }
+  }, delayMs);
+  timer.unref?.();
 }
