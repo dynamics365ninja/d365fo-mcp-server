@@ -28,6 +28,23 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`get_workspace_info` on a server nobody has set up no longer contradicts the first-run
+  hint** (#1346). The hint at the top of the result says to run `npx d365fo-mcp setup`; the same
+  result then ended with "YOU MUST STOP … the configured model name "null" is a placeholder" and
+  pointed at `.mcp.json`, so a new user got two different instructions. While the hint shows, that
+  block is left out. On a configured server with no model name, the block now says that no model
+  name is configured or detected instead of calling `"null"` a placeholder, and names the server's
+  configuration file next to `.mcp.json`.
+- **`d365fo_file(action="create")` on a server that is not on Windows writes the object
+  where it says it does.** The writer turned the target path into backslash form for the reply
+  and the `.rnrproj`, and then used that same string to write the file. On Windows the two are
+  the same path. On Linux or macOS a backslash is an ordinary character in a file name, so the
+  object went into one file in the server's working directory, named after the whole path
+  (`\tmp\…\AxClass\MyClass.xml`), and the folder under the metadata root stayed empty. The
+  file is now written through the native path. The reply and the project entry still show the
+  backslash form. Nothing changes on Windows.
+
 ## [1.26.0] — 2026-11-30
 
 ### Added
