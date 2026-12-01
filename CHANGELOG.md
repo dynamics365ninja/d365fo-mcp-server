@@ -60,6 +60,16 @@ those are called out explicitly below.
   found, and the stale `<Diagnostic>` entries stayed without a word. It now joins with the
   separators the object's own path uses. Nothing changes on Windows.
 
+### Security
+- **HTTP mode checks the API key before it reads a request body, and refuses compressed
+  request bodies.** The body parser ran ahead of the key check, so the server decompressed
+  and parsed the body of a request it then rejected. The key is now checked first, and a
+  request with a `Content-Encoding` (`gzip`, `deflate`, `br`) is answered with 415, with or
+  without a key; a client that compresses its requests has to send plain JSON. Responses are
+  still compressed. Applies to HTTP mode, including Azure App Service; stdio is not
+  affected. Also run Node.js 24.22.1 or later, which fixes a flaw in its Brotli decoder: on
+  Azure App Service, the `Node:` line in the startup log shows the version in use.
+
 ## [1.26.0] — 2026-11-30
 
 ### Added
