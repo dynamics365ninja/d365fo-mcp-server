@@ -36,14 +36,20 @@ those are called out explicitly below.
   block is left out. On a configured server with no model name, the block now says that no model
   name is configured or detected instead of calling `"null"` a placeholder, and names the server's
   configuration file next to `.mcp.json`.
-- **`d365fo_file(action="create")` on a server that is not on Windows writes the object
-  where it says it does.** The writer turned the target path into backslash form for the reply
-  and the `.rnrproj`, and then used that same string to write the file. On Windows the two are
-  the same path. On Linux or macOS a backslash is an ordinary character in a file name, so the
-  object went into one file in the server's working directory, named after the whole path
+- **`d365fo_file(action="create")` and the table, form and report scaffolds of
+  `generate_object` write the object where they say they do on a server that is not on
+  Windows.** They turned the target path into backslash form for the reply and the `.rnrproj`,
+  and then used that same string to write the file. On Windows the two are the same path. On
+  Linux or macOS a backslash is an ordinary character in a file name, so the object went into
+  one file in the server's working directory, named after the whole path
   (`\tmp\…\AxClass\MyClass.xml`), and the folder under the metadata root stayed empty. The
   file is now written through the native path. The reply and the project entry still show the
   backslash form. Nothing changes on Windows.
+- **`d365fo_file(action="delete")` removes the deleted object's BP suppressions on a server
+  that is not on Windows too.** It built the path of the model's `AxIgnoreDiagnosticList` folder
+  with backslashes whatever the object's path looked like. Off Windows that folder was never
+  found, and the stale `<Diagnostic>` entries stayed without a word. It now joins with the
+  separators the object's own path uses. Nothing changes on Windows.
 
 ## [1.26.0] — 2026-11-30
 

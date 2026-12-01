@@ -345,9 +345,12 @@ export async function handleDeleteD365File(
       // The folder is derived from the deleted object's own path — it is the
       // sibling of its Ax<Type> folder — which also gets the <Package> segment
       // right for a package != model layout without re-resolving anything.
-      const listsFolder = path.win32.join(
-        path.win32.dirname(path.win32.dirname(filePath)), 'AxIgnoreDiagnosticList',
-      );
+      // path.win32.dirname slices and keeps the path's own separators, which is
+      // what reads a K:\ path on any host. path.win32.join would turn a native
+      // POSIX path into backslashes, and off Windows readdir would then find no
+      // folder and skip the cleanup without a word: join with the path's own.
+      const sep = filePath.includes('\\') ? '\\' : '/';
+      const listsFolder = `${path.win32.dirname(path.win32.dirname(filePath))}${sep}AxIgnoreDiagnosticList`;
       const prefixes = suppressionPathSegmentsForObjectType(objectType, axFolder)
         .map(segment => `dynamics://${segment}/${resolvedName}`);
 
@@ -357,7 +360,7 @@ export async function handleDeleteD365File(
       const removedMonikers: string[] = [];
       const cleanedFiles: string[] = [];
       for (const entry of listFiles) {
-        const listPath = path.win32.join(listsFolder, entry);
+        const listPath = `${listsFolder}${sep}${entry}`;
         const raw = await fs.readFile(listPath, 'utf-8');
         const content = raw.replace(/^﻿/, '').replace(/\r\n/g, '\n');
         const { xml, removed } = removeDiagnosticSuppressionsByPathPrefix(content, prefixes);
