@@ -292,6 +292,25 @@ interface BuildJobState {
   odataActionsMissing?: MissingODataActions[];
   // Forms of the package that break their pattern: a pipeline build rejects them (formPatternGuard.ts).
   formPatternErrors?: FormPatternBuildError[];
+  // xref: true — refresh the cross-reference database after a successful compile. Fixed at the
+  // start, with the server and database read from the configuration then; `result` is set by the
+  // close handler once the -xrefonly pass has run. Absent: the build was started without it.
+  xref?: XrefDatabase & { result?: XrefPassResult };
+}
+
+/** Where xppc writes cross-references. Unset fields fall back to xppc's own defaults (local server, DYNAMICSXREFDB). */
+export interface XrefDatabase {
+  server?: string;
+  database?: string;
+}
+
+export interface XrefPassResult {
+  status: 'updated' | 'failed';
+  seconds: number;
+  /** The last lines of xppc's output when the pass failed. */
+  detail?: string;
+  /** xppc's complete output for the pass. */
+  outputFile: string;
 }
 
 interface AutoFullBuildReason {
@@ -1226,13 +1245,153 @@ async function removeStaleFrameworkCompilerMetadata(
 }
 
 /**
+ * The arguments that say WHAT xppc compiles and against which references: shared by the compile
+ * and by the cross-reference pass, so the two can never disagree about the model they describe.
+ */
+function xppcModelArgs(ctx: XppcBuildContext, modelName: string): string[] {
+  const { customPackagesPath, microsoftPackagesPath, compilerMetadataPath, extraReferenceFolders } = ctx;
+  // Deduplicate reference folders
+  const seenRefFolders = new Set<string>();
+  const referenceFolderArgs: string[] = [];
+  for (const folder of [microsoftPackagesPath, customPackagesPath, ...extraReferenceFolders]) {
+    const norm = folder.toLowerCase();
+    if (!seenRefFolders.has(norm)) {
+      seenRefFolders.add(norm);
+      referenceFolderArgs.push(`-referenceFolder=${folder}`);
+    }
+  }
+  return [
+    `-metadata=${customPackagesPath}`,
+    // Not microsoftPackagesPath — see XppcBuildContext.compilerMetadataPath.
+    `-compilermetadata=${compilerMetadataPath}`,
+    `-modelmodule=${modelName}`,
+    ...referenceFolderArgs,
+    `-output=${path.join(customPackagesPath, modelName, 'bin')}`,
+  ];
+}
+
+/**
+ * xppc arguments for the cross-reference pass of `xref: true`.
+ *
+ * A separate `-xrefonly` run rather than `-xref` on the compile, so that a cross-reference
+ * problem (LocalDB not running, a database that was never restored) can never fail a build:
+ * the pass only runs once the compile has succeeded, and its failure is reported as a warning.
+ * Never `-incremental`: the compiler replaces a module's references as a whole, so the pass
+ * re-reads the whole model — which is what refills a database left empty by a platform update.
+ */
+export function xrefOnlyArgs(modelArgs: string[], db: XrefDatabase, logFile: string): string[] {
+  return [
+    ...modelArgs,
+    '-xrefonly',
+    ...(db.server ? [`-xrefSqlServer=${db.server}`] : []),
+    ...(db.database ? [`-xrefDbName=${db.database}`] : []),
+    `-log=${logFile}`,
+  ];
+}
+
+/** Generous: the pass reads the whole model, and a large one takes minutes. */
+const XREF_PASS_TIMEOUT_MS = 30 * 60_000;
+
+/**
+ * The cross-reference database `xref: true` writes to: the one find_references reads
+ * (D365FO_XREF_DB_SERVER / D365FO_XREF_DB_NAME, else the UDE XPP config). Unset values are left
+ * to xppc, whose defaults — the local server, DYNAMICSXREFDB — are a traditional VM's database.
+ */
+async function resolveXrefDatabase(): Promise<XrefDatabase> {
+  const cfg: any = getConfigManager();
+  const read = async (getter: string): Promise<string | undefined> => {
+    try {
+      const value = await cfg[getter]?.();
+      return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const [server, database] = [await read('getXrefDbServer'), await read('getXrefDbName')];
+  return { ...(server ? { server } : {}), ...(database ? { database } : {}) };
+}
+
+/**
+ * Runs `xppc -xrefonly` for the model and waits for it. Never throws: whatever goes wrong is a
+ * 'failed' result, because the compile it follows has already succeeded and that verdict stands.
+ */
+async function runXrefPass(ctx: XppcBuildContext, modelName: string, db: XrefDatabase, buildLogFile: string): Promise<XrefPassResult> {
+  const outputFile = buildLogFile.replace('.log', '.xref.log');
+  const errLog = buildLogFile.replace('.log', '.xref.err');
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 1000);
+  let fd: number | undefined;
+  try {
+    assertSafePath(db.server ?? '', 'Cross-reference server');
+    assertSafePath(db.database ?? '', 'Cross-reference database');
+    await unlink(errLog).catch(() => {});
+    const args = xrefOnlyArgs(xppcModelArgs(ctx, modelName), db, errLog);
+    await buildLog('INFO', `xppc.exe cross-reference pass args: ${args.join(' ')}`);
+    await writeFile(outputFile, [INVOCATION_HEADER_START, ctx.xppcExe, ...args.map(a => `  ${a}`), INVOCATION_HEADER_END, '', ''].join('\n'), 'utf-8');
+    fd = openSyncFs(outputFile, 'a');
+    const outFd = fd;
+    let timedOut = false;
+    const exitCode = await new Promise<number>((resolve) => {
+      const child = spawn(ctx.xppcExe, args, { detached: false, windowsHide: true, stdio: ['ignore', outFd, outFd] });
+      const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* already gone */ } }, XREF_PASS_TIMEOUT_MS);
+      timer.unref?.();
+      child.on('error', () => { clearTimeout(timer); resolve(-1); });
+      child.on('close', (code: number | null) => { clearTimeout(timer); resolve(code ?? -1); });
+    });
+    closeSyncFs(fd);
+    fd = undefined;
+
+    const errContent = await readFile(errLog, 'utf-8').catch(() => '');
+    const outContent = await readFile(outputFile, 'utf-8').catch(() => '');
+    const reportedErrors = parseXppcDiagnostics(errContent).some(d => d.severity === 'error') ||
+      (xppcReportedErrorCount(errContent) ?? 0) > 0 || (xppcReportedErrorCount(outContent) ?? 0) > 0;
+    if (exitCode === 0 && !reportedErrors && !timedOut) return { status: 'updated', seconds: seconds(), outputFile };
+
+    const tail = `${outContent}\n${errContent}`.split(/\r?\n/).map(l => l.trimEnd()).filter(l => l.trim()).slice(-15).join('\n');
+    const why = timedOut ? `timed out after ${XREF_PASS_TIMEOUT_MS / 60_000} min` : `exit code ${exitCode}${reportedErrors ? ', errors reported' : ''}`;
+    return { status: 'failed', seconds: seconds(), detail: `${why}\n${tail}`.trim(), outputFile };
+  } catch (e: any) {
+    if (fd !== undefined) { try { closeSyncFs(fd); } catch { /* already closed */ } }
+    return { status: 'failed', seconds: seconds(), detail: e?.message ?? String(e), outputFile };
+  }
+}
+
+/** The build result's section on the `xref: true` pass; '' when there is nothing to say. */
+export function describeXrefPass(
+  xref: BuildJobState['xref'],
+  /** The collecting call asked for xref: true. */
+  asked: boolean,
+  succeeded: boolean,
+  modelName: string,
+): string {
+  if (!xref) {
+    return asked
+      ? '\n\nℹ️ Cross-references NOT refreshed: this result belongs to a build that was started without xref: true. ' +
+        'Build again with xref: true (force: true if no source changed since) to refresh them.'
+      : '';
+  }
+  if (!succeeded) return '\n\nℹ️ Cross-references not refreshed: the build failed, so the xref pass did not run.';
+  const r = xref.result;
+  if (!r) return '';
+  const where = `${xref.database ?? 'DYNAMICSXREFDB (xppc default)'} on ${xref.server ?? 'the local SQL Server (xppc default)'}`;
+  if (r.status === 'updated') {
+    return `\n\n--- Cross-references (xref=true) ---\n✅ ${where} refreshed for ${modelName} (xppc -xrefonly, ${r.seconds}s). ` +
+      'find_references now reflects this build.';
+  }
+  return `\n\n--- Cross-references (xref=true) ---\n⚠️ Cross-reference refresh FAILED for ${modelName} (${r.seconds}s); the build itself succeeded. ` +
+    `Target: ${where}. find_references may still answer from older data.\n` +
+    'If the target is wrong, set D365FO_XREF_DB_SERVER / D365FO_XREF_DB_NAME.\n' +
+    `${r.detail ?? ''}\nFull output: ${r.outputFile}`;
+}
+
+/**
  * Spawns xppc.exe for state.modelName, writes the updated state (with real
  * PID) to disk, and wires up close/error handlers. The close handler
  * automatically advances the queue when a dependency finishes successfully.
  * Returns the PID of the spawned process.
  */
 async function spawnXppcForState(ctx: XppcBuildContext, state: BuildJobState): Promise<number> {
-  const { xppcExe, customPackagesPath, microsoftPackagesPath, compilerMetadataPath, extraReferenceFolders } = ctx;
+  const { xppcExe, customPackagesPath, microsoftPackagesPath, compilerMetadataPath } = ctx;
   const { modelName, fullBuild, targetModel } = state;
 
   // fullBuild only applies to the TARGET model — dependencies always run
@@ -1270,29 +1429,12 @@ async function spawnXppcForState(ctx: XppcBuildContext, state: BuildJobState): P
     await pruneModelCompilerMetadata(ctx, modelName);
   }
 
-  const outputPath = path.join(customPackagesPath, modelName, 'bin');
   const xppcErrLog = state.logFile.replace('.log', '.xppc.err');
 
   await unlink(xppcErrLog).catch(() => {});
 
-  // Deduplicate reference folders
-  const seenRefFolders = new Set<string>();
-  const referenceFolderArgs: string[] = [];
-  for (const folder of [microsoftPackagesPath, customPackagesPath, ...extraReferenceFolders]) {
-    const norm = folder.toLowerCase();
-    if (!seenRefFolders.has(norm)) {
-      seenRefFolders.add(norm);
-      referenceFolderArgs.push(`-referenceFolder=${folder}`);
-    }
-  }
-
   const xppcArgs = [
-    `-metadata=${customPackagesPath}`,
-    // Not microsoftPackagesPath — see XppcBuildContext.compilerMetadataPath.
-    `-compilermetadata=${compilerMetadataPath}`,
-    `-modelmodule=${modelName}`,
-    ...referenceFolderArgs,
-    `-output=${outputPath}`,
+    ...xppcModelArgs(ctx, modelName),
     // Full build = omit -incremental (xppc recompiles all elements).
     // Only applied to the target model — deps always run incremental.
     ...(useFullBuild ? [] : ['-incremental']),
@@ -1460,8 +1602,23 @@ async function spawnXppcForState(ctx: XppcBuildContext, state: BuildJobState): P
         await appendFile(state.logFile, `\n⚠️ Form pattern errors (a pipeline build rejects these forms):\n${describeFormPatternErrors(formPatternErrors)}\n`, 'utf-8').catch(() => {});
       }
 
+      // xref: true. Before the final state, so a waiter collects the build and its cross-references
+      // together, and before an AOS restart, which does not depend on it.
+      let xref = liveState.xref;
+      if (xref && modelName === liveState.targetModel) {
+        const result = await runXrefPass(ctx, modelName, xref, state.logFile);
+        if (!(await ownsBuild(liveState, customPackagesPath))) return;
+        xref = { ...xref, result };
+        await buildLog(result.status === 'updated' ? 'INFO' : 'WARN',
+          `xppc.exe cross-reference pass ${result.status === 'updated' ? 'SUCCEEDED' : 'FAILED'} — model: ${modelName} | ${result.seconds}s | output: ${result.outputFile}`);
+        await appendFile(state.logFile, result.status === 'updated'
+          ? `\n✅ Cross-references refreshed for ${modelName} (${result.seconds}s)\n`
+          : `\n⚠️ Cross-reference refresh failed (build still succeeded) — see ${result.outputFile}\n`, 'utf-8').catch(() => {});
+      }
+
       const final: BuildJobState = {
         ...liveState,
+        ...(xref ? { xref } : {}),
         status: 'succeeded',
         exitCode,
         endTime: new Date().toISOString(),
@@ -1605,10 +1762,12 @@ async function renderFinishedBuildResult(
   const patternErrors = succeeded ? finalState.formPatternErrors ?? [] : [];
   // A pipeline build fails on these, so the local build does too, unless the gate is off.
   const patternsBlock = patternErrors.length > 0 && isFormPatternEnforceEnabled();
+  const xrefFailed    = succeeded && finalState.xref?.result?.status === 'failed';
   const statusIcon    = !succeeded ? '❌ Build FAILED' : runtimeWarning ? '⚠️ Build succeeded; AOS requires attention' :
     patternsBlock ? '❌ Compiled; form pattern errors a pipeline build rejects' :
     odataMissing.length > 0 ? '⚠️ Build succeeded; OData actions missing' :
     patternErrors.length > 0 ? '⚠️ Build succeeded; form pattern errors' :
+    xrefFailed ? '⚠️ Build succeeded; cross-references not refreshed' :
     hasWarnings ? '⚠️ Build succeeded with warnings' : '✅ Build succeeded';
   const buildMode     = finalState.autoFullBuild ? 'full build, switched from incremental' : finalState.fullBuild ? 'full build' : 'incremental';
   const odataSection  = (finalState.autoFullBuild ? `\n${describeAutoFullBuild(finalState.autoFullBuild)}\n` : '') +
@@ -1687,6 +1846,7 @@ async function renderFinishedBuildResult(
     ? await runPostBuildDeploy(postParams, targetModel, `${finalState.logFile}.deploy.log`, onProgress)
     : { section: '', failed: false };
   const syncSection = sync.section + deployment.section;
+  const xrefSection = describeXrefPass(finalState.xref, asksFor(params?.xref), succeeded, targetModel);
 
   return {
     content: [{
@@ -1697,7 +1857,7 @@ async function renderFinishedBuildResult(
         (unexplained ? `${unexplained}\n\n` : '') +
         (structured ? `${structured}\n\n` : '') +
         (warningDelta ? describeWarningDelta(warningDelta) : '') +
-        `${logContent || '(no output)'}` + bpSection + syncSection + runtimeSection,
+        `${logContent || '(no output)'}` + xrefSection + bpSection + syncSection + runtimeSection,
     }],
     // A failed sync is an error even though the compile passed: the caller asked
     // for "build and sync", and half of that did not happen.
@@ -2900,6 +3060,7 @@ const buildProjectInternal = async (params: any, context: any, onProgress: Progr
       logFile: jobLogFile,
       status: 'running',
       fullBuild,
+      ...(asksFor(params.xref) ? { xref: await resolveXrefDatabase() } : {}),
     };
 
     if (initState.restartWorkflow) {
