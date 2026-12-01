@@ -45,6 +45,11 @@ those are called out explicitly below.
   (`bridge.platformCheckMs`) sets the interval, 0 turns the check off. A failed check is
   logged and never fails the call.
 
+### Security
+- **SECURITY.md lists GHSA-39ch-33j7-5292 and names 1.26.x as the supported version.** It
+  still named 1.17.x. An HTTP deployment needs 1.26.1 or later and Node.js 24.22.1 or
+  later. The row of GHSA-8764-fh3m-wf7g now shows its assigned number, CVE-2026-114123.
+
 ## [1.26.1] — 2026-12-01
 
 ### Fixed
