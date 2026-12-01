@@ -313,6 +313,35 @@ describe('oracle CLI BP evidence', () => {
       .toMatch(/"bp_clean":null/);
   }, 90_000);
 
+  // A check that broke off parses to no findings, like a clean one, and was
+  // recorded as `bp_clean: 1`.
+  it('scores bp_clean: null for a --bp-output that did not complete, even beside a zero count', () => {
+    const bpFile = path.join(tmp, 'bp.txt');
+    fs.writeFileSync(bpFile, '❌ BP Check did NOT complete — this is not a pass.\n\nModel: Con\n', 'utf8');
+    const { out } = runOracleCli([
+      SYNTHETIC_CASE_ID, '--case-spec', writeCaseSpec(), '--actual-dir', actualDir,
+      '--bp-output', bpFile, '--bp-warnings', '0',
+    ]);
+    expect(out).toMatch(/"bp_clean":null/);
+    expect(out).toMatch(/not a completed BP check/);
+    expect(out).toMatch(/--bp-warnings 0 is ignored/);
+  }, 60_000);
+
+  it('keeps the findings of a partly unchecked batch', () => {
+    const bpFile = path.join(tmp, 'bp.txt');
+    fs.writeFileSync(bpFile, [
+      '❌ BP Check incomplete — 1 object(s) were NOT checked',
+      'BestPractices Warning: AxClass dynamics://Class/ConDemoProbe/Method/run: [(6,5),(8,6)]: ' +
+        "BPXmlDocNoDocumentationComments: No XML documentation headers are provided for 'ConDemoProbe.run'.",
+      '── class:ConDemoOther ── ❌ NOT CHECKED',
+    ].join('\n'), 'utf8');
+    const { out } = runOracleCli([
+      SYNTHETIC_CASE_ID, '--case-spec', writeCaseSpec(), '--actual-dir', actualDir, '--bp-output', bpFile,
+    ]);
+    expect(out).toMatch(/"bp_clean":0/);
+    expect(out).toMatch(/part of the BP check did not run/);
+  }, 60_000);
+
   it('parses the findings themselves out of --bp-output', () => {
     const bpFile = path.join(tmp, 'bp.txt');
     fs.writeFileSync(bpFile, [

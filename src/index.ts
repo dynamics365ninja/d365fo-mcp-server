@@ -10,7 +10,6 @@ import './bootstrapEnv.js';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
 import express from 'express';
-import compression from 'compression';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createXppMcpServer } from './server/mcpServer.js';
 import { createStreamableHttpTransport } from './server/transport.js';
@@ -24,7 +23,8 @@ import { initializeDatabase } from './database/download.js';
 import { initializeConfig, getConfigManager } from './utils/configManager.js';
 import { SERVER_MODE, LOCAL_TOOLS, TOOL_PROFILE, EXTRA_TOOLS, isToolEnabled } from './server/serverMode.js';
 import { TOOL_ANNOTATIONS } from './server/toolAnnotations.js';
-import { apiKeyAuth, authStartupError, resolveBindHost } from './middleware/apiKeyAuth.js';
+import { authStartupError, resolveBindHost } from './middleware/apiKeyAuth.js';
+import { installHttpMiddleware } from './middleware/httpPipeline.js';
 import { VERSION } from './version.js';
 import { setInitializeParams } from './utils/stdioSessionInfo.js';
 import { firstRunHint } from './server/firstRunHint.js';
@@ -888,16 +888,8 @@ async function main() {
     // Trust proxy - required for Azure App Service (behind reverse proxy)
     app.set('trust proxy', 1);
 
-    // Compress responses — JSON search results can be 50–200 KB;
-    // gzip typically gives 70–80 % reduction and Azure egress billing benefits.
-    app.use(compression());
-
-    app.use(express.json());
-
-    // API key authentication — enforced when API_KEY env var is set.
-    // Must be after express.json() but before route handlers.
-    // /health is excluded so Azure health probes still work unauthenticated.
-    app.use(apiKeyAuth);
+    // Compression, API key check and body parsing, in that order.
+    installHttpMiddleware(app);
 
     // Health check endpoint — dynamic: reflects serverState at request time
     app.get('/health', (_req, res) => {

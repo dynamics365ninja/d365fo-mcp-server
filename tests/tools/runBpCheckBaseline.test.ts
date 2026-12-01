@@ -99,7 +99,7 @@ describe('run_bp_check — findings baseline', () => {
   it('a whole-model run replaces the baseline, a scoped run only adds to it', async () => {
     xppbpOutput.current = finding('BPErrorXmlDocMissing', 'ContosoA');
     await run();
-    xppbpOutput.current = '';
+    xppbpOutput.current = 'Warnings: 0\nErrors: 0';
     await run();                                  // whole model, now clean: baseline emptied
     xppbpOutput.current = finding('BPErrorXmlDocMissing', 'ContosoA');
     expect(text(await run())).toContain('1 new, 0 known');

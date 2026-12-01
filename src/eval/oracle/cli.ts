@@ -43,7 +43,7 @@ import {
   scoreRun, GOLDEN_CAPTURE_PREFIXES, type CaseSpec, type GoldenDiff, type Score,
 } from './index.js';
 import { resolveRegularObjectPrefixToken } from '../../utils/modelClassifier.js';
-import { parseBpFindings } from '../../tools/sdlc/runBpCheck.js';
+import { parseBpFindings, replyLeavesBpUnchecked } from '../../tools/sdlc/runBpCheck.js';
 import {
   aotRelativeArtifactPath, aotRelativeArtifactPaths,
   buildActualArtifactsMap, renderPairingProblems,
@@ -156,24 +156,42 @@ async function main(): Promise<void> {
   // (#982). A count is a count; it is now recorded as one.
   const bpOutputFile = arg('--bp-output');
   const bpArg = arg('--bp-warnings');
-  const bpChecked = bpOutputFile !== undefined || bpArg !== undefined;
+  let bpChecked = bpOutputFile !== undefined || bpArg !== undefined;
 
   let bpWarnings: BpWarningRecord[] | undefined;
   let bpWarningCount: number | undefined;
 
   if (bpOutputFile !== undefined) {
     const raw = fs.readFileSync(path.resolve(bpOutputFile), 'utf8');
-    bpWarnings = parseBpFindings(raw).map(f => ({
+    const findings = parseBpFindings(raw).map(f => ({
       code: f.moniker ?? 'BPUnknown',
       object: f.path ?? f.target,
       message: f.message ?? f.description ?? '',
     }));
-    bpWarningCount = bpWarnings.length;
-    if (bpArg !== undefined && Number(bpArg) !== bpWarnings.length) {
+    const unchecked = replyLeavesBpUnchecked(raw);
+    if (unchecked && findings.length === 0) {
+      // A check that did not run, or broke off, parses to no findings — exactly
+      // what a clean one parses to. It carries no BP evidence at all.
+      bpChecked = false;
       console.error(
-        `note: --bp-warnings ${bpArg} disagrees with the ${bpWarnings.length} finding(s) parsed from ` +
-        `${bpOutputFile}. The parsed findings win — a count cannot be ranked by code.`,
+        `note: ${bpOutputFile} is not a completed BP check and lists no finding → bp_clean: null ` +
+        `(BP NOT CHECKED).${bpArg !== undefined ? ` --bp-warnings ${bpArg} is ignored.` : ''}`,
       );
+    } else {
+      bpWarnings = findings;
+      bpWarningCount = findings.length;
+      if (unchecked) {
+        console.error(
+          `note: ${bpOutputFile} says part of the BP check did not run; the ${findings.length} ` +
+          `finding(s) it lists are recorded, and there may be more.`,
+        );
+      }
+      if (bpArg !== undefined && Number(bpArg) !== findings.length) {
+        console.error(
+          `note: --bp-warnings ${bpArg} disagrees with the ${findings.length} finding(s) parsed from ` +
+          `${bpOutputFile}. The parsed findings win — a count cannot be ranked by code.`,
+        );
+      }
     }
   } else if (bpArg !== undefined) {
     bpWarningCount = Number(bpArg);

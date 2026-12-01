@@ -1238,6 +1238,13 @@ export async function handleCreateD365File(
       logPrefix: '[create_d365fo_file]',
     });
     const { basePath, modelPath, normalizedFullPath } = target;
+    // normalizedFullPath is what the user and the .rnrproj see: backslashes, as
+    // on the VM. The disk is reached through the native path. On Windows the two
+    // are the same string (path.join already uses backslashes there). On any
+    // other OS a backslash is an ordinary file-name character, so writing to
+    // normalizedFullPath made one file in the current directory, named after the
+    // whole path, instead of the file under the metadata root.
+    const diskPath = target.fullPath;
     // A package name passed as modelName resolves to the package's one model:
     // every step from here (bridge, project, index) works on that model.
     actualModelName = target.modelName;
@@ -1245,7 +1252,7 @@ export async function handleCreateD365File(
     if (outcome) outcome.filePath = normalizedFullPath;
 
     // Ensure directory exists (create if needed)
-    const directory = path.dirname(normalizedFullPath);
+    const directory = path.dirname(diskPath);
 
     // Verify drive/root exists before attempting recursive mkdir.
     // path.parse().root works on Windows but returns '' for Windows-style paths on POSIX,
@@ -1294,7 +1301,7 @@ export async function handleCreateD365File(
     // Check if file already exists
     let fileExisted = false;
     try {
-      await fs.access(normalizedFullPath);
+      await fs.access(diskPath);
       fileExisted = true;
     } catch {
       // File does not exist — normal creation path
@@ -1308,7 +1315,7 @@ export async function handleCreateD365File(
         // returned only "already exists", forcing repeated read_file calls.
         let existingContent = '';
         try {
-          existingContent = await fs.readFile(normalizedFullPath, 'utf-8');
+          existingContent = await fs.readFile(diskPath, 'utf-8');
         } catch { /* unreadable — fall through with no summary */ }
 
         let existingSummary = '';
@@ -2137,7 +2144,7 @@ export async function handleCreateD365File(
     // classes, is refused. A bare name passes an incremental build and fails the pipeline's full
     // one (formDataMethodGate.ts).
     if (args.objectType === 'form' || args.objectType === 'form-extension') {
-      const existing = args.overwrite ? await fs.readFile(normalizedFullPath, 'utf-8').catch(() => null) : null;
+      const existing = args.overwrite ? await fs.readFile(diskPath, 'utf-8').catch(() => null) : null;
       const dm = await gateFormDataMethods(xmlContent, args.objectType, finalObjectName, context?.symbolIndex, existing);
       if (dm.blocking.length > 0) {
         return {
@@ -2180,7 +2187,7 @@ export async function handleCreateD365File(
 
     // Write file matching D365FO convention: no BOM, CRLF, no trailing newline
     try {
-      await timer.time('xml write', () => writeFileAtomic(normalizedFullPath, normalizeD365Xml(xmlContent)));
+      await timer.time('xml write', () => writeFileAtomic(diskPath, normalizeD365Xml(xmlContent)));
     } catch (writeError) {
       console.error(`[create_d365fo_file] Failed to write file:`, writeError);
       
@@ -2191,7 +2198,7 @@ export async function handleCreateD365File(
           `Failed to write file to ${normalizedFullPath}.\n\n` +
           `Possible causes:\n` +
           `1. Drive K:\\ does not exist (running on Linux/Mac? Use packagePath parameter to override)\n` +
-          `2. Directory ${path.dirname(normalizedFullPath)} is not accessible\n` +
+          `2. Directory ${directory} is not accessible\n` +
           `3. Insufficient permissions\n\n` +
           `Original error: ${errorMessage}`
         );
@@ -2200,13 +2207,13 @@ export async function handleCreateD365File(
     }
 
     // Verify file was written
-    const stats = await fs.stat(normalizedFullPath);
+    const stats = await fs.stat(diskPath);
     const fileSizeKb = (stats.size / 1024).toFixed(1);
     console.error(
       `[create_d365fo_file] ✅ Written: ${normalizedFullPath}  (${fileSizeKb} KB)`
     );
 
-    const createTagsNote = await applyCreateTags(normalizedFullPath, args.properties);
+    const createTagsNote = await applyCreateTags(diskPath, args.properties);
 
     // This path paid for the rebuild TWICE: once here on the response path, and
     // again inside the fire-and-forget bridgeValidateAfterWrite() below, which
@@ -2357,11 +2364,11 @@ export async function handleCreateD365File(
     // Index the new object in-process — see the bridge paths above. Timed like
     // the bridge path's, which has named its phases since the same audit.
     const indexNote = await timer.time('symbol index upsert', () =>
-      upsertWrittenFileIntoIndex(normalizedFullPath, context));
+      upsertWrittenFileIntoIndex(diskPath, context));
     // Verify the write — see the bridge paths above.
     const verifyNote = renderWriteVerification(
       await timer.time('write verification', () => verifyWrittenFile(
-        normalizedFullPath,
+        diskPath,
         args.addToProject ? projectPathToUse : undefined,
         membershipOf(args.objectType, finalObjectName, actualModelName),
       )),
@@ -2375,7 +2382,7 @@ export async function handleCreateD365File(
     // The scalar properties the caller passed, against the file (see the bridge
     // path). Keys the data-entity note below already names are left to that note.
     const readBackNote = await timer.time('read-back comparison', () =>
-      verifyWriteIntent(normalizedFullPath, createIntentFor(
+      verifyWriteIntent(diskPath, createIntentFor(
         args.objectType,
         args.properties,
         args.objectType === 'data-entity'
@@ -2386,7 +2393,7 @@ export async function handleCreateD365File(
     // through this same handler, so the next build finds it (stagingTableProvisioning.ts).
     const stagingNote = args.objectType === 'data-entity'
       ? await timer.time('staging table', () => provisionStagingTable(
-          { entityName: finalObjectName, entityPath: normalizedFullPath, modelName: actualModelName!, args },
+          { entityName: finalObjectName, entityPath: diskPath, modelName: actualModelName!, args },
           context,
           handleCreateD365File,
         ))

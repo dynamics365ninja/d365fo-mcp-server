@@ -301,6 +301,11 @@ rules would be easy to write.
   could never fire. **Read the logs before doing any of the work below**; if the
   target client never lists our resources, the honest resolution of this entry
   and of the VSIX one is to close them, not to build them.
+- *[2026-11-30] As of the 2026-11 capability review, this file records no reading
+  of those logs. The logging has been in place since 2026-08-29, so reading the
+  `[resources]` lines from a real session's server log (stderr, mirrored to
+  `LOG_FILE`) is the next step for this entry and for the VSIX one. It costs
+  nothing and decides both.*
 
 **Sketch**
 - `EditorContext.activeFile` ← from client-supplied focus when available; else
@@ -395,6 +400,7 @@ reopen it on the grounds that it would now be easy to build.
   handlers finally log the answer. Note the asymmetry before reading the logs:
   silence here argues for building the VSIX and against building 3b, so "no
   client reads our resources" is not a null result for this entry.*
+- *[2026-11-30] Still unread; see the note of the same date under Phase 3b.*
 
 **Sketch**
 - VSIX sends active file + open docs via `_meta` on tool calls (already partially
@@ -499,3 +505,254 @@ would otherwise have been lost with the file:
 Those record what SHIPPED. A non-goal that is only recorded in a deleted file is
 indistinguishable from an idea nobody had, which is the failure this file was
 restored to prevent.
+
+---
+
+## Capability review 2026-11 — what is left once the budget is spent
+
+**Status:** index of the entries below, written 2026-11-30 · **Area:** whole server
+
+**What.** A review of the full surface at `b415c77d` (1.26.0; 23 tool schemas, 20
+published by default, with `axdb_sql`, `trace_d365fo` and `tfvc` opt-in; `tools/list`
+last recorded at 45,089 of `TOTAL_BUDGET` 45,100) looking for
+work that would make the server more robust, cheaper to run, or able to do
+something no other X++ tool does. Every candidate was checked against the code
+and against the rejections in this file, and dropped if it already shipped or
+had been refused on measurement.
+
+**The constraint that shapes all of them.** About 10 chars of `tools/list`
+headroom remain, so anything new has to live **outside the published schema**:
+the MCP protocol itself (completions, elicitation), the CLI, response text,
+knowledge, or the bridge. Each entry below says what it costs in schema bytes,
+and all of them cost zero.
+
+**Checked and dropped, so nobody re-derives them:**
+
+- `outputSchema` / `structuredContent` on tool results: `outputSchema` is part
+  of the `tools/list` payload, so it costs exactly the bytes that are not there.
+- A test-first nudge after writes: it already exists
+  ([`src/tools/prepare/testFirst.ts`](../src/tools/prepare/testFirst.ts)).
+- The slow first `get_workspace_info` (31.5 s mean) and slow `labels` (5.6 s
+  mean): both are already fixed
+  ([`contextSnapshot.ts`](../src/workspace/contextSnapshot.ts),
+  [`searchLabels.ts`](../src/tools/analysis/searchLabels.ts)).
+- An upgrade/API-diff analyzer (#1225, "a separate product"), `params.terse`
+  (#1240), refusal codes (#1241), UI001 (#1261), scope-needing rules, the
+  `search` context ranker, ALM/LCS/RSAT, domain packs, a prebuilt bridge: all
+  rejected earlier, and nothing found in this review changes those reasons.
+- The GitHub MCP Registry listing (#1346): shipped in 1.26.0 (`d365fo-mcp serve`,
+  `server.json`, `mcpName`, the release step), so it is not an entry here.
+
+---
+
+## SQLite export of DYNAMICSXREFDB, produced by the CLI
+
+**Status:** idea, first in the 2026-11 review · **Area:** `src/cli`, `bridge`,
+`scripts/azure-blob-manager.ts` · **Schema cost:** 0
+
+**What.** A `d365fo-mcp xref export [--out <file>] [--upload]` command that writes
+the file `D365FO_XREF_SQLITE_PATH` already reads.
+- [`src/xref/sqliteXrefProvider.ts`](../src/xref/sqliteXrefProvider.ts) (PR #1187)
+  gives a server without the bridge exact answers for `find_references`, the CoC,
+  event-subscriber and API-usage lookups.
+- **Nothing in this repo produces that file.** PR #1187 describes the manual route,
+  `bcp` plus `sqlite3`, "a few minutes" for a 2.1 GB export (5.6M names, 22.7M
+  references).
+- So on a read-only (Azure) server those lookups fall back to the FTS
+  approximation, unless someone has scripted the export by hand.
+
+**Why it matters.** The hosted read-only server is the team setup, and
+`find_references` is the question where an approximation is most dangerous: a
+missed caller is a regression nobody predicted. The provider, its validation and
+its result shapes are done; only the producer is missing.
+
+**Trigger.** The first team that runs a read-only or hybrid server, or a
+`find_references` answer from the FTS fallback that missed a caller the bridge
+would have found.
+
+**Sketch.**
+- **Reading.** The bridge reads `Modules`, `Names` and `References`; it is
+  already connected to the xref database with Windows authentication
+  ([`CrossReferenceService.cs`](../bridge/D365MetadataBridge/Services/CrossReferenceService.cs)).
+- **Writing.** Node writes the rows through `node:sqlite`, exactly in the shape
+  the provider validates:
+  - the three tables and the three indexes;
+  - `meta` with `schema = '1'`, `kind = 'full'` and `exported_at`.
+
+  The provider refuses a file with a missing index, so its validation doubles as
+  the test of the exporter.
+- **Replacing.** Write to a temp file, then rename. The provider supports replace
+  by rename only (on Windows, stop the server first; see `index.xrefSqlitePath`
+  in CONFIGURATION.md).
+- **`--upload`.** Hands the file to `azure-blob-manager`.
+  [`src/database/download.ts`](../src/database/download.ts) then fetches it next
+  to the symbol DB the way it fetches the DB.
+- **`doctor`.** `checkXrefConfigured` can report the export's age.
+- **Measuring.** [`scripts/xref-bench.ts`](../scripts/xref-bench.ts) measures the
+  result.
+
+**Unknown.** Whether 22.7M rows can stream through the bridge's line-delimited
+JSON-RPC in acceptable time. Measure on the VM first. If they cannot, the bridge
+writes a TSV and Node bulk-loads it.
+
+---
+
+## Shared team index offered by `setup`
+
+**Status:** idea · **Area:** `src/cli/commands/setup.ts`,
+`scripts/azure-blob-manager.ts` · **Schema cost:** 0
+
+**What.** Let `setup` offer "download the team's index" instead of extracting
+and building one locally.
+- **What exists:** the blob side.
+  [`azure-blob-manager.ts`](../scripts/azure-blob-manager.ts) has
+  `download-standard`, `download-custom` and `download-database`, and
+  [`download.ts`](../src/database/download.ts) swaps a newer DB in at server
+  start.
+- **What is missing:** `setup` never offers any of it, so a new developer on a
+  team that already publishes an index still extracts from scratch.
+
+**Trigger.** A team that publishes an index to blob, or onboarding time showing
+up as the complaint.
+
+**Sketch.** Download the DB, then run `update_symbol_index(model=…)` for each
+custom model. That re-index compares file mtimes against `indexed_files`
+([`modelReindex.ts`](../src/tools/sdlc/modelReindex.ts)), so only what differs
+from the published build is re-read.
+
+**Unknown, and the first thing to check.** `indexed_files.file_path` is an
+absolute path
+([`symbolIndex.ts`](../src/metadata/symbolIndex.ts), `CREATE TABLE indexed_files`).
+If the downloading machine's packages root differs from the builder's, every file
+looks new and every indexed path looks deleted: a full re-index at best, and
+phantom deletions at worst. That must be measured before anything is built. It
+may need the path stored relative to the packages root.
+
+---
+
+## MCP completions for prompt arguments and the class resource
+
+**Status:** idea · **Area:** `src/server/mcpServer.ts`, `src/prompts`,
+`src/resources` · **Schema cost:** 0
+
+**What.**
+- Declare the `completions` capability and answer `completion/complete` from the
+  FTS index:
+  - class names for `xpp_explain_class.className`;
+  - the `xpp://class/{className}` resource template
+    ([`classResource.ts`](../src/resources/classResource.ts)).
+
+  Then a user typing a prompt argument in the client gets real object names.
+- Today `completion/complete` sits in `SILENT_PROBES`
+  ([`src/server/transport.ts`](../src/server/transport.ts)). It is the one method
+  the transport classifies as a client probe it does not serve, so clients ask
+  and get "Method not found".
+
+**Why it is worth doing.** It costs nothing in `tools/list`, it reuses the index
+search that already exists, and it is the one method left in `SILENT_PROBES`:
+clients ask for it and we decline.
+
+**Trigger.** Cheap enough to do on the next prompt- or resource-related change.
+Check first that a target client actually renders completions, so it is not built
+for nobody.
+
+**Sketch.** One handler with SDK 1.31's completion types. Remove the entry from
+`SILENT_PROBES`; [`tests/server/silentProbes.test.ts`](../tests/server/silentProbes.test.ts)
+then demands a handler. Cap results at the spec's 100 values.
+
+---
+
+## Elicitation for decisions that belong to the user (stdio only)
+
+**Status:** idea · **Area:** `src/utils/workspaceDetector.ts`,
+`src/tools/write/modelLifecycle.ts`, `src/utils/crossModelWriteGuard.ts` ·
+**Schema cost:** 0
+
+**What.** Where the server today refuses and leaves the agent to guess, ask the
+user through MCP elicitation:
+- which project, when the workspace detector reports `ambiguousProjects`;
+- whether to really delete a model after its `dryRun` preview;
+- whether to write outside the workspace's models.
+
+Each of those is a decision the user owns, so the agent's guess, and the extra
+failed round trip, should not be in the loop.
+
+**Hard constraint.** Elicitation is a server-to-client request. The HTTP transport
+answers each POST with a direct JSON response and no SSE stream
+([`transport.ts`](../src/server/transport.ts), header comment), so it cannot carry
+one. This works on stdio only.
+- Gate on the client's declared `elicitation` capability, as roots already are.
+- Every other path keeps today's refusal text unchanged.
+
+**Trigger.** Confirmed elicitation support in the clients people actually use
+(VS Code Copilot, Claude Code, Visual Studio). Until that is checked, this is
+work with no consumer.
+
+**Risk.** A modal question in the middle of an agent run is worse than a refusal
+if it fires often. Only ever elicit for the three decisions above, never for
+anything the agent can resolve itself.
+
+---
+
+## Eval coverage of the write operations no case exercises
+
+**Status:** open gap, re-counted 2026-11-30 · **Area:** `eval/cases`
+
+**What.** These `d365fo_file` operations appear in no case
+(`grep -l -- <op> eval/cases/*.json` → 0 for each):
+- `replace-all-fields`
+- `add-full-text-index`, `remove-full-text-index`
+- `add-table-mapping`, `remove-table-mapping`
+- `remove-relation`
+- `add-delete-action`, `remove-delete-action`
+- `remove-field-group`
+- `add-field-modification`
+
+Two more small items:
+- The knowledge entry `form-adaptor-tests` is still claimed by no coverage leaf
+  ([`eval/COVERAGE.md`](../eval/COVERAGE.md)).
+- `L3-warehouse-work-slice` still has its only corpus record at
+  `bp_clean: null`.
+
+**Why it matters.** [`eval/README.md`](../eval/README.md) ("Status & open work")
+explains that the coverage percentage cannot see this. The taxonomy is indexed by
+artifact, not by write operation. Three op families (PRs #922, #924, #927) each
+needed a follow-up defect PR, and the catalog had nothing to say about any of them.
+
+**Trigger.** Any change to one of these operations, or the next VM capture wave.
+
+**Sketch.** Remove-ops pair naturally with their add-op in one lifecycle case,
+like `L2-form-control-removal-lifecycle`. Author with the `eval-author` agent;
+capture goldens on the VM.
+
+---
+
+## Runtime-diagnostics knowledge: `axdb_sql` recipes
+
+**Status:** idea, no demand evidence yet · **Area:**
+`src/tools/knowledge/xppKnowledge.ts` · **Schema cost:** 0
+
+**What.** A knowledge topic for "it built and deployed, why does it fail at run
+time?". It would cover:
+- read-only `axdb_sql` queries for batch job and task status and history;
+- persisted exception and infolog traces;
+- number-sequence state;
+- cross-links to `trace_d365fo` for the "slow, not failing" case.
+
+Nothing new needs publishing:
+- the `axdb_sql` policy accepts any local table in a single `SELECT`
+  (`AxDbSqlPolicy.cs`);
+- the system prompt already says to use it for debugging.
+
+What is missing is the knowledge of where to look.
+
+**Why deferred.** No corpus record or session has asked for it. Every knowledge
+entry competes with every other for the model's attention (see the v3 breadth pack
+above).
+
+**Trigger.** A session that tried to diagnose a run-time failure and could not
+find the data.
+
+**Rule for writing it.** Probe every table and field name against the index before
+it goes into the entry (`npm run oracle:probe`), as the v3 pack did. Names written
+from memory are how a knowledge entry ends up teaching a table that does not exist.

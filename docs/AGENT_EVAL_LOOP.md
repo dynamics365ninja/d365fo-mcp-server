@@ -209,6 +209,10 @@ so the record says WHICH warnings were hit. `--bp-warnings <n>` records only `bu
 it used to inflate that count into *n* empty objects and write them as the warnings, so forty
 committed records claim findings with no code, no object and no message (#982).
 
+A `--bp-output` file that says the check did not run or did not complete, and lists no finding,
+also records `bp_clean: null` and `build.bp_checked: false` (a `--bp-warnings` count passed with
+it is ignored). If such a reply does list findings, they are recorded and `bp_clean` is `0`.
+
 Aggregate metrics tracked over time, per tier: `pass@build`, `pass@bp_clean`, `pass@golden`, `pass@systest`, and the headline **tool-defect rate** (should trend down as the improver lands fixes).
 `pass@bp_clean` is averaged over **BP-verified runs only** (`build.bp_checked === true`, or a
 `bp_clean: 0` — which is only reachable from observed warnings); everything else is counted and

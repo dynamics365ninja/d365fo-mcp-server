@@ -43,6 +43,51 @@ those are called out explicitly below.
   full build. A model where nothing changed costs one directory walk. Set
   `REINDEX_CHANGED_ON_STARTUP=false` (`index.reindexChangedOnStartup`) to turn the pass off.
 
+## [1.26.1] — 2026-12-01
+
+### Fixed
+- **`run_bp_check` no longer answers "✅ BP Check passed" when `xppbp` crashed.** The
+  checker's exit code was not read, so a run that broke off without printing a finding
+  (a crash, a timeout, a process that could not be started, or no output at all) was
+  reported as clean. Such a run now answers "❌ BP Check did NOT complete — this is not a
+  pass." as an error, with how the process ended and whatever it printed; in a batch only
+  that object is marked "NOT CHECKED". It also records nothing in the findings baseline and
+  adds no reproduced pipeline findings. A "Fatal Error" reported by `xppbp` (for example an
+  unknown module) now gives the same answer instead of "completed with issues". This applies
+  to `build_d365fo_project` with `bpCheck: true` too; the build's own verdict is unchanged.
+- **`get_workspace_info` on a server nobody has set up no longer contradicts the first-run
+  hint** (#1346). The hint at the top of the result says to run `npx d365fo-mcp setup`; the same
+  result then ended with "YOU MUST STOP … the configured model name "null" is a placeholder" and
+  pointed at `.mcp.json`, so a new user got two different instructions. While the hint shows, that
+  block is left out. On a configured server with no model name, the block now says that no model
+  name is configured or detected instead of calling `"null"` a placeholder, and names the server's
+  configuration file next to `.mcp.json`.
+- **`d365fo_file(action="create")` and the table, form and report scaffolds of
+  `generate_object` write the object where they say they do on a server that is not on
+  Windows.** They turned the target path into backslash form for the reply and the `.rnrproj`,
+  and then used that same string to write the file. On Windows the two are the same path. On
+  Linux or macOS a backslash is an ordinary character in a file name, so the object went into
+  one file in the server's working directory, named after the whole path
+  (`\tmp\…\AxClass\MyClass.xml`), and the folder under the metadata root stayed empty. The
+  file is now written through the native path. The reply and the project entry still show the
+  backslash form. Nothing changes on Windows.
+- **`d365fo_file(action="delete")` removes the deleted object's BP suppressions on a server
+  that is not on Windows too.** It built the path of the model's `AxIgnoreDiagnosticList` folder
+  with backslashes whatever the object's path looked like. Off Windows that folder was never
+  found, and the stale `<Diagnostic>` entries stayed without a word. It now joins with the
+  separators the object's own path uses. Nothing changes on Windows.
+
+### Security
+- **GHSA-39ch-33j7-5292 — HTTP mode checks the API key before it reads a request body,
+  and refuses compressed request bodies.** The body parser ran ahead of the key check, so
+  the server decompressed and parsed the body of a request it then rejected. The key is now
+  checked first, and a request with a `Content-Encoding` (`gzip`, `deflate`, `br`) is
+  answered with 415, with or without a key; a client that compresses its requests has to
+  send plain JSON. Responses are still compressed. Applies to HTTP mode, including Azure
+  App Service; stdio is not affected. Also run Node.js 24.22.1 or later, which fixes a flaw
+  in its Brotli decoder (CVE-2026-111497): on Azure App Service, the `Node:` line in the
+  startup log shows the version in use. Reported by DavideWasTaken; fixed in #1362.
+
 ## [1.26.0] — 2026-11-30
 
 ### Added

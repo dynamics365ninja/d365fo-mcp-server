@@ -1045,6 +1045,10 @@ export async function handleGenerateSmartTable(
 
   // Normalize path to Windows format (backslashes) for consistency
   const normalizedPath = targetPath.replace(/\//g, '\\');
+  // normalizedPath is for the reply and the .rnrproj; the disk is reached through
+  // the native path. Same string on Windows; elsewhere a backslash is a file-name
+  // character, and writing to normalizedPath made one file in the working directory.
+  const diskPath = targetPath;
 
   // Reject Windows paths when running on non-Windows (e.g. Linux Azure proxy)
   if (process.platform !== 'win32' && /^[A-Z]:\\/.test(normalizedPath)) {
@@ -1058,7 +1062,7 @@ export async function handleGenerateSmartTable(
   }
 
   // Verify drive/root exists before attempting recursive mkdir
-  const driveOrRoot = path.parse(normalizedPath).root;
+  const driveOrRoot = path.parse(diskPath).root;
   if (driveOrRoot && !fs.existsSync(driveOrRoot)) {
     throw new Error(
       `❌ Drive or root path does not exist: ${driveOrRoot}\n\n` +
@@ -1068,13 +1072,13 @@ export async function handleGenerateSmartTable(
   }
 
   // Create directory if needed
-  const dir = path.dirname(normalizedPath);
+  const dir = path.dirname(diskPath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
   // Guard: refuse to overwrite an existing table file (would destroy existing methods, fields, etc.)
-  if (fs.existsSync(normalizedPath)) {
+  if (fs.existsSync(diskPath)) {
     throw new Error(
       `⚠️ Table "${finalName}" already exists at:\n${normalizedPath}\n\n` +
       `\`generate_object(mode="scaffold", objectType="table")\` is for **NEW** tables only.\n` +
@@ -1084,12 +1088,12 @@ export async function handleGenerateSmartTable(
   }
 
   // Write file
-  fs.writeFileSync(normalizedPath, normalizeD365Xml(xml), 'utf-8');
+  fs.writeFileSync(diskPath, normalizeD365Xml(xml), 'utf-8');
 
   // Tell the index about it, the way every create/modify path does.
   // Without this the object is invisible to `search` — which is now answered
   // from the index for untyped queries — in the very session that created it.
-  await upsertWrittenFileIntoIndex(normalizedPath, { symbolIndex });
+  await upsertWrittenFileIntoIndex(diskPath, { symbolIndex });
   console.log(`[generateSmartTable] Created file: ${normalizedPath}`);
 
   // Add to Visual Studio project if a projectPath is known

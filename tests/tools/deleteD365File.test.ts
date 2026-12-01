@@ -22,6 +22,8 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
 const PLD = 'K:\\PackagesLocalDirectory';
 const FORM_PATH = `${PLD}\\MyPackage\\MyModel\\AxForm\\ConDemoTicketTable.xml`;
+// A metadata root on a server that is not on Windows.
+const POSIX_ROOT = '/srv/d365fo/Metadata';
 const PROJECT_A = 'K:\\VSProjects\\MyModel\\Feature\\Feature.rnrproj';
 const PROJECT_B = 'K:\\VSProjects\\MyModel\\Maintenance\\Maintenance.rnrproj';
 
@@ -105,7 +107,7 @@ vi.mock('../../src/utils/objectNaming', () => ({
 
 vi.mock('../../src/utils/pathContainment', () => ({
   assertWritePathAllowed: vi.fn(async (filePath: string) => (
-    filePath.startsWith(PLD)
+    filePath.startsWith(PLD) || filePath.startsWith(POSIX_ROOT)
       ? { ok: true, canonicalPath: filePath, packageSegment: 'MyPackage', modelSegment: state.modelSegment }
       : { ok: false, reason: `outside the allowed metadata roots: "${filePath}"` }
   )),
@@ -381,6 +383,30 @@ describe('d365fo_file(action="delete")', () => {
     )!;
     expect(writtenXml).not.toContain('ConDemoTicketTable');
     expect(textOf(result)).toContain('🧹 BP suppressions: removed 1 stale');
+  });
+
+  it('finds the suppression folder under a POSIX path, with that path\'s own separators', async () => {
+    // path.win32.join turned /srv/… into \srv\…, which off Windows is no folder:
+    // readdir failed and the cleanup was skipped without a word.
+    const posixForm = `${POSIX_ROOT}/MyPackage/MyModel/AxForm/ConDemoTicketTable.xml`;
+    state.onDisk = posixForm;
+    state.suppressionLists['MyModel_BPSuppressions.xml'] =
+      `<IgnoreDiagnostics><Items>` +
+      `<Diagnostic><Path>dynamics://Form/ConDemoTicketTable</Path><Moniker>BPErrorGridCaption</Moniker></Diagnostic>` +
+      `</Items></IgnoreDiagnostics>`;
+
+    const result = await handleDeleteD365File(
+      req({ objectType: 'form', objectName: 'ConDemoTicketTable', filePath: posixForm }), ctx,
+    );
+
+    expect(result.isError, textOf(result)).toBeFalsy();
+    const { readdir } = await import('fs/promises');
+    expect(readdir).toHaveBeenCalledWith(`${POSIX_ROOT}/MyPackage/MyModel/AxIgnoreDiagnosticList`);
+    expect(mockWriteFile).toHaveBeenCalledWith(
+      expect.stringContaining(`${POSIX_ROOT}/MyPackage/MyModel/AxIgnoreDiagnosticList/MyModel_BPSuppressions.xml.tmp-`),
+      expect.any(String),
+      'utf-8',
+    );
   });
 
   it('cleans EVERY list in the folder, not just the conventionally named one', async () => {
