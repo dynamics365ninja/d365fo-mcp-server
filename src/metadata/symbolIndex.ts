@@ -2554,6 +2554,7 @@ export class XppSymbolIndex {
     modelNames?: string | string[],
     opts?: { ftsStrategy?: 'rebuild' | 'incremental'; onProgress?: (p: IndexProgress) => void },
   ): Promise<void> {
+    const startedAt = new Date().toISOString();
     // Never let a progress listener's own failure abort an index build.
     const report = (p: IndexProgress): void => {
       try { opts?.onProgress?.(p); } catch { /* reporting is never load-bearing */ }
@@ -2797,6 +2798,7 @@ export class XppSymbolIndex {
     }
 
     this.touchLastIndexed();
+    for (const model of models) this.setModelSyncedAt(model, startedAt);
   }
 
   /**
@@ -3953,9 +3955,18 @@ export class XppSymbolIndex {
 
   /** Every distinct file path the symbols table holds for a model. */
   getModelFilePaths(model: string): string[] {
-    const rows = this.getReadDb().prepare(
-      `SELECT DISTINCT file_path FROM symbols WHERE model = ? COLLATE NOCASE`,
-    ).all(model) as Array<{ file_path: string }>;
+    const db = this.getReadDb();
+    // `model = ? COLLATE NOCASE` cannot use an index on model: on a 2.5 GB database it
+    // scanned all of symbols, 1.3-1.8 s on the event loop. Find the stored spelling(s)
+    // first (a few ms), then match them exactly.
+    const key = model.toLowerCase();
+    const spellings = (db.prepare(`SELECT DISTINCT model FROM symbols`).all() as Array<{ model: string }>)
+      .map(r => r.model)
+      .filter(m => m?.toLowerCase() === key);
+    if (spellings.length === 0) return [];
+    const rows = db.prepare(
+      `SELECT DISTINCT file_path FROM symbols WHERE model IN (${spellings.map(() => '?').join(', ')})`,
+    ).all(...spellings) as Array<{ file_path: string }>;
     return rows.map(r => r.file_path);
   }
 
@@ -3981,6 +3992,32 @@ export class XppSymbolIndex {
   }
 
   /** ISO timestamp of the last full or incremental index update, or null. */
+  /**
+   * The moment up to which this model's files are known to be in the index: the start of
+   * the build that indexed it, or of the last start-up pass that brought it up to date.
+   * Unlike last_indexed_at, a single file write does not move it.
+   */
+  getModelSyncedAt(model: string): string | null {
+    try {
+      const row = this.getReadDb().prepare(
+        `SELECT value FROM _index_meta WHERE key = ?`,
+      ).get(`model_synced_at:${model.toLowerCase()}`) as { value: string } | undefined;
+      return row?.value ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  setModelSyncedAt(model: string, isoTime: string): void {
+    try {
+      this.db.prepare(
+        `INSERT OR REPLACE INTO _index_meta (key, value) VALUES (?, ?)`,
+      ).run(`model_synced_at:${model.toLowerCase()}`, isoTime);
+    } catch {
+      // Bookkeeping is best-effort
+    }
+  }
+
   getLastIndexedAt(): string | null {
     try {
       const row = this.getReadDb().prepare(

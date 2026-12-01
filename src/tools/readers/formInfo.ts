@@ -22,6 +22,8 @@ import {
   formatElementOrderViolations,
 } from '../../validation/formControlElementOrder.js';
 import { describeBridgeStartup } from '../../bridge/bridgeReadiness.js';
+import * as path from 'path';
+import { diskFallbackNote, indexFromDisk, prependNote } from './diskFallback.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import {
   createControlBudget, chargeControl, chargeSkippedSubtree, controlsFooter,
@@ -166,6 +168,21 @@ export async function getFormInfoTool(request: CallToolRequest, context: XppServ
         );
         return indexed.source === 'stored' ? appendNote(result, storedCopyNote(indexed.storedAt)) : result;
       } catch { /* not a usable AxForm XML — fall through to the error below */ }
+    }
+
+    // Index miss: a form written outside this server is in the model folder before it is in
+    // the index. Index that file and answer from it (see diskFallback.ts).
+    const diskPath = await indexFromDisk('form', formName, args.modelName, context);
+    if (diskPath) {
+      try {
+        const diskXml = await fs.readFile(diskPath, 'utf-8');
+        const model = path.basename(path.dirname(path.dirname(diskPath)));
+        const result = await parseAndFormatForm(
+          formName, model, diskXml,
+          includeControls, includeDataSources, includeMethods, searchControl, maxControls, methodOffset,
+        );
+        return prependNote(result, diskFallbackNote(diskPath));
+      } catch { /* not a usable AxForm XML — fall through */ }
     }
 
     // The XML was unreachable and a search was asked for. The bridge can still
