@@ -13,6 +13,7 @@ import { getConfigManager, fallbackPackagePath } from './configManager.js';
 import { PackageResolver } from './packageResolver.js';
 import { findDescriptorPath } from '../metadata/modelDescriptor.js';
 import { aotFolderFor } from '../metadata/aotFolders.js';
+import { isPathLikeName } from './nameArguments.js';
 
 // objectType → Ax* folder: metadata/aotFolders.ts, the same map the create tool writes with.
 
@@ -48,7 +49,7 @@ export async function findModelDescriptorPath(
     (await configManager.getAutoDetectedModelName()) ||
     process.env.D365FO_MODEL_NAME ||
     null;
-  if (!resolvedModel) return null;
+  if (!resolvedModel || isPathLikeName(resolvedModel)) return null;
 
   const roots = [
     explicitPackagePath,
@@ -123,7 +124,7 @@ export async function findD365FileOnDisk(
   explicitPackagePath?: string,
 ): Promise<string | null> {
   const objectFolder = aotFolderFor(objectType);
-  if (!objectFolder) return null;
+  if (!objectFolder || isPathLikeName(objectName)) return null;
 
   const configManager = getConfigManager();
 
@@ -148,6 +149,7 @@ export async function findD365FileOnDisk(
       'Provide modelName parameter, configure .mcp.json with modelName/projectPath, or set D365FO_MODEL_NAME env var.');
     return null;
   }
+  if (isPathLikeName(resolvedModel)) return null;
 
   const configPackagePath =
     configManager.getPackagePath() || fallbackPackagePath();
