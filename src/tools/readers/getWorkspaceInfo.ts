@@ -545,7 +545,34 @@ export async function getWorkspaceInfoTool(
     );
   }
 
-  if (isPlaceholder) {
+  // A server nobody has set up has no model by design. The first-run hint in
+  // front of this result already tells the user what to do (run setup), so a
+  // second, contradicting instruction ("fix modelName in .mcp.json") would only
+  // compete with it.
+  const notSetUp = !!context.firstRunHint;
+
+  if (notSetUp) {
+    // Nothing to add — see notSetUp. Not "configuration looks valid" either.
+  } else if (isPlaceholder && !modelName) {
+    const rawDetectedModel = await configManager.getRawAutoDetectedModelName();
+    lines.push(
+      ``,
+      `⛔ CONFIGURATION PROBLEM — no model name is configured or detected.`,
+      ``,
+      `**YOU MUST STOP** and tell the user:`,
+      `> The MCP server does not know which D365FO model to work on.`,
+      rawDetectedModel
+        ? `> ✅ Auto-detected from .rnrproj: **${rawDetectedModel}** — set \`modelName\` to \`"${rawDetectedModel}"\`.`
+        : `> ⚠️ No .rnrproj was found — make sure the MCP server is running in the right directory.`,
+      `>`,
+      `> Please check that:`,
+      `> 1. The MCP server is running in the correct workspace directory`,
+      `> 2. The server's configuration (d365fo-mcp.json, or the .mcp.json / mcp.json entry) sets modelName`,
+      `> 3. The projectPath points to a valid .rnrproj file`,
+      `>`,
+      `> Do you want to fix the configuration first, or continue with built-in tools (limited functionality)?`,
+    );
+  } else if (isPlaceholder) {
     const rawDetectedModel = await configManager.getRawAutoDetectedModelName();
     const detectedHint = rawDetectedModel
       ? `> ✅ Auto-detected from .rnrproj: **${rawDetectedModel}**\n` +
