@@ -29,6 +29,15 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+- **`run_bp_check` no longer answers "✅ BP Check passed" when `xppbp` crashed.** The
+  checker's exit code was not read, so a run that broke off without printing a finding
+  (a crash, a timeout, a process that could not be started, or no output at all) was
+  reported as clean. Such a run now answers "❌ BP Check did NOT complete — this is not a
+  pass." as an error, with how the process ended and whatever it printed; in a batch only
+  that object is marked "NOT CHECKED". It also records nothing in the findings baseline and
+  adds no reproduced pipeline findings. A "Fatal Error" reported by `xppbp` (for example an
+  unknown module) now gives the same answer instead of "completed with issues". This applies
+  to `build_d365fo_project` with `bpCheck: true` too; the build's own verdict is unchanged.
 - **`get_workspace_info` on a server nobody has set up no longer contradicts the first-run
   hint** (#1346). The hint at the top of the result says to run `npx d365fo-mcp setup`; the same
   result then ended with "YOU MUST STOP … the configured model name "null" is a placeholder" and
