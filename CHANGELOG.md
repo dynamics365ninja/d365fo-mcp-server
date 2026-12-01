@@ -28,6 +28,8 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+## [1.26.1] — 2026-12-01
+
 ### Fixed
 - **`run_bp_check` no longer answers "✅ BP Check passed" when `xppbp` crashed.** The
   checker's exit code was not read, so a run that broke off without printing a finding
@@ -61,14 +63,15 @@ those are called out explicitly below.
   separators the object's own path uses. Nothing changes on Windows.
 
 ### Security
-- **HTTP mode checks the API key before it reads a request body, and refuses compressed
-  request bodies.** The body parser ran ahead of the key check, so the server decompressed
-  and parsed the body of a request it then rejected. The key is now checked first, and a
-  request with a `Content-Encoding` (`gzip`, `deflate`, `br`) is answered with 415, with or
-  without a key; a client that compresses its requests has to send plain JSON. Responses are
-  still compressed. Applies to HTTP mode, including Azure App Service; stdio is not
-  affected. Also run Node.js 24.22.1 or later, which fixes a flaw in its Brotli decoder: on
-  Azure App Service, the `Node:` line in the startup log shows the version in use.
+- **GHSA-39ch-33j7-5292 — HTTP mode checks the API key before it reads a request body,
+  and refuses compressed request bodies.** The body parser ran ahead of the key check, so
+  the server decompressed and parsed the body of a request it then rejected. The key is now
+  checked first, and a request with a `Content-Encoding` (`gzip`, `deflate`, `br`) is
+  answered with 415, with or without a key; a client that compresses its requests has to
+  send plain JSON. Responses are still compressed. Applies to HTTP mode, including Azure
+  App Service; stdio is not affected. Also run Node.js 24.22.1 or later, which fixes a flaw
+  in its Brotli decoder (CVE-2026-111497): on Azure App Service, the `Node:` line in the
+  startup log shows the version in use. Reported by DavideWasTaken; fixed in #1362.
 
 ## [1.26.0] — 2026-11-30
 
