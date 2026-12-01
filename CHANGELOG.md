@@ -28,6 +28,8 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+## [1.26.2] — 2026-12-01
+
 ### Fixed
 - **Every tool refuses a path where an argument takes a name.** For the arguments that name
   a model, a package, an object, a label file or a language (`objectName`, the `name` of
