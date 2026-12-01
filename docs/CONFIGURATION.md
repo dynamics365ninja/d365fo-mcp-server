@@ -172,6 +172,7 @@ The metadata-provider child process — the only write path to the AOT.
 | `bridge.maxRetries` | advanced | `BRIDGE_MAX_RETRIES` | `2` | Read calls are retried after a health-checked restart of the child process. Writes are never retried — a timed-out write may already have been applied. 0 disables retries. |
 | `bridge.healthcheckMs` | advanced | `BRIDGE_HEALTHCHECK_MS` | `0` | Proactively detects a wedged bridge while idle. 0 disables the ping. |
 | `bridge.maxRestarts` | advanced | `BRIDGE_MAX_RESTARTS` | `3` | Circuit breaker: after this many respawns within 60 s the server stops trying. |
+| `bridge.platformCheckMs` | advanced | `BRIDGE_PLATFORM_CHECK_MS` | `60000` | How often, at most, a bridge call checks whether the platform changed (a new XPP config, or a junction moved to a newer platform folder) and restarts the bridge on it. 0 = off. |
 | `bridge.exePath` | advanced | `D365FO_BRIDGE_EXE_PATH` | — | Absolute path to D365MetadataBridge.exe. Leave empty to auto-detect inside the installation — the setup wizard fills this in for an npm install, where the binary is built outside the package so that updating the package does not delete it. |
 | `bridge.logFile` | advanced | `D365FO_BRIDGE_LOG_FILE` | — | Absolute path the C# bridge appends its own diagnostics to. |
 | `bridge.xrefDbServer` | advanced | `D365FO_XREF_DB_SERVER` | — | SQL Server holding the X++ cross-reference database that find_references reads through the bridge. Leave empty to use the XPP config (UDE), or localhost when only the database name is set. Takes precedence over the XPP config. |
@@ -326,6 +327,7 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "maxRetries": 2,
     "healthcheckMs": 0,
     "maxRestarts": 3,
+    "platformCheckMs": 60000,
     "exePath": "",
     "logFile": "",
     "xrefDbServer": "",

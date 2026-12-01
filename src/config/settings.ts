@@ -1129,6 +1129,17 @@ export const SETTINGS: Setting[] = [
     default: 3,
   },
   {
+    path: 'bridge.platformCheckMs',
+    env: 'BRIDGE_PLATFORM_CHECK_MS',
+    section: 'bridge',
+    tier: 'advanced',
+    type: 'int',
+    label: 'Platform check interval (ms)',
+    description:
+      'How often, at most, a bridge call checks whether the platform changed (a new XPP config, or a junction moved to a newer platform folder) and restarts the bridge on it. 0 = off.',
+    default: 60000,
+  },
+  {
     path: 'bridge.exePath',
     env: 'D365FO_BRIDGE_EXE_PATH',
     section: 'bridge',

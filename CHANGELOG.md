@@ -29,6 +29,30 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+- **Every tool refuses a path where an argument takes a name.** For the arguments that name
+  a model, a package, an object, a label file or a language (`objectName`, the `name` of
+  `get_object_info` and `generate_object`, `modelName`, `model`, `packageName`,
+  `labelFileId`, `language` and the like), a value holding `/` or `\`, or equal to `.` or
+  `..`, is now refused before the tool runs, with a message naming the argument. Pass the
+  name alone; paths go in `filePath`, `projectPath` or `packagePath`.
+- **`update_symbol_index(filePath)` refuses a file outside the configured package roots**, as
+  the `filePath` of `get_object_info` already does. A file in a repository checkout needs its
+  root configured (`context.customPackagesPath` / `D365FO_CUSTOM_PACKAGES_PATH`).
+- **The C# bridge follows a platform update instead of serving the old platform until the
+  server restarts.** The bridge loads the platform DLLs once, when it starts, and keeps
+  them loaded and locked. After a UDE platform update (a new XPP config whose
+  `FrameworkDirectory` is the new platform folder, or a junction such as `Current` moved
+  to a newer folder) it kept reading metadata with the old platform, and the old folder
+  could not be removed while the server ran. Now, at most once a minute and only while no
+  other bridge call is running, a call re-reads the platform paths (on UDE: the XPP
+  config) and resolves junctions. When the platform changed, the bridge restarts on it
+  first and logs one line. Paths pinned in `.mcp.json` context are not re-read, but a
+  junction under them is still followed. Only a newer config of the environment the server
+  started on is followed (same config name and model store); after switching environments,
+  restart the server. If the new platform does not start, or starts without metadata, the
+  bridge goes back to the previous one and tries again later. `BRIDGE_PLATFORM_CHECK_MS`
+  (`bridge.platformCheckMs`) sets the interval, 0 turns the check off. A failed check is
+  logged and never fails the call.
 - **`get_object_info` finds a class, form or EDT that was written outside the server, and
   files changed while the server was down are indexed at start.** An object written by
   Visual Studio, a script, another tool or a git pull is in the model folder before it is
@@ -49,6 +73,11 @@ those are called out explicitly below.
   model's files (seconds on a large index), and now finds a model whose package folder is
   a junction. Set `REINDEX_CHANGED_ON_STARTUP=false` (`index.reindexChangedOnStartup`) to
   turn the pass off.
+
+### Security
+- **SECURITY.md lists GHSA-39ch-33j7-5292 and names 1.26.x as the supported version.** It
+  still named 1.17.x. An HTTP deployment needs 1.26.1 or later and Node.js 24.22.1 or
+  later. The row of GHSA-8764-fh3m-wf7g now shows its assigned number, CVE-2026-114123.
 
 ## [1.26.1] — 2026-12-01
 
