@@ -59,11 +59,11 @@ import { enforceGrounding } from '../../utils/provenanceStore.js';
 import { gateOnReferenceErrors } from './resolveReferences.js';
 import {
   checkAddControlAgainstParentPattern,
-  checkAddControlAgainstDataGroup,
   findDataGroupRenderers,
   listDataGroupRenderers,
   isFormPatternEnforceEnabled,
 } from '../analysis/validateFormPattern.js';
+import { gateAddControlUnderDataGroup } from './dataGroupGate.js';
 import { validateEdtExtensionChange } from '../../utils/edtExtensionValidator.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { applySecurityReferenceOperation, securityReferenceTypeRefusal } from './securityReferences.js';
@@ -1508,10 +1508,7 @@ async function runModify(
       && await addControlMovesExisting(args as any, objectType, objectName, explicitFilePath, symbolIndex);
 
     // ── DataGroup pre-flight for add-control ──────────────────────────────────
-    // A parent carrying <DataGroup> is filled by the compiler from that table
-    // field group. A hand-added bound control there duplicates the generated
-    // one — an error that exists only after compilation, so it cannot be found
-    // by inspecting the XML on disk.
+    // Refuses a field the parent's <DataGroup> already lists; see dataGroupGate.ts.
     if (
       !isControlMove &&
       operation === 'add-control' &&
@@ -1525,49 +1522,9 @@ async function runModify(
           : ((args as any).baseFormName || objectName.split('.')[0]);
       const baseXml = await findBaseFormXml(baseFormName, symbolIndex);
       if (baseXml) {
-        const dgVerdict = await checkAddControlAgainstDataGroup(
-          baseXml,
-          args.parentControl,
-          (args as any).controlDataField,
-          (args as any).controlName,
-        );
-        if (dgVerdict) {
-          const field = (args as any).controlDataField;
-          const onTable = dgVerdict.dataSource ? ` on \`${dgVerdict.dataSource}\`` : '';
-          if (isFormPatternEnforceEnabled()) {
-            return {
-              content: [{
-                type: 'text',
-                text:
-                  `⛔ add-control blocked — parent control "${args.parentControl}" renders field group ` +
-                  `**${dgVerdict.dataGroup}**${onTable} via \`<DataGroup>\`.\n\n` +
-                  `The compiler generates one control per member of that field group, named ` +
-                  `\`${dgVerdict.generatedName}\`. Adding \`${field}\` to the field group AND an explicit ` +
-                  `control for it fails the build with "The duplicate name '${dgVerdict.generatedName}' ` +
-                  `was detected"` +
-                  (dgVerdict.exactNameCollision
-                    ? ` — and your \`controlName\` is exactly that generated name, so this is certain.\n\n`
-                    : `.\n\n`) +
-                  `That duplicate is NOT visible in the XML on disk — only one of the two controls is ` +
-                  `ever written to a file.\n\n` +
-                  `Do this instead:\n` +
-                  `  1. Add the field to the field group only — d365fo_file(action="modify", ` +
-                  `objectType="table-extension", operations=[{operation:"add-field-to-field-group", ` +
-                  `fieldGroupName:"${dgVerdict.dataGroup}", fieldName:"${field}", extendBaseFieldGroup:true}]). ` +
-                  `The control appears on the form by itself; no form extension is needed.\n` +
-                  `  2. Only if you need a different position, type or properties: keep this add-control, ` +
-                  `but remove ${field} from field group ${dgVerdict.dataGroup} first.\n` +
-                  `  3. Set FORM_PATTERN_ENFORCE=false to bypass this check.`,
-              }],
-              isError: true,
-            };
-          }
-          addControlNote +=
-            `\n\n> ⚠️ DataGroup warning: parent "${args.parentControl}" renders field group ` +
-            `${dgVerdict.dataGroup} via <DataGroup>, which generates \`${dgVerdict.generatedName}\`. ` +
-            `If ${field} is also in that field group the build fails with a duplicate-name error. ` +
-            `FORM_PATTERN_ENFORCE is disabled — proceeding anyway.`;
-        }
+        const gate = await gateAddControlUnderDataGroup(baseXml, args as any, symbolIndex);
+        if (gate.refusal) return { content: [{ type: 'text', text: gate.refusal }], isError: true };
+        addControlNote += gate.note;
       }
     }
 
