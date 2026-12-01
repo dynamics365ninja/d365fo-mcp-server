@@ -28,6 +28,10 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Security
+- **Upgrading to 1.26.2 or later is recommended for every installation.** 1.26.2 tightens
+  which names and file paths the tools accept; see its *Fixed* entries.
+
 ## [1.26.2] — 2026-12-01
 
 ### Added
