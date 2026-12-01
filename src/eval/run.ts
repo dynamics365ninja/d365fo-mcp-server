@@ -22,9 +22,14 @@ export interface Effort {
   minutes?: number;
   toolCalls?: number;
   failedToolCalls?: number;
+  /** Where the call counts come from: the harness log, or the agent's own tally. */
+  source?: 'log' | 'reported';
 }
 
 export interface RunInput {
+  /** The agent host that ran the task, e.g. `claude-code` or `github-copilot`. */
+  harness: string;
+  model?: string;
   modelDir: string;
   /** Text of the build_d365fo_project reply. */
   buildLog?: string;
@@ -39,6 +44,8 @@ export interface RunInput {
 
 export interface RunRecord {
   task: string;
+  harness: string;
+  model?: string;
   timestamp: string;
   serverSha: string;
   verdict: Verdict;
@@ -83,6 +90,8 @@ export async function evaluateRun(
 
   return {
     task: task.id,
+    harness: input.harness,
+    ...(input.model ? { model: input.model } : {}),
     ...meta,
     verdict,
     build,
@@ -124,8 +133,12 @@ export function latestByTask(runs: RunRecord[]): Map<string, RunRecord> {
   return latest;
 }
 
-export function renderReport(tasks: EvalTask[], runs: RunRecord[]): string {
-  const latest = latestByTask(runs);
+/** What ran the task. Results are only comparable within one configuration. */
+export function configurationOf(run: RunRecord): string {
+  return `${run.harness} · ${run.model ?? 'model unknown'}`;
+}
+
+function renderConfiguration(tasks: EvalTask[], latest: Map<string, RunRecord>): string {
   const rows = tasks.map(task => {
     const run = latest.get(task.id);
     if (!run) return `| ${task.id} | not run | | | | |`;
@@ -138,6 +151,7 @@ export function renderReport(tasks: EvalTask[], runs: RunRecord[]): string {
   const count = (v: Verdict) => ran.filter(r => r.verdict === v).length;
   const total = (pick: (e: Effort) => number | undefined) =>
     ran.reduce((sum, r) => sum + (pick(r.effort) ?? 0), 0);
+  const fromLog = ran.filter(r => r.effort.source === 'log').length;
 
   const details = ran
     .filter(r => r.verdict !== 'pass')
@@ -153,11 +167,38 @@ export function renderReport(tasks: EvalTask[], runs: RunRecord[]): string {
     `Passed ${count('pass')}/${tasks.length} · failed ${count('fail')} · incomplete ${count('incomplete')}`
       + ` · not run ${tasks.length - ran.length}`,
     `Effort: ${total(e => e.minutes)} min · ${total(e => e.toolCalls)} tool calls · `
-      + `${total(e => e.failedToolCalls)} failed`,
+      + `${total(e => e.failedToolCalls)} failed (${fromLog} of ${ran.length} run(s) counted from the session log)`,
     '',
     '| Task | Verdict | Class | Min | Calls | Failed |',
     '| --- | --- | --- | ---: | ---: | ---: |',
     ...rows,
     ...(details.length > 0 ? ['', ...details] : []),
+  ].join('\n');
+}
+
+/** One section per harness and model, with a side-by-side table when there are several. */
+export function renderReport(tasks: EvalTask[], runs: RunRecord[]): string {
+  const known = new Set(tasks.map(t => t.id));
+  const grouped = new Map<string, RunRecord[]>();
+  for (const run of runs.filter(r => known.has(r.task))) {
+    const key = configurationOf(run);
+    grouped.set(key, [...(grouped.get(key) ?? []), run]);
+  }
+  if (grouped.size === 0) return `No runs recorded for the ${tasks.length} task(s).`;
+
+  const configurations = [...grouped.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, own]) => ({ name, latest: latestByTask(own) }));
+  const comparison = configurations.length < 2 ? [] : [
+    `| Task | ${configurations.map(c => c.name).join(' | ')} |`,
+    `| --- |${' --- |'.repeat(configurations.length)}`,
+    ...tasks.map(t =>
+      `| ${t.id} | ${configurations.map(c => c.latest.get(t.id)?.verdict ?? 'not run').join(' | ')} |`),
+    '',
+  ];
+
+  return [
+    ...comparison,
+    ...configurations.map(c => `## ${c.name}\n\n${renderConfiguration(tasks, c.latest)}`),
   ].join('\n');
 }

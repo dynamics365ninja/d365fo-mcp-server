@@ -12,6 +12,9 @@ eval/
 └── *.snapshot.json …   knowledge-audit and compiler-fact snapshots (not part of the loop)
 ```
 
+This file is the whole protocol. The agent files of each harness only point here, so
+change the procedure here and nowhere else.
+
 One wave is every task once. `npm run eval -- list` names them. Rerun only what failed
 after a fix; run the whole wave before a release.
 
@@ -20,10 +23,11 @@ after a fix; run the whole wave before a release.
 ```
 npm run eval -- list
 npm run eval -- clean <modelDir>          # exit 1 while the sandbox holds any object
-npm run eval -- check <taskId> --model-dir <dir> --build-log <file> [--bp-output <file>]
-                [--systest <file>]... [--started <ISO>] [--tool-calls N] [--failed-calls N]
-                [--class <CLASS>] [--note "..."]
-npm run eval -- report                    # latest run per task, effort, failure details
+npm run eval -- check <taskId> --model-dir <dir> --harness <name> [--model <id>]
+                --build-log <file> [--bp-output <file>] [--systest <file>]...
+                [--started <ISO>] [--session-log auto|<file>]
+                [--tool-calls N] [--failed-calls N] [--class <CLASS>] [--note "..."]
+npm run eval -- report                    # per harness and model: latest run of each task
 ```
 
 `<modelDir>` is the sandbox folder that holds the `Ax*` directories
@@ -41,17 +45,69 @@ npm run eval -- report                    # latest run per task, effort, failure
 
 Any failing dimension fails the task. A missing piece of evidence is never a pass.
 
-## Running a wave (on the VM)
+## Harnesses
 
-`/eval-run` (all tasks) or `/eval-run <id> …` drives this. The `d365fo-eval` MCP server
-must run in `full` mode with the C# bridge against a **throwaway sandbox model**
-(`config/d365fo-mcp-eval.json`).
+The tasks, the CLI and this protocol work in any agent host that can run a terminal, write
+files and use the `d365fo-eval` MCP server of the root `.mcp.json`.
 
-**Once per wave:** `clean` reports a clean sandbox and the empty model builds. If either
-the build, the bridge or the symbol index is broken, stop: that is one environment
-problem, not twelve task failures.
+| | Claude Code | GitHub Copilot |
+|---|---|---|
+| `--harness` | `claude-code` | `github-copilot` |
+| Start a wave | `/eval-run` | `/eval-run` (skill) |
+| Task runner agent | `eval-implementer` | `eval-copilot-implementer` |
+| Fix a failure | `/eval-improve` | `/eval-improve` (skill) |
+| Files | `.claude/` | `.github/agents/`, `.github/skills/` |
+| Counts from the log | `--session-log auto` | `--session-log auto` with VS Code chat debug logging on; Copilot CLI logs cannot be read |
 
-**Per task:**
+> [!WARNING]
+> **The GitHub Copilot files have not been run yet.** They follow the documented formats.
+> `.mcp.json` also lists a server that is **not** limited to the sandbox. In Copilot,
+> disable it before a wave (CLI: `/mcp disable d365fo-mcp-tools`, which persists until
+> `/mcp enable`; VS Code: the MCP server list), and use the `eval-copilot-implementer`
+> agent, not the Claude-format one that VS Code may also list.
+
+Results of different harnesses or models are reported side by side and never merged. A
+difference between them is not necessarily the harness or the model: each host also loads
+its own repository instructions (Claude Code reads `CLAUDE.md`; Copilot may load
+`.github/copilot-instructions.md`, which is written for end users).
+
+## Running a wave
+
+The `d365fo-eval` MCP server must run in `full` mode with the C# bridge against a
+**throwaway sandbox model** (`config/d365fo-mcp-eval.json`). The session that drives the
+wave:
+
+1. **Preflights once:** the server points at the sandbox model, `clean` reports a clean
+   sandbox, and a full build of the empty model succeeds. If the build, the bridge or the
+   symbol index is broken, stop: that is one environment problem, not twelve task failures.
+2. **Runs one task at a time** (they share the sandbox), each in the task runner agent, so
+   every task starts with an empty context.
+3. **Stops the wave** when a task reports an environment failure or leaves the sandbox dirty.
+4. **Reports** with `npm run eval -- report`: passed, failed with class and hypothesis,
+   incomplete with the missing evidence, and the total time.
+
+Task selection: ids name those tasks; `failed` means the tasks whose latest run in this
+harness did not pass; nothing means every task.
+
+## Runner rules
+
+For whoever runs a task:
+
+- Write only into the sandbox model. If the `d365fo-eval` tools are missing or point at any
+  other model, stop and say so. Never use another D365FO MCP server.
+- Grounded tools only. When a tool returns wrong or missing data, or drops input, that is
+  the finding: note the call and the reply. Do not work around it by editing XML.
+- **Two attempts at most.** If the task still fails after one correction, record it and
+  roll back — a failure is the result the loop is after, and long repair sessions are what
+  made the old loop take days.
+- Save tool replies **verbatim**. Never retype, trim or improve a verdict line, a finding
+  or a test result.
+- Delete files only inside the sandbox model folder, plus the BP baseline named in step 4.
+- Return the verdict, the reasons `check` printed, the failure class with your hypothesis
+  (tool, call, expected against actual), and whether the sandbox is clean. Say clearly
+  when the cause was the environment.
+
+## Running a task
 
 1. Note the start time (ISO, UTC).
 2. Implement the instruction through the grounded tool path only
@@ -69,12 +125,10 @@ problem, not twelve task failures.
    best-practice section verbatim to a file. If that section is only a summary, pass the
    full report it names with `--bp-output`.
 6. Run the SysTests with `run_systest_class`; save each reply verbatim.
-7. `check`, passing the number of tool calls spent and how many failed.
+7. `check` with `--harness`, `--model` (your model id), `--started` and
+   `--session-log auto`. Also pass `--tool-calls` and `--failed-calls`, your own count of
+   eval tool calls: it is used when the log cannot be read.
 8. Roll back: undo or delete what the task wrote, reindex, and confirm `clean`.
-
-**Two attempts at most.** If the task still fails after one correction, record it and move
-on — a failure is the result the loop is after, and long repair sessions are what made the
-old loop take days.
 
 ## Failure classes
 
@@ -94,9 +148,24 @@ damaging class. Making that failure honest is a real fix.
 
 ## Fixing what failed
 
-`/eval-improve` works from `npm run eval -- report`: reproduce the defect as a VM-free
-repo test that fails, fix it, run the suite, then rerun the failed task on the VM. The
-running MCP server must be rebuilt and restarted before a rerun can see the fix.
+Works in the repository and never writes on the VM.
+
+1. `npm run eval -- report` lists the latest run of each task with its reasons, class and
+   hypothesis; the records are in `eval/runs/`. With no records there is no evidence: say
+   so and stop.
+2. Pick one failure with class `TOOL_DEFECT`, `KNOWLEDGE_GAP` or `VALIDATOR_GAP`. Prefer a
+   tool that asserted something false, then the failure that hits the most tasks.
+3. Re-derive the class from the evidence. Reproduce it as a minimal test under `tests/`
+   that fails before your change. If you cannot reproduce it, report that and stop.
+4. Fix the cause: the tool (`src/tools/…`), the knowledge base, or the validator.
+5. Run `npm run typecheck`, `npm run lint` and `npx vitest run`.
+6. Check the task too: if the instruction or an assertion is wrong, fix
+   `eval/tasks/<id>.json`. Never weaken an assertion to turn a run green when the server is
+   at fault.
+
+Add the CHANGELOG entry the repository rules require. Commit, push or open a PR only when
+asked. End by naming the task to rerun on the VM: the fix is not verified end to end until
+that rerun passes, and the MCP server must be rebuilt and restarted first.
 
 ## Adding or changing a task
 

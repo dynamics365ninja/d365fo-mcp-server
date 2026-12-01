@@ -35,8 +35,11 @@ those are called out explicitly below.
   of work and passes on a full build, the best-practice check, structural assertions and,
   where behaviour matters, SysTests. `npm run eval -- list | clean | check | report`
   replaces the `eval:score`, `eval:clusters`, `eval:report`, `eval:knowledge`,
-  `eval:fixtures`, `eval:flakes`, `eval:mine` and `eval:brief` scripts. Nothing changes for
-  users of the server; contributors read `eval/README.md`.
+  `eval:fixtures`, `eval:flakes`, `eval:mine` and `eval:brief` scripts. Each run records the
+  agent host and model, `report` shows them side by side, and tool calls are counted from
+  the session log where it can be read. Besides Claude Code there are GitHub Copilot agent
+  and skill files, not yet run there. Nothing changes for users of the server; contributors
+  read `eval/README.md`.
 
 ### Removed
 - **The coverage matrix and the README coverage badges are gone,** together with the

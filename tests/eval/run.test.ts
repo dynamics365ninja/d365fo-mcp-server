@@ -13,6 +13,7 @@ const task: EvalTask = {
 };
 const BUILD = '✅ Build succeeded (xppc, full build, 60s)\n\n--- Best practices (bpCheck=true) ---\n✅ BP Check passed';
 const meta = { timestamp: '2026-01-01T00:00:00.000Z', serverSha: 'abc1234' };
+const harness = 'claude-code';
 
 describe('evaluateRun', () => {
   let modelDir: string;
@@ -31,21 +32,21 @@ describe('evaluateRun', () => {
   });
 
   it('passes with a clean build, a clean BP section and every assertion', async () => {
-    const record = await evaluateRun(task, { modelDir, buildLog: BUILD }, meta);
+    const record = await evaluateRun(task, { harness, modelDir, buildLog: BUILD }, meta);
 
     expect(record.verdict).toBe('pass');
     expect(reasons(record)).toEqual([]);
   });
 
   it('is incomplete, not passed, without a build log', async () => {
-    const record = await evaluateRun(task, { modelDir }, meta);
+    const record = await evaluateRun(task, { harness, modelDir }, meta);
 
     expect(record.verdict).toBe('incomplete');
   });
 
   it('is incomplete while a declared SysTest has no run', async () => {
     const withTest = { ...task, systests: ['eval/systests/batch.xml'] };
-    const record = await evaluateRun(withTest, { modelDir, buildLog: BUILD }, meta);
+    const record = await evaluateRun(withTest, { harness, modelDir, buildLog: BUILD }, meta);
 
     expect(record.verdict).toBe('incomplete');
     expect(reasons(record).join('\n')).toContain('ContosoEvalBatchTest');
@@ -53,7 +54,7 @@ describe('evaluateRun', () => {
 
   it('fails on a missed assertion even when evidence is missing elsewhere', async () => {
     const wrong = { ...task, expect: [{ object: 'AxEnum/*ContosoEvalState', has: ['IsExtensible'] }] };
-    const record = await evaluateRun(wrong, { modelDir }, meta);
+    const record = await evaluateRun(wrong, { harness, modelDir }, meta);
 
     expect(record.verdict).toBe('fail');
   });
@@ -62,6 +63,8 @@ describe('evaluateRun', () => {
 describe('renderReport', () => {
   const run = (over: Partial<RunRecord>): RunRecord => ({
     task: 'data-model',
+    harness,
+    model: 'model-a',
     ...meta,
     verdict: 'pass',
     build: { ok: true, note: '' },
@@ -92,5 +95,27 @@ describe('renderReport', () => {
     expect(report).toContain('### data-model — fail (TOOL_DEFECT)');
     expect(report).toContain('dropped X');
     expect(report).toContain('assert: missing X');
+  });
+
+  it('never lets one harness or model hide the result of another', () => {
+    const report = renderReport([task], [
+      run({ timestamp: '2026-01-01T00:00:00.000Z', verdict: 'fail', assertions: ['missing X'] }),
+      run({ timestamp: '2026-01-02T00:00:00.000Z', harness: 'github-copilot', model: undefined }),
+    ]);
+
+    expect(report).toContain('| Task | claude-code · model-a | github-copilot · model unknown |');
+    expect(report).toContain('| data-model | fail | pass |');
+    expect(report).toContain('## claude-code · model-a');
+    expect(report).toContain('assert: missing X');
+  });
+
+  it('says how many runs were counted from a session log', () => {
+    const report = renderReport([task], [run({ effort: { toolCalls: 4, source: 'log' } })]);
+
+    expect(report).toContain('(1 of 1 run(s) counted from the session log)');
+  });
+
+  it('says so when nothing has run', () => {
+    expect(renderReport([task], [])).toBe('No runs recorded for the 1 task(s).');
   });
 });

@@ -3,8 +3,9 @@
  *
  *   npm run eval -- list
  *   npm run eval -- clean <modelDir>
- *   npm run eval -- check <taskId> --model-dir <dir> [--build-log f] [--bp-output f]
- *                   [--systest f]... [--started ISO] [--tool-calls n] [--failed-calls n]
+ *   npm run eval -- check <taskId> --model-dir <dir> --harness <name> [--model <id>]
+ *                   [--build-log f] [--bp-output f] [--systest f]... [--started ISO]
+ *                   [--session-log auto|f] [--tool-calls n] [--failed-calls n]
  *                   [--class C] [--note "..."]
  *   npm run eval -- report
  *
@@ -15,11 +16,15 @@ import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseArgs } from 'util';
+import { readSessionLog } from '../cli/session/sessionLog.js';
 import { sandboxResidue } from './assertions.js';
-import { DEFECT_CLASSES, evaluateRun, readRuns, reasons, renderReport, type DefectClass } from './run.js';
+import {
+  DEFECT_CLASSES, evaluateRun, readRuns, reasons, renderReport, type DefectClass, type Effort,
+} from './run.js';
+import { effortFromSession, newestSessionLog } from './sessionEffort.js';
 import { loadTasks, REPO_ROOT, RUNS_DIR } from './tasks.js';
 
-const USAGE = 'usage: npm run eval -- list | clean <modelDir> | check <taskId> --model-dir <dir> [options] | report';
+const USAGE = 'usage: npm run eval -- list | clean <modelDir> | check <taskId> --model-dir <dir> --harness <name> [options] | report';
 
 class UsageError extends Error {}
 
@@ -47,6 +52,35 @@ function serverSha(): string {
   }
 }
 
+/**
+ * Prefer the harness log over the agent's own tally. An unusable log is reported
+ * and the typed counts stand: effort never decides the verdict.
+ */
+function measureEffort(
+  typed: Effort,
+  source: { harness: string; log: string | undefined; started: string | undefined; now: Date },
+): { effort: Effort; model?: string } {
+  const reported: Effort = typed.toolCalls === undefined ? typed : { ...typed, source: 'reported' };
+  if (source.log === undefined) return { effort: reported };
+  if (source.started === undefined) throw new UsageError('--session-log needs --started');
+
+  const fallback = (why: string) => {
+    console.error(`note: ${why}; keeping the typed call counts.`);
+    return { effort: reported };
+  };
+  const file = source.log === 'auto' ? newestSessionLog(source.harness, REPO_ROOT) : source.log;
+  if (!file) return fallback(`no readable session log found for ${source.harness}`);
+  let logged: ReturnType<typeof effortFromSession>;
+  try {
+    logged = effortFromSession(readSessionLog(file), Date.parse(source.started), source.now.getTime());
+  } catch (error) {
+    return fallback((error as Error).message);
+  }
+  if (!logged) return fallback(`${path.basename(file)} holds no eval server call since --started`);
+  const { model, ...calls } = logged;
+  return { effort: { ...typed, ...calls, source: 'log' }, model };
+}
+
 const read = (file: string | undefined) =>
   file === undefined ? undefined : fs.readFileSync(path.resolve(file), 'utf8');
 
@@ -56,6 +90,9 @@ async function main(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: {
       'model-dir': { type: 'string' },
+      harness: { type: 'string' },
+      model: { type: 'string' },
+      'session-log': { type: 'string' },
       'build-log': { type: 'string' },
       'bp-output': { type: 'string' },
       systest: { type: 'string', multiple: true },
@@ -96,19 +133,31 @@ async function main(argv: string[]): Promise<number> {
       throw new UsageError(`--class must be one of ${DEFECT_CLASSES.join(', ')}`);
     }
 
+    const harness = values.harness;
+    if (!harness || !/^[a-z0-9-]+$/.test(harness)) {
+      throw new UsageError('--harness is required, e.g. claude-code or github-copilot');
+    }
+
     const now = new Date();
+    const measured = measureEffort(
+      {
+        minutes: minutesSince(values.started, now),
+        toolCalls: count(values['tool-calls'], '--tool-calls'),
+        failedToolCalls: count(values['failed-calls'], '--failed-calls'),
+      },
+      { harness, log: values['session-log'], started: values.started, now },
+    );
     const record = await evaluateRun(
       task,
       {
+        harness,
+        // The log spells a model the same way every time; a typed name may not.
+        model: measured.model ?? values.model,
         modelDir: path.resolve(modelDir),
         buildLog: read(values['build-log']),
         bpOutput: read(values['bp-output']),
         systestOutputs: (values.systest ?? []).map(f => read(f)!),
-        effort: {
-          minutes: minutesSince(values.started, now),
-          toolCalls: count(values['tool-calls'], '--tool-calls'),
-          failedToolCalls: count(values['failed-calls'], '--failed-calls'),
-        },
+        effort: measured.effort,
         defectClass,
         note: values.note,
       },
