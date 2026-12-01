@@ -113,7 +113,10 @@ const CALL_TIMEOUT_MS = envInt('BRIDGE_CALL_TIMEOUT_MS', 60_000);   // 60s per c
 const MAX_RETRIES = envIntZero('BRIDGE_MAX_RETRIES', 2);            // retries for READ calls only (0 = disabled)
 const HEALTHCHECK_MS = envIntZero('BRIDGE_HEALTHCHECK_MS', 0);      // idle ping interval (0 = disabled)
 const MAX_RESTARTS = envInt('BRIDGE_MAX_RESTARTS', 3);              // max child respawns per minute
+const PLATFORM_CHECK_MS = envIntZero('BRIDGE_PLATFORM_CHECK_MS', 60_000); // platform-change check (0 = disabled)
 const RESTART_WINDOW_MS = 60_000;
+/** A platform that failed to start is tried again after this many check intervals. */
+const FAILED_PLATFORM_BACKOFF = 10;
 const PING_TIMEOUT_MS = 5_000;
 const RETRY_BASE_DELAY_MS = 250;
 const KILL_GRACE_MS = envInt('BRIDGE_KILL_GRACE_MS', 2_000);        // stdin-end → SIGTERM
@@ -178,6 +181,53 @@ async function settledWithin(promise: Promise<unknown>, ms: number): Promise<boo
   }
 }
 
+/** The paths the child is started with. They decide which platform DLLs and metadata it loads. */
+export interface BridgeLaunchPaths {
+  packagesPath: string;
+  referencePackagesPath?: string;
+  binPath?: string;
+}
+
+/** The real path of `p` (junctions and symlinks followed), or `p` itself when it cannot be resolved. */
+function realPathOrSelf(p: string): string {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return p;
+  }
+}
+
+/**
+ * One string per platform the child would load from these paths. The bin folder is resolved
+ * through junctions, so a `Current` link moved to a newer platform folder changes it even
+ * though the configured path string stays the same.
+ */
+export function launchFingerprint(paths: BridgeLaunchPaths): string {
+  const bin = paths.binPath ?? path.join(paths.packagesPath, 'bin');
+  return [bin, paths.packagesPath, paths.referencePackagesPath ?? '']
+    .map(p => (p ? realPathOrSelf(p) : ''))
+    .join('|')
+    .toLowerCase();
+}
+
+/** Just the launch paths of `from`, all three set, so assigning them replaces every one. */
+function launchPaths(from: BridgeLaunchPaths): BridgeLaunchPaths {
+  return {
+    packagesPath: from.packagesPath,
+    referencePackagesPath: from.referencePackagesPath,
+    binPath: from.binPath,
+  };
+}
+
+/** The same paths with junctions and symlinks followed. */
+function realLaunchPaths(from: BridgeLaunchPaths): BridgeLaunchPaths {
+  return {
+    packagesPath: realPathOrSelf(from.packagesPath),
+    referencePackagesPath: from.referencePackagesPath && realPathOrSelf(from.referencePackagesPath),
+    binPath: from.binPath && realPathOrSelf(from.binPath),
+  };
+}
+
 export interface BridgeClientOptions {
   axdb?: AxDbConfig;
   /** Path to the D365MetadataBridge.exe (auto-detected if omitted) */
@@ -214,6 +264,17 @@ export interface BridgeClientOptions {
   healthcheckMs?: number;
   /** Max child respawns per 60s before giving up (default: BRIDGE_MAX_RESTARTS env or 3) */
   maxRestarts?: number;
+  /**
+   * How often, at most, a call checks whether the platform under the child changed
+   * (default: BRIDGE_PLATFORM_CHECK_MS env or 60000, 0 = disabled).
+   */
+  platformCheckMs?: number;
+  /**
+   * Re-reads the launch paths from their source (UDE: the newest XPP config), so a platform
+   * update that writes a new config is followed. Without it, only junction moves under the
+   * paths the client was started with are detected. Returning null keeps the current paths.
+   */
+  resolveLaunchPaths?: () => Promise<BridgeLaunchPaths | null> | BridgeLaunchPaths | null;
 }
 
 interface PendingRequest {
@@ -239,6 +300,14 @@ export class BridgeClient extends EventEmitter {
   private restartPromise: Promise<void> | null = null;
   private restartTimestamps: number[] = [];
   private healthTimer: ReturnType<typeof setInterval> | null = null;
+  /** Fingerprint of the paths the running child was started with (see launchFingerprint). */
+  private startedFingerprint: string | undefined;
+  private lastPlatformCheck = 0;
+  private platformCheck: Promise<void> | null = null;
+  /** The folders the running child loaded, junctions resolved: the way back from a failed switch. */
+  private startedRealPaths: BridgeLaunchPaths | undefined;
+  /** The paths as configured. They stay watched even while the child runs on resolved ones. */
+  private watchedPaths: BridgeLaunchPaths;
 
   public readonly options: BridgeClientOptions;
 
@@ -247,6 +316,7 @@ export class BridgeClient extends EventEmitter {
   constructor(options: BridgeClientOptions) {
     super();
     this.options = options;
+    this.watchedPaths = launchPaths(options);
   }
 
   /** Whether the bridge process is running and the metadata provider initialized */
@@ -284,6 +354,9 @@ export class BridgeClient extends EventEmitter {
   private async spawnAndWaitReady(): Promise<BridgeReadyPayload> {
     const exePath = this.resolveBridgeExe();
     this.startedExePath = exePath;
+    this.startedFingerprint = launchFingerprint(this.options);
+    this.startedRealPaths = realLaunchPaths(this.options);
+    this.lastPlatformCheck = Date.now();
     const args = [
       '--packages-path', this.options.packagesPath,
     ];
@@ -453,6 +526,7 @@ export class BridgeClient extends EventEmitter {
 
     for (let attempt = 0; ; attempt++) {
       try {
+        await this.followPlatformChange();
         if (this.restartPromise) await this.restartPromise;
         return await this.callOnce<T>(method, params);
       } catch (err) {
@@ -472,6 +546,7 @@ export class BridgeClient extends EventEmitter {
 
   /** Live SQL is never replayed, including reads. Server SQL budget is at most 45s. */
   async callAxDb(method: AxDbMethod, params: Record<string, unknown>): Promise<unknown> {
+    await this.followPlatformChange();
     if (this.restartPromise) await this.restartPromise;
     return this.callOnce(method, params, 50_000);
   }
@@ -595,6 +670,79 @@ export class BridgeClient extends EventEmitter {
       this.restartPromise = null;
     }
     return this.readyPayload!;
+  }
+
+  /**
+   * Restart the child on the new platform when the platform under it changed.
+   *
+   * The child loads the platform DLLs once, at start, and keeps them loaded and locked. After a
+   * platform update (a new XPP config on UDE, or a `Current` junction moved to a newer folder) it
+   * kept answering from the old platform until the server restarted, and the old folder could
+   * not be removed. At most once per platformCheckMs, and only while no call is in flight (a
+   * restart rejects in-flight calls), this re-reads the launch paths and restarts on a change.
+   * A failed check or switch is logged and never fails the call that triggered it.
+   */
+  private followPlatformChange(): Promise<void> {
+    if (this.platformCheck) return this.platformCheck;
+    const intervalMs = this.options.platformCheckMs ?? PLATFORM_CHECK_MS;
+    if (!intervalMs || !this._isReady || this._disposed || this.restartPromise || !this.startedFingerprint) {
+      return Promise.resolve();
+    }
+    if (Date.now() - this.lastPlatformCheck < intervalMs) return Promise.resolve();
+    if (this.pending.size > 0) return Promise.resolve(); // checked again by the next call
+
+    this.platformCheck = (async () => {
+      this.lastPlatformCheck = Date.now();
+      try {
+        const next = (await this.options.resolveLaunchPaths?.()) ?? this.watchedPaths;
+        if (launchFingerprint(next) === this.startedFingerprint) return;
+        // A link that points nowhere, or a folder still being filled: keep the running child.
+        if (!fs.existsSync(next.binPath ?? path.join(next.packagesPath, 'bin'))) return;
+        if (this.pending.size > 0 || this._disposed) {
+          this.lastPlatformCheck = 0; // a call started meanwhile: try again on the next one
+          return;
+        }
+        const bin = realPathOrSelf(next.binPath ?? path.join(next.packagesPath, 'bin'));
+        console.error(`[BridgeClient] The platform changed (bin ${bin}). Restarting the bridge on it.`);
+        await this.switchPlatform(next);
+      } catch (err) {
+        console.error(`[BridgeClient] Platform check failed: ${err instanceof Error ? err.message : err}`);
+      }
+    })().finally(() => {
+      this.platformCheck = null;
+    });
+    return this.platformCheck;
+  }
+
+  /**
+   * Restart the child on `next`. A restart ends the old child first, so when the new platform
+   * does not start, or starts without the metadata the old one had, go back to the folders
+   * that worked: otherwise nothing would call the bridge again and it would stay unavailable
+   * until the server restarts.
+   */
+  private async switchPlatform(next: BridgeLaunchPaths): Promise<void> {
+    const previous = this.startedRealPaths ?? launchPaths(this.options);
+    const watched = this.watchedPaths;
+    const hadMetadata = this.metadataAvailable;
+    Object.assign(this.options, launchPaths(next));
+    try {
+      await this.restart();
+      if (hadMetadata && !this.metadataAvailable) throw new Error('it started without metadata');
+      this.watchedPaths = launchPaths(next);
+    } catch (err) {
+      console.error(
+        `[BridgeClient] The new platform did not start (${err instanceof Error ? err.message : err}). ` +
+        'Going back to the previous one; it is tried again later.',
+      );
+      Object.assign(this.options, previous);
+      this.watchedPaths = watched;
+      try {
+        await this.restart();
+      } finally {
+        const intervalMs = this.options.platformCheckMs ?? PLATFORM_CHECK_MS;
+        this.lastPlatformCheck = Date.now() + (FAILED_PLATFORM_BACKOFF - 1) * intervalMs;
+      }
+    }
   }
 
   /** Periodic idle ping (BRIDGE_HEALTHCHECK_MS > 0) — proactively respawns a dead/wedged child. */
@@ -1097,6 +1245,7 @@ export async function createBridgeClient(options: {
   xrefServer?: string;
   xrefDatabase?: string;
   logFile?: string;
+  resolveLaunchPaths?: BridgeClientOptions['resolveLaunchPaths'];
 }): Promise<BridgeClient | null> {
   const packagesPath = options.packagesPath ?? detectPackagesPath();
   if (!packagesPath) {

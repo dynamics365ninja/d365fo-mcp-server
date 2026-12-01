@@ -28,6 +28,23 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **The C# bridge follows a platform update instead of serving the old platform until the
+  server restarts.** The bridge loads the platform DLLs once, when it starts, and keeps
+  them loaded and locked. After a UDE platform update (a new XPP config whose
+  `FrameworkDirectory` is the new platform folder, or a junction such as `Current` moved
+  to a newer folder) it kept reading metadata with the old platform, and the old folder
+  could not be removed while the server ran. Now, at most once a minute and only while no
+  other bridge call is running, a call re-reads the platform paths (on UDE: the XPP
+  config) and resolves junctions. When the platform changed, the bridge restarts on it
+  first and logs one line. Paths pinned in `.mcp.json` context are not re-read, but a
+  junction under them is still followed. Only a newer config of the environment the server
+  started on is followed (same config name and model store); after switching environments,
+  restart the server. If the new platform does not start, or starts without metadata, the
+  bridge goes back to the previous one and tries again later. `BRIDGE_PLATFORM_CHECK_MS`
+  (`bridge.platformCheckMs`) sets the interval, 0 turns the check off. A failed check is
+  logged and never fails the call.
+
 ## [1.26.1] — 2026-12-01
 
 ### Fixed
