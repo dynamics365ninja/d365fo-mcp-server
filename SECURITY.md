@@ -6,8 +6,8 @@ Security fixes are released for the latest minor version on npm (`d365fo-mcp`). 
 
 | Version | Supported |
 |---------|-----------|
-| 1.17.x  | ✅ |
-| < 1.17  | ❌ |
+| 1.26.x  | ✅ |
+| < 1.26  | ❌ |
 
 ## Reporting a vulnerability
 
@@ -38,7 +38,11 @@ We request a CVE from the GitHub CNA for anything we assess as valid, and publis
 
 | Advisory | Affected | Fixed in | CVE |
 |----------|----------|----------|-----|
-| [GHSA-8764-fh3m-wf7g](https://github.com/dynamics365ninja/d365fo-mcp-server/security/advisories/GHSA-8764-fh3m-wf7g) — the documented Azure deploy path produced an unauthenticated public MCP endpoint | `<= 1.10.1` | **1.11.0** (2026-08-13) | requested, not yet assigned |
+| [GHSA-8764-fh3m-wf7g](https://github.com/dynamics365ninja/d365fo-mcp-server/security/advisories/GHSA-8764-fh3m-wf7g) — the documented Azure deploy path produced an unauthenticated public MCP endpoint | `<= 1.10.1` | **1.11.0** (2026-08-13) | CVE-2026-114123 |
+| [GHSA-39ch-33j7-5292](https://github.com/dynamics365ninja/d365fo-mcp-server/security/advisories/GHSA-39ch-33j7-5292) — HTTP mode read and decompressed a request body before checking the API key | `<= 1.26.0` | **1.26.1** | requested, not yet assigned |
+
+For GHSA-39ch-33j7-5292, upgrade to `1.26.1` or later and, on an HTTP deployment, run
+Node.js 24.22.1 or later.
 
 If you are on `1.10.1` or older with an HTTP deployment, upgrade. The advisory
 originally named 1.10.2 as the fixed version; that version was never published —
