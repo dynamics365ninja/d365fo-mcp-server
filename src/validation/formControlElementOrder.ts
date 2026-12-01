@@ -119,6 +119,22 @@ export function countFormControls(xml: string): number {
 }
 
 /**
+ * The number of data sources the document declares, counted from the document like
+ * {@link countFormControls}. The scaffold reported the length of the list it started from,
+ * which has nothing to do with what a template wrote: "DataSources: 1" over a form that
+ * held two.
+ */
+export function countFormDataSources(xml: string): number {
+  const scanner = createXmlTokenScanner();
+  let count = 0;
+  let token: RegExpExecArray | null;
+  while ((token = scanner.exec(xml)) !== null) {
+    if (token[2] === 'AxFormDataSource') count++;
+  }
+  return count;
+}
+
+/**
  * Every place a form control writes a child element earlier than the canonical
  * order for its `i:type` allows.
  *

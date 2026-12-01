@@ -908,8 +908,10 @@ ${gridPanelFieldControls}\t\t\t\t\t\t\t\t</Controls>
     // (HeaderInfo) bound to the record's identifying field. The pattern requires its
     // HeaderTitle String even when no field is known yet (the platform's
     // PatternAnalyzer rejects the form without it), so it is then written unbound,
-    // as DetailsMaster does with its TitleField.
-    const titleField = gridFields[0];
+    // as DetailsMaster does with its TitleField. The table's own TitleField1 is the field to bind;
+    // the first grid field is alphabetical and only right by accident (ContosoEvalRentHeader's title
+    // is RentId, and CustAccount sorts before it).
+    const titleField = opt.titleField ?? gridFields[0];
 
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">

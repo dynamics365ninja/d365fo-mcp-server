@@ -48,6 +48,34 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **A `DetailsTransaction` form scaffold no longer writes its lines data source on a table
+  it made up.** Without `linesTable` the template took the header's name, dropped a trailing
+  `Table` and added `Line`: over `ContosoRentHeader` that was `ContosoRentHeaderLine`, a table
+  that does not exist, with an empty lines grid. The reply said "task is COMPLETE" and
+  "DataSources: 1" about a form with two, and the build failed on the missing table.
+  `linesTable` and `linesDataSource` were accepted but missing from the
+  `scaffold:form` op-spec, so a caller using the documented parameters could not pass them.
+  Both are listed now. Without `linesTable`, the table with a relation to the header is used
+  when exactly one has (several: the one named like the header's lines, e.g. `SalesLine` for
+  `SalesTable`), and the reply says which; with none, or several to choose from, the call is
+  refused with the candidates and writes nothing. The data source count is read from the
+  written document, the reply no longer says "task is COMPLETE" when a data source's table
+  is missing, and the header title control binds to the table's `TitleField1` instead of the
+  alphabetically first field. Not covered: `d365fo_file(action="create", objectType="form")`
+  with `pattern: "DetailsTransaction"` and no `linesDataSource` still makes up the lines table
+  the same way; pass `linesDataSource` there.
+- **`add-delete-action` no longer writes a delete action that makes the table fail to
+  build.** A delete action that names a relation (`deleteActionRelation`, the way to avoid
+  `BPUpgradeMetadataDeleteAction`) is rejected by the compiler when that relation also has
+  an `OnDelete`, and the create default gives every relation `OnDelete=Restricted`
+  (probed: Restricted, Cascade and CascadeRestricted fail, `None` or no `OnDelete` build and
+  pass the best-practice check). The write was reported as done and the build failed one
+  step later. The call now reads the relation on the related table and, when it carries an
+  `OnDelete`, is refused with nothing written and the call that clears it
+  (`add-relation` with `relationOnDelete:"None"`); if the table cannot be read, the reply
+  says the relation was not checked. The op-spec states the rule. The create reply that
+  lists a delete action it removed no longer says "OnDelete=Restricted" for a relation
+  created with `onDelete:"Cascade"`; it names the value the relation holds.
 - **`add-control` no longer refuses a field that is outside the parent's field group.**
   Under a base-form container with `<DataGroup>` (the `Grid` of `CustGroup`, for example)
   every bound control was refused without reading the group, and the suggested removal of

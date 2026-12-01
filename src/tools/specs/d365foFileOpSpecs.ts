@@ -69,7 +69,12 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'DMFPublishedEntity), but the reverse ships too (AxKPITable names a relation on itself). ' +
       'Read the related table with get_object_info(options:{relations:true}) and use the name you ' +
       'find. Optional \u2014 without it xppbp reports BPUpgradeMetadataDeleteAction ("has no ' +
-      'explicit relation set").',
+      'explicit relation set"). A relation named here must NOT carry its own OnDelete: xppc fails ' +
+      'the table ("The delete action is specified in both the DeleAction node, and the OnDelete ' +
+      'property of the relation") for Restricted, Cascade and CascadeRestricted alike, and the ' +
+      'create default is Restricted. The call is refused with the fix when it finds one; a ' +
+      'relation created with onDelete:"None" (or cleared with add-relation relationOnDelete:"None") ' +
+      'is accepted.',
   },
   // tags
   tags: {
@@ -784,7 +789,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     note:
       'objectType="table" only. deleteActionTable defaults to deleteActionName; deleteActionType ' +
       'defaults to Restricted. Re-sending the same deleteActionName with a DIFFERENT deleteActionType ' +
-      'rewrites the entry in place — it is a repair path, not a no-op.',
+      'rewrites the entry in place — it is a repair path, not a no-op. The delete action and a relation\'s ' +
+      'OnDelete are two spellings of one rule: name a relation only when its OnDelete is None (see ' +
+      'deleteActionRelation); OnDelete on the relation alone needs no delete action.',
   },
   'remove-delete-action': { required: ['deleteActionName'], optional: [] },
   'add-field-group': {

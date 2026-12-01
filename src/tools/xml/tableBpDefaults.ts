@@ -430,9 +430,16 @@ function dropWriterDeleteActions(xml: string, u: string, notes: string[]): strin
   let text = s.text;
   for (const d of [...drop].reverse()) text = text.slice(0, d.start) + text.slice(d.end);
   if (drop.length === all.length) text = `${u}<DeleteActions />\n`;
+  // Say what the relation really carries. This text used to claim "OnDelete=Restricted" whatever
+  // the relation held, so a table created with onDelete:"Cascade" was reported as Restricted.
+  const dropped = new Set(drop.map(d => (child(d.text, u3, 'Table') ?? '').toLowerCase()));
+  const carried = readRelations(xml, u).relations
+    .filter(r => dropped.has((r.relatedTable ?? '').toLowerCase()))
+    .map(r => `${r.name}=${child(r.block.text, u3, 'OnDelete') ?? 'None'}`);
   notes.push(
     `removed ${drop.length} delete action(s) on related parent table(s) (${drop.map(d => child(d.text, u3, 'Table')).join(', ')}): ` +
-    `they blocked deleting this table's own rows; the relation's OnDelete=Restricted protects the parent instead`,
+    `they blocked deleting this table's own rows; the delete rule is carried by this table's relation OnDelete instead` +
+    (carried.length > 0 ? ` (${carried.join(', ')})` : ''),
   );
   return xml.slice(0, s.start) + text + xml.slice(s.end);
 }
@@ -476,6 +483,35 @@ export function relationOnDeleteFromSpecs(relations: unknown): Record<string, st
     if (typeof name === 'string' && typeof on === 'string') out[name] = on;
   }
   return out;
+}
+
+/**
+ * The OnDelete a named relation of a table document carries: the value, `null` when the
+ * relation has none, `undefined` when the document holds no relation of that name.
+ */
+export function readRelationOnDelete(xml: string, relationName: string): string | null | undefined {
+  if (!/<AxTable(?:Extension)?[\s>]/.test(xml)) return undefined;
+  const x = xml.replace(/\r\n/g, '\n');
+  const u = detectIndentUnit(x);
+  const wanted = relationName.trim().toLowerCase();
+  const rel = readRelations(x, u).relations.find(r => r.name.toLowerCase() === wanted);
+  if (!rel) return undefined;
+  return child(rel.block.text, u.repeat(3), 'OnDelete') ?? null;
+}
+
+/**
+ * Whether xppc rejects a delete action that names a relation carrying this OnDelete.
+ *
+ * Probed with xppc 7.0.7996.33 on tables declaring the relation on the delete action's
+ * Table: Restricted, Cascade and CascadeRestricted all fail with "The delete action is
+ * specified in both the DeleAction node, and the OnDelete property of the relation", while
+ * an absent OnDelete and an explicit None build clean. The 71 shipped delete actions that
+ * name such a relation all have none (tests/tools/deleteActionRelation.test.ts keeps the
+ * evidence). Say it once here: the create writer's default (Restricted on every relation)
+ * is exactly what trips it.
+ */
+export function onDeleteConflictsWithDeleteAction(onDelete: string | null | undefined): boolean {
+  return !!onDelete && onDelete.trim().toLowerCase() !== 'none';
 }
 
 export type RelationOnDeleteResult =

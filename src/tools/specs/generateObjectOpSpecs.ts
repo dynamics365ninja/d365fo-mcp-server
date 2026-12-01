@@ -166,6 +166,18 @@ export const GENERATE_OBJECT_PARAM_SPECS: Record<string, { type: string; descrip
   },
   preview: { type: 'boolean', description: 'Return the XML without writing to disk.' },
   dataSource: { type: 'string', description: 'Table name for the primary datasource.' },
+  linesTable: {
+    type: 'string',
+    description:
+      '[scaffold:form, DetailsTransaction] The LINES table: it gets a second data source joined to the header ' +
+      '(JoinSource, Delayed link) and its fields fill the lines grid. It must exist and carry a relation to ' +
+      'dataSource. Omit it and the table with a relation to the header is used when exactly one has; with none or ' +
+      'several the call is refused with the candidates, nothing is written.',
+  },
+  linesDataSource: {
+    type: 'string',
+    description: '[scaffold:form, DetailsTransaction] Lines data source name (defaults to the lines table name, which is what shipped forms use).',
+  },
   formPattern: {
     type: 'string',
     description:
@@ -304,11 +316,13 @@ export const GENERATE_OBJECT_MODE_SPECS: Record<string, GenerateObjectModeSpec> 
   'scaffold:form': {
     required: ['name'],
     optional: [
-      'caption', 'dataSource', 'formPattern', 'cloneFrom', 'tableMapping',
+      'caption', 'dataSource', 'linesTable', 'linesDataSource', 'formPattern', 'cloneFrom', 'tableMapping',
       'includeMethodStubs', 'generateControls', 'label', 'copyFrom',
       'modelName', 'projectPath', 'solutionPath',
     ],
-    note: 'cloneFrom + tableMapping is the highest-fidelity route — it re-binds a real reference form.',
+    note:
+      'cloneFrom + tableMapping is the highest-fidelity route — it re-binds a real reference form. ' +
+      'formPattern DetailsTransaction (header + lines): pass dataSource (header) and linesTable.',
   },
   'scaffold:report': {
     required: ['name'],
