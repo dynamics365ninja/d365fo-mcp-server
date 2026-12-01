@@ -49,3 +49,21 @@ describe('d365foErrorHelp scoring — stopword false-positive regression', () =>
     expect(textOf(response)).toContain('TTS Level Mismatch');
   });
 });
+
+describe('d365foErrorHelp scoring — a short pattern only counts as a whole word', () => {
+  // The xppc line of an eval run (query-view-tile): the build reply attached the
+  // "UpdateConflict (OCC)" fix to it, because the pattern 'occ' occurs inside
+  // "occurred" and one verbatim pattern is enough for a confident diagnosis.
+  const unreadableElement =
+    "Tile dynamics://Tile/ContosoRentTile: A metadata error occurred. File 'ContosoRentTile.xml' " +
+    "cannot be deserialized as 'Microsoft.Dynamics.AX.Metadata.MetaModel.AxTile'. Ensure the xml is valid. " +
+    "Expecting element 'AxTile' from namespace 'Microsoft.Dynamics.AX.Metadata.V1'.";
+
+  it('does not read "occurred" as OCC, and names the unreadable file instead', () => {
+    expect(lookupErrorFix(unreadableElement)?.title).toBe('Not Valid Metadata Element / Cannot Deserialize XML');
+  });
+
+  it('still matches OCC written as a word', () => {
+    expect(lookupErrorFix('OCC conflict while updating the record')?.title).toContain('UpdateConflict');
+  });
+});

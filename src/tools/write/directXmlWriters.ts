@@ -1422,7 +1422,8 @@ export const directXmlAddQueryRange = serializedOnFile(async (
         success: false,
         message:
           `❌ add-query-range: '${filePath}' is not an AxDataEntityView — nothing was written. ` +
-          `Use objectType="data-entity".`,
+          `Use objectType="data-entity". An AOT query takes its ranges at create time: ` +
+          `d365fo_file(action="create", objectType="query") with properties.ranges.`,
       };
     }
 

@@ -1249,8 +1249,23 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'CUSTOM_MODELS and D365FO_CROSS_MODEL_WRITE_MODELS in the server\'s .env so objects can be written into it ' +
     'with modelName="<Model>"; the reply lists every change. Confirm with the user before creating a model. ' +
     'Whole lifecycle (edit, delete, list, why there is no rename): get_knowledge(kind="op-spec", topic="model")',
-  query: 'title?, dataSource (root table; table also works), dataSourceName?, fields?[{name,field?}]',
-  view: 'query (existing AxQuery), fields[{name,dataField?}] — dataSource defaults to query',
+  query:
+    'title?, dataSource (root table; table also works), dataSourceName?, fields?[{name,field?}], ' +
+    'dynamicFields? (default true without fields), ranges?[{field,value?,name?}] on the root data source ' +
+    '(name defaults to field; value is the filter expression, e.g. "All"). Set ranges here: ' +
+    'modify add-query-range edits data entities only',
+  view:
+    'query (existing AxQuery), fields[{name,dataField?}], label? (omitted = no <Label>), ' +
+    'dataSource? (default: the query\'s root data source)',
+  tile:
+    'label?, menuItemName (opened on click), menuItemType? (Display|Output|Action), query? (counted), ' +
+    'size? (Medium|Wide|ShortWide|Large; platform default Medium), type? (Standard|Count|KPI|Link; ' +
+    'default Count with a query, else Standard — pass Count to count what the menu item shows), ' +
+    'refreshFrequency? (AsFastAsPermissible|TenMinutes|TwentyFourHours), helpText?, configurationKey?, ' +
+    'normalImage?, imageLocation?, tileDisplay?, openMode?, formViewOption?, copyCallerQuery?, ' +
+    'applyFilter?, allowUserCacheRefresh?, countryRegionCodes?, parameters?, kpi?, url?. ' +
+    'Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS (menuItemName, query, kpi) are written VERBATIM — pass the FINAL names.',
   service:
     'serviceClass (defaults to the service name), externalName?, namespace?, description?, ' +
     'operations["opName"] or [{name?,method?,enableIdempotence?,subscriberAccessLevelRead?}]\n' +

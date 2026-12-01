@@ -68,6 +68,7 @@ import {
 import { buildAxSecurityPrivilegeXml } from './securityPrivilegeXml.js';
 import { buildAxDataEntityXml, assertDataEntityIsFunctional } from './dataEntityXml.js';
 import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
+import { buildAxTileXml } from './tileXml.js';
 import { buildAxMapXml } from './mapXml.js';
 import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
 import { buildAxDataEntityViewExtensionXml } from './dataEntityViewExtensionXml.js';
@@ -2612,25 +2613,11 @@ public final class ${contractName} extends BusinessEventsContract
   }
 
   /**
-   * Generate Workspace Tile XML (AxTile).
-   * Tiles appear in workspace panorama sections as KPI / navigation tiles.
+   * Generate Workspace Tile XML (AxTile). Delegates to the shared builder —
+   * see tileXml.ts for the property contract and element order.
    */
   static generateAxTileXml(name: string, properties?: Record<string, any>): string {
-    const label      = properties?.label     || `@TODO:${name}Label`;
-    const helpText   = properties?.helpText  || `@TODO:${name}HelpText`;
-    const tileType   = properties?.tileType  || 'Count';       // Count | Link | Summary
-    const menuItem   = properties?.menuItem  || '';
-    const query      = properties?.query     || '';
-
-    return `<?xml version="1.0" encoding="utf-8"?>
-<AxTile xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
-\t<Name>${name}</Name>
-\t<Label>${escapeXml(label)}</Label>
-\t<HelpText>${escapeXml(helpText)}</HelpText>
-\t<TileType>${tileType}</TileType>${menuItem ? `\n\t<MenuItemName>${menuItem}</MenuItemName>\n\t<MenuItemType>Display</MenuItemType>` : ''}${query ? `\n\t<Query>${query}</Query>` : ''}
-\t<Size>Wide</Size>
-\t<RefreshFrequency>600</RefreshFrequency>
-</AxTile>`;
+    return buildAxTileXml(name, properties);
   }
 
   /**

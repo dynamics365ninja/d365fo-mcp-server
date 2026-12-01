@@ -25,6 +25,7 @@
       "has": [
         "Label",
         "Size=Wide",
+        "Type=Count",
         "MenuItemName=*ContosoEvalBlockedMI",
         "Query=*ContosoEvalBlockedQuery"
       ]

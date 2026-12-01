@@ -155,7 +155,7 @@ final class CustTable_MyModel_Extension
     related: ['coc'],
   },
   {
-    patterns: ['not valid metadata element', 'invalid metadata', 'cannot open', 'cannot deserialize', 'metadata elements'],
+    patterns: ['not valid metadata element', 'invalid metadata', 'cannot open', 'cannot deserialize', 'cannot be deserialized', 'metadata elements'],
     title: 'Not Valid Metadata Element / Cannot Deserialize XML',
     explanation:
       'D365FO cannot parse the XML file for a class, table, form, or other AOT object. ' +
@@ -433,7 +433,9 @@ function scoreError(entry: ErrorEntry, errorText: string, errorCode?: string): n
 
   for (const pattern of entry.patterns) {
     if (lowerCode && lowerCode.includes(pattern)) score += 20;
-    if (lowerText.includes(pattern)) score += 10;
+    // A pattern of a few letters ('occ') is a word, not a stem: as a substring it
+    // matched "occurred" and diagnosed an unreadable XML file as an update conflict.
+    if (/^\w{1,4}$/.test(pattern) ? containsWord(lowerText, pattern) : lowerText.includes(pattern)) score += 10;
     // Partial match fallback on significant words only; multi-word patterns need
     // at least 2 matched words so one shared generic term can't cause a false match.
     const words = pattern.split(/\s+/).filter(isSignificantWord);

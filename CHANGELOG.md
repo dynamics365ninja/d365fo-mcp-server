@@ -48,6 +48,27 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **`d365fo_file(action="create", objectType="tile")` writes a tile that builds.** It
+  answered with success, but the file used the `Metadata.V6` namespace, `<TileType>` instead
+  of `<Type>` and a refresh frequency of `600`, so the compiler could not load it. It also
+  read `menuItem` rather than `menuItemName`, always wrote `Size=Wide`, added `@TODO` label
+  and help text, and the op-spec said a tile takes no properties. The op-spec now lists them
+  (`menuItem` and `tileType` still work), only what you pass is written (a tile with a query
+  defaults to `Type=Count`), an unknown `size`, `type` or other enum value is refused, and
+  the reply names keys it did not write and a missing label. Re-create tiles made earlier.
+  The tiles knowledge topic no longer lists a `Small` size or calls a tile without a query a
+  link tile.
+- **The query create contract now says how to set ranges.** `properties.ranges` and
+  `properties.dynamicFields` worked but were not in the op-spec, and `add-query-range`
+  edits data entities only, so there was no documented way to filter an AOT query. Both are
+  now listed, and the refusal on a query points to `properties.ranges`.
+- **A new view no longer gets its own name as its label.** Without `properties.label` the
+  create wrote the object name into `<Label>`, a literal where a label ID belongs. The
+  element is now omitted; pass `label` (now in the op-spec) to set one.
+- **A metadata file the compiler cannot load is no longer diagnosed as an update
+  conflict.** The fix hint matched `OCC` inside the word "occurred", so build replies and
+  `get_knowledge(kind="error")` suggested a retry loop. Short patterns now match whole
+  words only, and "cannot be deserialized" gets the metadata hint.
 - **Best-practice findings whose rule name does not start with `BP` are no longer
   dropped.** `run_bp_check` and `build_d365fo_project(bpCheck=true)` read only `BP…` rule
   names, so a finding such as `DataEntityDuplicateLabelCheck` was missing from the
