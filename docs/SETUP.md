@@ -264,6 +264,10 @@ itself when you ran it through `npx`, because a path into npm's npx cache stops 
 prunes the cache. Started before `setup` has run, the server tells the agent so in its first answer
 and in `get_workspace_info`, with the command to run.
 
+The MCP Registry listing (`io.github.dynamics365ninja/d365fo-mcp-server`) offers that local
+form, and a remote one for a server somebody already hosts: it asks for the server's host name
+(`https://<host>/mcp/`) and, if the server enforces one, the API key.
+
 The database paths and `workspace.solutionsPath` come from the config file; the `env` block only
 has to say which config to load. `workspace.solutionsPath` is scanned for `.rnrproj` files at
 startup; the MCP roots protocol delivers the open workspace automatically. Switch projects without
