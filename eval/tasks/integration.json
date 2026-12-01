@@ -1,0 +1,38 @@
+{
+  "id": "integration",
+  "title": "Custom service and business event",
+  "instruction": "Create a table ContosoEvalTicket with fields TicketId (EDT Num, mandatory) and Subject (EDT Name) and a unique alternate-key index TicketIdx on TicketId. (1) Expose a custom service returning the Subject for a TicketId: request and response data contracts ContosoEvalTicketRequest and ContosoEvalTicketResponse, a service class ContosoEvalTicketLookup with method lookup(ContosoEvalTicketRequest), a service ContosoEvalTicketService exposing that operation and a service group ContosoEvalTicketServiceGroup containing it with auto deploy. Do not use SysEntryPointAttribute. (2) Define a business event for a created ticket: a contract class ContosoEvalTicketCreatedContract extending BusinessEventsContract with a static newFromTicket factory, and an event class ContosoEvalTicketCreatedEvent extending BusinessEventsBase with the BusinessEvents attribute and a buildContract override.",
+  "expect": [
+    {
+      "object": "AxTable/*ContosoEvalTicket",
+      "has": ["Indexes/AxTableIndex[Name=TicketIdx]/Fields/AxTableIndexField/DataField=TicketId"]
+    },
+    { "object": "AxClass/*ContosoEvalTicketRequest", "code": ["DataMember(Attribute)?\\b"] },
+    { "object": "AxClass/*ContosoEvalTicketResponse", "code": ["DataMember(Attribute)?\\b"] },
+    {
+      "object": "AxClass/*ContosoEvalTicketLookup",
+      "code": ["ContosoEvalTicketResponse\\s+lookup\\s*\\("],
+      "codeLacks": ["SysEntryPointAttribute"]
+    },
+    {
+      "object": "AxService/*ContosoEvalTicketService",
+      "has": [
+        "Class=*ContosoEvalTicketLookup",
+        "ServiceOperations/AxServiceOperation[Name=lookup]/Method=lookup"
+      ]
+    },
+    {
+      "object": "AxServiceGroup/*ContosoEvalTicketServiceGroup",
+      "has": ["AutoDeploy=Yes", "Services/AxServiceGroupService/Service=*ContosoEvalTicketService"]
+    },
+    {
+      "object": "AxClass/*ContosoEvalTicketCreatedContract",
+      "code": ["extends\\s+BusinessEventsContract", "static\\s+\\w+\\s+newFromTicket\\s*\\("]
+    },
+    {
+      "object": "AxClass/*ContosoEvalTicketCreatedEvent",
+      "code": ["extends\\s+BusinessEventsBase", "BusinessEvents(Attribute)?\\s*\\(", "buildContract\\s*\\("]
+    }
+  ],
+  "bpAllow": ["BPErrorTableMissingFormRef", "BPErrorDeveloperDocumentationNotDefined"]
+}

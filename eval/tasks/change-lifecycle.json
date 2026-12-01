@@ -1,0 +1,56 @@
+{
+  "id": "change-lifecycle",
+  "title": "Change and delete: modify operations, entry-point removal, object delete",
+  "instruction": "Create everything first, then change it ONLY through d365fo_file action=modify and action=delete (a create with overwrite=true is a failed task). Create: a table ContosoEvalChange with fields Code (EDT Num, mandatory) and Description (EDT Name); an enum ContosoEvalPhase with Draft (0), Active (1), Closed (2), using existing labels; two display menu items ContosoEvalChangeMI and ContosoEvalChangeAltMI pointing at the standard form CustGroup; a privilege ContosoEvalChangeMaintain granting both menu items with Delete access. Then change the table: add field CustAccount (EDT CustAccount) and field TempQty (EDT Qty); make Description mandatory; rename Code to ChangeCode; add a unique alternate-key index CodeIdx on ChangeCode; add index TmpIdx on CustAccount and remove it again; add a relation to CustTable on CustAccount; add field group Overview holding ChangeCode and Description; remove field TempQty; set TitleField1 = Description; add field group Scratch holding CustAccount and remove it again; with add-method add a table method public str describe() returning 'draft', change the literal to 'final' with replace-code, add a second method scratchMethod and remove it with remove-method. Change the enum: add Archived (3); rename Closed to Completed keeping value 2; add Temp (4) and remove it; remove Draft. Finally remove the ContosoEvalChangeAltMI entry point from the privilege and delete that menu item.",
+  "expect": [
+    {
+      "object": "AxTable/*ContosoEvalChange",
+      "has": [
+        "TitleField1=Description",
+        "Fields/AxTableField[Name=ChangeCode]/Mandatory=Yes",
+        "Fields/AxTableField[Name=Description]/Mandatory=Yes",
+        "Fields/AxTableField[Name=CustAccount]",
+        "Indexes/AxTableIndex[Name=CodeIdx]/Fields/AxTableIndexField/DataField=ChangeCode",
+        "Relations/AxTableRelation/RelatedTable=CustTable",
+        "FieldGroups/AxTableFieldGroup[Name=Overview]/Fields/AxTableFieldGroupField[DataField=ChangeCode]",
+        "FieldGroups/AxTableFieldGroup[Name=Overview]/Fields/AxTableFieldGroupField[DataField=Description]"
+      ],
+      "lacks": [
+        "Fields/AxTableField[Name=Code]",
+        "Fields/AxTableField[Name=TempQty]",
+        "Indexes/AxTableIndex[Name=TmpIdx]",
+        "Indexes/AxTableIndex[Name=CodeIdx]/AllowDuplicates=Yes",
+        "**/DataField=Code",
+        "**/DataField=TempQty",
+        "FieldGroups/AxTableFieldGroup[Name=Scratch]"
+      ],
+      "code": ["str\\s+describe\\s*\\(", "'final'"],
+      "codeLacks": ["'draft'", "scratchMethod"]
+    },
+    {
+      "object": "AxEnum/*ContosoEvalPhase",
+      "has": [
+        "EnumValues/AxEnumValue[Name=Active]/Value=1",
+        "EnumValues/AxEnumValue[Name=Completed]/Value=2",
+        "EnumValues/AxEnumValue[Name=Archived]/Value=3"
+      ],
+      "lacks": [
+        "EnumValues/AxEnumValue[Name=Draft]",
+        "EnumValues/AxEnumValue[Name=Closed]",
+        "EnumValues/AxEnumValue[Name=Temp]"
+      ]
+    },
+    {
+      "object": "AxSecurityPrivilege/*ContosoEvalChangeMaintain",
+      "has": ["EntryPoints/AxSecurityEntryPointReference[ObjectName=*ContosoEvalChangeMI]/Grant/Delete=Allow"],
+      "lacks": ["EntryPoints/AxSecurityEntryPointReference[ObjectName=*ContosoEvalChangeAltMI]"]
+    },
+    { "object": "AxMenuItemDisplay/*ContosoEvalChangeMI", "has": ["Object=CustGroup"] }
+  ],
+  "absent": ["AxMenuItemDisplay/*ContosoEvalChangeAltMI"],
+  "bpAllow": [
+    "BPErrorTableMissingFormRef",
+    "BPErrorDeveloperDocumentationNotDefined",
+    "BPErrorPrivilegeNotCoveredByDuty"
+  ]
+}

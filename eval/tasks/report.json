@@ -1,0 +1,45 @@
+{
+  "id": "report",
+  "title": "SSRS report with a filter parameter and output menu item",
+  "instruction": "Build an SSRS report ContosoEvalReport over CustGroup with generate_object: a TempDB table ContosoEvalReportTmp with fields CustGroup and Name; a data contract ContosoEvalReportContract with one filter parameter for the customer group; a data provider ContosoEvalReportDP that honours the filter; a controller ContosoEvalReportController extending SrsReportRunController with static main(Args); the report ContosoEvalReport with a data provider dataset and a design; an output menu item ContosoEvalReport that runs it through the controller. Reuse existing labels.",
+  "expect": [
+    {
+      "object": "AxTable/*ContosoEvalReportTmp",
+      "has": ["TableType=TempDB", "Fields/AxTableField[Name=CustGroup]", "Fields/AxTableField[Name=Name]"]
+    },
+    {
+      "object": "AxClass/*ContosoEvalReportContract",
+      "code": ["DataContract(Attribute)?\\b", "DataMember(Attribute)?\\b"]
+    },
+    {
+      "object": "AxClass/*ContosoEvalReportDP",
+      "code": [
+        "extends\\s+SrsReportDataProvider(Base|PreProcessTempDB)",
+        "SRSReportParameterAttribute\\s*\\(\\s*classStr\\s*\\(\\s*\\w*ContosoEvalReportContract",
+        "SRSReportDataSetAttribute",
+        "processReport"
+      ]
+    },
+    {
+      "object": "AxClass/*ContosoEvalReportController",
+      "code": ["extends\\s+SrsReportRunController", "static\\s+void\\s+main\\s*\\(\\s*Args"]
+    },
+    {
+      "object": "AxReport/*ContosoEvalReport",
+      "has": [
+        "DataSets/AxReportDataSet/Query=*ContosoEvalReportDP.*ContosoEvalReportTmp*",
+        "DataSets/AxReportDataSet/Fields/AxReportDataSetField[Name=CustGroup]",
+        "Designs/AxReportDesign"
+      ]
+    },
+    {
+      "object": "AxMenuItemOutput/*ContosoEvalReport",
+      "has": ["Object=*ContosoEvalReportController", "ObjectType=Class"]
+    }
+  ],
+  "bpAllow": [
+    "BPErrorTableMissingFormRef",
+    "BPErrorDeveloperDocumentationNotDefined",
+    "BPErrorMenuItemNotCoveredByPrivilege"
+  ]
+}

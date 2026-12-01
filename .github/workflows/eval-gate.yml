@@ -1,9 +1,7 @@
 name: eval-gate
 
-# Regression gate for the agent eval loop (docs/AGENT_EVAL_LOOP.md Phase 3) plus
-# the full unit suite. VM-free: builds the server, runs every test (including the
-# golden-integrity gate tests/eval/goldens.test.ts and the oracle/improver units),
-# so a malformed golden commit or a normalizer regression fails here.
+# Regression gate: builds the server and runs the whole unit suite, including the
+# eval-loop task catalog (tests/eval), then verifies the knowledge audit. VM-free.
 
 on:
   push:
@@ -65,7 +63,7 @@ jobs:
         run: npm run build
 
       # `npm test` is vitest in watch mode — use the one-shot runner for CI.
-      - name: Unit tests + golden regression gate
+      - name: Unit tests
         run: npx vitest run
 
       # Knowledge content is gated the same fail-closed way generated code is:
@@ -73,12 +71,3 @@ jobs:
       # snapshot captured against the real symbol index on the VM.
       - name: Knowledge audit (snapshot verify)
         run: npm run eval:knowledge-audit
-
-      # Published reliability metric: a new AOT type or topic without K∧E∧T
-      # visibly drops the number, and stale artifacts fail the build (P4).
-      - name: Coverage matrix up to date
-        run: npm run eval:coverage -- --check
-
-      - name: Eval scoreboard (informational)
-        if: always()
-        run: npm run eval:report || true

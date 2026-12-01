@@ -14,8 +14,7 @@
  * being asserted to fire (a stale allow entry fails too).
  *
  * NOTE: this is the offline BP slice only. Proving the surrounding X++ actually
- * *compiles* needs a real build on the VM and stays tracked in eval/README.md
- * ("Status & open work").
+ * *compiles* needs a real build on the VM and stays tracked in docs/BACKLOG.md.
  */
 
 import { describe, it, expect } from 'vitest';

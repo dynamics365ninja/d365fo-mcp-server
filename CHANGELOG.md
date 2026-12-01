@@ -28,6 +28,22 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Changed
+- **The eval loop runs a dozen task types instead of about 130 example cases.** A full
+  round took days: every case needed its own agent run and full build, and was compared
+  with a captured XML copy that broke on harmless differences. A task now covers a family
+  of work and passes on a full build, the best-practice check, structural assertions and,
+  where behaviour matters, SysTests. `npm run eval -- list | clean | check | report`
+  replaces the `eval:score`, `eval:clusters`, `eval:report`, `eval:knowledge`,
+  `eval:fixtures`, `eval:flakes`, `eval:mine` and `eval:brief` scripts. Nothing changes for
+  users of the server; contributors read `eval/README.md`.
+
+### Removed
+- **The coverage matrix and the README coverage badges are gone,** together with the
+  `eval:coverage` script and its CI step. They counted a topic as proven when an example
+  case with a captured copy existed, and those cases no longer do. The old cases, copies,
+  fixtures and run records were deleted from the repository; they remain in git history.
+
 ### Security
 - **Upgrading to 1.26.2 or later is recommended for every installation.** 1.26.2 tightens
   which names and file paths the tools accept; see its *Fixed* entries.

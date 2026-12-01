@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoEvalBatchTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Runtime verdict for the eval task batch: a build cannot check the arithmetic.
+/// </summary>
+class ContosoEvalBatchTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testEffectiveBatchSizeMultipliesByPriorityFactor</Name>
+				<Source><![CDATA[
+    [SysTestCheckInTestAttribute]
+    public void testEffectiveBatchSizeMultipliesByPriorityFactor()
+    {
+        ContosoEvalBatchContract contract = new ContosoEvalBatchContract();
+        ContosoEvalBatchService service = new ContosoEvalBatchService();
+        contract.parmBatchSize(10);
+        contract.parmPriorityFactor(3);
+
+        this.assertEquals(30, service.calculateEffectiveBatchSize(contract));
+
+        contract.parmBatchSize(7);
+        contract.parmPriorityFactor(5);
+
+        this.assertEquals(35, service.calculateEffectiveBatchSize(contract));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

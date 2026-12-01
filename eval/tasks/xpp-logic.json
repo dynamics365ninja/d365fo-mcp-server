@@ -1,0 +1,16 @@
+{
+  "id": "xpp-logic",
+  "title": "X++ logic written against a test: collections, strings, a self-written SysTest",
+  "instruction": "Create a class ContosoEvalDiscount with three public static methods: int rateForTier(int _tier) returning 0 for tier 1, 10 for tier 2, 15 for tier 3 and 0 for anything else; str normalizeCode(str _code) trimming surrounding blanks and upper-casing; int distinctCount(container _values) returning how many different strings the container holds, using an X++ collection class. Scaffold a test class ContosoEvalDiscountOwnTest with generate_object(mode=\"pattern\", pattern=\"systest\") and give it at least one real assertion. Deploy the SysTest class from eval/systests/xpp-logic.xml into the sandbox, build, and run both test classes.",
+  "expect": [
+    {
+      "object": "AxClass/*ContosoEvalDiscount",
+      "code": ["static\\s+int\\s+rateForTier", "static\\s+str\\s+normalizeCode", "static\\s+int\\s+distinctCount", "new\\s+(Set|Map)\\s*\\("]
+    },
+    {
+      "object": "AxClass/*ContosoEvalDiscountOwnTest",
+      "code": ["extends\\s+SysTestCase", "this\\.assert\\w+\\s*\\("]
+    }
+  ],
+  "systests": ["eval/systests/xpp-logic.xml"]
+}

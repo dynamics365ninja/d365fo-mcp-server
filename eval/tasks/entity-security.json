@@ -1,0 +1,45 @@
+{
+  "id": "entity-security",
+  "title": "Data entity for integration, locked behind a security chain",
+  "instruction": "Create a table ContosoEvalSyncCustomer (table group Main) with fields CustomerCode (EDT Num, mandatory) and Name (EDT Name), ModifiedDateTime enabled and a unique alternate-key index SyncCustomerIdx on CustomerCode. Create a public data entity ContosoEvalSyncCustomerEntity over it: entity category Master, CustomerCode as the natural business key (never RecId), row version change tracking enabled, and a range on CustomerCode added with d365fo_file action=modify add-query-range then removed again. Create a privilege ContosoEvalSyncMaintain granting the entity full create/read/update/delete data entity permission, a duty ContosoEvalSyncDuty and a role ContosoEvalSyncRole chaining it. Reuse existing labels.",
+  "expect": [
+    {
+      "object": "AxTable/*ContosoEvalSyncCustomer",
+      "has": ["Indexes/AxTableIndex[Name=SyncCustomerIdx]/AlternateKey=Yes", "Fields/AxTableField[Name=CustomerCode]/Mandatory=Yes"]
+    },
+    {
+      "object": "AxDataEntityView/*ContosoEvalSyncCustomerEntity",
+      "has": [
+        "IsPublic=Yes",
+        "EntityCategory=Master",
+        "AllowRowVersionChangeTracking=Yes",
+        "PublicEntityName",
+        "PublicCollectionName",
+        "Fields/AxDataEntityViewField[Name=CustomerCode]",
+        "Fields/AxDataEntityViewField[Name=Name]",
+        "Keys/AxDataEntityViewKey/Fields/AxDataEntityViewKeyField/DataField=CustomerCode"
+      ],
+      "lacks": [
+        "Keys/AxDataEntityViewKey/Fields/AxDataEntityViewKeyField/DataField=RecId",
+        "**/AxQuerySimpleDataSourceRange"
+      ]
+    },
+    {
+      "object": "AxSecurityPrivilege/*ContosoEvalSyncMaintain",
+      "has": [
+        "DataEntityPermissions/AxSecurityDataEntityPermission[Name=*ContosoEvalSyncCustomerEntity]/Grant/Create=Allow",
+        "DataEntityPermissions/AxSecurityDataEntityPermission[Name=*ContosoEvalSyncCustomerEntity]/Grant/Delete=Allow",
+        "DataEntityPermissions/AxSecurityDataEntityPermission[Name=*ContosoEvalSyncCustomerEntity]/Grant/Update=Allow"
+      ]
+    },
+    {
+      "object": "AxSecurityDuty/*ContosoEvalSyncDuty",
+      "has": ["Privileges/AxSecurityPrivilegeReference/Name=*ContosoEvalSyncMaintain"]
+    },
+    {
+      "object": "AxSecurityRole/*ContosoEvalSyncRole",
+      "has": ["Duties/AxSecurityDutyReference/Name=*ContosoEvalSyncDuty"]
+    }
+  ],
+  "bpAllow": ["BPErrorTableMissingFormRef", "BPErrorDeveloperDocumentationNotDefined"]
+}

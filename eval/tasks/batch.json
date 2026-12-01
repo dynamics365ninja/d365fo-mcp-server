@@ -1,0 +1,32 @@
+{
+  "id": "batch",
+  "title": "SysOperation batch job with an attribute-built dialog",
+  "instruction": "Build a SysOperation batch job: a data contract ContosoEvalBatchContract with integer parm methods parmBatchSize and parmPriorityFactor, laid out on the dialog only by attributes (one labelled group, group member, label and display order attributes) and with a validate() that rejects a batch size below 1 through checkFailed with a label; a service ContosoEvalBatchService with void process(ContosoEvalBatchContract) and a pure int calculateEffectiveBatchSize(ContosoEvalBatchContract) returning size times factor; a controller ContosoEvalBatchController extending SysOperationServiceController with construct() and static main(Args); an action menu item ContosoEvalBatchMI for the controller. Do not use SysEntryPointAttribute. Reuse existing labels. Deploy the SysTest class from eval/systests/batch.xml into the sandbox, build, and run it.",
+  "expect": [
+    {
+      "object": "AxClass/*ContosoEvalBatchContract",
+      "code": [
+        "DataContract(Attribute)?\\b",
+        "SysOperationGroupAttribute",
+        "SysOperationGroupMemberAttribute",
+        "SysOperationDisplayOrderAttribute",
+        "checkFailed\\s*\\("
+      ]
+    },
+    {
+      "object": "AxClass/*ContosoEvalBatchService",
+      "code": ["calculateEffectiveBatchSize"],
+      "codeLacks": ["SysEntryPointAttribute"]
+    },
+    {
+      "object": "AxClass/*ContosoEvalBatchController",
+      "code": ["extends\\s+SysOperationServiceController", "static\\s+void\\s+main\\s*\\(\\s*Args"]
+    },
+    {
+      "object": "AxMenuItemAction/*ContosoEvalBatchMI",
+      "has": ["Object=*ContosoEvalBatchController", "ObjectType=Class", "Label"]
+    }
+  ],
+  "systests": ["eval/systests/batch.xml"],
+  "bpAllow": ["BPErrorMenuItemNotCoveredByPrivilege", "BPParameterNotUsed"]
+}

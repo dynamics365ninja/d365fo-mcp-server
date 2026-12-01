@@ -1,13 +1,10 @@
 /**
  * resolveRegularObjectPrefixToken tests.
  *
- * Factored out of applyObjectPrefix's "regular objects" branch so the eval
- * oracle's prefix-agnostic golden comparison (src/eval/oracle/normalize.ts,
- * cli.ts) can compute the literal token the CURRENT session's EXTENSION_PREFIX
- * resolves to for a NEW regular object name — without duplicating the
- * underscore-style-vs-PascalCase branching logic. See
- * docs/AGENT_EVAL_LOOP.md §6.2 and the corpus record that motivated this:
- * eval/corpus/runs/2026-07-06T10__L0-edt-basic__4fafcd8.json.
+ * Factored out of applyObjectPrefix's "regular objects" branch so callers can
+ * compute the literal token the current EXTENSION_PREFIX resolves to for a new
+ * regular object name, without duplicating the underscore-style-vs-PascalCase
+ * branching logic.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';

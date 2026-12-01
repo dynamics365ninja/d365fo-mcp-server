@@ -26,7 +26,7 @@
  *   npm run oracle:members -- Global --names-only
  *   npm run oracle:members -- Box Debug xInfo xUserInfo --json members.json
  *   npm run oracle:members -- --from-file scripts/oracles/apiSurface.txt \
- *       --names-only --json eval/api-members.snapshot.json
+ *       --names-only --json .oracle-api-members.json
  *
  * Names are matched case-insensitively, and the reported spelling comes from the
  * `<Name>` element — never from the file name, which disagrees with it in real

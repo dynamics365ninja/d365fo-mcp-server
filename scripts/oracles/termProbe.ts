@@ -2,17 +2,15 @@
  * The construct probe — match every construct in `termMap.ts` against what this
  * repo actually contains, and report the zeros.
  *
- * This is the measurement that produced the v4 coverage plan. `eval/COVERAGE.md`
- * counts one leaf per artifact kind and read 100% while, one level below it, 147
- * of 266 reporting constructs and 120 of 178 testing constructs had no line
- * anywhere in the knowledge base. Neither number is wrong; they measure different
- * things, and this one is the one a developer feels.
+ * Counting one entry per artifact kind hides what a developer feels: the
+ * constructs one level below it, many of which have no line anywhere in the
+ * knowledge base.
  *
  * Four source groups, matched independently so a gap can be attributed:
  *   K  knowledge, op-specs, prepare, prompts   — does the server TEACH it?
  *   V  validators + the lexer                  — does the server CHECK it?
  *   T  generators, writers, XML, metadata      — can the server WRITE it?
- *   E  eval case specs + goldens               — is there PROOF it works?
+ *   E  eval task specs + SysTests              — does the eval loop EXERCISE it?
  *
  * It runs with no D365FO install: the sources are this repo. What it cannot do is
  * tell you whether a zero matters — that is triage, and the header of
@@ -57,7 +55,7 @@ const GROUP_SOURCES: Record<Group, { dirs: string[]; files?: string[]; exts: str
     exts: ['.ts'],
   },
   E: {
-    dirs: ['eval/cases', 'eval/goldens', 'eval/systests'],
+    dirs: ['eval/tasks', 'eval/systests'],
     exts: ['.json', '.xml', '.md', '.xpp'],
   },
 };

@@ -1,17 +1,12 @@
 ---
-description: Work the eval-loop corpus — rank failure clusters, fix the top actionable defect, validate against held-out, open a PR.
-argument-hint: [cluster/area or blank for top-priority]
+description: Fix the most useful failure in the latest eval report (reproduce in a repo test, fix, run the suite).
+argument-hint: [task id or area, blank for the most useful failure]
 allowed-tools: Agent, Bash, Read, Edit, Write, Grep, Glob
 ---
 
-Launch the **eval-improver** subagent (Task tool, `subagent_type: eval-improver`)
-to run the improver role of the D365FO agent eval loop.
+Launch the `eval-improver` subagent.
 
-Focus for this run: **$ARGUMENTS**
-(If blank, take the top-priority actionable cluster from `npm run eval:clusters`.)
+Focus: **$ARGUMENTS** (blank: let it pick from `npm run eval -- report`).
 
-The subagent already carries the full protocol (survey corpus → confirm rubric
-class → reproduce as a VM-free repo test → fix tool/knowledge/validator →
-validate full suite + held-out split → open a PR citing corpus evidence). Do not
-re-explain it. Relay the subagent's verdict and the resulting diff/PR back to me.
-Do not commit or push unless I ask.
+The subagent carries the procedure. Relay its verdict, the diff summary and the task to
+rerun. Do not commit or push unless I ask.

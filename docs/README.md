@@ -53,8 +53,7 @@ flowchart LR
 | Page | What it covers |
 |---|---|
 | [Architecture](ARCHITECTURE.md) | Data sources, request flow, grounding gates, C# bridge, databases, deployment modes |
-| [Eval loop](AGENT_EVAL_LOOP.md) | The self-improving harness that measures and fixes the server |
-| [Coverage](../eval/COVERAGE.md) | What the coverage badge counts *(generated)* |
+| [Eval loop](../eval/README.md) | The end-to-end check that runs task types on a VM and turns failures into fixes |
 
 ## 🤝 Contributing
 
