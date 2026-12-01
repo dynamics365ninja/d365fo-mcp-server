@@ -78,7 +78,7 @@ vi.mock('../../src/utils/operationLocks.js', () => ({
 import path from 'path';
 import { sysTestRunnerTool, compareSysTestDataAccess, findSysTestConsole, findSysTestConsoles, _clearRedPhaseMemory } from '../../src/tools/sdlc/sysTestRunner';
 import { capToolResponse } from '../../src/tools/responseCaps';
-import { parseSysTestResult } from '../../src/eval/oracle/systest';
+import { parseSysTestResult } from '../../src/eval/systest';
 
 const PKG = 'K:\\AOSService\\PackagesLocalDirectory';
 const SYSTEST_CONSOLE = path.join(PKG, 'Bin', 'SysTestConsole.exe');

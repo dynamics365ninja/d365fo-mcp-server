@@ -130,7 +130,7 @@ describe('buildAxServiceGroupXml', () => {
 
 /**
  * Caller-wiring hazard, same class as
- * `L4-bridge-drops-data-entity-primarytable-fields-on-create` in eval/cases/.
+ * the former eval case `L4-bridge-drops-data-entity-primarytable-fields-on-create`.
  *
  * `d365fo_file(create)` prefixes only `objectName` (DemoNoteService →
  * ContosoDemoNoteService). Cross-references inside `properties` are written

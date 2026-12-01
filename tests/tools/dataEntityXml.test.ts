@@ -164,7 +164,7 @@ describe('buildAxDataEntityXml — element order matches the shipped AOT seriali
    */
   it('reproduces the VM-verified L3-dualwrite-entity-mapping golden entity', () => {
     const golden = readFileSync(
-      join(REPO_ROOT, 'eval', 'goldens', 'L3-dualwrite-entity-mapping', 'ConDemoSyncCustomerEntity.metadata.xml'),
+      join(REPO_ROOT, 'tests', 'tools', 'fixtures', 'dualwrite-entity.metadata.xml'),
       'utf8',
     );
     const xml = buildAxDataEntityXml('ConDemoSyncCustomerEntity', {

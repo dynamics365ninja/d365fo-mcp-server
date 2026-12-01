@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoEvalExtensibilityTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Runtime verdict for the eval task coc-events. Each test exercises behaviour through the
+/// standard or the task's public surface, never through the extension class itself, so it
+/// fails when the wrapper, the handler or the subscription is missing or wrong.
+/// </summary>
+class ContosoEvalExtensibilityTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testChainOfCommandAppendsSuffix</Name>
+				<Source><![CDATA[
+    [SysTestCheckInTestAttribute]
+    public void testChainOfCommandAppendsSuffix()
+    {
+        FMVehicleDataContract contract = new FMVehicleDataContract();
+
+        this.assertEquals('VIN-12345 [verified]', contract.CarFactsSummary('VIN-12345'));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInsertDefaultsBlankSubject</Name>
+				<Source><![CDATA[
+    [SysTestCheckInTestAttribute]
+    public void testInsertDefaultsBlankSubject()
+    {
+        ContosoEvalEvent record;
+        record.Code = 'EVT-1';
+        record.insert();
+
+        this.assertEquals('(no subject)', record.Subject);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInsertKeepsExplicitSubject</Name>
+				<Source><![CDATA[
+    [SysTestCheckInTestAttribute]
+    public void testInsertKeepsExplicitSubject()
+    {
+        ContosoEvalEvent record;
+        record.Code = 'EVT-2';
+        record.Subject = 'Explicit subject';
+        record.insert();
+
+        this.assertEquals('Explicit subject', record.Subject);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testDelegateSubscriberAnswers</Name>
+				<Source><![CDATA[
+    [SysTestCheckInTestAttribute]
+    public void testDelegateSubscriberAnswers()
+    {
+        ContosoEvalPublisher publisher = new ContosoEvalPublisher();
+
+        this.assertEquals('handled:order', publisher.publish('order'));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

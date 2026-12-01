@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoEvalLogicTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Runtime verdict for the eval task xpp-logic.
+/// </summary>
+class ContosoEvalLogicTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testRateForEveryTier</Name>
+				<Source><![CDATA[
+    [SysTestCheckInTestAttribute]
+    public void testRateForEveryTier()
+    {
+        this.assertEquals(0, ContosoEvalDiscount::rateForTier(1));
+        this.assertEquals(10, ContosoEvalDiscount::rateForTier(2));
+        this.assertEquals(15, ContosoEvalDiscount::rateForTier(3));
+        this.assertEquals(0, ContosoEvalDiscount::rateForTier(99));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testNormalizeCodeTrimsAndUpperCases</Name>
+				<Source><![CDATA[
+    [SysTestCheckInTestAttribute]
+    public void testNormalizeCodeTrimsAndUpperCases()
+    {
+        this.assertEquals('ABC-1', ContosoEvalDiscount::normalizeCode('  abc-1  '));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testDistinctCountIgnoresRepeats</Name>
+				<Source><![CDATA[
+    [SysTestCheckInTestAttribute]
+    public void testDistinctCountIgnoresRepeats()
+    {
+        this.assertEquals(2, ContosoEvalDiscount::distinctCount(['a', 'b', 'a']));
+        this.assertEquals(0, ContosoEvalDiscount::distinctCount(conNull()));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

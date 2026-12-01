@@ -64,7 +64,7 @@ no `develop` trigger, and neither workflow can compile the C# bridge — it refe
 | Workflow | Jobs |
 |---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | `typecheck` (`tsc --noEmit`), `lint` (Biome + the generated-docs check), `coverage` (full suite under v8 with enforced thresholds), `integration` (the VM-free `*.integration.test.ts` tier) |
-| [`eval-gate.yml`](../.github/workflows/eval-gate.yml) | bridge-source attestation, full suite, knowledge-audit snapshot verify, eval coverage matrix |
+| [`eval-gate.yml`](../.github/workflows/eval-gate.yml) | bridge-source attestation, full suite, knowledge-audit snapshot verify |
 
 Two gaps worth knowing about, because a green check does not mean what it looks like:
 
@@ -113,28 +113,5 @@ npm run cli -- session <path-to-transcript.jsonl> --rates <cached>,<uncached>,<c
 npm run cli -- session <path-to-transcript.jsonl> --no-subagents
 ```
 
-### The committed baseline
-
-`eval/round-trip-baseline.json` holds derived numbers for three sessions: **A**
-and **B** measured *before* the Phase 1 round-trip work landed (the first audit
-PR merged 2026-08-08T12:22Z; both predate it), and **C** measured *after*, on
-merged main. It exists so the improvement is shown with numbers instead of
-re-derived by hand.
-
-**Read `whatThisDoesAndDoesNotShow` in that file before quoting any delta.** The
-three sessions are three different tasks, and C lands *between* A and B on every
-shape metric, which is what a task difference looks like — not a change signal.
-The spread between A and B, both measured on the same build, is already as wide
-as anything C adds. What is attributable across differently-shaped sessions is
-the fixed prefix (same bytes on every request): 22,404 tokens in A → 21,746 in C,
-tracking the measured 2,928-char schema trim. The plan's 8–14 → 4–6 round-trip
-claim is **not** established by these three; that needs the *same* task run once
-per build.
-
-When you record a new session, set `phase`, and if the session was still running
-at capture, say so in `sessionComplete`/`captureCaveat` as entry C does — an
-in-progress log keeps growing and its totals are a lower bound.
-
 ⚠️ **Never commit a raw log.** They contain real prompts and customer object
-names. The baseline holds derived numbers only, and the test fixture for the
-analyzer is redacted.
+names. The test fixture for the analyzer is redacted.

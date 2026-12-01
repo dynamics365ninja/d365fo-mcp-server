@@ -1,0 +1,39 @@
+{
+  "id": "forms",
+  "title": "Form patterns, control add and remove, menu wiring",
+  "instruction": "Create a table ContosoEvalNote with fields NoteId (EDT Num, mandatory) and Subject (EDT Name), a field group Overview over both and a unique alternate-key index NoteIdx on NoteId. Over it, scaffold three forms from their patterns: ContosoEvalNoteList (SimpleList), ContosoEvalNoteMaster (DetailsMaster) and ContosoEvalNoteDialog (Dialog). On ContosoEvalNoteList add a button ContosoEvalScratchButton in the action pane through d365fo_file action=modify, then remove it again with remove-control. Create a display menu item ContosoEvalNoteListMI for the list form and a menu ContosoEvalMenu containing it (add-menu-item-to-menu). No form may be written as hand-authored XML.",
+  "expect": [
+    {
+      "object": "AxTable/*ContosoEvalNote",
+      "has": ["Indexes/AxTableIndex[Name=NoteIdx]/Fields/AxTableIndexField/DataField=NoteId"]
+    },
+    {
+      "object": "AxForm/*ContosoEvalNoteList",
+      "has": [
+        "Design/Pattern=SimpleList",
+        "DataSources/AxFormDataSource/Table=*ContosoEvalNote",
+        "Design/**/AxFormControl[DataField=NoteId]",
+        "Design/**/AxFormControl[DataField=Subject]"
+      ],
+      "lacks": ["Design/**/AxFormControl[Name=*ContosoEvalScratchButton]"]
+    },
+    {
+      "object": "AxForm/*ContosoEvalNoteMaster",
+      "has": [
+        "Design/Pattern=DetailsMaster",
+        "DataSources/AxFormDataSource/Table=*ContosoEvalNote",
+        "Design/**/AxFormControl[DataField=Subject]"
+      ]
+    },
+    {
+      "object": "AxForm/*ContosoEvalNoteDialog",
+      "has": ["Design/Pattern=Dialog", "DataSources/AxFormDataSource/Table=*ContosoEvalNote"]
+    },
+    { "object": "AxMenuItemDisplay/*ContosoEvalNoteListMI", "has": ["Object=*ContosoEvalNoteList"] },
+    {
+      "object": "AxMenu/*ContosoEvalMenu",
+      "has": ["Elements/AxMenuElement[MenuItemName=*ContosoEvalNoteListMI]"]
+    }
+  ],
+  "bpAllow": ["BPErrorDeveloperDocumentationNotDefined", "BPErrorMenuItemNotCoveredByPrivilege"]
+}

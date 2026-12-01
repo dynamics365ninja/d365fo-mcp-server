@@ -52,8 +52,7 @@ Field-by-field:
 
 - **`id`** — kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`, gated). The agent types it
   back verbatim to re-request the topic, so it has to be typable. Renaming an
-  id breaks every `related:` that points at it and every
-  `src/eval/coverage/taxonomy.ts` `knowledgeIds` entry — grep before renaming.
+  id breaks every `related:` that points at it — grep before renaming.
 - **`keywords`** — **lowercase only** (gated). `scoreEntry` matches against a
   lowercased query, so `priceDiscTable` is dead weight that can never match.
   Include the wrong spellings and the error-message words people will search

@@ -7,7 +7,7 @@ honest.
 
 **On this page:** [High-level view](#high-level-view) · [Request flow](#request-flow) ·
 [Quality gates](#quality-gates--the-grounding-chain) · [C# bridge](#c-metadata-bridge) ·
-[Databases](#databases) · [Eval loop](#self-improving-eval-loop) · [Deployment](#deployment) ·
+[Databases](#databases) · [Eval loop](#eval-loop) · [Deployment](#deployment) ·
 [Performance & security](#performance--security) · [Stack](#technology-stack)
 
 ---
@@ -285,37 +285,31 @@ cache, 1 GiB mmap. `READ_POOL_SIZE` opens more connections and splits the cache 
 
 ---
 
-## Self-improving eval loop
+## Eval loop
 
-The gates above say whether a *single* write is grounded. The eval loop answers the larger question
-— is the server getting better at producing X++ that compiles, is BP-clean, and matches the
-intended metadata shape? Full spec: [AGENT_EVAL_LOOP.md](AGENT_EVAL_LOOP.md).
+The gates above say whether a *single* write is grounded. The eval loop answers the larger question —
+does the server, used end to end, produce X++ that compiles, is BP-clean, carries everything that was
+asked for and behaves correctly? How to run it: [eval/README.md](../eval/README.md).
 
 ```mermaid
 flowchart LR
-    IMPL["<b>Implementer agent</b><br/>on the VM — full mode + bridge<br/>grounded MCP tools only"] -- "run records" --> CORP[("<b>Corpus</b><br/>one NDJSON record per run<br/>held-out split")]
-    CORP -- "clustered failures" --> IMPV["<b>Improver agent</b><br/>in the repo — reproduce as a<br/>minimal test → fix → validate"]
-    IMPV -- "pull request,<br/>humans merge" --> SRV["<b>mcp-server</b><br/>tools · knowledge · validators"]
-    SRV -. "next run tests the fix" .-> IMPL
+    TASKS["<b>Task types</b><br/>eval/tasks/*.json"] --> RUN["<b>Run on the VM</b><br/>full mode + bridge<br/>grounded MCP tools only"]
+    RUN --> CHECK["<b>Check</b><br/>build · BP · assertions · SysTest"]
+    CHECK -- "report" --> FIX["<b>Improve</b><br/>reproduce as a repo test → fix"]
+    FIX -- "pull request,<br/>humans merge" --> SRV["<b>mcp-server</b><br/>tools · knowledge · validators"]
+    SRV -. "rerun what failed" .-> RUN
 ```
-
-Two agents, one shared store, **no shared in-memory state** — either can run on its own cadence.
-The split is deliberate: the VM has the platform and the compiler, the repo is where TypeScript
-edits, golden tests and CI belong. Mixing them couples slow platform builds to fast unit-test
-iteration.
 
 | Element | What it is |
 |---|---|
-| Case catalog | ~130 cases in `eval/cases/`, tiered L0–L4, each with a JSON spec validated against `schema.json` |
-| Primary oracle | **golden metadata** — a diff of produced XML against the case's captured golden, not merely "it compiled" |
-| Runtime oracle | `run_systest_class` against `eval/systests/<id>.xml` — a SysTest references only standard objects, so it fails when a CoC wrapper is missing or wrong, which a golden cannot detect |
-| Fixtures | shared INPUT objects (e.g. `ConDemoNoteHeader`) live in `eval/fixtures/`, re-provisioned per run and excluded from rollback — case OUTPUTS are never pre-provisioned |
-| Isolation | every run works in a throwaway sandbox model and rolls back, so runs never pollute each other or the index |
-| Coverage | a taxonomy leaf counts as covered only when **K**nowledge teaches it, an **E**val case with a captured golden proves it, and the **T**ool path can build it — current numbers in [eval/COVERAGE.md](../eval/COVERAGE.md) |
+| Task types | about a dozen, one per family of work (data model, change and delete, forms, extensions, CoC and events, X++ logic, batch, integration, security, report …); each creates its own inputs |
+| Verdict | full build without errors, no best-practice finding the task cannot avoid, structural assertions on the written XML, SysTests where behaviour matters; missing evidence is `incomplete`, never a pass |
+| Isolation | every task works in a throwaway sandbox model and rolls back |
+| Records | local files under `eval/runs/`; nothing from a run is committed |
 
 > [!NOTE]
-> The loop is an eval and self-improvement harness, **not** a production code generator and **not**
-> auto-merge — the improver opens PRs that humans review.
+> The loop is a check and self-improvement harness, **not** a production code generator and **not**
+> auto-merge — fixes arrive as pull requests that humans review.
 
 ---
 
@@ -386,4 +380,4 @@ App Service downloads updated databases from Blob Storage on restart.
 | Storage | node:sqlite (WAL, FTS5) — core module, no native addon |
 | Bridge | .NET Framework 4.8, Microsoft.Dynamics.AX.Metadata DLLs |
 | Tests | Vitest — ~5,450 tests, golden quality-gate suites |
-| CI/CD | GitHub Actions — app CI + `eval-gate` (bridge attestation, golden regression, knowledge audit, coverage matrix); Azure DevOps (metadata pipelines) |
+| CI/CD | GitHub Actions — app CI + `eval-gate` (bridge attestation, full suite, knowledge audit); Azure DevOps (metadata pipelines) |

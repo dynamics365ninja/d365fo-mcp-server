@@ -1,0 +1,36 @@
+{
+  "id": "data-model",
+  "title": "New data model: enum, EDT, configuration key and table",
+  "instruction": "Create: (1) an enum ContosoEvalAssetState with values Draft (0), Active (1), Closed (2); (2) a string EDT ContosoEvalAssetId, StringSize 20, with a label; (3) a configuration key ContosoEvalAssetKey with a label and no parent; (4) a table ContosoEvalAsset (table group Main) with fields AssetId (EDT ContosoEvalAssetId, mandatory), Name (EDT Name), State (the enum), AcquiredDate (EDT TransDate); a field group Overview holding AssetId and Name; a unique alternate-key index AssetIdx on AssetId; TitleField1 = Name; ConfigurationKey = ContosoEvalAssetKey. Reuse existing labels.",
+  "expect": [
+    {
+      "object": "AxEnum/*ContosoEvalAssetState",
+      "has": [
+        "EnumValues/AxEnumValue[Name=Draft]",
+        "EnumValues/AxEnumValue[Name=Active]/Value=1",
+        "EnumValues/AxEnumValue[Name=Closed]/Value=2"
+      ]
+    },
+    { "object": "AxEdt/*ContosoEvalAssetId", "has": ["StringSize=20", "Label"] },
+    { "object": "AxConfigurationKey/*ContosoEvalAssetKey", "has": ["Label"] },
+    {
+      "object": "AxTable/*ContosoEvalAsset",
+      "has": [
+        "TableGroup=Main",
+        "TitleField1=Name",
+        "ConfigurationKey=*ContosoEvalAssetKey",
+        "Fields/AxTableField[Name=AssetId]/ExtendedDataType=*ContosoEvalAssetId",
+        "Fields/AxTableField[Name=AssetId]/Mandatory=Yes",
+        "Fields/AxTableField[Name=Name]/ExtendedDataType=Name",
+        "Fields/AxTableField[Name=State]/EnumType=*ContosoEvalAssetState",
+        "Fields/AxTableField[Name=AcquiredDate]/ExtendedDataType=TransDate",
+        "FieldGroups/AxTableFieldGroup[Name=Overview]/Fields/AxTableFieldGroupField[DataField=AssetId]",
+        "FieldGroups/AxTableFieldGroup[Name=Overview]/Fields/AxTableFieldGroupField[DataField=Name]",
+        "Indexes/AxTableIndex[Name=AssetIdx]/AlternateKey=Yes",
+        "Indexes/AxTableIndex[Name=AssetIdx]/Fields/AxTableIndexField/DataField=AssetId"
+      ],
+      "lacks": ["Indexes/AxTableIndex[Name=AssetIdx]/AllowDuplicates=Yes"]
+    }
+  ],
+  "bpAllow": ["BPErrorTableMissingFormRef", "BPErrorDeveloperDocumentationNotDefined"]
+}

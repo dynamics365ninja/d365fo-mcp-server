@@ -5,8 +5,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { parseSysTestResult } from '../../src/eval/oracle/systest';
-import { scoreRun } from '../../src/eval/oracle/score';
+import * as fs from 'fs';
+import * as path from 'path';
+import { parseSysTestResult, parseSysTestXml } from '../../src/eval/systest';
 
 const PASSED = `✅ Tests passed
 
@@ -102,12 +103,20 @@ describe('parseSysTestResult', () => {
   });
 });
 
-describe('systest feeds the scorecard', () => {
-  it('a failed SysTest scores systest=0; a passed one scores 1; not-run stays null', () => {
-    const matched = { matched: true, missing: [], extra: [], changed: [] };
-    const base = { build: { succeeded: true, bpWarnings: [] }, goldenDiff: matched, tier: 2 };
-    expect(scoreRun({ ...base, systest: parseSysTestResult(FAILED) }).systest).toBe(0);
-    expect(scoreRun({ ...base, systest: parseSysTestResult(PASSED) }).systest).toBe(1);
-    expect(scoreRun({ ...base, systest: parseSysTestResult(RUNNER_MISSING) }).systest).toBeNull();
+describe('parseSysTestXml — a recorded listener document with one failing method', () => {
+  // Recorded on a VM: two methods that each expect an empty table, run with
+  // TestTransactionMode::None, so whichever runs second sees the first one's row.
+  const outcomes = parseSysTestXml(
+    fs.readFileSync(
+      path.join(process.cwd(), 'tests', 'tools', 'fixtures', 'systest-listener-mixed-result.xml'),
+      'utf8',
+    ),
+  );
+
+  it('separates the failed method from the passed one and keeps its message', () => {
+    expect(outcomes).toHaveLength(2);
+    const failed = outcomes.filter(o => !o.passed);
+    expect(failed).toHaveLength(1);
+    expect(failed[0].message).toContain('Expected: 0');
   });
 });

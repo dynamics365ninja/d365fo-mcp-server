@@ -489,7 +489,7 @@ would otherwise have been lost with the file:
   while no SysTest had ever executed; since the runner reached the database
   (2026-08-31) it is merely **unwritten**. **Sketch:** a SysTest that assigns two
   different types into one `anytype` and asserts what `typeOf()` reports at each
-  point; capture it as a golden the way the runtime-tagged cases are.
+  point; judge it by the SysTest result, like the eval tasks that declare one.
 - **Rejected on compiler evidence, and staying rejected:** a generics rule, a
   rule for `*=` / `/=`, `EVT001`, and the buffer-select-expression rule. The
   compiler accepts (or diagnoses exactly) what each of them would have flagged.
@@ -501,7 +501,8 @@ would otherwise have been lost with the file:
   justified entry, so the gap cannot drift back into an accident.
 
 **Why it is worth a backlog entry at all.** The plan's durable outputs are
-`eval/COVERAGE.md`, `eval/README.md`, the goldens' READMEs and CHANGELOG 1.16.0.
+the old eval loop's coverage matrix and READMEs (git history, commit `4209afff`)
+and CHANGELOG 1.16.0.
 Those record what SHIPPED. A non-goal that is only recorded in a deleted file is
 indistinguishable from an idea nobody had, which is the failure this file was
 restored to prevent.
@@ -694,36 +695,45 @@ anything the agent can resolve itself.
 
 ---
 
-## Eval coverage of the write operations no case exercises
+## Eval coverage of the write operations no task exercises
 
-**Status:** open gap, re-counted 2026-11-30 · **Area:** `eval/cases`
+**Status:** open gap, re-counted for the task-type eval loop · **Area:** `eval/tasks`
 
-**What.** These `d365fo_file` operations appear in no case
-(`grep -l -- <op> eval/cases/*.json` → 0 for each):
-- `replace-all-fields`
+**What.** No eval task asks for these `d365fo_file` operations:
+- `replace-all-fields`, `add-display-method`, `add-table-method`
 - `add-full-text-index`, `remove-full-text-index`
 - `add-table-mapping`, `remove-table-mapping`
-- `remove-relation`
-- `add-delete-action`, `remove-delete-action`
-- `remove-field-group`
-- `add-field-modification`
+- `remove-relation`, `add-delete-action`, `remove-delete-action`
+- `add-field-modification`, `add-data-source`
+- `add-entry-point`, `add-duty`, `remove-duty`, `add-privilege`, `remove-privilege`
+- `add-diagnostic-suppression`, `remove-diagnostic-suppression`
+- `add-module-reference`, `remove-module-reference`
+- `add-submenu`, `move-control`, `wrap-controls`, `report-design`
 
-Two more small items:
-- The knowledge entry `form-adaptor-tests` is still claimed by no coverage leaf
-  ([`eval/COVERAGE.md`](../eval/COVERAGE.md)).
-- `L3-warehouse-work-slice` still has its only corpus record at
-  `bp_clean: null`.
+A task may still reach some of them (a document slice can use `add-data-source`),
+but nothing fails when it does not.
 
-**Why it matters.** [`eval/README.md`](../eval/README.md) ("Status & open work")
-explains that the coverage percentage cannot see this. The taxonomy is indexed by
-artifact, not by write operation. Three op families (PRs #922, #924, #927) each
-needed a follow-up defect PR, and the catalog had nothing to say about any of them.
+**Why it matters.** Three op families (PRs #922, #924, #927) each needed a
+follow-up defect PR after shipping without an end-to-end run.
 
-**Trigger.** Any change to one of these operations, or the next VM capture wave.
+**Trigger.** Any change to one of these operations.
 
-**Sketch.** Remove-ops pair naturally with their add-op in one lifecycle case,
-like `L2-form-control-removal-lifecycle`. Author with the `eval-author` agent;
-capture goldens on the VM.
+**Sketch.** Add the operation to the instruction of the closest existing task,
+usually `change-lifecycle`, with an assertion for its effect. A new task costs
+another full build.
+
+---
+
+## Knowledge examples are not compiled
+
+**Status:** open gap · **Area:** `tests/knowledge`
+
+**What.** `tests/knowledge/exampleValidation.test.ts` runs only the offline
+best-practice slice over knowledge code examples. Proving that they compile needs a
+real build on a VM. The `d365fo-cli` skill files (separate repository) have never
+had the `apiSymbols` treatment either.
+
+**Trigger.** A knowledge example reported as not compiling.
 
 ---
 

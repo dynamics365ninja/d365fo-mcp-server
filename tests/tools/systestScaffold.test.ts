@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { codeGenTool } from '../../src/tools/smart/codeGen.js';
 import { runRules } from '../../src/tools/analysis/validateXpp.js';
-import { parseSysTestXml } from '../../src/eval/oracle/systest.js';
+import { parseSysTestXml } from '../../src/eval/systest.js';
 
 async function scaffold(
   name: string,

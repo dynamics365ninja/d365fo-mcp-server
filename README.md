@@ -12,9 +12,6 @@ so GitHub Copilot and Claude Code write X++ that compiles.**
 [![Node.js](https://img.shields.io/badge/node-%3E%3D24.0.0-brightgreen.svg)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](https://www.typescriptlang.org/)
 [![Tests](https://img.shields.io/badge/tests-5000%2B-brightgreen.svg)](docs/TESTING.md)
-<!-- coverage-badge:start -->
-[![Core coverage](https://img.shields.io/badge/core_coverage-100%25-brightgreen.svg)](eval/COVERAGE.md) [![Total coverage](https://img.shields.io/badge/total_coverage-100%25-lightgrey.svg)](eval/COVERAGE.md)
-<!-- coverage-badge:end -->
 
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_d365fo-0098FF?style=flat-square&logo=githubcopilot&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=d365fo&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22d365fo_server_url%22%2C%22description%22%3A%22D365FO%20MCP%20server%20URL%20(e.g.%20https%3A%2F%2Fyour-server.azurewebsites.net%2Fmcp%2F)%22%7D%5D&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22%24%7Binput%3Ad365fo_server_url%7D%22%7D)
 [![Install in VS Code Insiders](https://img.shields.io/badge/VS_Code_Insiders-Install_d365fo-24bfa5?style=flat-square&logo=githubcopilot&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=d365fo&quality=insiders&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22d365fo_server_url%22%2C%22description%22%3A%22D365FO%20MCP%20server%20URL%20(e.g.%20https%3A%2F%2Fyour-server.azurewebsites.net%2Fmcp%2F)%22%7D%5D&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22%24%7Binput%3Ad365fo_server_url%7D%22%7D)
@@ -275,22 +272,20 @@ against a running server: [Tools from a shell](docs/QUICK_START.md#tools-from-a-
 
 ## 🧪 How we keep it honest
 
-Gates prove a *single* write is grounded. A self-improving **eval loop** checks that the server as a
-whole keeps getting better at producing X++ that compiles, is BP-clean and matches the intended
-metadata — on a real D365FO VM, against captured golden metadata and SysTest oracles.
+Gates prove a *single* write is grounded. The **eval loop** checks the server as a whole: a dozen
+task types are implemented through the grounded tools on a real D365FO VM, then judged by a full
+build, the best-practice check, structural assertions on the written metadata and, where behaviour
+matters, SysTests.
 
 ```mermaid
 flowchart LR
-    impl["<b>Implementer agent</b><br/>runs eval cases on a VM<br/>through the grounded tools"] -- "run records" --> corpus[("Corpus")]
-    corpus -- "clustered failures" --> imp["<b>Improver agent</b><br/>reproduce → fix → PR"]
-    imp -- "human review & merge" --> srv["<b>d365fo-mcp</b><br/>tools · knowledge · validators"]
-    srv -. "next run tests the fix" .-> impl
+    run["<b>Run</b><br/>each task type on the VM<br/>through the grounded tools"] -- "report" --> fix["<b>Improve</b><br/>reproduce → fix → PR"]
+    fix -- "human review & merge" --> srv["<b>d365fo-mcp</b><br/>tools · knowledge · validators"]
+    srv -. "rerun what failed" .-> run
 ```
 
-The coverage badges at the top count a topic only when the knowledge base teaches it, an eval case
-with a captured golden proves it, and the tool path can build it — see
-[eval/COVERAGE.md](eval/COVERAGE.md) and [docs/AGENT_EVAL_LOOP.md](docs/AGENT_EVAL_LOOP.md). The loop
-opens pull requests; humans review and merge them.
+How to run it and add a task: [eval/README.md](eval/README.md). The loop opens pull requests; humans
+review and merge them.
 
 ---
 
@@ -304,8 +299,8 @@ The full map, grouped by audience: **[docs/README.md](docs/README.md)**.
 | [Setup scenarios A–F](docs/SETUP.md) | [`.mcp.json` reference](docs/MCP_CONFIG.md) | [DevOps pipelines](docs/SETUP_AZURE.md#azure-devops-pipelines) |
 | [Claude Code setup](docs/SETUP.md#claude-code-cli) | [Configuration](docs/CONFIGURATION.md) | [Custom / ISV models](docs/CUSTOM_EXTENSIONS.md) |
 | [Usage examples](docs/USAGE_EXAMPLES.md) — real tool chains | [Architecture](docs/ARCHITECTURE.md) | [Testing](docs/TESTING.md) |
-| [Changelog](CHANGELOG.md) | [Knowledge authoring](docs/KNOWLEDGE_AUTHORING.md) | [Coverage](eval/COVERAGE.md) — what the badge counts |
-| [Backlog](docs/BACKLOG.md) — deferred work | [New tool checklist](docs/NEW_TOOL_CHECKLIST.md) | [Eval loop](docs/AGENT_EVAL_LOOP.md) — the self-improvement harness |
+| [Changelog](CHANGELOG.md) | [Knowledge authoring](docs/KNOWLEDGE_AUTHORING.md) | [Eval loop](eval/README.md) — the end-to-end check on a VM |
+| [Backlog](docs/BACKLOG.md) — deferred work | [New tool checklist](docs/NEW_TOOL_CHECKLIST.md) | |
 
 ## 🤝 Contributing & security
 

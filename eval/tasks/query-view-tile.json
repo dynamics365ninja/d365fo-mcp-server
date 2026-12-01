@@ -1,0 +1,34 @@
+{
+  "id": "query-view-tile",
+  "title": "Read side: query with a range, view over it, count tile",
+  "instruction": "Create: (1) an AOT query ContosoEvalBlockedQuery with CustTable as the single data source, dynamic fields, and a range on Blocked set to All; (2) a view ContosoEvalBlockedView on that query with bound fields AccountNum and Blocked; (3) a display menu item ContosoEvalBlockedMI pointing at the standard form CustTable, with a label; (4) a count tile ContosoEvalBlockedTile with a label, size Wide, that opens the menu item and counts over the query. Reuse existing labels.",
+  "expect": [
+    {
+      "object": "AxQuery/*ContosoEvalBlockedQuery",
+      "has": [
+        "DataSources/AxQuerySimpleRootDataSource/Table=CustTable",
+        "DataSources/AxQuerySimpleRootDataSource/DynamicFields=Yes",
+        "DataSources/AxQuerySimpleRootDataSource/Ranges/AxQuerySimpleDataSourceRange[Field=Blocked]/Value=All"
+      ]
+    },
+    {
+      "object": "AxView/*ContosoEvalBlockedView",
+      "has": [
+        "Query=*ContosoEvalBlockedQuery",
+        "Fields/AxViewField[DataField=AccountNum]/DataSource=CustTable",
+        "Fields/AxViewField[DataField=Blocked]/DataSource=CustTable"
+      ]
+    },
+    { "object": "AxMenuItemDisplay/*ContosoEvalBlockedMI", "has": ["Object=CustTable", "Label"] },
+    {
+      "object": "AxTile/*ContosoEvalBlockedTile",
+      "has": [
+        "Label",
+        "Size=Wide",
+        "MenuItemName=*ContosoEvalBlockedMI",
+        "Query=*ContosoEvalBlockedQuery"
+      ]
+    }
+  ],
+  "bpAllow": ["BPErrorMenuItemNotCoveredByPrivilege", "BPErrorDeveloperDocumentationNotDefined"]
+}

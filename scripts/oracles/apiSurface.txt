@@ -2,7 +2,7 @@
 #
 # Regenerate the snapshot on a VM after a platform update:
 #   npm run oracle:members -- --from-file scripts/oracles/apiSurface.txt \
-#     --names-only --json eval/api-members.snapshot.json
+#     --names-only --json .oracle-api-members.json
 #
 # WHY A LIST AND NOT A COMMAND LINE. Every knowledge defect this repo has shipped
 # of the "names an API that does not exist" class was written from memory

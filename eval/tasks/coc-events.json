@@ -1,0 +1,30 @@
+{
+  "id": "coc-events",
+  "title": "Code extensibility at run time: Chain of Command, data event, delegate",
+  "instruction": "(1) Add a Chain-of-Command extension of the standard Fleet Management method FMVehicleDataContract.CarFactsSummary(str) that returns the result of next with the literal ' [verified]' appended (the sandbox model must reference FleetManagement). (2) Create a table ContosoEvalEvent with fields Code (EDT Num, mandatory) and Subject (EDT Name) and a unique alternate-key index CodeIdx on Code, and a class ContosoEvalEventHandler with a DataEventHandler on its Inserting event that sets Subject to '(no subject)' when it is blank. (3) Create a class ContosoEvalPublisher with a delegate onPublishing(str _name, EventHandlerResult _result) and a method public str publish(str _name) that raises it and returns the handler's result, or _name when nothing handled it; and a class ContosoEvalSubscriber subscribing to the delegate with a static handler that sets the result to 'handled:' + _name. Build with dbSync, deploy the SysTest class from eval/systests/coc-events.xml into the sandbox, build again and run it.",
+  "expect": [
+    {
+      "object": "AxClass/FMVehicleDataContract*_Extension",
+      "code": [
+        "ExtensionOf\\s*\\(\\s*classStr\\s*\\(\\s*FMVehicleDataContract",
+        "next\\s+CarFactsSummary\\s*\\("
+      ]
+    },
+    { "object": "AxTable/*ContosoEvalEvent", "has": ["Fields/AxTableField[Name=Subject]"] },
+    {
+      "object": "AxClass/*ContosoEvalEventHandler",
+      "code": ["DataEventHandler\\s*\\(\\s*tableStr\\s*\\(\\s*\\w*ContosoEvalEvent", "DataEventType::Inserting"]
+    },
+    { "object": "AxClass/*ContosoEvalPublisher", "code": ["delegate\\s+void\\s+onPublishing"] },
+    {
+      "object": "AxClass/*ContosoEvalSubscriber",
+      "code": ["SubscribesTo", "delegateStr\\s*\\(\\s*\\w*ContosoEvalPublisher\\s*,\\s*onPublishing"]
+    }
+  ],
+  "systests": ["eval/systests/coc-events.xml"],
+  "bpAllow": [
+    "BPParameterNotUsed",
+    "BPErrorTableMissingFormRef",
+    "BPErrorDeveloperDocumentationNotDefined"
+  ]
+}
