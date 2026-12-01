@@ -1802,8 +1802,8 @@ export function summarizeBpOutput(
   const labelArtifactNote = labelArtifacts > 0
     ? `${labelArtifacts} BPErrorUnknownLabel/BPUnusedStrFmtArgument finding(s) name labels that exist in the model's label files: likely false positives, do not create those labels again.`
     : undefined;
-  // xppbp's own tally is the total; the parser recognises only BP-moniker lines
-  // (not CodeAnalysis ones, for instance), so its count can be lower.
+  // xppbp's own tally is the total; the parser recognises only lines that name
+  // their rule (detail lines and per-rule tallies), so its count can be lower.
   const total = (label: string) => [...text.matchAll(new RegExp(`^\\s*${label}\\s*:\\s*(\\d+)\\s*$`, 'gim'))].at(-1)?.[1];
   const totals = [['Errors', total('Errors')], ['Warnings', total('Warnings')]]
     .filter(([, n]) => n !== undefined).map(([label, n]) => `${label} ${n}`).join(', ');
@@ -1814,7 +1814,7 @@ export function summarizeBpOutput(
     ...(labelCaveat ? [labelCaveat] : []),
     ...(reproducedNote ? [reproducedNote] : []),
     ...(labelArtifactNote ? [labelArtifactNote] : []),
-    `Counted below: ${findings.length} finding(s) the parser recognises (BP rule lines), across ${rules.length} rule(s). ` +
+    `Counted below: ${findings.length} finding(s) the parser recognises (lines naming a rule), across ${rules.length} rule(s). ` +
       `The full output (${text.split('\n').length} lines) is too large for a build result` +
       (savedTo ? ` and is saved to: ${savedTo}` : '') +
       '. For the complete list, call run_bp_check with this modelName.',

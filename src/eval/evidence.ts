@@ -55,6 +55,8 @@ interface Finding {
   moniker: string | null;
   /** Everything the reply says about it: used for the report and the object filter. */
   text: string;
+  /** How many of xppbp's counted findings this stands for: a tally line carries several. */
+  count: number;
 }
 
 /** Once a model has a BP baseline, the reply lists new findings only, as bullets. */
@@ -74,8 +76,12 @@ function bulletFindings(text: string): Finding[] {
     }
   }
   return blocks.map(lines => ({
-    moniker: /^BP[A-Za-z0-9]+/.exec(lines[0])?.[0] ?? null,
+    // A bullet opens with the rule name, except the one for a line that named none.
+    moniker: lines[0].endsWith('(rule not named on this line)')
+      ? null
+      : /^[A-Za-z][A-Za-z0-9_]*/.exec(lines[0])?.[0] ?? null,
     text: lines.map(l => l.trim()).join(' '),
+    count: 1,
   }));
 }
 
@@ -83,7 +89,18 @@ function lineFindings(text: string): Finding[] {
   return parseBpFindings(text).map(f => ({
     moniker: f.moniker,
     text: [f.moniker ?? 'BPUnknown', f.path ?? f.target, f.message ?? ''].filter(Boolean).join(' '),
+    count: !f.path && /^\d+$/.test(f.target) ? Number(f.target) : 1,
   }));
+}
+
+/**
+ * The findings xppbp says it made: its `Warnings:` and `Errors:` totals, one pair
+ * per run. The sections a build reply appends after the check have their own.
+ */
+function countedByXppbp(text: string): number {
+  const check = text.split(/^--- (?!Best practices)/m)[0];
+  return [...check.matchAll(/^(?:Warnings|Errors):[ \t]*(\d+)[ \t\r]*$/gm)]
+    .reduce((sum, m) => sum + Number(m[1]), 0);
 }
 
 export function judgeBp(
@@ -116,9 +133,13 @@ export function judgeBp(
   if (delta && Number(delta[2]) > 0) {
     return unknown('known findings are hidden — delete the BP baseline file the reply names and rerun');
   }
-  if (delta ? listed.length < Number(delta[1]) : listed.length === 0 && /completed with issues|⚠️ issues/.test(text)) {
-    return unknown('the reply reports issues that could not be read');
-  }
+  // A finding in a shape the parser misses leaves the others readable, so "some
+  // were read, all allowed" is not enough: they have to add up to xppbp's totals.
+  const read = listed.reduce((sum, f) => sum + f.count, 0);
+  const unread = delta
+    ? listed.length < Number(delta[1])
+    : read < countedByXppbp(text) || (listed.length === 0 && /completed with issues|⚠️ issues/.test(text));
+  if (unread) return unknown('the reply reports issues that could not be read');
   if (!delta && !/BP Check|BP clean/.test(text)) return unknown('the reply carries no BP verdict');
   return { ok: true, note: 'clean', findings };
 }

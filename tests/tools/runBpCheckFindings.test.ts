@@ -177,6 +177,66 @@ BPXmlDocNoDocumentationComments: 1`);
 });
 
 /**
+ * xppbp rule names do not all start with 'BP' (DataEntity…, TwC…, ViewDimension…
+ * rules do not). Both line patterns required the prefix, so such a finding left no
+ * trace in the Findings section, the baseline or the eval judge (task
+ * entity-security, 2026-12-01). The duplicate-label line and the first two lines
+ * that name no rule are verbatim from that wave's build replies; the
+ * uncompiled-element line is shortened from the one in runBpCheck.test.ts, and the
+ * made-up rule and the reply header lines are written for these tests.
+ */
+describe('parseBpFindings — rule names without a BP prefix', () => {
+  const DUPLICATE_LABEL =
+    'BestPractices Warning: AxDataEntityView dynamics://DataEntityView/ContosoEvalSyncCustomerEntity: ' +
+    "DataEntityDuplicateLabelCheck: The data entity 'ContosoEvalSyncCustomerEntity' uses the same label " +
+    'value as the following data entities: CustCustomerEntity';
+
+  it('reads the detail line with its path and message, and drops its tally', () => {
+    const findings = parseBpFindings(
+      [DUPLICATE_LABEL, '', 'DataEntityDuplicateLabelCheck: 1', '', 'Warnings: 1', 'Errors: 0'].join('\n'),
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      moniker: 'DataEntityDuplicateLabelCheck',
+      knownMoniker: true,
+      severity: 'Warning',
+      elementType: 'AxDataEntityView',
+      path: 'dynamics://DataEntityView/ContosoEvalSyncCustomerEntity',
+    });
+    expect(findings[0].message).toContain('CustCustomerEntity');
+  });
+
+  it('reads a detail line whose rule the catalog does not know', () => {
+    const [f] = parseBpFindings(
+      'BestPractices Warning: AxTable dynamics://Table/ContosoEvalAsset: ContosoMadeUpRuleCheck: Something is off.',
+    );
+    expect(f).toMatchObject({ moniker: 'ContosoMadeUpRuleCheck', knownMoniker: false });
+  });
+
+  it('reads a tally line for a catalog rule that has no named detail line', () => {
+    const findings = parseBpFindings('ExtensionClassNamingWithExtensionOnly: 2');
+    expect(findings.map(f => f.moniker)).toEqual(['ExtensionClassNamingWithExtensionOnly']);
+  });
+
+  it.each([
+    "BestPractices Warning: AxClass dynamics://Class/ContosoEvalEventHandler/Method/ContosoEvalEvent_onInserting: [(12,69),(12,85)]: The parameter '_e' is not used.",
+    'BestPractices Warning: AxTable dynamics://Table/ContosoEvalReportTmp: EDT relation found in field CustGroup of table ContosoEvalReportTmp. It should be migrated to a regular table relation.',
+    "BestPractices Warning: Class dynamics://Class/ContosoEvalAsset: The element 'ContosoEvalAsset' in module 'MyModel' appears not to have been compiled.",
+  ])('invents no rule name for a detail line that carries none: %s', line => {
+    expect(parseBpFindings(line)).toEqual([]);
+  });
+
+  it("does not read the reply's own header and total lines as findings", () => {
+    const reply = [
+      'Model: ContosoExt', 'Project: ContosoExt.rnrproj', 'Filter: table:ContosoEvalAsset',
+      'Scope: honoured', 'Enabled rules: *', 'Warnings: 3', 'Errors: 0',
+      '      path: dynamics://Table/ContosoEvalAsset',
+    ].join('\n');
+    expect(parseBpFindings(reply)).toEqual([]);
+  });
+});
+
+/**
  * data-entity had no row in the translation table, so it fell through to the
  * generic squash and reached xppbp as `dataentity`, which it rejects. The
  * recovery hint then advised "use the kebab-case objectType the other tools

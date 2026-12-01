@@ -48,6 +48,14 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **Best-practice findings whose rule name does not start with `BP` are no longer
+  dropped.** `run_bp_check` and `build_d365fo_project(bpCheck=true)` read only `BP…` rule
+  names, so a finding such as `DataEntityDuplicateLabelCheck` was missing from the
+  Findings list and the large-model summary, and once a BP baseline existed it appeared in
+  neither the new nor the known findings, so the reply could say "no new findings". Such
+  findings are now listed with their path and message; the first check against an existing
+  baseline reports them as new. The eval loop counts them too, and scores a check
+  `incomplete` when xppbp's totals exceed the findings it could read.
 - **Creating a table with only one title field set no longer writes the same field into
   both.** The C# bridge defaulted `TitleField1` and `TitleField2` to the first two fields
   and then applied the caller's value over one of them, so `titleField1` set to the second

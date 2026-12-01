@@ -304,6 +304,12 @@ export interface ParsedBpFinding {
   message?: string;
 }
 
+// A rule name does not have to start with 'BP': DataEntityDuplicateLabelCheck,
+// the TwC… and the ViewDimensionEnabledType… rules do not. Requiring the prefix
+// dropped such a finding from the Findings section, the baseline and the eval
+// judge while xppbp's own totals still counted it (task entity-security,
+// 2026-12-01). Each shape below says what it accepts instead.
+//
 // xppbp's plain-text mode prints one finding per line as `<Moniker>: <target>`.
 //
 // Two shapes appear in the real samples captured in tests/tools/runBpCheck.test.ts,
@@ -315,7 +321,12 @@ export interface ParsedBpFinding {
 // compiler itself had just emitted, which is the most expensive kind of false
 // alarm: it invites a round trip to re-verify something already authoritative.
 //
-const FINDING_LINE = /^\s*(BP[A-Za-z0-9]+)\s*:\s*(.+?)\s*$/;
+const FINDING_LINE = /^\s*([A-Za-z][A-Za-z0-9_]*)\s*:\s*(.+?)\s*$/;
+
+// `Word: rest` also describes `Model: …`, `Errors: 0` and `path: …`, so on this
+// shape a name counts only with the BP prefix or as an exact catalog entry.
+const CATALOG_NAMES: ReadonlySet<string> = new Set(BP_MONIKER_CATALOG.map(e => e.moniker));
+const isRuleName = (name: string): boolean => /^BP[A-Za-z0-9]+$/.test(name) || CATALOG_NAMES.has(name);
 
 /**
  * The DETAIL shape, which carries everything the terse line above drops.
@@ -327,8 +338,8 @@ const FINDING_LINE = /^\s*(BP[A-Za-z0-9]+)\s*:\s*(.+?)\s*$/;
  *
  *   BestPractices Warning: AxClass dynamics://Class/ConDemoSuppressProbe/Method/run: [(6,5),(8,6)]: BPXmlDocNoDocumentationComments: No XML documentation headers are provided for 'ConDemoSuppressProbe.run'.
  *
- * FINDING_LINE cannot match it — it anchors `BP…:` at the start of the line, and
- * this one starts `BestPractices`. So the structured Findings section reported
+ * FINDING_LINE cannot match it — it expects `<moniker>:` at the start of the line,
+ * and this one starts `BestPractices`. So the structured Findings section reported
  * the moniker and a COUNT (off the tally line `BPXmlDocNoDocumentationComments: 1`)
  * and dropped the path, severity, element type and message. The path is the one
  * value `add-diagnostic-suppression` is keyed on, so suppressing a finding meant
@@ -337,11 +348,17 @@ const FINDING_LINE = /^\s*(BP[A-Za-z0-9]+)\s*:\s*(.+?)\s*$/;
  *
  * The locus is split off separately rather than in one regex: the path is a
  * `dynamics://` URI, so it carries colons of its own and cannot be delimited by
- * one. `(.*?)` before `: <moniker>: ` backtracks to the LAST such boundary,
- * which is why the URI survives intact.
+ * one. `(.*?)` stops at the first `: <moniker>: ` boundary; neither the URI's
+ * colon (followed by `//`) nor the position's makes one, so the URI survives
+ * intact.
+ *
+ * The line's shape already says it is a finding, so the moniker may be any
+ * compound CamelCase name (a lower-case letter followed by a capital), known to
+ * the catalog or not. Some detail lines name no rule at all (`…: The parameter
+ * '_e' is not used.`); those do not match, and their rule is read off the tally.
  */
 const BP_DETAIL_LINE =
-  /^\s*BestPractices\s+(Warning|Error)\s*:\s*(.*?):\s*(BP[A-Za-z0-9]+)\s*:\s*(.*?)\s*$/;
+  /^\s*BestPractices\s+(Warning|Error)\s*:\s*(.*?):\s*(BP[A-Za-z0-9]+|[A-Z][A-Za-z0-9_]*[a-z][A-Z][A-Za-z0-9_]*)\s*:\s*(.*?)\s*$/;
 
 /** Split `AxClass dynamics://…/run: [(6,5),(8,6)]` into its three parts. */
 function splitLocus(locus: string): { elementType?: string; path?: string; position?: string } {
@@ -374,7 +391,7 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
 
   for (const rawLine of output.split('\n')) {
     // Detail shape first: it is strictly richer, and its line never matches
-    // FINDING_LINE anyway (that one anchors `BP…` at the start).
+    // FINDING_LINE anyway (that one allows no space before the first colon).
     const detail = rawLine.match(BP_DETAIL_LINE);
     if (detail) {
       const [, severity, locus, moniker, message] = detail;
@@ -393,7 +410,7 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
     }
 
     const match = rawLine.match(FINDING_LINE);
-    if (!match) continue;
+    if (!match || !isRuleName(match[1])) continue;
     const [, name, target] = match;
     // xppbp prints a per-moniker tally (`BPXmlDocNoDocumentationComments: 1`)
     // alongside the detail lines. Once the detail is in hand the tally adds a

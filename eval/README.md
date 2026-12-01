@@ -39,7 +39,7 @@ npm run eval -- report                    # per harness and model: latest run of
 | Dimension | Passes when | Unknown (`incomplete`) when |
 |---|---|---|
 | build | `✅`/`⚠️ Build succeeded` from a **full** build, without form pattern errors or missing OData actions | no log, incremental build, still running |
-| bp | no finding outside the task's `bpAllow` | not run, did not finish, stale model, summary only, known findings hidden |
+| bp | no finding outside the task's `bpAllow` | not run, did not finish, stale model, summary only, known findings hidden, fewer findings read than xppbp counted |
 | assertions | every `expect` holds and nothing in `absent` exists | never |
 | systest | each declared class is named in a run that passed | no run shows it passed |
 
