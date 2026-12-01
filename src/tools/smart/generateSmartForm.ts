@@ -1167,9 +1167,13 @@ export async function handleGenerateSmartForm(
   }
   const targetPath = path.join(packagePath, resolvedModel, resolvedModel, 'AxForm', `${finalName}.xml`);
   const normalizedPath = targetPath.replace(/\//g, '\\');
+  // normalizedPath is for the reply and the .rnrproj; the disk is reached through
+  // the native path. Same string on Windows; elsewhere a backslash is a file-name
+  // character, and writing to normalizedPath made one file in the working directory.
+  const diskPath = targetPath;
 
   // Verify drive/root exists
-  const driveOrRoot = path.parse(normalizedPath).root;
+  const driveOrRoot = path.parse(diskPath).root;
   if (driveOrRoot && !fs.existsSync(driveOrRoot)) {
     throw new Error(
       `❌ Drive or root path does not exist: ${driveOrRoot}\n\n` +
@@ -1178,20 +1182,20 @@ export async function handleGenerateSmartForm(
     );
   }
 
-  const dir = path.dirname(normalizedPath);
+  const dir = path.dirname(diskPath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
   // Only a file this call brings into being may later be deleted by undo.
-  const existedBefore = fs.existsSync(normalizedPath);
-  fs.writeFileSync(normalizedPath, normalizeD365Xml(xml), 'utf-8');
+  const existedBefore = fs.existsSync(diskPath);
+  fs.writeFileSync(diskPath, normalizeD365Xml(xml), 'utf-8');
   console.log(`[generateSmartForm] Created file: ${normalizedPath}`);
 
   // Tell the index about it, the way every create/modify path does.
   // Without this the object is invisible to `search` — which is now answered
   // from the index for untyped queries — in the very session that created it.
-  await upsertWrittenFileIntoIndex(normalizedPath, { symbolIndex });
+  await upsertWrittenFileIntoIndex(diskPath, { symbolIndex });
 
   // Add to Visual Studio project if a projectPath is known
   let projectMessage = '';

@@ -37,6 +37,7 @@ vi.mock('../../src/utils/modelClassifier', async orig => ({
 
 import { handleGenerateSmartTable } from '../../src/tools/smart/generateSmartTable';
 import { handleGenerateSmartForm } from '../../src/tools/smart/generateSmartForm';
+import { handleGenerateSmartReport } from '../../src/tools/smart/generateSmartReport';
 import { lookupCreatedArtifact, _clearCreatedArtifactLedger } from '../../src/workspace/createdArtifactLedger';
 
 const symbolIndex = () => ({
@@ -62,9 +63,10 @@ afterEach(() => {
   _clearCreatedArtifactLedger();
 });
 
-// The generators write only on Windows and build their target path with '\'
-// separators, so on Linux a POSIX temp root never receives the file.
-describe.skipIf(originalPlatform !== 'win32')('generate_object(scaffold) records what it creates, so undo can delete it', () => {
+// process.platform is faked to win32 (the generators write only there), the temp
+// root stays a host path. They used to write to the '\' form of the target, which
+// off Windows is one file in the working directory, so this ran on Windows only.
+describe('generate_object(scaffold) records what it creates, so undo can delete it', () => {
   it('records a table written by the XML fallback', async () => {
     await handleGenerateSmartTable(
       { name: 'ConLedgerTable', modelName: 'MyModel', packagePath: paths.root, fields: [{ name: 'NoteId', edt: 'Description' }] },
@@ -84,5 +86,18 @@ describe.skipIf(originalPlatform !== 'win32')('generate_object(scaffold) records
     _clearCreatedArtifactLedger();
     await handleGenerateSmartForm({ name: 'ConLedgerForm', modelName: 'MyModel' }, symbolIndex());
     expect(lookupCreatedArtifact(file)).toBeUndefined();
+  });
+
+  it('records every object a report writes, under the packages root', async () => {
+    await handleGenerateSmartReport(
+      { name: 'ConLedgerReport', fieldsHint: 'ItemId', modelName: 'MyModel', packagePath: paths.root } as any,
+      symbolIndex(),
+    );
+    const modelDir = path.join(paths.root, 'MyModel', 'MyModel');
+    const written = fs.readdirSync(modelDir, { recursive: true, withFileTypes: true })
+      .filter(e => e.isFile() && e.name.endsWith('.xml'))
+      .map(e => path.join(e.parentPath, e.name));
+    expect(written.length).toBeGreaterThan(0);
+    for (const file of written) expect(lookupCreatedArtifact(file), file).toBeDefined();
   });
 });
