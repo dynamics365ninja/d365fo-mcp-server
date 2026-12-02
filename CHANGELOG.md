@@ -68,8 +68,9 @@ those are called out explicitly below.
   label id belongs), and every enum-typed field and form control inherited the enum's text:
   one create of a table, a line table and an enum drew six `BPErrorLabelIsText` on the first
   build, with no warning in the create reply. Omitting the label would only trade that for
-  `BPErrorLabelNotDefined`, so create now derives text from the name ("Contoso rent header"),
-  reuses an existing label with that exact text or creates one in the model's label file (the
+  `BPErrorLabelNotDefined`, so create now derives text from the name ("Contoso rent header";
+  the model's object prefix is dropped when the name starts with it, so `ConRentHeader` with
+  prefix `Con` gives "Rent header"), reuses an existing label with that exact text or creates one in the model's label file (the
   same step raw label text already takes), and says so in the reply. Without a label file no
   `<Label>` is written and the reply says so. Replace the derived text with a real label
   using `modify-property` `Label`. `generate_object` scaffolds of tables are unchanged.
