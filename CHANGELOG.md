@@ -48,6 +48,31 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **A table or enum created with no `label` no longer gets its own name as the label.**
+  `d365fo_file(action="create")` wrote `<Label>ContosoRentHeader</Label>` (a literal where a
+  label id belongs), and every enum-typed field and form control inherited the enum's text:
+  one create of a table, a line table and an enum drew six `BPErrorLabelIsText` on the first
+  build, with no warning in the create reply. Omitting the label would only trade that for
+  `BPErrorLabelNotDefined`, so create now derives text from the name ("Contoso rent header"),
+  reuses an existing label with that exact text or creates one in the model's label file (the
+  same step raw label text already takes), and says so in the reply. Without a label file no
+  `<Label>` is written and the reply says so. Replace the derived text with a real label
+  using `modify-property` `Label`. `generate_object` scaffolds of tables are unchanged.
+- **A table's own relation on a field whose EDT has a relation no longer leaves
+  `BPErrorEDTNotMigrated` / `BPUpgradeMetadataEDTRelation`.** A table created with an explicit
+  relation (for example `CustAccount` to `CustTable`) kept the EDT's relation next to it. Create
+  now writes `IgnoreEDTRelation=Yes` on such fields, and `add-relation` on a table does the
+  same for the fields the new relation constrains, naming them in the reply. The bridge's
+  smart-table scaffold (`generate_object`, mode `scaffold`) does not.
+- **A `DetailsTransaction` scaffold no longer binds its "Line details" tab page to the lines
+  data source** (`BPCheckPassiveJoinUse`: a tab page with its own data source must use a passive
+  join). The lines data source stays `Delayed`: `Passive` would stop the lines from
+  requerying when the header record changes. Shipped DetailsTransaction forms leave that tab
+  page unbound in 27 of 43 cases and never write `Delayed` explicitly.
+- **Creating a Display menu item for a form of the same model now says how to clear
+  `BPErrorTableMissingFormRef`.** When the form's first data source table is in the model and
+  has no `FormRef`, the reply names the `modify-property` call to set it; nothing is written
+  into the table.
 - **A `DetailsTransaction` form scaffold no longer writes its lines data source on a table
   it made up.** Without `linesTable` the template took the header's name, dropped a trailing
   `Table` and added `Line`: over `ContosoRentHeader` that was `ContosoRentHeaderLine`, a table

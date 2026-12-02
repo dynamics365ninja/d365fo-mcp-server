@@ -640,7 +640,7 @@ ${methodsXml}\t</SourceCode>
     enumName: string,
     properties?: Record<string, any>
   ): string {
-    const label = properties?.label || enumName;
+    const label: string | undefined = properties?.label || undefined;
     const configKeyXml = properties?.configurationKey
       ? `\t<ConfigurationKey>${properties.configurationKey}</ConfigurationKey>\n`
       : '';
@@ -691,8 +691,7 @@ ${methodsXml}\t</SourceCode>
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>${enumName}</Name>
-${configKeyXml}\t<Label>${escapeXml(label)}</Label>
-\t<UseEnumValue>${useEnumValue}</UseEnumValue>
+${configKeyXml}${label ? `\t<Label>${escapeXml(label)}</Label>\n` : ''}\t<UseEnumValue>${useEnumValue}</UseEnumValue>
 ${enumValuesXml}${isExtensibleXml}</AxEnum>
 `;
   }

@@ -226,7 +226,7 @@ export function buildAxTableXml(
     ConfigurationKey: properties?.configurationKey,
     DeveloperDocumentation: properties?.developerDocumentation,
     FormRef: properties?.formRef,
-    Label: properties?.label || tableName,
+    Label: properties?.label || undefined,
     TableGroup: properties?.tableGroup || 'Main',
     // What xppbp expects (bpCreateDefaults.ts) unless the caller set one: Local
     // on TempDB/InMemory/Staging, otherwise Company or Shared by SaveDataPerCompany.

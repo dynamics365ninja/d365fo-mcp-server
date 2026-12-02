@@ -55,10 +55,10 @@ import {
   reconcileTableCreateProperties,
   renderTableCreateHonestyReport,
 } from '../xml/createTablePropertyHonesty.js';
-import { relationOnDeleteFromSpecs, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
+import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
 import { fieldEdtNames, resolveEdtRelations } from '../xml/edtRelationResolver.js';
 import { applyMenuItemBpDefaults, renderMenuItemBpNote } from '../xml/menuItemBpDefaults.js';
-import { menuItemFormAllLocal } from '../xml/formDataSourceDomain.js';
+import { menuItemFormAllLocal, menuItemFormRefHint } from '../xml/formDataSourceDomain.js';
 import { menuItemKindOf } from '../../utils/bpCreateDefaults.js';
 import type { XppServerContext } from '../../types/context.js';
 import { resolveProjectForModel, describeProjectMismatch } from '../../workspace/workspaceModels.js';
@@ -559,6 +559,27 @@ function sourceCodeSplitFails(objectType: string, sourceCode: string | undefined
 }
 
 /**
+ * The text a table or enum gets as its label when the caller gave none: its name,
+ * minus the leading words it shares with nothing, split at case changes
+ * ("ContosoRentHeader" -> "Contoso rent header"). Undefined for other types, or
+ * when a label was given.
+ */
+export function defaultObjectLabelText(
+  objectType: string,
+  properties: unknown,
+  objectName: string,
+): string | undefined {
+  if (objectType !== 'table' && objectType !== 'enum') return undefined;
+  if (properties !== undefined && (properties === null || typeof properties !== 'object')) return undefined;
+  const given = (properties as Record<string, unknown> | undefined)?.label;
+  if (typeof given === 'string' ? given.trim() !== '' : given !== undefined && given !== null) return undefined;
+  const words = objectName.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[\s_]+/).filter(Boolean);
+  if (words.length === 0) return undefined;
+  return [words[0], ...words.slice(1).map(w => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()))].join(' ');
+}
+
+/**
  * Replace every raw-text `label` under `properties` with a real label reference,
  * reusing an existing label when one already carries that exact text.
  *
@@ -771,6 +792,7 @@ async function tableBpOptions(
   return {
     edtRelations: await resolveEdtRelations(fieldEdtNames(xml), db),
     relationOnDelete: relationOnDeleteFromSpecs(props?.relations),
+    callerRelatedFields: relationFieldsFromSpecs(props?.relations),
     dropWriterDeleteActions: writerXml,
   };
 }
@@ -796,7 +818,7 @@ async function reconcileCreatedMenuItem(filePath: string | undefined, properties
     const props = properties && typeof properties === 'object' ? (properties as Record<string, unknown>) : undefined;
     const r = applyMenuItemBpDefaults(onDisk, props, { allDataSourcesLocal: await menuItemFormAllLocal(onDisk, db) });
     if (r.xml !== onDisk) await writeFileAtomic(filePath, normalizeD365Xml(r.xml));
-    return renderMenuItemBpNote(r);
+    return renderMenuItemBpNote(r) + await menuItemFormRefHint(filePath);
   } catch (e) {
     console.error(`[create_d365fo_file] menu item BP defaults skipped: ${e}`);
     return '';
@@ -1219,6 +1241,17 @@ export async function handleCreateD365File(
     //
     // Source the writers will refuse (XppSplitError) skips it: this would create
     // the labels, and the create then fails with "Nothing was written".
+    // A table or enum created with no label used to be written with its own NAME as
+    // the label: BPErrorLabelIsText on the object and on every enum-typed field and
+    // control that inherits it. Omitting it only trades that for BPErrorLabelNotDefined,
+    // so the label is derived from the name and resolved like any other raw text.
+    const defaultedLabel = args.autoCorrect !== false && actualModelName &&
+      !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
+      ? defaultObjectLabelText(args.objectType, args.properties, finalObjectName)
+      : undefined;
+    if (defaultedLabel) {
+      args.properties = { ...(args.properties as Record<string, unknown> | undefined), label: defaultedLabel };
+    }
     const autoLabelNotes = args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? await timer.time('label auto-resolve', () => autoResolveRawLabels(
@@ -1233,10 +1266,28 @@ export async function handleCreateD365File(
           context?.symbolIndex,
         ))
       : [];
-    const labelAutoNote = autoLabelNotes.length > 0
+    // No label file to hold it: write no label at all rather than the derived text
+    // (a literal where a label id belongs). xppbp then says LabelNotDefined, honestly.
+    let defaultedLabelNote = '';
+    if (defaultedLabel) {
+      const props = args.properties as Record<string, unknown>;
+      if (props.label === defaultedLabel) {
+        delete props.label;
+        defaultedLabelNote = `
+
+⚠️ ${finalObjectName} has no label: none was given and no label file could hold one, ` +
+          `so no <Label> was written (xppbp: BPErrorLabelNotDefined). Pass properties.label = a label id.`;
+      } else {
+        defaultedLabelNote = `
+
+📝 Note: no label was given for ${finalObjectName}; the label above was derived from its ` +
+          `name ("${defaultedLabel}"). Replace it with a real one: modify-property Label = @File:Id.`;
+      }
+    }
+    const labelAutoNote = defaultedLabelNote + (autoLabelNotes.length > 0
       ? `\n\n${autoLabelNotes.map(n => `📝 Note: ${n}`).join('\n')}\n` +
         `(Pass autoCorrect=false to have raw label text written as-is and reported as a BP risk instead.)`
-      : '';
+      : '');
 
     // Determine object folder based on type
     // Same map the project registration and the disk lookup use (metadata/aotFolders.ts).
@@ -1656,7 +1707,7 @@ export async function handleCreateD365File(
               modelName: actualModelName,
               tableGroup: smartTableGroup,
               tableType: smartTableType,
-              label: smartLabel ?? finalObjectName,
+              label: smartLabel,
               fields: bridgeParams.fields,
               extraFieldGroups: bridgeParams.fieldGroups,
               indexes: bridgeParams.indexes,
@@ -2442,6 +2493,7 @@ export async function handleCreateD365File(
             dataEntityCreateNotes(args.objectType, args.properties) +
             (args.xmlContent ? '' : tileCreateNotes(args.objectType, args.properties, finalObjectName)) +
             stagingNote +
+            (menuItemKindOf(args.objectType) ? await menuItemFormRefHint(diskPath) : '') +
             projectMessage +
             verifyNote +
             indexNote +

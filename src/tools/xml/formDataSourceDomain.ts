@@ -64,3 +64,38 @@ export async function menuItemFormAllLocal(menuItemXml: string, db: unknown): Pr
   const form = /^[ \t]*<Object>\s*([^<]+?)\s*<\/Object>/m.exec(menuItemXml)?.[1];
   return form ? formDataSourcesAllLocal(form, db) : undefined;
 }
+
+/**
+ * A hint for a new Display menu item that opens a form of the same model: the form's
+ * first data source table, when it sits in that model and has no <FormRef>, lacks
+ * what xppbp asks of it (BPErrorTableMissingFormRef). The hint names the exact
+ * modify-property call; nothing is written into the table. Reads `AxForm/<form>.xml`
+ * and `AxTable/<table>.xml` next to the menu item's own folder, so it only ever sees
+ * objects of the write model. '' when anything is unknown or already set.
+ */
+export async function menuItemFormRefHint(menuItemFile: string | undefined): Promise<string> {
+  if (!menuItemFile) return '';
+  try {
+    const fs = await import('fs/promises');
+    const path = await import('path');
+    const xml = await fs.readFile(menuItemFile, 'utf-8');
+    const root = /<(AxMenuItem(?:Action|Display|Output))[\s>]/.exec(xml);
+    if (!root || menuItemKindOf(root[1]) !== 'Display') return '';
+    const objectType = /^[ \t]*<ObjectType>\s*([^<]*?)\s*<\/ObjectType>/m.exec(xml)?.[1] || 'Form';
+    if (!/^form$/i.test(objectType)) return '';
+    const form = /^[ \t]*<Object>\s*([^<]+?)\s*<\/Object>/m.exec(xml)?.[1];
+    const name = /^[ \t]*<Name>\s*([^<]+?)\s*<\/Name>/m.exec(xml)?.[1];
+    if (!form || !name) return '';
+    const modelDir = path.dirname(path.dirname(menuItemFile));
+    const formXml = await fs.readFile(path.join(modelDir, 'AxForm', `${form}.xml`), 'utf-8');
+    const table = formDataSourceTables(formXml)[0];
+    if (!table) return '';
+    const tableXml = await fs.readFile(path.join(modelDir, 'AxTable', `${table}.xml`), 'utf-8');
+    if (/^[ \t]*<FormRef>/m.test(tableXml)) return '';
+    return `\n💡 Table ${table} (this model) has no FormRef, so xppbp reports BPErrorTableMissingFormRef. ` +
+      `If ${name} is its main form: d365fo_file(action="modify", objectType="table", objectName="${table}", ` +
+      `operations=[{operation:"modify-property", propertyPath:"FormRef", propertyValue:"${name}"}]). Nothing was written.`;
+  } catch {
+    return '';
+  }
+}

@@ -67,6 +67,13 @@ export interface TableBpDefaultsOptions {
   edtRelations?: Record<string, EdtRelationTarget>;
   /** Relation name (any case) → the OnDelete the caller asked for. */
   relationOnDelete?: Record<string, string>;
+  /**
+   * Fields (any case) the CALLER's own relations constrain. When such a field's EDT also carries a
+   * relation it gets IgnoreEDTRelation=Yes: the table relation replaces the EDT's (xppbp otherwise
+   * reports BPErrorEDTNotMigrated). Relations this module wrote itself are not listed, so a second
+   * pass changes nothing.
+   */
+  callerRelatedFields?: readonly string[];
   /** Remove the parent-pointing delete actions the smart writers add (see above). */
   dropWriterDeleteActions?: boolean;
 }
@@ -330,20 +337,31 @@ function applyEdtRelations(
   u: string,
   edtRelations: Record<string, EdtRelationTarget>,
   notes: string[],
+  callerRelatedFields: readonly string[] = [],
 ): string {
+  const callerRelated = new Set(callerRelatedFields.map(f => f.toLowerCase()));
   const lookup = new Map(Object.entries(edtRelations).map(([k, v]) => [k.toLowerCase(), v]));
   if (lookup.size === 0) return xml;
   const { relations } = readRelations(xml, u);
   const covered = new Set(relations.flatMap(r => r.constrainedFields.map(f => f.toLowerCase())));
   const usedNames = new Set(relations.map(r => r.name.toLowerCase()));
   const added: string[] = [];
+  const ignored: string[] = [];
   let rendered = '';
   const ownTable = topLevel(xml, u, 'Name') ?? '';
   for (const f of readFields(xml, u)) {
     if (!f.edt || f.systemGenerated || /^yes$/i.test(f.ignoreEdtRelation ?? '')) continue;
-    if (covered.has(f.name.toLowerCase())) continue;
     const target = lookup.get(f.edt.toLowerCase());
     if (!target || isOwnKeyEdtRelation(ownTable, f.name, target)) continue;
+    if (covered.has(f.name.toLowerCase())) {
+      if (!callerRelated.has(f.name.toLowerCase())) continue;
+      // The table already relates this field itself, but the EDT still carries its own
+      // relation: xppbp reports it as not migrated (BPErrorEDTNotMigrated,
+      // BPUpgradeMetadataEDTRelation) until the field says it is ignored.
+      const r = upsertTableFieldProperty(xml, f.name, 'IgnoreEDTRelation', 'Yes');
+      if (r.ok) { xml = r.xml!; ignored.push(f.name); }
+      continue;
+    }
     const name = [target.table, f.name, `${target.table}_${f.name}`].find(n => !usedNames.has(n.toLowerCase()));
     if (!name) continue;
     usedNames.add(name.toLowerCase());
@@ -351,6 +369,7 @@ function applyEdtRelations(
     rendered += renderRelation(u, name, target, f.name, /^yes$/i.test(f.mandatory ?? ''));
     added.push(`${f.name} → ${target.table}.${target.relatedField}`);
   }
+  if (ignored.length > 0) notes.push(`IgnoreEDTRelation=Yes (the table relation replaces the EDT's): ${ignored.join(', ')}`);
   if (!rendered) return xml;
   const s = section(xml, u, 'Relations');
   if (!s) return xml;
@@ -457,7 +476,7 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
 
   x = applyKeyFields(x, u, notes);
   x = applyFieldGroups(x, u, notes);
-  if (options.edtRelations) x = applyEdtRelations(x, u, options.edtRelations, notes);
+  if (options.edtRelations) x = applyEdtRelations(x, u, options.edtRelations, notes, options.callerRelatedFields);
   x = applyRelationProperties(x, u, options.relationOnDelete ?? {}, notes);
   if (options.dropWriterDeleteActions) x = dropWriterDeleteActions(x, u, notes);
 
@@ -469,6 +488,21 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
 export function renderTableBpDefaultsNote(r: TableBpDefaultsResult): string {
   if (r.notes.length === 0) return '';
   return `\n📋 BP defaults written after the create:\n${r.notes.map(n => `   • ${n}`).join('\n')}`;
+}
+
+/** The fields a create's relations[] constrain (constraints[].field, or fieldName). */
+export function relationFieldsFromSpecs(relations: unknown): string[] {
+  const out: string[] = [];
+  if (!Array.isArray(relations)) return out;
+  for (const r of relations) {
+    const cs = (r as Record<string, unknown> | null)?.constraints;
+    if (!Array.isArray(cs)) continue;
+    for (const c of cs) {
+      const f = (c as Record<string, unknown> | null)?.field ?? (c as Record<string, unknown> | null)?.fieldName;
+      if (typeof f === 'string') out.push(f);
+    }
+  }
+  return out;
 }
 
 /** relations[].onDelete from a create's properties, keyed by relation name. */

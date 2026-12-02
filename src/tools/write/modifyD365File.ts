@@ -91,6 +91,7 @@ import {
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
 import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js';
 import { isRawLabelText } from '../../utils/labelReference.js';
+import { ignoreEdtRelationOnConstrainedFields } from './relationEdtIgnore.js';
 import { readFileEol, withEol } from '../../utils/eolUtils.js';
 import { methodScopedLines } from '../../utils/methodSourceSpans.js';
 import { nextEnumValue } from '../../utils/axEnumProperties.js';
@@ -2531,6 +2532,14 @@ async function runModify(
           }
           const newOnDel = bridgeResult?.success && (args as any).relationOnDelete ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
           if (newOnDel && bridgeResult) bridgeResult = { ...bridgeResult, success: newOnDel.success, message: `${bridgeResult.message}\n${newOnDel.message}` };
+          if (bridgeResult?.success && !bridgeResult.skipped && objectType === 'table' && constraints?.length) {
+            const edtNote = await ignoreEdtRelationOnConstrainedFields(
+              actualFilePath,
+              constraints.map(c => c.field).filter((f): f is string => !!f),
+              (() => { try { return symbolIndex?.getReadDb?.(); } catch { return undefined; } })(),
+            );
+            if (edtNote) bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}${edtNote}` };
+          }
         }
         break;
       }
