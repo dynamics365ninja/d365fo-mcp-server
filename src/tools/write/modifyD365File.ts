@@ -109,6 +109,7 @@ import {
   directXmlAddIndex,
   directXmlSetIndexValidTimeState, withRemovedFieldCleanup,
   directXmlClearEmptyProperty,
+  directXmlClearRemovedIndexRoles,
   directXmlAddQueryRange,
   directXmlRemoveQueryRange,
   directXmlAddDataEntityExtensionField,
@@ -2426,6 +2427,11 @@ async function runModify(
             objectName,
             (args as any).indexName,
           );
+          if (bridgeResult?.success && !bridgeResult.skipped) {
+            const roles = await directXmlClearRemovedIndexRoles(actualFilePath, (args as any).indexName);
+            if (roles) bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}
+${roles.message}` };
+          }
         }
         break;
       }
