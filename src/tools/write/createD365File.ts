@@ -11,6 +11,7 @@ import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
+import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { fieldPropertiesFromSpecs, applyFieldPropertyPatches } from '../xml/tableFieldPropertyEdit.js';
 import * as path from 'path';
@@ -687,6 +688,13 @@ function dataEntityCreateNotes(objectType: string, properties: unknown): string 
 
 /** Notes for a tile create: the `properties` keys it did not read, and a missing label. */
 function tileCreateNotes(objectType: string, properties: unknown, tileName: string): string {
+  if (objectType === 'kpi') {
+    const bad = findIgnoredKpiProperties(properties as Record<string, any> | undefined);
+    return bad.length
+      ? `\n⚠️ ${bad.length} property key(s) were NOT written — the KPI generator does not read: ` +
+        `${bad.join(', ')}. See get_knowledge(kind="op-spec", topic="kpi").`
+      : '';
+  }
   if (objectType !== 'tile') return '';
   const props = properties as Record<string, any> | undefined;
   const ignored = findIgnoredTileProperties(props);

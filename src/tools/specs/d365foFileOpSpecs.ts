@@ -1274,6 +1274,12 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'applyFilter?, allowUserCacheRefresh?, countryRegionCodes?, parameters?, kpi?, url?. ' +
     'Any other key is listed in the reply as NOT written.\n' +
     '  ⚠ CROSS-REFS (menuItemName, query, kpi) are written VERBATIM — pass the FINAL names.',
+  kpi:
+    'label?, helpText?, measurement? (aggregate measurement), measure? + measureGroup? (the <Value>), ' +
+    'goalValue?, scoringPattern? (LessIsBetter|MoreIsBetter|CloserIsBetter), ' +
+    'refreshFrequency? (AsFastAsPermissible|TenMinutes|TwentyFourHours), showStatus? (No|Yes), ' +
+    'configurationKey?. Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS (measurement, measure, measureGroup) are written VERBATIM — pass the FINAL names.',
   service:
     'serviceClass (defaults to the service name), externalName?, namespace?, description?, ' +
     'operations["opName"] or [{name?,method?,enableIdempotence?,subscriberAccessLevelRead?}]\n' +

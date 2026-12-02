@@ -63,6 +63,16 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **A KPI created with `d365fo_file(action="create", objectType="kpi")` now loads.** The
+  template wrote scalar `<Measure>`, `<MeasureDimension>`, `<Goal>0</Goal>`, `<GoalType>`
+  and `<Trend>` under a Metadata.V6 namespace, none of which exist on AxKPI, so xppc could
+  not deserialize the file while the reply said success. It now writes the shipped shape (no
+  default namespace; HelpText, Label, Measurement, RefreshFrequency, ScoringPattern,
+  ShowStatus, then `<Goal>`, `<Value>` with Measure and MeasureGroup). Properties are
+  `label`, `helpText`, `measurement`, `measure`, `measureGroup`, `goalValue`,
+  `scoringPattern`, `refreshFrequency`, `showStatus`, `configurationKey`; any other key is
+  listed in the reply as not written, a missing value is no longer replaced by a `@TODO:`
+  label, and `get_knowledge(kind="op-spec", topic="kpi")` documents them.
 - **A table or enum created with no `label` no longer gets its own name as the label.**
   `d365fo_file(action="create")` wrote `<Label>ContosoRentHeader</Label>` (a literal where a
   label id belongs), and every enum-typed field and form control inherited the enum's text:

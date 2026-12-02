@@ -69,6 +69,7 @@ import { buildAxSecurityPrivilegeXml } from './securityPrivilegeXml.js';
 import { buildAxDataEntityXml, assertDataEntityIsFunctional } from './dataEntityXml.js';
 import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
+import { buildAxKpiXml } from './kpiXml.js';
 import { buildAxMapXml } from './mapXml.js';
 import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
 import { buildAxDataEntityViewExtensionXml } from './dataEntityViewExtensionXml.js';
@@ -2620,24 +2621,10 @@ public final class ${contractName} extends BusinessEventsContract
   }
 
   /**
-   * Generate KPI XML (AxKPI).
-   * KPIs appear in workspace summary sections.
+   * Generate KPI XML (AxKPI). Delegates to the shared builder, see kpiXml.ts.
    */
   static generateAxKpiXml(name: string, properties?: Record<string, any>): string {
-    const label      = properties?.label     || `@TODO:${name}Label`;
-    const helpText   = properties?.helpText  || `@TODO:${name}HelpText`;
-    const measure    = properties?.measure   || '';
-    const dimension  = properties?.dimension || '';
-
-    return `<?xml version="1.0" encoding="utf-8"?>
-<AxKPI xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
-\t<Name>${name}</Name>
-\t<Label>${escapeXml(label)}</Label>
-\t<HelpText>${escapeXml(helpText)}</HelpText>${measure ? `\n\t<Measure>${measure}</Measure>` : ''}${dimension ? `\n\t<MeasureDimension>${dimension}</MeasureDimension>` : ''}
-\t<Goal>0</Goal>
-\t<GoalType>None</GoalType>
-\t<Trend>None</Trend>
-</AxKPI>`;
+    return buildAxKpiXml(name, properties);
   }
 
   /**
