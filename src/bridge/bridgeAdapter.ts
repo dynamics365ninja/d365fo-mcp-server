@@ -28,6 +28,7 @@ import type { BridgeAttempt } from './bridgeFailure.js';
 import * as debouncedRefresh from './debouncedRefresh.js';
 import { debugLog } from '../utils/logger.js';
 import { xppMethodSourceForXml } from '../utils/xppFormat.js';
+import { withEol, type Eol } from '../utils/eolUtils.js';
 import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../utils/xppDocGen.js';
 import { parseXppDeclaration, parseXppClassHeader } from '../metadata/xppDeclaration.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE } from '../metadata/binaryModelImport.js';
@@ -1840,6 +1841,10 @@ export async function bridgeCreateSmartTable(
 
 /**
  * Adds/replaces a method via the C# bridge (IMetadataProvider.Update()).
+ *
+ * `eol` is the line ending of the file on disk. The bridge stores the source
+ * verbatim, so without it the method lands in a CRLF file with LF line breaks.
+ * Null leaves the formatted source on LF.
  */
 export async function bridgeAddMethod(
   bridge: BridgeClient | undefined,
@@ -1847,6 +1852,7 @@ export async function bridgeAddMethod(
   objectName: string,
   methodName: string,
   sourceCode: string,
+  eol: Eol | null = null,
 ): Promise<{ success: boolean; message: string } | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
   if (!BRIDGE_MODIFY_TYPES.has(objectType.toLowerCase())) return null;
@@ -1857,11 +1863,13 @@ export async function bridgeAddMethod(
     // from brace depth so ragged/flush-left input doesn't produce garbled formatting,
     // and add the doc comment `BPXmlDocNoDocumentationComments` asks for, so a method
     // added through the bridge is not the one shape of write that fails BP.
+    // The re-indenter joins with LF; the bridge then writes that verbatim, so the
+    // source goes over in the file's own line endings (as replace-code does).
     const result = await bridge.addMethod(
       objectType,
       objectName,
       methodName,
-      xppMethodSourceForXml(ensureXppDocComment(sourceCode)),
+      withEol(xppMethodSourceForXml(ensureXppDocComment(sourceCode)), eol),
     );
     return {
       success: result.success,

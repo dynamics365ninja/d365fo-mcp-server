@@ -205,6 +205,7 @@ describe('form control method in-place editing (regression)', () => {
       'VendInvoiceApprovalJournal',
       'PostButton.clicked',
       newSource,
+      '\n', // the fixture's line ending, so the bridge writes the source in it
     );
   });
 
@@ -268,6 +269,7 @@ describe('form control method in-place editing (regression)', () => {
       'VendInvoiceApprovalJournal',
       'init',
       newSource,
+      '\n',
     );
     expect(mockBridgeRemoveMethod).not.toHaveBeenCalled();
   });

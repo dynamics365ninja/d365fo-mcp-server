@@ -14,6 +14,7 @@ import type { BridgeClient } from '../../bridge/bridgeClient.js';
 import { bridgeAddMethod, bridgeRemoveMethod } from '../../bridge/index.js';
 import { xppMethodSourceForXml } from '../../utils/xppFormat.js';
 import { ensureXppDocComment } from '../../utils/xppDocGen.js';
+import { readFileEol } from '../../utils/eolUtils.js';
 import {
   directXmlAddFormControlMethod, directXmlAddMethod, directXmlRemoveMethod, viaXmlFallback,
 } from './directXmlWriters.js';
@@ -44,7 +45,11 @@ export async function addMethodWithXmlFallback(
     );
     if (controlOverride) return viaXmlFallback(controlOverride);
   }
-  const viaBridge = await bridgeAddMethod(bridge, objectType, objectName, methodName, source);
+  // The bridge writes the source verbatim; in a CRLF file an LF source left its lines
+  // LF-only (the next bridge write of the file re-saved them, so the method added last
+  // in a call kept them). The XML path below normalises on write by itself.
+  const eol = await readFileEol(filePath);
+  const viaBridge = await bridgeAddMethod(bridge, objectType, objectName, methodName, source, eol);
   if (!isBridgeUnsupportedTypeDecline(viaBridge)) return viaBridge;
   // Same doc comment + indentation pass bridgeAddMethod applies, so both paths write alike.
   const viaXml = await directXmlAddMethod(
