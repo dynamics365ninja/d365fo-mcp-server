@@ -23,7 +23,7 @@ import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } fr
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
 import { createPhaseTimer } from '../../utils/phaseTimer.js';
-import { registerCustomModel } from '../../utils/modelClassifier.js';
+import { registerCustomModel, resolveObjectPrefix } from '../../utils/modelClassifier.js';
 import { renameDisclosure, resolveCreateObjectName, applyRenameToContent } from './createObjectName.js';
 import { resolvePackageNameAsModel, resolveWriteTarget } from './resolveWriteTarget.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
@@ -559,21 +559,27 @@ function sourceCodeSplitFails(objectType: string, sourceCode: string | undefined
 }
 
 /**
- * The text a table or enum gets as its label when the caller gave none: its name,
- * minus the leading words it shares with nothing, split at case changes
- * ("ContosoRentHeader" -> "Contoso rent header"). Undefined for other types, or
- * when a label was given.
+ * The text a table or enum gets as its label when the caller gave none: its name
+ * split at case changes ("ContosoRentHeader" -> "Contoso rent header"), without the
+ * model's object prefix when the name starts with it as a word ("ConRentHeader" with
+ * prefix "Con" -> "Rent header"; "ContosoRentHeader" with prefix "Con" keeps all of
+ * it, "Con" is not a word of it). Undefined for other types, or when a label was given.
  */
 export function defaultObjectLabelText(
   objectType: string,
   properties: unknown,
   objectName: string,
+  prefix?: string,
 ): string | undefined {
   if (objectType !== 'table' && objectType !== 'enum') return undefined;
   if (properties !== undefined && (properties === null || typeof properties !== 'object')) return undefined;
   const given = (properties as Record<string, unknown> | undefined)?.label;
   if (typeof given === 'string' ? given.trim() !== '' : given !== undefined && given !== null) return undefined;
-  const words = objectName.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+  let name = objectName;
+  if (prefix && name.startsWith(prefix) && name.length > prefix.length && /[A-Z0-9_]/.test(name[prefix.length])) {
+    name = name.slice(prefix.length);
+  }
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .split(/[\s_]+/).filter(Boolean);
   if (words.length === 0) return undefined;
   return [words[0], ...words.slice(1).map(w => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()))].join(' ');
@@ -1247,7 +1253,8 @@ export async function handleCreateD365File(
     // so the label is derived from the name and resolved like any other raw text.
     const defaultedLabel = args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
-      ? defaultObjectLabelText(args.objectType, args.properties, finalObjectName)
+      ? defaultObjectLabelText(
+          args.objectType, args.properties, finalObjectName, resolveObjectPrefix(actualModelName as string))
       : undefined;
     if (defaultedLabel) {
       args.properties = { ...(args.properties as Record<string, unknown> | undefined), label: defaultedLabel };
