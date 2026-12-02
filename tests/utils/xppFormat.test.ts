@@ -396,6 +396,116 @@ describe('reindentXppSource — wrapped statements', () => {
     ].join('\n'));
   });
 
+  it('keeps the levels of a select whose joins nest deeper than one level (#1380)', () => {
+    // Forcing exactly one level put every join, where and && in one column, so
+    // the joins could no longer be told apart from their where clauses.
+    const input = [
+      'public static ContosoDocLine findFirstLine(SalesId _salesId)',
+      '{',
+      '    ContosoDocLine docLine;',
+      '    SalesLine      salesLine;',
+      '    InventDim      inventDim;',
+      '',
+      '    select firstonly docLine',
+      '        join salesLine',
+      '            where salesLine.SalesId == _salesId',
+      '               && salesLine.RecId   == docLine.SalesLineRecId',
+      '        join inventDim',
+      '            where inventDim.inventDimId == salesLine.InventDimId',
+      "               && inventDim.InventSiteId != '';",
+      '',
+      '    return docLine;',
+      '}',
+    ].join('\n');
+    expect(reindentXppSource(input)).toBe([
+      '    public static ContosoDocLine findFirstLine(SalesId _salesId)',
+      '    {',
+      '        ContosoDocLine docLine;',
+      '        SalesLine      salesLine;',
+      '        InventDim      inventDim;',
+      '',
+      '        select firstonly docLine',
+      '            join salesLine',
+      '                where salesLine.SalesId == _salesId',
+      '                   && salesLine.RecId   == docLine.SalesLineRecId',
+      '            join inventDim',
+      '                where inventDim.inventDimId == salesLine.InventDimId',
+      "                   && inventDim.InventSiteId != '';",
+      '',
+      '        return docLine;',
+      '    }',
+    ].join('\n'));
+  });
+
+  it('keeps the levels of a nested while select and puts its brace under it', () => {
+    const input = [
+      'public void m()',
+      '{',
+      '\twhile select salesLine',
+      '\t\tjoin inventDim',
+      '\t\t\twhere inventDim.inventDimId == salesLine.InventDimId',
+      '\t{',
+      '\t\tx();',
+      '\t}',
+      '}',
+    ].join('\n');
+    expect(reindentXppSource(input)).toBe([
+      '    public void m()',
+      '    {',
+      '        while select salesLine',
+      '            join inventDim',
+      '                where inventDim.inventDimId == salesLine.InventDimId',
+      '        {',
+      '            x();',
+      '        }',
+      '    }',
+    ].join('\n'));
+  });
+
+  it('gives a continuation written no deeper than its statement one level', () => {
+    // Over-dedented input is not an offset to keep.
+    const input = 'public void m()\n{\n        select firstonly t\n    where t.RecId == this.RecId;\n}';
+    expect(reindentXppSource(input)).toBe([
+      '    public void m()',
+      '    {',
+      '        select firstonly t',
+      '            where t.RecId == this.RecId;',
+      '    }',
+    ].join('\n'));
+  });
+
+  it('does not grow a multi-line case label on every re-run', () => {
+    // The case body opens after the label's first line, so the continuation sits at a
+    // different block depth than the line it continues: keeping the caller's offset on
+    // top of that depth added a level each pass (4 shipped platform methods do this).
+    const input = [
+      'str value(anytype a)',
+      '{',
+      '    switch (t)',
+      '    {',
+      '        case',
+      '            Types::BLOB,',
+      '            Types::AnyType:',
+      "            return '';",
+      '    }',
+      '}',
+    ].join('\n');
+    const once = reindentXppSource(input);
+    expect(once).toBe([
+      '    str value(anytype a)',
+      '    {',
+      '        switch (t)',
+      '        {',
+      '            case',
+      '                    Types::BLOB,',
+      '                    Types::AnyType:',
+      "                return '';",
+      '        }',
+      '    }',
+    ].join('\n'));
+    expect(reindentXppSource(once)).toBe(once);
+  });
+
   it('does not treat an attribute or a doc comment as an open statement', () => {
     // `[ExtensionOf(…)]` ends in `]` and `/// <summary>` in `>`; neither may
     // push the declaration that follows it one level in.
@@ -589,6 +699,7 @@ describe('reindentXppSource — idempotence across every shape', () => {
   const shapes: Array<[string, string]> = [
     ['wrapped select', 'public void m()\n{\nselect firstonly t\nwhere t.RecId == this.RecId;\n}'],
     ['wrapped condition', 'public void m()\n{\nif (a\n&& b)\n{\nx();\n}\n}'],
+    ['nested select', 'public void m()\n{\nselect t\n    join u\n        where u.A == t.A\n           && u.B == t.B;\n}'],
     ['wrapped signature', 'public void m(\nint _a,\nint _b)\n{\nx();\n}'],
     ['braceless if body', 'public void m()\n{\nif (a)\nreturn;\n}'],
     ['brace in a string', 'public void m()\n{\ninfo("a } b");\nx = 1;\n}'],
