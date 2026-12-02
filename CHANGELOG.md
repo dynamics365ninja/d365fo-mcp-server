@@ -63,6 +63,59 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **A table or enum created with no `label` no longer gets its own name as the label.**
+  `d365fo_file(action="create")` wrote `<Label>ContosoRentHeader</Label>` (a literal where a
+  label id belongs), and every enum-typed field and form control inherited the enum's text:
+  one create of a table, a line table and an enum drew six `BPErrorLabelIsText` on the first
+  build, with no warning in the create reply. Omitting the label would only trade that for
+  `BPErrorLabelNotDefined`, so create now derives text from the name ("Contoso rent header"),
+  reuses an existing label with that exact text or creates one in the model's label file (the
+  same step raw label text already takes), and says so in the reply. Without a label file no
+  `<Label>` is written and the reply says so. Replace the derived text with a real label
+  using `modify-property` `Label`. `generate_object` scaffolds of tables are unchanged.
+- **A table's own relation on a field whose EDT has a relation no longer leaves
+  `BPErrorEDTNotMigrated` / `BPUpgradeMetadataEDTRelation`.** A table created with an explicit
+  relation (for example `CustAccount` to `CustTable`) kept the EDT's relation next to it. Create
+  now writes `IgnoreEDTRelation=Yes` on such fields, and `add-relation` on a table does the
+  same for the fields the new relation constrains, naming them in the reply. The bridge's
+  smart-table scaffold (`generate_object`, mode `scaffold`) does not.
+- **A `DetailsTransaction` scaffold no longer binds its "Line details" tab page to the lines
+  data source** (`BPCheckPassiveJoinUse`: a tab page with its own data source must use a passive
+  join). The lines data source stays `Delayed`: `Passive` would stop the lines from
+  requerying when the header record changes. Shipped DetailsTransaction forms leave that tab
+  page unbound in 27 of 43 cases and never write `Delayed` explicitly.
+- **Creating a Display menu item for a form of the same model now says how to clear
+  `BPErrorTableMissingFormRef`.** When the form's first data source table is in the model and
+  has no `FormRef`, the reply names the `modify-property` call to set it; nothing is written
+  into the table.
+- **A `DetailsTransaction` form scaffold no longer writes its lines data source on a table
+  it made up.** Without `linesTable` the template took the header's name, dropped a trailing
+  `Table` and added `Line`: over `ContosoRentHeader` that was `ContosoRentHeaderLine`, a table
+  that does not exist, with an empty lines grid. The reply said "task is COMPLETE" and
+  "DataSources: 1" about a form with two, and the build failed on the missing table.
+  `linesTable` and `linesDataSource` were accepted but missing from the
+  `scaffold:form` op-spec, so a caller using the documented parameters could not pass them.
+  Both are listed now. Without `linesTable`, the table with a relation to the header is used
+  when exactly one has (several: the one named like the header's lines, e.g. `SalesLine` for
+  `SalesTable`), and the reply says which; with none, or several to choose from, the call is
+  refused with the candidates and writes nothing. The data source count is read from the
+  written document, the reply no longer says "task is COMPLETE" when a data source's table
+  is missing, and the header title control binds to the table's `TitleField1` instead of the
+  alphabetically first field. Not covered: `d365fo_file(action="create", objectType="form")`
+  with `pattern: "DetailsTransaction"` and no `linesDataSource` still makes up the lines table
+  the same way; pass `linesDataSource` there.
+- **`add-delete-action` no longer writes a delete action that makes the table fail to
+  build.** A delete action that names a relation (`deleteActionRelation`, the way to avoid
+  `BPUpgradeMetadataDeleteAction`) is rejected by the compiler when that relation also has
+  an `OnDelete`, and the create default gives every relation `OnDelete=Restricted`
+  (probed: Restricted, Cascade and CascadeRestricted fail, `None` or no `OnDelete` build and
+  pass the best-practice check). The write was reported as done and the build failed one
+  step later. The call now reads the relation on the related table and, when it carries an
+  `OnDelete`, is refused with nothing written and the call that clears it
+  (`add-relation` with `relationOnDelete:"None"`); if the table cannot be read, the reply
+  says the relation was not checked. The op-spec states the rule. The create reply that
+  lists a delete action it removed no longer says "OnDelete=Restricted" for a relation
+  created with `onDelete:"Cascade"`; it names the value the relation holds.
 - **`add-control` no longer refuses a field that is outside the parent's field group.**
   Under a base-form container with `<DataGroup>` (the `Grid` of `CustGroup`, for example)
   every bound control was refused without reading the group, and the suggested removal of

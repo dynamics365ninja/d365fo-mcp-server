@@ -19,6 +19,7 @@ import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import { validateFormPatternXml } from '../../validation/formPatternValidator.js';
 import {
   countFormControls,
+  countFormDataSources,
   findControlElementOrderViolations,
   formatElementOrderViolations,
 } from '../../validation/formControlElementOrder.js';
@@ -29,6 +30,7 @@ import { methodStubsForPattern, injectMethodStubs } from '../../knowledge/formPa
 import { findBaseFormXml } from '../../utils/baseObjectXml.js';
 import { getFieldControlMap, getTableTitleField, type FieldControlMap } from '../../utils/fieldControlTypes.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
+import { findTablesRelatedTo, pickLinesTable } from '../../utils/formLinesTable.js';
 import { scaffoldWriteRefusalResult } from '../write/writeAnchorGuard.js';
 import { upsertWrittenFileIntoIndex } from '../write/inlineIndexUpsert.js';
 import { recordCreatedArtifact } from '../../workspace/createdArtifactLedger.js';
@@ -643,6 +645,60 @@ export async function handleGenerateSmartForm(
 
   console.log(`[generateSmartForm] Using model: ${resolvedModel ?? '(none — no prefix)'}`);
 
+  // Without an explicit pattern, default to the majority pattern mined from
+  // standard models (property_stats), falling back to SimpleList.
+  const normalizedPattern = formPattern
+    ? FormPatternTemplates.normalizePattern(formPattern)
+    : builder.defaultFormPattern();
+
+  // A DetailsTransaction form needs a lines table. When the caller named none, take the table
+  // that has a relation to the header — or stop. The template used to invent one from the
+  // header's name and write the form on it, and the build failed on that table.
+  if (!cloneFrom && normalizedPattern === 'DetailsTransaction' && !linesTableResolved && dataSources[0]) {
+    const header = dataSources[0].table;
+    let picked: ReturnType<typeof pickLinesTable> = { why: 'none' };
+    try {
+      const db = symbolIndex.getReadDb();
+      const modelTableDir = resolvedModel
+        ? path.join(packagePath, resolvedModel, resolvedModel, 'AxTable')
+        : undefined;
+      picked = pickLinesTable(header, findTablesRelatedTo(db, header, modelTableDir));
+    } catch {
+      /* index unavailable — treated as no evidence, which refuses below */
+    }
+    if (!picked.table) {
+      const reason = picked.why === 'ambiguous'
+        ? `Several tables have a relation to "${header}": ${picked.candidates.slice(0, 10).join(', ')}${picked.candidates.length > 10 ? ', …' : ''}.`
+        : `No table with a relation to "${header}" was found in the index or among the tables of ${resolvedModel ?? 'the model'}.`;
+      return {
+        content: [{
+          type: 'text',
+          text:
+            `❌ A DetailsTransaction form needs a lines table, and none was given or could be told from "${header}". ` +
+            `Nothing was written.\n\n${reason}\n\n` +
+            `Pass it: generate_object(mode="scaffold", objectType="form", name="${name}", params={formPattern:"DetailsTransaction", ` +
+            `dataSource:"${header}", linesTable:"<the lines table>"}). The lines table must exist and carry a relation to "${header}" — ` +
+            `that relation is what the lines data source joins on. Create it first if it does not exist yet.`,
+        }],
+        isError: true,
+      };
+    }
+    linesTableResolved = picked.table;
+    linesDsNameResolved = picked.table;
+    linesTableNote +=
+      picked.why === 'only-related'
+        ? `\n   🔍 linesTable not given — "${picked.table}" is the only table with a relation to "${header}", so the lines data source uses it. Pass linesTable to choose another.`
+        : `\n   🔍 linesTable not given — "${picked.table}" follows the lines-table naming of "${header}" among several related tables, so the lines data source uses it. Pass linesTable to choose another.`;
+    dataSources.push({ name: picked.table, table: picked.table, allowEdit: true, allowCreate: true, allowDelete: true });
+    try {
+      const db = symbolIndex.getReadDb();
+      linesFields = collectGridFields(db, picked.table);
+      linesFieldTypes = getFieldControlMap(db, picked.table);
+    } catch (error) {
+      console.warn(`[generateSmartForm] Failed to collect lines fields:`, error);
+    }
+  }
+
   // Apply extension prefix to form name (skip when model unknown)
   const objectPrefix = resolvedModel ? resolveObjectPrefix(resolvedModel) : '';
   let finalName = objectPrefix ? applyObjectPrefix(name, objectPrefix, resolvedModel ?? undefined) : name;
@@ -662,11 +718,6 @@ export async function handleGenerateSmartForm(
   if (anchorRefusal) return anchorRefusal;
 
   // Generate XML: clone an existing form (preferred) or build from a template.
-  // Without an explicit pattern, default to the majority pattern mined from
-  // standard models (property_stats), falling back to SimpleList.
-  const normalizedPattern = formPattern
-    ? FormPatternTemplates.normalizePattern(formPattern)
-    : builder.defaultFormPattern();
   const primaryDs = dataSources[0];
   let xml: string;
   let cloneNotes = linesTableNote + viewDataSourceNote;
@@ -998,6 +1049,7 @@ export async function handleGenerateSmartForm(
   // form that held 16 — and an agent reading "Controls: 0" reasonably concluded
   // it had to add the controls itself, duplicating ones already there (#978).
   const controlsWritten = countFormControls(xml);
+  const dataSourcesWritten = countFormDataSources(xml);
 
   // Self-test: generated XML must conform to its declared pattern.
   //  - Template path: errors mean template/catalog drift → hard-fail.
@@ -1072,6 +1124,8 @@ export async function handleGenerateSmartForm(
   // no file on disk — a build failure with no warning here. Verify the indexed
   // file_path still exists before trusting a hit; a stale row is treated the same as
   // "not found".
+  // Set when a data source points at a table that is not there: the form is written, but it is not done.
+  let unresolvedTable = false;
   try {
     const db = symbolIndex.getReadDb();
     const seenTables = new Set<string>();
@@ -1099,6 +1153,7 @@ export async function handleGenerateSmartForm(
       const alt = db.prepare(
         `SELECT name FROM symbols WHERE type = 'table' AND name LIKE ? COLLATE NOCASE ORDER BY LENGTH(name) ASC LIMIT 1`,
       ).get(`${stem}%`) as { name: string } | undefined;
+      unresolvedTable = true;
       cloneNotes +=
         `\n   ⚠️ Datasource table "${table}" ${stale ? 'is stale in the index (its file no longer exists on disk — run update_symbol_index)' : 'not found in the index'}` +
         (alt && alt.name.toLowerCase() !== table.toLowerCase() ? ` — did you mean "${alt.name}"?` : '') +
@@ -1134,7 +1189,7 @@ export async function handleGenerateSmartForm(
           text: [
             `✅ Form XML generated for **${finalName}**`,
             resolvedModel ? `   Model: ${resolvedModel}` : `   ℹ️  No model resolved — no prefix applied. Pass modelName to set prefix.`,
-            `   DataSources: ${dataSources.length}, Controls: ${controlsWritten}`,
+            `   DataSources: ${dataSourcesWritten}, Controls: ${controlsWritten}`,
             cloneNotes,
             noModelNote,
             ``,
@@ -1238,12 +1293,14 @@ export async function handleGenerateSmartForm(
           ``,
           `📁 File: ${normalizedPath}`,
           `📦 Model: ${resolvedModel}`,
-          `📊 DataSources: ${dataSources.length}, Controls: ${controlsWritten}`,
+          `📊 DataSources: ${dataSourcesWritten}, Controls: ${controlsWritten}`,
           cloneNotes,
           projectMessage,
           ``,
           `⛔ DO NOT call \`d365fo_file(action="create")\` — the file is already written to disk at the path above. Calling d365fo_file would create a DUPLICATE at a different path which causes build conflicts.`,
-          `⛔ DO NOT call \`generate\` again — task is COMPLETE.`,
+          unresolvedTable
+            ? `⚠️ NOT complete: a data source above points at a table that does not exist, so the form will not build. Create that table (or re-point the data source) first.`
+            : `⛔ DO NOT call \`generate\` again — task is COMPLETE.`,
           ``,
           `Next steps for the user:`,
           `1. Reload the project in Visual Studio (or close/reopen solution)`,

@@ -91,9 +91,11 @@ import {
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
 import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js';
 import { isRawLabelText } from '../../utils/labelReference.js';
+import { ignoreEdtRelationOnConstrainedFields } from './relationEdtIgnore.js';
 import { readFileEol, withEol } from '../../utils/eolUtils.js';
 import { methodScopedLines } from '../../utils/methodSourceSpans.js';
 import { nextEnumValue } from '../../utils/axEnumProperties.js';
+import { checkDeleteActionRelation } from './deleteActionRelation.js';
 // The direct-XML writers moved to their own module; this file dispatches to them.
 import {
   directXmlReplaceCode,
@@ -2530,6 +2532,14 @@ async function runModify(
           }
           const newOnDel = bridgeResult?.success && (args as any).relationOnDelete ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
           if (newOnDel && bridgeResult) bridgeResult = { ...bridgeResult, success: newOnDel.success, message: `${bridgeResult.message}\n${newOnDel.message}` };
+          if (bridgeResult?.success && !bridgeResult.skipped && objectType === 'table' && constraints?.length) {
+            const edtNote = await ignoreEdtRelationOnConstrainedFields(
+              actualFilePath,
+              constraints.map(c => c.field).filter((f): f is string => !!f),
+              (() => { try { return symbolIndex?.getReadDb?.(); } catch { return undefined; } })(),
+            );
+            if (edtNote) bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}${edtNote}` };
+          }
         }
         break;
       }
@@ -2547,6 +2557,18 @@ async function runModify(
       case 'remove-delete-action': {
         // No bridge op exists for DeleteActions (#36) — this is the only path.
         const daName = (args as any).deleteActionName ?? (args as any).deleteActionTable;
+        let relationNote = '';
+        if (daName && operation === 'add-delete-action' && (args as any).deleteActionRelation) {
+          // A relation that carries OnDelete cannot also be named by a delete action: xppc fails the table.
+          const check = await checkDeleteActionRelation(
+            context.symbolIndex,
+            objectName,
+            (args as any).deleteActionTable ?? daName,
+            (args as any).deleteActionRelation,
+          );
+          if (check.kind === 'conflict') return { content: [{ type: 'text', text: check.message }], isError: true };
+          if (check.kind === 'unchecked') relationNote = check.note;
+        }
         if (daName) {
           bridgeResult = viaXmlFallback(await directXmlDeleteAction(
             actualFilePath,
@@ -2556,6 +2578,7 @@ async function runModify(
             (args as any).deleteActionType,
             (args as any).deleteActionRelation,
           ));
+          if (relationNote && bridgeResult?.success) bridgeResult = { ...bridgeResult, message: bridgeResult.message + relationNote };
         }
         break;
       }

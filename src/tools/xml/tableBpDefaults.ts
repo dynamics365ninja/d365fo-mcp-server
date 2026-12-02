@@ -67,6 +67,13 @@ export interface TableBpDefaultsOptions {
   edtRelations?: Record<string, EdtRelationTarget>;
   /** Relation name (any case) → the OnDelete the caller asked for. */
   relationOnDelete?: Record<string, string>;
+  /**
+   * Fields (any case) the CALLER's own relations constrain. When such a field's EDT also carries a
+   * relation it gets IgnoreEDTRelation=Yes: the table relation replaces the EDT's (xppbp otherwise
+   * reports BPErrorEDTNotMigrated). Relations this module wrote itself are not listed, so a second
+   * pass changes nothing.
+   */
+  callerRelatedFields?: readonly string[];
   /** Remove the parent-pointing delete actions the smart writers add (see above). */
   dropWriterDeleteActions?: boolean;
 }
@@ -330,20 +337,31 @@ function applyEdtRelations(
   u: string,
   edtRelations: Record<string, EdtRelationTarget>,
   notes: string[],
+  callerRelatedFields: readonly string[] = [],
 ): string {
+  const callerRelated = new Set(callerRelatedFields.map(f => f.toLowerCase()));
   const lookup = new Map(Object.entries(edtRelations).map(([k, v]) => [k.toLowerCase(), v]));
   if (lookup.size === 0) return xml;
   const { relations } = readRelations(xml, u);
   const covered = new Set(relations.flatMap(r => r.constrainedFields.map(f => f.toLowerCase())));
   const usedNames = new Set(relations.map(r => r.name.toLowerCase()));
   const added: string[] = [];
+  const ignored: string[] = [];
   let rendered = '';
   const ownTable = topLevel(xml, u, 'Name') ?? '';
   for (const f of readFields(xml, u)) {
     if (!f.edt || f.systemGenerated || /^yes$/i.test(f.ignoreEdtRelation ?? '')) continue;
-    if (covered.has(f.name.toLowerCase())) continue;
     const target = lookup.get(f.edt.toLowerCase());
     if (!target || isOwnKeyEdtRelation(ownTable, f.name, target)) continue;
+    if (covered.has(f.name.toLowerCase())) {
+      if (!callerRelated.has(f.name.toLowerCase())) continue;
+      // The table already relates this field itself, but the EDT still carries its own
+      // relation: xppbp reports it as not migrated (BPErrorEDTNotMigrated,
+      // BPUpgradeMetadataEDTRelation) until the field says it is ignored.
+      const r = upsertTableFieldProperty(xml, f.name, 'IgnoreEDTRelation', 'Yes');
+      if (r.ok) { xml = r.xml!; ignored.push(f.name); }
+      continue;
+    }
     const name = [target.table, f.name, `${target.table}_${f.name}`].find(n => !usedNames.has(n.toLowerCase()));
     if (!name) continue;
     usedNames.add(name.toLowerCase());
@@ -351,6 +369,7 @@ function applyEdtRelations(
     rendered += renderRelation(u, name, target, f.name, /^yes$/i.test(f.mandatory ?? ''));
     added.push(`${f.name} → ${target.table}.${target.relatedField}`);
   }
+  if (ignored.length > 0) notes.push(`IgnoreEDTRelation=Yes (the table relation replaces the EDT's): ${ignored.join(', ')}`);
   if (!rendered) return xml;
   const s = section(xml, u, 'Relations');
   if (!s) return xml;
@@ -430,9 +449,16 @@ function dropWriterDeleteActions(xml: string, u: string, notes: string[]): strin
   let text = s.text;
   for (const d of [...drop].reverse()) text = text.slice(0, d.start) + text.slice(d.end);
   if (drop.length === all.length) text = `${u}<DeleteActions />\n`;
+  // Say what the relation really carries. This text used to claim "OnDelete=Restricted" whatever
+  // the relation held, so a table created with onDelete:"Cascade" was reported as Restricted.
+  const dropped = new Set(drop.map(d => (child(d.text, u3, 'Table') ?? '').toLowerCase()));
+  const carried = readRelations(xml, u).relations
+    .filter(r => dropped.has((r.relatedTable ?? '').toLowerCase()))
+    .map(r => `${r.name}=${child(r.block.text, u3, 'OnDelete') ?? 'None'}`);
   notes.push(
     `removed ${drop.length} delete action(s) on related parent table(s) (${drop.map(d => child(d.text, u3, 'Table')).join(', ')}): ` +
-    `they blocked deleting this table's own rows; the relation's OnDelete=Restricted protects the parent instead`,
+    `they blocked deleting this table's own rows; the delete rule is carried by this table's relation OnDelete instead` +
+    (carried.length > 0 ? ` (${carried.join(', ')})` : ''),
   );
   return xml.slice(0, s.start) + text + xml.slice(s.end);
 }
@@ -450,7 +476,7 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
 
   x = applyKeyFields(x, u, notes);
   x = applyFieldGroups(x, u, notes);
-  if (options.edtRelations) x = applyEdtRelations(x, u, options.edtRelations, notes);
+  if (options.edtRelations) x = applyEdtRelations(x, u, options.edtRelations, notes, options.callerRelatedFields);
   x = applyRelationProperties(x, u, options.relationOnDelete ?? {}, notes);
   if (options.dropWriterDeleteActions) x = dropWriterDeleteActions(x, u, notes);
 
@@ -462,6 +488,21 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
 export function renderTableBpDefaultsNote(r: TableBpDefaultsResult): string {
   if (r.notes.length === 0) return '';
   return `\n📋 BP defaults written after the create:\n${r.notes.map(n => `   • ${n}`).join('\n')}`;
+}
+
+/** The fields a create's relations[] constrain (constraints[].field, or fieldName). */
+export function relationFieldsFromSpecs(relations: unknown): string[] {
+  const out: string[] = [];
+  if (!Array.isArray(relations)) return out;
+  for (const r of relations) {
+    const cs = (r as Record<string, unknown> | null)?.constraints;
+    if (!Array.isArray(cs)) continue;
+    for (const c of cs) {
+      const f = (c as Record<string, unknown> | null)?.field ?? (c as Record<string, unknown> | null)?.fieldName;
+      if (typeof f === 'string') out.push(f);
+    }
+  }
+  return out;
 }
 
 /** relations[].onDelete from a create's properties, keyed by relation name. */
@@ -476,6 +517,35 @@ export function relationOnDeleteFromSpecs(relations: unknown): Record<string, st
     if (typeof name === 'string' && typeof on === 'string') out[name] = on;
   }
   return out;
+}
+
+/**
+ * The OnDelete a named relation of a table document carries: the value, `null` when the
+ * relation has none, `undefined` when the document holds no relation of that name.
+ */
+export function readRelationOnDelete(xml: string, relationName: string): string | null | undefined {
+  if (!/<AxTable(?:Extension)?[\s>]/.test(xml)) return undefined;
+  const x = xml.replace(/\r\n/g, '\n');
+  const u = detectIndentUnit(x);
+  const wanted = relationName.trim().toLowerCase();
+  const rel = readRelations(x, u).relations.find(r => r.name.toLowerCase() === wanted);
+  if (!rel) return undefined;
+  return child(rel.block.text, u.repeat(3), 'OnDelete') ?? null;
+}
+
+/**
+ * Whether xppc rejects a delete action that names a relation carrying this OnDelete.
+ *
+ * Probed with xppc 7.0.7996.33 on tables declaring the relation on the delete action's
+ * Table: Restricted, Cascade and CascadeRestricted all fail with "The delete action is
+ * specified in both the DeleAction node, and the OnDelete property of the relation", while
+ * an absent OnDelete and an explicit None build clean. The 71 shipped delete actions that
+ * name such a relation all have none (tests/tools/deleteActionRelation.test.ts keeps the
+ * evidence). Say it once here: the create writer's default (Restricted on every relation)
+ * is exactly what trips it.
+ */
+export function onDeleteConflictsWithDeleteAction(onDelete: string | null | undefined): boolean {
+  return !!onDelete && onDelete.trim().toLowerCase() !== 'none';
 }
 
 export type RelationOnDeleteResult =

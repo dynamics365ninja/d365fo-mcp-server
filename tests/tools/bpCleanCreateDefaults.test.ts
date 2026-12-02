@@ -235,7 +235,7 @@ describe('table writers emit the defaults themselves', () => {
     const staging = buildAxTableXml('ContosoRentStaging', { tableGroup: 'Staging' });
     expect(staging).toContain('<OperationalDomain>Local</OperationalDomain>');
     expect(readSubscriberAccessLevel(staging)).toEqual(NO_ACCESS);
-    const main = buildAxTableXml('ContosoRentTable', { tableGroup: 'Main' });
+    const main = buildAxTableXml('ContosoRentTable', { tableGroup: 'Main', label: '@MyModel:Rent' });
     expect(main).toContain('<OperationalDomain>Company</OperationalDomain>');
     expect(readSubscriberAccessLevel(main)).toEqual({ Read: 'Allow' });
     expect(topLevelOrder(main).indexOf('OperationalDomain')).toBe(topLevelOrder(main).indexOf('Label') + 1);
@@ -403,6 +403,22 @@ describe('applyTableBpDefaults: EDT relations', () => {
     const r = applyTableBpDefaults(xml, { edtRelations });
     expect(r.xml.match(/<AxTableRelation>/g)).toHaveLength(1);
     expect(r.xml).toContain('<OnDelete>Cascade</OnDelete>');
+  });
+
+  it('sets IgnoreEDTRelation=Yes on a field the table already relates but whose EDT has a relation', () => {
+    const own = '\t<Relations>\n\t\t<AxTableRelation>\n\t\t\t<Name>CustTable</Name>\n\t\t\t<RelatedTable>CustTable</RelatedTable>\n' +
+      '\t\t\t<Constraints>\n\t\t\t\t<AxTableRelationConstraint xmlns=""\n\t\t\t\t\ti:type="AxTableRelationConstraintField">\n\t\t\t\t\t<Name>CustAccount</Name>\n\t\t\t\t\t<Field>CustAccount</Field>\n\t\t\t\t\t<RelatedField>AccountNum</RelatedField>\n\t\t\t\t</AxTableRelationConstraint>\n\t\t\t</Constraints>\n\t\t</AxTableRelation>\n\t</Relations>\n';
+    const xml = structuredTable({
+      fields: field('CustAccount', '\t\t\t<ExtendedDataType>CustAccount</ExtendedDataType>\n') + field('Note', '\t\t\t<ExtendedDataType>Name</ExtendedDataType>\n'),
+      relations: own,
+    });
+    const r = applyTableBpDefaults(xml, { edtRelations, callerRelatedFields: ['custaccount'] });
+    expect(applyTableBpDefaults(xml, { edtRelations }).xml).not.toContain('IgnoreEDTRelation');
+    expect(applyTableBpDefaults(r.xml, { edtRelations, callerRelatedFields: ['CustAccount'] }).notes).toEqual([]);
+    expect(r.xml.match(/<AxTableRelation>/g)).toHaveLength(1);
+    expect(r.xml.match(/<IgnoreEDTRelation>Yes<\/IgnoreEDTRelation>/g)).toHaveLength(1);
+    expect(r.xml).toMatch(/<Name>CustAccount<\/Name>\n\t\t\t<ExtendedDataType>CustAccount<\/ExtendedDataType>\n\t\t\t<IgnoreEDTRelation>Yes/);
+    expect(r.notes.join('\n')).toContain('IgnoreEDTRelation=Yes');
   });
 
   it('names the relation after the field when the table name is taken', () => {
