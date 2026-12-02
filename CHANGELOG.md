@@ -120,6 +120,24 @@ those are called out explicitly below.
   "<repo>\bridge\D365MetadataBridge\D365MetadataBridge.csproj" -c Release` (plus `-o` for
   an npm install) and start the server again. Tables already created this way keep the
   duplicate: change one of the two with `d365fo_file(action="modify")`.
+- **`add-method` no longer writes LF-only lines into a CRLF file.** The method source went
+  to the C# bridge with LF line breaks, and the bridge stores it as it is, so a method
+  added to a class, table or form saved by Visual Studio (CRLF) came out with LF-only
+  lines. The next bridge write of the same file re-saved earlier methods as CRLF, so in a
+  call that added several methods only the last one kept them; the file was mixed until
+  something rewrote it, and the diff showed the line-ending change. `replace-code` got the
+  same fix in 1.22.0 (#1168); `add-method`, `add-display-method` and `add-table-method` now
+  also send the source in the file's own line endings. Files already written this way keep
+  their LF-only lines until the next write of the file or a manual fix.
+- **Writing a method no longer flattens a multi-line `select` to one level.** The
+  formatter that re-indents method source before it is stored dropped each line's own
+  leading whitespace and gave every line that continues a statement exactly one level, so
+  the `join`, `where` and `&&` lines of a nested select all landed in one column under the
+  `select`. A continuation now keeps the offset you wrote from the statement's first line;
+  only a line you did not indent deeper than that first line still gets one level. This
+  covers `add-method`, `add-display-method`, `add-table-method`, methods passed to
+  `create`, and data entity method edits. Methods already written flat stay that way
+  until you rewrite them. (#1380)
 
 ### Security
 - **Upgrading to 1.26.2 or later is recommended for every installation.** 1.26.2 tightens
