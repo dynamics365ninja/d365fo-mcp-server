@@ -63,6 +63,13 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **`get_object_info(objectType="service")` now reports the backing class, operations and
+  service group of a service created or edited in this session.** The incremental index
+  (`update_symbol_index`, and the index step of create/modify) wrote a bare symbol for an
+  AxService or AxServiceGroup and never filled the operation and group-membership tables,
+  so the reader showed no class, no operations and no group until a full rebuild. The
+  incremental path now fills them as the full build does, and removes them when the file
+  is deleted.
 - **A KPI created with `d365fo_file(action="create", objectType="kpi")` now loads.** The
   template wrote scalar `<Measure>`, `<MeasureDimension>`, `<Goal>0</Goal>`, `<GoalType>`
   and `<Trend>` under a Metadata.V6 namespace, none of which exist on AxKPI, so xppc could

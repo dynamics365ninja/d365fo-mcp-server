@@ -438,6 +438,13 @@ export async function indexOneFile(
           ? (symbolIndex.removeExtensionMetadata?.(objectName, 'class-extension', deletedModel) ?? 0)
           : 0);
 
+      // 2c. Service operations and group membership are keyed by name + model too.
+      if (objectType === 'service') {
+        symbolIndex.db.prepare('DELETE FROM service_operations WHERE service_name = ? AND model = ?').run(objectName, deletedModel);
+      } else if (objectType === 'service-group') {
+        symbolIndex.db.prepare('DELETE FROM service_group_members WHERE group_name = ? AND model = ?').run(objectName, deletedModel);
+      }
+
       // The bridge refresh that stops it seeing the deleted file is the caller's
       // per-batch one.
       symbolIndex.touchLastIndexed?.();
@@ -818,6 +825,57 @@ export async function indexOneFile(
           sourceXml,
         );
         insertedCount++;
+      } else {
+        tx();
+      }
+    } else if (objectType === 'service') {
+      // Mirrors indexServices (the full build): the backing class rides in signature, the
+      // external name in description, and the operations fill service_operations.
+      const result = await parser.parseServiceFile(filePath);
+      if (result.success && result.data) {
+        const svc = result.data;
+        const name = svc.name || objectName;
+        symbolIndex.addSymbol({
+          name,
+          type: 'service',
+          filePath,
+          model,
+          signature: svc.serviceClass || undefined,
+          description: svc.externalName || undefined,
+        });
+        insertedCount++;
+        symbolIndex.db.prepare('DELETE FROM service_operations WHERE service_name = ? AND model = ?').run(name, model);
+        const insertOp = symbolIndex.db.prepare(
+          'INSERT INTO service_operations (service_name, operation_name, method_name, idempotent, model) VALUES (?, ?, ?, ?, ?)',
+        );
+        for (const op of svc.operations) {
+          insertOp.run(name, op.name, op.method || op.name, op.idempotent ? 1 : 0, model);
+          insertedCount++;
+        }
+      } else {
+        tx();
+      }
+    } else if (objectType === 'service-group') {
+      const result = await parser.parseServiceGroupFile(filePath);
+      if (result.success && result.data) {
+        const grp = result.data;
+        const name = grp.name || objectName;
+        symbolIndex.addSymbol({
+          name,
+          type: 'service-group',
+          filePath,
+          model,
+          description: grp.description || undefined,
+        });
+        insertedCount++;
+        symbolIndex.db.prepare('DELETE FROM service_group_members WHERE group_name = ? AND model = ?').run(name, model);
+        const insertMember = symbolIndex.db.prepare(
+          'INSERT INTO service_group_members (group_name, service_name, model) VALUES (?, ?, ?)',
+        );
+        for (const svc of grp.services) {
+          insertMember.run(name, svc, model);
+          insertedCount++;
+        }
       } else {
         tx();
       }
