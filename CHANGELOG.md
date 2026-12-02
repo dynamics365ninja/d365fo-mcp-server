@@ -63,6 +63,19 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **`get_object_info(objectType="service")` now reports the backing class, operations and
+  service group of a service created or edited in this session.** The incremental index
+  (`update_symbol_index`, and the index step of create/modify) wrote a bare symbol for an
+  AxService or AxServiceGroup and never filled the operation and group-membership tables,
+  so the reader showed no class, no operations and no group until a full rebuild. The
+  incremental path now fills them as the full build does, and removes them when the file
+  is deleted.
+- **`remove-index` no longer leaves the table naming the index it removed.** Removing the
+  index a table used as `PrimaryIndex`, `ClusteredIndex` or `ReplacementKey` (for example
+  the RecId-only key a scaffolded TempDB table carries) left that property pointing at an
+  index that no longer exists, and the build or best-practice check then failed. The
+  operation now removes those references and says so in its reply. The platform default
+  (no property) applies until you set a new one.
 - **A KPI created with `d365fo_file(action="create", objectType="kpi")` now loads.** The
   template wrote scalar `<Measure>`, `<MeasureDimension>`, `<Goal>0</Goal>`, `<GoalType>`
   and `<Trend>` under a Metadata.V6 namespace, none of which exist on AxKPI, so xppc could

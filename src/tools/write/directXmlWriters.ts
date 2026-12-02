@@ -52,6 +52,7 @@ import {
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { methodSourceSpans, occurrencesInSpans } from '../../utils/methodSourceSpans.js';
 import { upsertTableFieldProperty } from '../xml/tableFieldPropertyEdit.js';
+import { clearRemovedIndexRoles } from '../xml/removedIndexRoles.js';
 import { cleanRemovedFieldReferences, renderRemovedFieldCleanup } from '../xml/tableFieldRemoval.js';
 import type { RestructureResult } from '../xml/formRestructure.js';
 import { convertEntityFieldToComputed, type ComputedFieldType } from '../xml/entityComputedField.js';
@@ -2828,6 +2829,30 @@ export const directXmlSetIndexValidTimeState = serializedOnFile(async (
     };
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlSetIndexValidTimeState failed: ${err}`);
+    return null;
+  }
+});
+
+/**
+ * After remove-index: cut the table's PrimaryIndex / ClusteredIndex / ReplacementKey
+ * references to the removed index, which the bridge leaves dangling.
+ */
+export const directXmlClearRemovedIndexRoles = serializedOnFile(async (
+  filePath: string,
+  indexName: string,
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const raw = await fs.readFile(filePath, 'utf-8');
+    const bom = raw.startsWith('﻿');
+    const result = clearRemovedIndexRoles(raw.replace(/^﻿/, ''), indexName);
+    if (!result) return null;
+    await writeFileAtomic(filePath, bom ? '﻿' + result.xml : result.xml);
+    return {
+      success: true,
+      message: `🔧 Removed the table's ${result.cleared.join(' and ')} reference to '${indexName}' (the index is gone; the default is expressed by absence). Set a new one with modify-property if needed.`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlClearRemovedIndexRoles failed: ${err}`);
     return null;
   }
 });
