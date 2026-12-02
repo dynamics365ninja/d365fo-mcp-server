@@ -28,6 +28,21 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`build_d365fo_project` can refresh the cross-reference database with `xref: true`.**
+  No build refilled the database `find_references` reads, so after a platform update left
+  it empty, or after code changed, `find_references` could answer "no callers" for code that
+  has them, until someone built with cross-references in Visual Studio. With `xref: true`, a
+  successful compile is followed by an `xppc -xrefonly` pass over the whole model. It writes
+  to the database `find_references` reads: `D365FO_XREF_DB_SERVER` / `D365FO_XREF_DB_NAME`
+  when set, else the UDE XPP config, else xppc's own default (the local `DYNAMICSXREFDB`).
+  The pass runs only after a successful compile, and a failure there is a warning: the
+  build stays green, and the result names the target database and xppc's last output lines.
+  It adds time (measured on one model: a 27 s compile, then a 61 s cross-reference pass),
+  which is why it is opt-in. While it runs, progress says so, and a waiting call keeps
+  waiting for as long as the pass's xppc is alive. A `D365FO_XREF_SQLITE_PATH` export is
+  not updated by it. The compile itself is unchanged.
+
 ### Changed
 - **The eval loop runs a dozen task types instead of about 130 example cases.** A full
   round took days: every case needed its own agent run and full build, and was compared

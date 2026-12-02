@@ -19,7 +19,7 @@ export const buildD365foProjectTool = {
     name: 'build_d365fo_project',
     description:
       'Build a D365FO model with xppc.exe (compiles the ENTIRE model, not one project). ' +
-      'Blocks until done — call ONCE per build, do NOT poll (wait:false = legacy polling mode). ' +
+      'Blocks until done — call ONCE per build, do NOT poll. ' +
       'fullBuild:true fixes "not been successfully compiled since it was last changed" stale-symbol errors.',
     inputSchema: {
       type: 'object',
@@ -33,7 +33,7 @@ export const buildD365foProjectTool = {
         // The handler still accepts it.
         force: {
           type: 'boolean',
-          description: 'Kill any running build processes for this model and restart.',
+          description: 'Kill this model\'s running build and restart.',
         },
         fullBuild: {
           type: 'boolean',
@@ -41,7 +41,7 @@ export const buildD365foProjectTool = {
         },
         bpCheck: {
           type: 'boolean',
-          description: 'On a SUCCESSFUL build, also run the best-practice checker and append its findings. Prefer this to a follow-up run_bp_check call: one build call instead of two round trips.',
+          description: 'On a SUCCESSFUL build, also run the best-practice checker and append its findings. Saves a run_bp_check round trip.',
         },
         dbSync: {
           type: ['boolean', 'array'],
@@ -51,6 +51,10 @@ export const buildD365foProjectTool = {
         deploy: {
           type: 'boolean',
           description: 'UDE: on a SUCCESSFUL build, deploy the model\'s package to the cloud runtime that run_systest_class tests run in. dbSync unset: syncs only if schema changed (~20 min, else ~3).',
+        },
+        xref: {
+          type: 'boolean',
+          description: 'On a SUCCESSFUL build, also refresh the xref DB find_references reads (slower; a failure only warns).',
         },
         restartAos: {
           type: 'boolean',
@@ -66,7 +70,7 @@ export const buildD365foProjectTool = {
         },
         waitTimeoutMs: {
           type: 'number',
-          description: 'Max ms to block (default 30 min) before a "still running" snapshot; the build continues.',
+          description: 'Max ms to block (default 30 min); the build continues past it.',
         },
       },
       required: [],

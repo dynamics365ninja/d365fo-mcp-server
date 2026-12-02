@@ -232,6 +232,13 @@ const CHARS_PER_TOKEN = 4;
 // get_object_info's options name methodOffset for forms too, now that form methods
 // are paged like a class's (+13, no new parameter). Measured payload after: 45_089
 // (was 45_076). The ceiling holds.
+//
+// build_d365fo_project published `xref` (refresh the cross-reference database with an
+// xppc -xrefonly pass after a successful build), ~140 chars. Paid for in the same schema:
+// the tool description's "(wait:false = legacy polling mode)" restated `wait`, bpCheck's
+// round-trip sentence and waitTimeoutMs's "still running" snapshot said their part in
+// fewer words, and `force` lost "any … processes". Measured payload after: 45_098. The
+// ceiling holds.
 const TOTAL_BUDGET = 45_100;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
