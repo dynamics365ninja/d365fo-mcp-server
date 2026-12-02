@@ -36,6 +36,11 @@ describe('a table or enum created with no label', () => {
     expect(defaultObjectLabelText('enum', {}, 'ContosoRentStatus')).toBe('Contoso rent status');
     expect(defaultObjectLabelText('table', { label: '@MyModel:Rent' }, 'ContosoRentHeader')).toBeUndefined();
     expect(defaultObjectLabelText('class', undefined, 'ContosoRent')).toBeUndefined();
+    // the model's object prefix is not part of what a user reads
+    expect(defaultObjectLabelText('table', undefined, 'ConRentHeader', 'Con')).toBe('Rent header');
+    expect(defaultObjectLabelText('enum', {}, 'Con_RentStatus', 'Con')).toBe('Rent status');
+    expect(defaultObjectLabelText('table', undefined, 'ContosoRentHeader', 'Con')).toBe('Contoso rent header');
+    expect(defaultObjectLabelText('table', undefined, 'Con', 'Con')).toBe('Con');
   });
 
   it('never writes the object name as its label', () => {
