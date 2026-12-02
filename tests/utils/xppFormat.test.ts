@@ -474,6 +474,38 @@ describe('reindentXppSource — wrapped statements', () => {
     ].join('\n'));
   });
 
+  it('does not grow a multi-line case label on every re-run', () => {
+    // The case body opens after the label's first line, so the continuation sits at a
+    // different block depth than the line it continues: keeping the caller's offset on
+    // top of that depth added a level each pass (4 shipped platform methods do this).
+    const input = [
+      'str value(anytype a)',
+      '{',
+      '    switch (t)',
+      '    {',
+      '        case',
+      '            Types::BLOB,',
+      '            Types::AnyType:',
+      "            return '';",
+      '    }',
+      '}',
+    ].join('\n');
+    const once = reindentXppSource(input);
+    expect(once).toBe([
+      '    str value(anytype a)',
+      '    {',
+      '        switch (t)',
+      '        {',
+      '            case',
+      '                    Types::BLOB,',
+      '                    Types::AnyType:',
+      "                return '';",
+      '        }',
+      '    }',
+    ].join('\n'));
+    expect(reindentXppSource(once)).toBe(once);
+  });
+
   it('does not treat an attribute or a doc comment as an open statement', () => {
     // `[ExtensionOf(…)]` ends in `]` and `/// <summary>` in `>`; neither may
     // push the declaration that follows it one level in.

@@ -202,6 +202,8 @@ export function reindentXppSource(source: string, baseDepth = 1): string {
   let inBlockComment = false;
   /** The caller's leading width on the first line of the current statement. */
   let statementStartWidth = 0;
+  /** The block depth the current statement's first line was written at. */
+  let statementStartDepth = 0;
 
   for (const raw of lines) {
     const trimmed = raw.trim();
@@ -232,13 +234,19 @@ export function reindentXppSource(source: string, baseDepth = 1): string {
     // A continuation keeps the caller's offset from the statement's first line,
     // so a multi-line select keeps its `join` / `where` / `&&` levels apart;
     // forcing one level put them all in a single column. Only a line the caller
-    // did not indent deeper than that first line falls back to one level.
+    // did not indent deeper than that first line falls back to one level — and so
+    // does a line written at a different block depth than that first line: a
+    // multi-line `case` label opens its body after the first line, so an offset
+    // kept on top of the body depth grew by one level on every re-run.
     let continuationPad = '';
     if (continues && !isBraceOnlyStart) {
       const offset = leadingWidth(raw) - statementStartWidth;
-      continuationPad = offset > 0 ? ' '.repeat(offset) : INDENT_UNIT;
+      continuationPad = offset > 0 && depthNow() === statementStartDepth
+        ? ' '.repeat(offset)
+        : INDENT_UNIT;
     } else if (!continues) {
       statementStartWidth = leadingWidth(raw);
+      statementStartDepth = depthNow();
     }
 
     out.push(INDENT_UNIT.repeat(depthNow()) + continuationPad + trimmed);
