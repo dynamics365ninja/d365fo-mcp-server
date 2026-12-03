@@ -264,7 +264,7 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   indexValidTimeStateMode: { type: 'string', description: '"Gap" or "NoGap" — the valid-time-state mode of that key index.' },
   // relations
   relationName: { type: 'string', description: 'Relation name.' },
-  relatedTable: { type: 'string', description: 'Related (foreign key) table name.' },
+  relatedTable: { type: 'string', description: 'Related (foreign key) table name. On a data-entity: the related ENTITY name.' },
   relationConstraints: {
     type: 'array of { fieldName, relatedFieldName }',
     description: 'Field constraints (local field = related field pairs).',
@@ -284,6 +284,25 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'string',
     description:
       'Association | Composition | Aggregation | Link | Specialization | NotSpecified (default: Association).',
+  },
+  role: {
+    type: 'string',
+    description:
+      'add-relation on a data-entity: <Role>, the name of the navigation property the relation adds to the RELATED entity. ' +
+      'For OData $expand from a parent to its lines: Composition on the CHILD entity, role = the collection navigation ' +
+      'property name on the parent.',
+  },
+  relatedEntityRole: {
+    type: 'string',
+    description: 'add-relation on a data-entity: <RelatedDataEntityRole>, the navigation property name added to THIS entity (default: relationName when role is set).',
+  },
+  useDefaultRoleNames: {
+    type: 'boolean',
+    description: 'add-relation on a data-entity: <UseDefaultRoleNames>. Default false (No) when role / relatedEntityRole is given, else not written.',
+  },
+  validate: {
+    type: 'boolean',
+    description: 'add-relation on a data-entity: <Validate>Yes|No</Validate>. Not written when omitted (platform default).',
   },
   relationOnDelete: {
     type: 'string',
@@ -769,15 +788,28 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   'remove-table-mapping': { required: ['mapName'], optional: [] },
   'add-relation': {
     required: ['relationName', 'relatedTable'],
-    optional: ['relationConstraints', 'relationCardinality', 'relatedTableCardinality', 'relationshipType', 'relationOnDelete', 'tags', 'tagsMode'],
+    optional: ['relationConstraints', 'relationCardinality', 'relatedTableCardinality', 'relationshipType', 'relationOnDelete', 'role', 'relatedEntityRole', 'useDefaultRoleNames', 'validate', 'tags', 'tagsMode'],
     note:
-      'relationOnDelete (None | Restricted | Cascade | CascadeRestricted) writes <OnDelete> on the relation, ' +
+      'DATA ENTITY (objectType="data-entity"): writes an AxDataEntityViewRelation into <Relations>. relatedTable is the ' +
+      'related ENTITY, relationConstraints [{fieldName, relatedFieldName}] are REQUIRED (fieldName is a field of this ' +
+      'entity, relatedFieldName of the related entity; both are checked, as is that the related entity exists), ' +
+      'relationshipType is Association (default) | Composition | Aggregation | Link | Specialization | ForeignKey ' +
+      '(ForeignKey writes i:type AxDataEntityViewRelationForeignKey with RelationshipType Association), cardinalities ' +
+      'ZeroMore | ZeroOne | ExactlyOne | OneMore (defaults ZeroMore / ExactlyOne). role / relatedEntityRole / ' +
+      'useDefaultRoleNames / validate are entity-only. A relation of the same name with the same definition is a no-op, ' +
+      'with a different one it is refused. relationOnDelete and tags do not apply to an entity relation. ' +
+      'ODATA $expand: to expose child lines under a parent entity, put a Composition relation on the CHILD entity ' +
+      '(relatedTable = the parent, relatedTableCardinality=ExactlyOne, constraints = the key fields linking child to ' +
+      'parent) and set role to the name of the collection navigation property that appears on the PARENT ' +
+      '(e.g. "SalesOrderHeaderCharges"); relatedEntityRole names the single-valued property on the child. The parent ' +
+      'entity needs no change. TABLE / TABLE-EXTENSION: '
+      + 'relationOnDelete (None | Restricted | Cascade | CascadeRestricted) writes <OnDelete> on the relation, ' +
       'the fix for BPCheckMissingDeleteActions. When the table or table-extension ALREADY has a relation ' +
       'named relationName, only its OnDelete is set (relatedTable not needed, nothing else changes), in the ' +
       'element order shipped metadata uses (after Cardinality, before RelatedTable). An existing value is ' +
       'replaced.',
   },
-  'remove-relation': { required: ['relationName'], optional: [] },
+  'remove-relation': { required: ['relationName'], optional: [], note: 'Table, table-extension and data-entity (the entity relation is removed with its constraints).' },
   'add-delete-action': {
     required: ['deleteActionName'],
     optional: ['deleteActionTable', 'deleteActionType', 'deleteActionRelation'],

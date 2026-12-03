@@ -49,6 +49,7 @@ import {
   upsertDataEntityProperty, addDataEntityDataSource, addDataEntityMappedField, removeDataEntityField,
   type EntityDataSourceSpec, type EntityMappedFieldSpec,
 } from '../xml/dataEntityViewEdit.js';
+import { addDataEntityRelation, removeDataEntityRelation, type EntityRelationSpec } from '../xml/dataEntityRelationEdit.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { methodSourceSpans, occurrencesInSpans } from '../../utils/methodSourceSpans.js';
 import { upsertTableFieldProperty } from '../xml/tableFieldPropertyEdit.js';
@@ -3561,6 +3562,42 @@ export const directXmlMakeEntityFieldComputed = serializedOnFile(async (
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlMakeEntityFieldComputed failed: ${err}`);
     return null;
+  }
+});
+
+/** add-relation on a data-entity: one AxDataEntityViewRelation (the bridge writes table relations only). */
+export const directXmlAddDataEntityRelation = serializedOnFile(async (
+  filePath: string,
+  spec: EntityRelationSpec,
+  relatedFields: string[] | null | ((ownXml: string) => string[] | null),
+): Promise<{ success: boolean; message: string }> => {
+  try {
+    const raw = await fs.readFile(filePath, 'utf-8');
+    const content = raw.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+    // A relation to the entity itself reads its own fields.
+    const r = addDataEntityRelation(content, spec, typeof relatedFields === 'function' ? relatedFields(content) : relatedFields);
+    if (!r.ok) return { success: false, message: `❌ add-relation: ${r.message} — nothing was written.` };
+    if (r.xml !== content) await writeFileAtomic(filePath, normalizeD365Xml(r.xml!));
+    return { success: true, message: `✅ ${r.message} on the data entity via direct XML. File: ${filePath}` };
+  } catch (err) {
+    return { success: false, message: `❌ add-relation: could not edit ${filePath}: ${err instanceof Error ? err.message : err} — nothing was written.` };
+  }
+});
+
+/** remove-relation on a data-entity. */
+export const directXmlRemoveDataEntityRelation = serializedOnFile(async (
+  filePath: string,
+  name: string,
+): Promise<{ success: boolean; message: string }> => {
+  try {
+    const raw = await fs.readFile(filePath, 'utf-8');
+    const content = raw.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+    const r = removeDataEntityRelation(content, name);
+    if (!r.ok) return { success: false, message: `❌ remove-relation: ${r.message} — nothing was written.` };
+    await writeFileAtomic(filePath, normalizeD365Xml(r.xml!));
+    return { success: true, message: `✅ ${r.message} from the data entity via direct XML. File: ${filePath}` };
+  } catch (err) {
+    return { success: false, message: `❌ remove-relation: could not edit ${filePath}: ${err instanceof Error ? err.message : err} — nothing was written.` };
   }
 });
 

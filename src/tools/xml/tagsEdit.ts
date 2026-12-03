@@ -416,6 +416,8 @@ const placementFor = (kind: TagsElementKind, rootName: string): Placement | null
     if (ENTITY_FIELD_ROOTS.has(rootName)) return { kind: 'after-name' }; // Name, Tags, DataField, …
     return null;
   }
+  // No shipped entity relation carries Tags, so their position is unknown: not written, not guessed.
+  if ((kind === 'relation' || kind === 'constraint') && ENTITY_FIELD_ROOTS.has(rootName)) return null;
   return kind === 'constraint' ? { kind: 'after-name' } : { kind: 'alpha' };
 };
 

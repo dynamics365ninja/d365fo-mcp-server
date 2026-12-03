@@ -8,7 +8,10 @@ import * as fs from 'fs/promises';
 import {
   directXmlAddDataEntityDataSource, directXmlAddDataEntityField, directXmlSetTableFieldProperties,
   directXmlMakeEntityFieldComputed, directXmlRemoveDataEntityField, directXmlAddDataEntityUnmappedField, viaXmlFallback,
+  directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation,
 } from './directXmlWriters.js';
+import * as path from 'path';
+import { entityFieldNames } from '../xml/dataEntityRelationEdit.js';
 import { renderOpSpec } from '../specs/d365foFileOpSpecs.js';
 import { z } from 'zod';
 import { normalizeFieldBaseType, type AxFieldBaseType } from '../../utils/axFieldTypes.js';
@@ -29,6 +32,42 @@ export async function entityRemoveField(filePath: string, args: Args): Promise<O
   if (!args.fieldName) return null;
   const r = await directXmlRemoveDataEntityField(filePath, args.fieldName, args.dataSourceName);
   return r ? viaXmlFallback(r) : null;
+}
+
+/** Fields of a related entity: the file next to this one first (a new, unindexed entity), then the index / packages. */
+async function relatedEntityFields(filePath: string, name: string, symbolIndex?: any): Promise<string[] | null> {
+  let xml: string | null = null;
+  try { xml = await fs.readFile(path.join(path.dirname(filePath), `${name}.xml`), 'utf-8'); } catch { /* not beside it */ }
+  if (!xml) xml = await findBaseObjectXml('data-entity', name, symbolIndex).catch(() => null);
+  return xml && /<AxDataEntityView[\s>]/.test(xml) ? entityFieldNames(xml) : null;
+}
+
+/** add-relation on a data-entity: relatedTable names the related ENTITY. Returns null when the call has no relationName / relatedTable. */
+export async function entityAddRelation(filePath: string, objectName: string, args: Args, symbolIndex?: any): Promise<OpResult> {
+  if (!args.relationName || !args.relatedTable) return null;
+  const related = String(args.relatedTable);
+  const fields = related.toLowerCase() === objectName.toLowerCase()
+    ? (own: string) => entityFieldNames(own)
+    : await relatedEntityFields(filePath, related, symbolIndex);
+  const constraints = Array.isArray(args.relationConstraints)
+    ? args.relationConstraints.map((c: any) => ({ field: String(c?.field ?? c?.fieldName ?? ''), relatedField: String(c?.relatedField ?? c?.relatedFieldName ?? '') }))
+    : [];
+  const r = await directXmlAddDataEntityRelation(filePath, {
+    name: String(args.relationName), relatedEntity: related, constraints,
+    cardinality: args.relationCardinality, relatedCardinality: args.relatedTableCardinality,
+    relationshipType: args.relationshipType, role: args.role, relatedEntityRole: args.relatedEntityRole,
+    useDefaultRoleNames: args.useDefaultRoleNames, validate: args.validate,
+  }, fields);
+  const type = String(args.relationshipType ?? '').toLowerCase();
+  if (r.success && type === 'composition' && !args.role) {
+    r.message += '\nNote: no role given, so the related entity gets a default navigation property name. For OData $expand from a parent to its lines put the Composition on the CHILD entity and pass role = the collection navigation property name on the parent.';
+  }
+  return viaXmlFallback(r);
+}
+
+/** remove-relation on a data-entity. */
+export async function entityRemoveRelation(filePath: string, args: Args): Promise<OpResult> {
+  return args.relationName ? viaXmlFallback(await directXmlRemoveDataEntityRelation(filePath, String(args.relationName))) : null;
 }
 
 /** add-data-source on a data-entity: an embedded, joined query datasource. */
@@ -229,5 +268,9 @@ export const ENTITY_AND_FIELD_ZOD_PARAMS = {
   relatedField: z.string().optional().describe("add-data-source on a data-entity: field of the NEW datasource's table it joins to. Required with joinField."),
   computedFieldMethod: z.string().optional().describe('modify-field on a data-entity: turn the mapped field into a computed field whose ComputedFieldMethod is this static method; on add-field it makes the new unmapped field computed (add-field never generates the method: sourceCode or an existing one is required; on modify-field sourceCode, an existing method, or a generated SysComputedColumn::returnField).'),
   unmapped: z.boolean().optional().describe('add-field on a data-entity(-extension): write an UNMAPPED field (own type via fieldType/fieldBaseType/fieldEnumType, no dataField/dataSource) instead of a mapped one. Required to select an unmapped field; a bare fieldType does not.'),
+  role: z.string().optional().describe('add-relation on a data-entity: <Role>, the name of the navigation property the relation adds to the RELATED entity. For an OData parent with expandable child lines, put a Composition on the CHILD entity and set role to the collection navigation property name on the parent.'),
+  relatedEntityRole: z.string().optional().describe('add-relation on a data-entity: <RelatedDataEntityRole>, the navigation property name the relation adds to THIS entity (default: relationName when role is set).'),
+  validate: z.boolean().optional().describe('add-relation on a data-entity: write <Validate>. Not written when omitted (platform default).'),
+  useDefaultRoleNames: z.boolean().optional().describe('add-relation on a data-entity: write <UseDefaultRoleNames>. Default No when role / relatedEntityRole is given, else not written.'),
   dataSourceReadOnly: z.boolean().optional().describe('add-data-source on a data-entity: write IsReadOnly=Yes on the new datasource.'),
 };

@@ -47,7 +47,7 @@ import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/
 import { heuristicEdtBaseType, resolveEdtBaseType, isEnumName, resolveEdtEnumType, bridgeEdtBaseType } from '../smart/generateSmartTable.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
-  entityAddDataSource, entityRemoveField, entityAddFieldBindingError, entityAddField, isUnmappedEntityField, entityAddUnmappedField, modifyFieldOp, ENTITY_AND_FIELD_ZOD_PARAMS,
+  entityAddDataSource, entityRemoveField, entityAddFieldBindingError, entityAddField, isUnmappedEntityField, entityAddUnmappedField, entityAddRelation, entityRemoveRelation, modifyFieldOp, ENTITY_AND_FIELD_ZOD_PARAMS,
 } from './dataEntityOps.js';
 import { formStructureOp, FORM_STRUCTURE_ZOD_PARAMS } from './formStructureOps.js';
 import { bridgeAddFormControl, pickAddControlType } from './referenceGroupControl.js';
@@ -760,9 +760,9 @@ export const ModifyD365FileArgsSchema = z.object({
     mapFieldTo: z.string().describe('Field name on THIS table.'),
   })).optional().describe('Field pairings for add-table-mapping. Both sides are required per connection.'),
 
-  // For add-relation / remove-relation (table, table-extension)
+  // For add-relation / remove-relation (table, table-extension, data-entity)
   relationName: z.string().optional().describe('Relation name for add-relation / remove-relation.'),
-  relatedTable: z.string().optional().describe('Name of the related (foreign key) table.'),
+  relatedTable: z.string().optional().describe('Name of the related (foreign key) table; on a data-entity the related ENTITY.'),
   relationConstraints: z.array(z.object({
     fieldName: z.string().describe('Local field name.'),
     relatedFieldName: z.string().describe('Field name in the related table.'),
@@ -2532,6 +2532,7 @@ async function runModify(
         break;
       }
       case 'add-relation': {
+        if (objectType === 'data-entity') { bridgeResult = await entityAddRelation(actualFilePath, objectName, args as any, symbolIndex); break; }
         const onDel = (args as any).relationOnDelete && (args as any).relationName ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
         if (onDel) { if (!onDel.success) return { content: [{ type: 'text', text: onDel.message }], isError: true }; bridgeResult = viaXmlFallback(onDel); break; }
         if ((args as any).relationName && (args as any).relatedTable) {
@@ -2591,6 +2592,7 @@ async function runModify(
         break;
       }
       case 'remove-relation': {
+        if (objectType === 'data-entity') { bridgeResult = await entityRemoveRelation(actualFilePath, args as any); break; }
         if ((args as any).relationName) {
           bridgeResult = await bridgeRemoveRelation(
             context.bridge,

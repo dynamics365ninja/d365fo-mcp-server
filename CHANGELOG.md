@@ -28,6 +28,23 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file` `add-relation` / `remove-relation` now work on a data entity.** On
+  `objectType="data-entity"` they failed with "Table or table-extension '<Entity>' not found",
+  so a relation (for example the Composition that lets OData `$expand` a parent's lines) had to
+  be written into the entity XML by hand. They now write and remove an
+  `AxDataEntityViewRelation` in the entity's `<Relations>`, in the element order shipped
+  entities use, replacing `<Relations />` when empty. `relatedTable` is the related entity,
+  `relationConstraints` are required and checked against the fields of both entities, the
+  related entity must exist, `relationshipType` is Association | Composition | Aggregation |
+  Link | Specialization | ForeignKey (the last writes the ForeignKey-typed element), and the
+  new entity-only parameters are `role`, `relatedEntityRole`, `useDefaultRoleNames` and
+  `validate`. The same definition twice is a no-op; a different one under an existing name is
+  refused. For an OData parent with expandable lines put the Composition on the CHILD entity
+  and set `role` to the collection navigation property name on the parent
+  (`get_knowledge kind="op-spec" topic="add-relation"` says so). `tags` and `relationOnDelete`
+  do not apply to an entity relation (no shipped entity relation shows where Tags go).
+
 ## [1.25.0] — 2026-11-20
 
 ### Added
