@@ -42,6 +42,23 @@ those are called out explicitly below.
   which is why it is opt-in. While it runs, progress says so, and a waiting call keeps
   waiting for as long as the pass's xppc is alive. A `D365FO_XREF_SQLITE_PATH` export is
   not updated by it. The compile itself is unchanged.
+- **You can now find which menu or menu extension holds a menu item, and under which
+  submenu.** A menu item placed by a model's menu extension was invisible: `find_references`
+  with `targetType="menu-item"` returned 0 (the xref database does not record a menu
+  element's `<MenuItemName>`), and nothing else answered "where is this item placed?".
+  `find_references` for a `menu-item` and `get_object_info(objectType="menu-item")` now add
+  a "Placed in menus" section, read from the AxMenu and AxMenuExtension files of every package
+  folder: per hit the menu or extension, its model, the extended menu, the element name, the
+  item type and the full parent path (`Setup › Rent`, resolved through the base menu and its
+  extensions) or "top level". On a server that has the index rows of some extensions but not
+  their files, those are listed as not read instead of silently skipped.
+- **`get_object_info(objectType="menu-extension", name="*", options={"modelName":"<model>"})`
+  lists the menu extensions a model holds.** Before, extensions were reachable only through
+  their base menu's name. Pass a base menu name instead of `*` to limit it to that menu.
+- **`search` takes `types` (array) and `type="menu-extension"`.** The filter is a single
+  `type`; a `types` array was dropped without a word, so the filter was ignored and every
+  type came back. One entry now narrows like `type`, several run one search per type.
+  `menu-extension` is answered from the index (the bridge's search has no such type).
 
 ### Changed
 - **The eval loop runs a dozen task types instead of about 130 example cases.** A full
@@ -55,6 +72,10 @@ those are called out explicitly below.
   the session log where it can be read. Besides Claude Code there are GitHub Copilot agent
   and skill files, not yet run there. Nothing changes for users of the server; contributors
   read `eval/README.md`.
+- **A wrong menu-extension name now suggests the right ones.** `get_object_info` for a
+  `menu-extension` that does not exist, and the `include="xml"` "no file on disk" error,
+  list the extensions that do exist for the same base menu (name and model), or those with
+  the typed text in the name, instead of ending at "not in the index".
 
 ### Removed
 - **The coverage matrix and the README coverage badges are gone,** together with the

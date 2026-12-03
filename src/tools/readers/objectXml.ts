@@ -10,6 +10,8 @@
  */
 
 import * as fs from 'fs/promises';
+import path from 'path';
+import { indexedMenuExtensions } from '../../utils/menuFiles.js';
 import {
   binaryIsvObjectRows, findAotFilesInAllPackages, findD365FileOnDisk, findD365FileViaIndex,
   modelsHoldingObject, type BinaryIsvObjectRow, type SymbolFileLookupSource,
@@ -157,7 +159,35 @@ export function objectXmlBinaryIsv(
   };
 }
 
+/**
+ * readObjectXmlCore, and for a menu extension that is not found the extensions that
+ * do exist for the same base menu: a wrong "Base.Suffix" guess used to end at "no
+ * file on disk", with nothing to guess the right one from.
+ */
 export async function readObjectXml(
+  objectType: string,
+  objectName: string,
+  options: ObjectXmlOptions = {},
+): Promise<ObjectXmlResult> {
+  const result = await readObjectXmlCore(objectType, objectName, options);
+  if (!result.isError || objectType !== 'menu-extension' || !result.text.includes('no file on disk')) return result;
+  const base = objectName.split('.')[0];
+  const known = options.index ? indexedMenuExtensions(base, options.index) : [];
+  const files = await findAotFilesInAllPackages('AxMenuExtension',
+    f => f.toLowerCase().startsWith(`${base.toLowerCase()}.`) && f.toLowerCase().endsWith('.xml')).catch(() => []);
+  const names = new Map<string, string>();
+  for (const f of files) {
+    const n = path.basename(f, '.xml');
+    names.set(n.toLowerCase(), `${n} (model ${path.basename(path.dirname(path.dirname(f)))})`);
+  }
+  for (const k of known) if (!names.has(k.name.toLowerCase())) names.set(k.name.toLowerCase(), `${k.name} (model ${k.model})`);
+  const text = names.size
+    ? `${result.text}\nExtensions that exist for menu "${base}":\n${[...names.values()].map(n => `- ${n}`).join('\n')}`
+    : `${result.text}\nNo extension of menu "${base}" exists. List a model's extensions: get_object_info(objectType="menu-extension", name="*", options={"modelName":"<model>"}).`;
+  return { ...result, text };
+}
+
+async function readObjectXmlCore(
   objectType: string,
   objectName: string,
   options: ObjectXmlOptions = {},

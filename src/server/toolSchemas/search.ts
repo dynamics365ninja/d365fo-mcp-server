@@ -9,8 +9,8 @@ export const searchTool = {
     description:
       'Search pre-indexed D365FO objects by name or keyword. Three modes in ONE tool:\n' +
       '• single (default) → pass `query`; returns name, type, model.\n' +
-      '• batch → pass `queries[]` (max 10) to run searches in parallel (3× faster, with dedup + cross-reference).\n' +
-      '• extensions → set `scope:"extensions"` to restrict to custom/ISV models only (filters out Microsoft standard code). Model names in those results are SOURCE models — never use them as create/modify targets.\n' +
+      '• batch → pass `queries[]` (max 10) to run searches in parallel.\n' +
+      '• extensions → set `scope:"extensions"` for custom/ISV models only. Model names in those results are SOURCE models — never use them as create/modify targets.\n' +
       'Use get_object_info(objectType, name) when you already know the exact name and need full details.',
     inputSchema: {
       type: 'object',
@@ -28,11 +28,12 @@ export const searchTool = {
             'security-privilege', 'security-duty', 'security-role',
             'menu-item-display', 'menu-item-action', 'menu-item-output',
             'table-extension', 'class-extension', 'form-extension',
-            'enum-extension', 'edt-extension', 'data-entity-extension',
+            'enum-extension', 'edt-extension', 'data-entity-extension', 'menu-extension',
             'all'],
           description: '[single] Filter by object type ("all" = no filter).',
           default: 'all'
         },
+        types: { type: 'array', items: { type: 'string' } },
         prefix: { type: 'string', description: '[extensions] Object name prefix (e.g., ISV_, Contoso).' },
         limit: { type: 'number', description: '[single|extensions] Maximum results to return', default: 20 },
         verbose: {

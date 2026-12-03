@@ -50,8 +50,23 @@ export async function searchUnifiedTool(request: CallToolRequest, context: XppSe
     return extensionSearchTool(subRequest('search_extensions', rest), context);
   }
 
+  // `types` (array) next to `type`: the search has always filtered by one type, and an
+  // unknown `types` key used to be dropped silently, so the filter was ignored and every
+  // type came back. One entry is that type; several run one search per type.
+  const { types, ...single } = rest as Record<string, unknown> & { types?: unknown };
+  if (Array.isArray(types) && types.length > 0 && types.every(t => typeof t === 'string')) {
+    const wanted = [...new Set(types as string[])];
+    if (wanted.length === 1) return searchTool(subRequest('search', { ...single, type: wanted[0] }), context);
+    const parts = [];
+    for (const t of wanted) parts.push({ t, r: await searchTool(subRequest('search', { ...single, type: t }), context) });
+    return {
+      content: [{ type: 'text', text: parts.map(p => `## type: ${p.t}\n\n${(p.r as any).content?.[0]?.text ?? ''}`).join('\n\n') }],
+      ...(parts.every(p => (p.r as any).isError) ? { isError: true } : {}),
+    };
+  }
+
   // Default: single full-index search.
-  return searchTool(subRequest('search', rest), context);
+  return searchTool(subRequest('search', single), context);
 }
 
 // This handler has no schema of its own — it is reached through a unified

@@ -16,11 +16,13 @@ import { z } from 'zod';
 import { SERVER_MODE } from '../../server/serverMode.js';
 import type { XppServerContext } from '../../types/context.js';
 import { indexedMenuExtensions, readMenuExtensions, readMenuXml } from '../../utils/menuFiles.js';
+import { indexedExtensionRows, readAllMenuFiles } from './menuPlacement.js';
 import { type ElementSpan, child, childText, directChildren, iType } from '../xml/menuExtensionXml.js';
 
 const MenuInfoArgsSchema = z.object({
   name: z.string().describe('Menu name, or for menu-extension a base menu name or a full extension name (Base.Suffix)'),
   submenusOnly: z.boolean().optional().describe('true = the submenu tree only, with an item count per submenu'),
+  modelName: z.string().optional().describe('menu-extension only: list the extensions this model holds (name "*" = of every menu)'),
 });
 
 /**
@@ -245,9 +247,55 @@ export async function menuInfoTool(request: CallToolRequest, context: XppServerC
   }
 }
 
+/**
+ * Extensions to try when a name matched none: those of the same base menu, else any
+ * extension whose name contains what was typed. A wrong guess of "Base.Suffix" used
+ * to end at "not in the index", leaving the caller to guess again.
+ */
+function suggestExtensions(typed: string, base: string, read: Array<{ name: string }>, symbolIndex: any): string {
+  const known = new Map<string, string>();
+  for (const e of read) known.set(e.name.toLowerCase(), e.name);
+  for (const k of indexedMenuExtensions(base, symbolIndex)) known.set(k.name.toLowerCase(), `${k.name} (model ${k.model})`);
+  let lines = [...known.values()];
+  let heading = `Extensions of menu "${base}"`;
+  if (lines.length === 0) {
+    const needle = typed.split('.').pop()!.toLowerCase();
+    try {
+      const rows = symbolIndex.getReadDb()
+        .prepare(`SELECT DISTINCT name, model FROM symbols WHERE type = 'menu-extension' AND name LIKE ? ORDER BY name LIMIT 15`)
+        .all(`%${needle}%`) as Array<{ name: string; model: string }>;
+      lines = rows.map(r => `${r.name} (model ${r.model})`);
+    } catch { /* no index */ }
+    heading = `Menu extensions with "${needle}" in the name`;
+  }
+  return (lines.length ? `\n\n${heading}:\n${lines.map(l => `- ${l}`).join('\n')}` : '') +
+    `\n\nTo list a model's extensions: get_object_info(objectType="menu-extension", name="*", options={"modelName":"<model>"}).`;
+}
+
+/** The extensions one model holds: its files, and the index rows that have no file here. */
+async function modelExtensions(args: z.infer<typeof MenuInfoArgsSchema>, symbolIndex: any) {
+  const model = args.modelName!.toLowerCase();
+  const base = args.name === '*' ? null : args.name.split('.')[0].toLowerCase();
+  const files = (await readAllMenuFiles()).filter(f =>
+    f.kind === 'menu-extension' && f.model.toLowerCase() === model && (!base || f.baseMenu.toLowerCase() === base));
+  const have = new Set(files.map(f => f.name.toLowerCase()));
+  const unread = indexedExtensionRows(symbolIndex, args.modelName)
+    .filter(r => !have.has(r.name.toLowerCase()) && (!base || r.name.toLowerCase().startsWith(`${base}.`)));
+  const total = files.length + unread.length;
+  const lines = [
+    `# Menu extensions of model \`${args.modelName}\` (${total})`, '',
+    ...files.map(f => extensionSummary(f.name, f.xml)),
+    ...(unread.length ? ['', `**Not read (${unread.length}):** in the index, no file on this server:`, ...unread.map(r => `- ${r.name}`)] : []),
+    ...(total === 0 ? ['*(none found)*'] : []),
+    '', 'Entries and parent submenus of one: get_object_info(objectType="menu-extension", name="<Base.Suffix>").',
+  ];
+  return { content: [{ type: 'text', text: lines.join('\n') }] };
+}
+
 export async function menuExtensionInfoTool(request: CallToolRequest, context: XppServerContext) {
   try {
     const args = MenuInfoArgsSchema.parse(request.params.arguments);
+    if (args.modelName) return await modelExtensions(args, context.symbolIndex);
     const asGiven = args.name.split('.')[0];
     const single = args.name.includes('.') ? args.name.toLowerCase() : null;
     const all = await readMenuExtensions(asGiven, context.symbolIndex);
@@ -255,7 +303,10 @@ export async function menuExtensionInfoTool(request: CallToolRequest, context: X
     if (shown.length === 0) {
       return {
         content: [{ type: 'text', text: single
-          ? unreadable(`Menu extension "${args.name}"`, asGiven, context.symbolIndex)
+          ? (SERVER_MODE === 'read-only'
+              ? unreadable(`Menu extension "${args.name}"`, asGiven, context.symbolIndex)
+              : `Menu extension "${args.name}" not found — not in the index, the configured model or any package folder.` +
+                suggestExtensions(args.name, asGiven, all, context.symbolIndex))
           : SERVER_MODE === 'read-only'
             ? unreadable(`The entries of the extensions of menu "${asGiven}"`, asGiven, context.symbolIndex)
             : `No extension of menu "${asGiven}" found — not in the index, the configured model or any package folder.` }],

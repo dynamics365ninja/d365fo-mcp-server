@@ -21,6 +21,7 @@ import {
   type XrefSourceContext,
 } from '../../xref/xrefSource.js';
 import * as fs from 'fs';
+import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 
 export const FindReferencesArgsSchema = z.object({
@@ -432,10 +433,39 @@ interface Reference {
   caller?: string;
 }
 
+/**
+ * A menu item's where-used from the xref DB leaves out the menus that hold it (a
+ * menu extension's element names the item in <MenuItemName>, and where-used came
+ * back 0 although one did), so a menu-item lookup also reports its placements,
+ * read from the AxMenu / AxMenuExtension files.
+ */
 export async function findReferencesTool(
   request: CallToolRequest,
   context: XppServerContext,
   mode: ServerMode = SERVER_MODE,
+) {
+  const result: any = await findReferencesCore(request, context, mode);
+  const parsed = FindReferencesArgsSchema.safeParse(request.params.arguments);
+  if (!parsed.success || parsed.data.targetType !== 'menu-item') return result;
+  const target = (parsed.data.targetName ?? parsed.data.name)!.trim();
+  if (!target || target.startsWith('/')) return result;
+  try {
+    const found = await findMenuItemPlacements(target, context.symbolIndex);
+    const first = result?.content?.[0];
+    if (first?.type === 'text') {
+      // A placement is a reference the xref DB did not count: do not leave "0" standing alone.
+      const note = '\n> ℹ️ The cross-reference database does not record where a menu holds an item; the ' +
+        'placements below are read from the AxMenu / AxMenuExtension files.\n';
+      first.text = `${first.text}${note}\n${renderPlacements(target, found).join('\n')}\n`;
+    }
+  } catch { /* the placement scan is an addition, never the reason a where-used fails */ }
+  return result;
+}
+
+async function findReferencesCore(
+  request: CallToolRequest,
+  context: XppServerContext,
+  mode: ServerMode,
 ) {
   try {
     const args = FindReferencesArgsSchema.parse(request.params.arguments);
