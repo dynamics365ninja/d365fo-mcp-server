@@ -143,7 +143,7 @@ function configLinesFor(sln: string, guid: string): string[] {
   const configs = [...declared.matchAll(/^[ \t]*([^=\r\n]+?)[ \t]*=/gm)].map(m => m[1]);
   if (!configs.length) return CONFIG_KEYS(guid);
 
-  const sibling = parseSolutionProjects(sln).find(p => p.typeGuid === D365FO_PROJECT_TYPE_GUID);
+  const sibling = parseSolutionProjects(sln).find(p => p.typeGuid === D365FO_PROJECT_TYPE_GUID && p.guid !== guid.toUpperCase());
   const mapped = new Map<string, string>();
   if (sibling) {
     const re = new RegExp(`^[ \\t]*${escapeRe(sibling.guid)}\\.(.+?)\\.(ActiveCfg|Build\\.0)[ \\t]*=[ \\t]*(.+?)[ \\t]*$`, 'gim');
@@ -163,6 +163,8 @@ function configLinesFor(sln: string, guid: string): string[] {
 /** Add a project to solution text. Pure — the caller reads and writes the file. */
 export function addProjectToSolutionText(sln: string, opts: {
   displayName: string; relPath: string; guid: string; dependsOnGuids: string[];
+  /** false: add the Project block only (its configuration lines are already there). Default true. */
+  withConfig?: boolean;
 }): string {
   const eol = eolOf(sln);
   const block = projectBlock({ ...opts, eol });
@@ -183,8 +185,15 @@ export function addProjectToSolutionText(sln: string, opts: {
     ].join(eol) + eol;
     return sln.replace(/\s*$/, eol) + block + sections;
   }
-  const configLines = configLinesFor(sln, opts.guid);
-  let out = sln.slice(0, globalAt) + block + sln.slice(globalAt);
+  const out = sln.slice(0, globalAt) + block + sln.slice(globalAt);
+  return opts.withConfig === false ? out : addProjectConfigToSolutionText(out, opts.guid);
+}
+
+/** Add the configuration lines of a project already listed in the solution. Pure. */
+export function addProjectConfigToSolutionText(sln: string, guid: string): string {
+  const eol = eolOf(sln);
+  const configLines = configLinesFor(sln, guid);
+  let out = sln;
 
   const cfgRe = /(GlobalSection\(ProjectConfigurationPlatforms\)\s*=\s*postSolution[\s\S]*?)(\r?\n[ \t]*EndGlobalSection)/;
   if (cfgRe.test(out)) {
@@ -461,7 +470,7 @@ export async function scaffoldProject(opts: ScaffoldProjectOptions): Promise<Sca
 
 // ── Removal ──────────────────────────────────────────────────────────────────
 
-const norm = (p: string) => p.replace(/\//g, '\\').toLowerCase();
+const norm = (p: string) => path.win32.normalize(p.replace(/\//g, '\\')).toLowerCase();
 
 /** Remove a project's block, configuration lines and dependency lines from solution text. Pure; null when not listed. */
 export function removeProjectFromSolutionText(sln: string, relPath: string): { text: string; guid: string } | null {
@@ -706,8 +715,9 @@ export async function registerProjectInSolution(opts: RegisterProjectOptions): P
   const displayName = opts.displayName?.trim() || path.basename(projectPath, '.rnrproj');
   const slnName = path.basename(slnPath);
 
-  /** Decide against the text as it is now; null means already registered. */
-  const plan = (text: string): { dependsOnGuids: string[] } | null => {
+  type Plan = { kind: 'add'; dependsOnGuids: string[]; withConfig: boolean } | { kind: 'config' } | { kind: 'listed' };
+  /** Decide against the text as it is now. A half-lost entry (block or configuration lines missing) is completed, not duplicated. */
+  const plan = (text: string): Plan => {
     const existing = parseSolutionProjects(text);
     const samePath = existing.find(p => norm(p.relPath) === norm(relPath));
     const sameGuid = existing.find(p => p.guid === guid);
@@ -722,8 +732,9 @@ export async function registerProjectInSolution(opts: RegisterProjectOptions): P
         `${slnName} already uses GUID ${guid} for another project (${sameGuid.name}, ${sameGuid.relPath}) — refusing.`,
       );
     }
-    if (samePath) return null;
-    return { dependsOnGuids: resolveDependsOnGuids(existing, dependsOn, slnName) };
+    const hasConfig = new RegExp(`^[ \\t]*${escapeRe(guid)}\\.`, 'im').test(text);
+    if (samePath) return hasConfig ? { kind: 'listed' } : { kind: 'config' };
+    return { kind: 'add', dependsOnGuids: resolveDependsOnGuids(existing, dependsOn, slnName), withConfig: !hasConfig };
   };
 
   if (!(await exists(slnPath))) {
@@ -733,15 +744,18 @@ export async function registerProjectInSolution(opts: RegisterProjectOptions): P
   }
 
   let changed = false;
-  let dependsOnGuids: string[] = [];
+  let applied: string[] = [];
   await withFileLock(slnPath, async () => {
     const fresh = await readTextKeepingBom(slnPath);
     const decided = plan(fresh.text);
-    if (!decided) return;
-    dependsOnGuids = decided.dependsOnGuids;
-    const updated = addProjectToSolutionText(fresh.text, { displayName, relPath, guid, dependsOnGuids });
+    if (decided.kind === 'listed') return;
+    const updated = decided.kind === 'config'
+      ? addProjectConfigToSolutionText(fresh.text, guid)
+      : addProjectToSolutionText(fresh.text, { displayName, relPath, guid, dependsOnGuids: decided.dependsOnGuids, withConfig: decided.withConfig });
+    if (decided.kind === 'add') applied = dependsOn.filter(Boolean);
     await writeFileAtomic(slnPath, (fresh.bom ? BOM : '') + updated);
     changed = true;
   });
-  return { solutionPath: slnPath, solutionMode: mode, projectGuid: guid, changed, dependsOn: dependsOn.filter(Boolean) };
+  // dependsOn is written only with a new entry: an already-listed project keeps the dependencies it has.
+  return { solutionPath: slnPath, solutionMode: mode, projectGuid: guid, changed, dependsOn: applied };
 }

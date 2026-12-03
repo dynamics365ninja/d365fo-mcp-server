@@ -263,5 +263,8 @@ export async function handleAddToSolution(args: Record<string, unknown>) {
       'The .rnrproj was not touched. If Visual Studio has the solution open, reload it.',
     ]
     : [`ℹ️ ${name} is already listed in ${result.solutionPath} — nothing changed.`];
+  if (a.dependsOn?.length && !result.dependsOn.length) {
+    lines.push('⚠️ dependsOn was not applied: it is written only when the project entry is added. Delete the entry and re-run to change its dependencies.');
+  }
   return { content: [{ type: 'text', text: lines.join('\n') }] };
 }

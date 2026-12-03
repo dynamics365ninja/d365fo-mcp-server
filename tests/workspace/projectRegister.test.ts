@@ -98,6 +98,38 @@ describe('registerProjectInSolution', () => {
     expect(await readSln()).toBe(once);
   });
 
+  it('completes a half-lost entry: block lost keeps its config lines, config lost gets them back', async () => {
+    const cfg = [`\t\t{${G2}}.Debug|Any CPU.ActiveCfg = Debug|Any CPU`, `\t\t{${G2}}.Debug|Any CPU.Build.0 = Debug|Any CPU`];
+    const count = (t: string) => t.split(`{${G2}}.Debug|Any CPU.`).length - 1;
+
+    // Config lines survived, the Project block did not: no duplicate keys.
+    const base = await readSln();
+    await fs.writeFile(slnPath(), base.replace(`\t\t{${G1}}.Debug|Any CPU.Build.0 = Debug|Any CPU`,
+      `\t\t{${G1}}.Debug|Any CPU.Build.0 = Debug|Any CPU\r\n${cfg.join('\r\n')}`), 'utf-8');
+    await registerProjectInSolution({ projectPath: mine(), solutionMode: 'shared' });
+    const blockBack = await readSln();
+    expect(count(blockBack)).toBe(2);
+    expect(parseSolutionProjects(blockBack).map(p => p.guid)).toContain(`{${G2}}`);
+
+    // Block survived, config lines did not: they are added, not reported as a no-op.
+    const noCfg = blockBack.split('\r\n').filter(l => !l.includes(`{${G2}}.`)).join('\r\n');
+    await fs.writeFile(slnPath(), noCfg, 'utf-8');
+    const r = await registerProjectInSolution({ projectPath: mine(), solutionMode: 'shared' });
+    expect(r.changed).toBe(true);
+    const fixed = await readSln();
+    expect(count(fixed)).toBe(2);
+    expect(parseSolutionProjects(fixed)).toHaveLength(2);
+  });
+
+  it('treats an equivalent relative path as the same project', async () => {
+    await registerProjectInSolution({ projectPath: mine(), solutionMode: 'shared' });
+    const dotted = (await readSln()).replace('"MyProject\\MyProject.rnrproj"', '".\\MyProject\\MyProject.rnrproj"');
+    await fs.writeFile(slnPath(), dotted, 'utf-8');
+    const r = await registerProjectInSolution({ projectPath: mine(), solutionMode: 'shared' });
+    expect(r.changed).toBe(false);
+    expect(await readSln()).toBe(dotted);
+  });
+
   it('refuses a GUID the solution uses for a different project, changing nothing', async () => {
     await fs.writeFile(mine(), rnrproj(G1));
     const before = await readSln();
@@ -190,6 +222,8 @@ describe('create refusal and the tool operation', () => {
     const again: any = await call(p);
     expect(again.isError).toBeFalsy();
     expect(again.content[0].text).toContain('already listed');
+    const withDeps: any = await call({ ...p, dependsOn: ['Base'] });
+    expect(withDeps.content[0].text).toContain('dependsOn was not applied');
   });
 
   it('refuses a path outside the configured roots', async () => {
