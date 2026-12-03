@@ -16,7 +16,7 @@ import { withFileLock, writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
   constraintNamesOf, normalizeTagsInput, readElementTags, readObjectTags,
-  setElementTags, setObjectTags, type TagsElementKind, type TagsMode, type TagsEditResult,
+  setElementTags, setObjectScalarProperty, setObjectTags, SECURITY_SCALAR_PROPERTIES, type TagsElementKind, type TagsMode, type TagsEditResult,
 } from '../xml/tagsEdit.js';
 
 export interface TagArgs {
@@ -267,6 +267,22 @@ export async function modifyObjectTagsProperty(
 }
 
 /**
+ * modify-property with propertyPath "Label" or "Description" on a security privilege, duty or
+ * role: set, or remove with an empty value. Returns null for any other property or object type.
+ */
+export async function modifySecurityScalarProperty(
+  filePath: string,
+  objectType: string,
+  a: { propertyPath?: string; propertyValue?: string; controlName?: string; dataSourceName?: string },
+): Promise<{ success: boolean; message: string } | null> {
+  if (!/^security-(privilege|duty|role)$/i.test(objectType) || a.controlName || a.dataSourceName) return null;
+  const property = SECURITY_SCALAR_PROPERTIES.find(p => p.toLowerCase() === (a.propertyPath ?? '').trim().toLowerCase());
+  if (!property) return null;
+  const r = await editFile(filePath, xml => setObjectScalarProperty(xml, property, a.propertyValue ?? ''));
+  return { success: r.ok, message: r.ok ? `${r.message}. File: ${filePath}` : `❌ ${property} not written: ${r.message}` };
+}
+
+/**
  * Security objects have no bridge write path: modify-property serves only Tags on them (the gate
  * admits the pair, this refuses every other property). Null when the type is not a security type.
  */
@@ -275,7 +291,6 @@ export function securityPropertyRefusal(objectType: string, propertyPath: string
   if (propertyPath.trim().toLowerCase() === 'tags' && (a.controlName || a.dataSourceName)) {
     return `❌ modify-property Tags on '${objectType}' takes no controlName or dataSourceName; remove it.`;
   }
-  return `❌ modify-property on '${objectType}' supports only propertyPath="Tags" (got "${propertyPath}"); ` +
-    'Label, Description and other properties cannot be changed here. ' +
+  return `❌ modify-property on '${objectType}' supports only propertyPath="Tags", "Label" or "Description" (got "${propertyPath}"; extensions take Tags only); ` +
     'add-/remove-privilege, add-/remove-duty and add-/remove-entry-point edit its contents.';
 }

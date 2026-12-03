@@ -588,13 +588,25 @@ describe('modify-property Tags on security objects', () => {
     expect(text(r)).toContain('controlName');
   });
 
-  it('refuses any other property on a security object', async () => {
+  it('refuses a property other than Tags, Label and Description on a security object', async () => {
     const r = await modifyD365FileTool(req({
       objectType: 'security-privilege', objectName: 'ContosoRentMaintain', filePath: PRIV_PATH,
-      operation: 'modify-property', propertyPath: 'Label', propertyValue: 'x',
+      operation: 'modify-property', propertyPath: 'Foo', propertyValue: 'x',
     }), ctx);
     expect(r.isError).toBe(true);
-    expect(text(r)).toContain('only propertyPath="Tags"');
+    expect(text(r)).toContain('"Label" or "Description"');
     expect(written('AxSecurityPrivilege')).toBeUndefined();
+  });
+
+  it('writes Label and Description on a security privilege', async () => {
+    for (const [propertyPath, propertyValue] of [['Label', '@ContosoExt:New'], ['Description', '@ContosoExt:Desc']]) {
+      mockWriteFile.mockClear();
+      const r = await modifyD365FileTool(req({
+        objectType: 'security-privilege', objectName: 'ContosoRentMaintain', filePath: PRIV_PATH,
+        operation: 'modify-property', propertyPath, propertyValue,
+      }), ctx);
+      expect(r.isError).toBeFalsy();
+      expect(written('AxSecurityPrivilege')).toContain(`<${propertyPath}>${propertyValue}</${propertyPath}>`);
+    }
   });
 });

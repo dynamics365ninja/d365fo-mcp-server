@@ -63,6 +63,13 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **`modify-property` now sets `Label` and `Description` on security privileges, duties and
+  roles.** Only `Tags` was served on security objects; any other property was refused, so a
+  label or description change meant hand-editing the XML. Both are now written in the
+  serializer's order (`Name`, `Description`, `Label`, `Tags`, then the collections), are
+  idempotent, and an empty value removes the element. Extensions
+  (`security-duty-extension`, `security-role-extension`) carry neither property and still
+  take `Tags` only; any other property is refused with a message naming the supported ones.
 - **`get_object_info(objectType="service")` now reports the backing class, operations and
   service group of a service created or edited in this session.** The incremental index
   (`update_symbol_index`, and the index step of create/modify) wrote a bare symbol for an
