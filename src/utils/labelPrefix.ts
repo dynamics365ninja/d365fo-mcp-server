@@ -1,0 +1,52 @@
+/**
+ * The company display word (naming.labelPrefix, env EXTENSION_LABEL_PREFIX).
+ *
+ * A custom privilege or data entity sits in the same list as the standard ones,
+ * and users tell them apart by the label. The object prefix is a code ("ABC"),
+ * the label should carry a word people recognise ("Acme").
+ *
+ * Advisory only: the server never rewrites label text because of this setting.
+ * It names the word in the guidance and warns when a create writes a label of
+ * one of the covered types without it. Empty (the default) = no behaviour at all.
+ */
+
+/** Object types whose label is shown next to standard objects of the same type. */
+const LABEL_PREFIX_TYPES = new Set(['security-privilege', 'security-duty', 'security-role', 'data-entity']);
+
+/** The configured display word, trimmed; '' when not set. */
+export function getLabelPrefix(): string {
+  return process.env.EXTENSION_LABEL_PREFIX?.trim() || '';
+}
+
+export function labelPrefixApplies(objectType: string): boolean {
+  return LABEL_PREFIX_TYPES.has(objectType);
+}
+
+/** True when `text` starts with `word` as a whole word, ignoring case. */
+export function startsWithWord(text: string, word: string): boolean {
+  const t = text.trim().toLowerCase();
+  const w = word.toLowerCase();
+  return t === w || (t.startsWith(w) && /[^\p{L}\p{N}]/u.test(t[w.length]));
+}
+
+/**
+ * A warning when a create of a covered type will carry a label that does not start
+ * with the configured display word. '' when nothing is configured, the type is not
+ * covered, the label already starts with the word, or the label is an `@File:Id`
+ * reference (its text is not known here; the caller chose it on purpose).
+ *
+ * `label` is the raw `properties.label` before it is resolved to a label id.
+ */
+export function labelPrefixNote(objectType: string, objectName: string, label: unknown): string {
+  const word = getLabelPrefix();
+  if (!word || !labelPrefixApplies(objectType)) return '';
+  if (typeof label === 'string' && label.trim().startsWith('@')) return '';
+  if (typeof label === 'string' && startsWithWord(label, word)) return '';
+  const given = typeof label === 'string' && label.trim() !== '';
+  return (
+    `\n\n⚠️ ${objectType} ${objectName}: ` +
+    (given ? `its label "${label}" does not start with` : `it has no label text, and its label should start with`) +
+    ` the company label prefix "${word}" (naming.labelPrefix), so users can tell it from a standard ${objectType}. ` +
+    `The label was written as given: change it with modify-property Label, or ignore this if it is on purpose.`
+  );
+}

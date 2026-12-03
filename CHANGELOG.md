@@ -29,6 +29,14 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **A company word for labels: `naming.labelPrefix` (`EXTENSION_LABEL_PREFIX`).** A new
+  privilege or data entity got a label like "ABC Rental journal maintain" or plain
+  "Equipment rental": the object-prefix code, or nothing, so users could not tell it from
+  a standard one in the security UI or entity list. Set the word your company wants
+  ("Acme") and `get_workspace_info` states it, and `d365fo_file` create of a security
+  privilege, duty, role or data entity warns when its label does not start with it. Advisory
+  only: no label is ever rewritten, and every other object type is left alone. Empty (the
+  default) = no advice, no warning, as before.
 - **`build_d365fo_project` can refresh the cross-reference database with `xref: true`.**
   No build refilled the database `find_references` reads, so after a platform update left
   it empty, or after code changed, `find_references` could answer "no callers" for code that
