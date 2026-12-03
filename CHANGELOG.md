@@ -47,18 +47,28 @@ those are called out explicitly below.
   with `targetType="menu-item"` returned 0 (the xref database does not record a menu
   element's `<MenuItemName>`), and nothing else answered "where is this item placed?".
   `find_references` for a `menu-item` and `get_object_info(objectType="menu-item")` now add
-  a "Placed in menus" section, read from the AxMenu and AxMenuExtension files of every package
-  folder: per hit the menu or extension, its model, the extended menu, the element name, the
-  item type and the full parent path (`Setup › Rent`, resolved through the base menu and its
-  extensions) or "top level". On a server that has the index rows of some extensions but not
-  their files, those are listed as not read instead of silently skipped.
+  a "Placed in menus" section, read from the AxMenu and AxMenuExtension files of every
+  package folder: per hit the menu or extension, its model, the extended menu, how the item
+  is named (an element, a submenu that opens it, or the menu itself), the item type and the
+  full parent path (`Setup › Rent`, resolved through the base menu and its extensions) or
+  "top level". A path whose base menu was not read is marked partial. The same file
+  reached under two package roots counts once, and the files are read once per few seconds
+  (a write to a menu clears that). On a server that has the index rows of some extensions
+  but not their files, those are listed as not read; a server with no menu files says so
+  instead of answering "placed nowhere". A "not found" result gets the section only when a
+  menu does hold the name.
 - **`get_object_info(objectType="menu-extension", name="*", options={"modelName":"<model>"})`
   lists the menu extensions a model holds.** Before, extensions were reachable only through
   their base menu's name. Pass a base menu name instead of `*` to limit it to that menu.
+  `modelName` with a full extension name (`Base.Suffix`) still shows that extension's
+  entries; `name="*"` without `modelName` says it needs one.
 - **`search` takes `types` (array) and `type="menu-extension"`.** The filter is a single
   `type`; a `types` array was dropped without a word, so the filter was ignored and every
-  type came back. One entry now narrows like `type`, several run one search per type.
-  `menu-extension` is answered from the index (the bridge's search has no such type).
+  type came back. One entry now narrows like `type`, several run one search per type, and
+  an explicit `type` counts as one of them. In batch mode `types` is the default type
+  filter, with `scope="extensions"` it takes one type, and a `types` that is not a list of
+  strings is refused instead of dropped. `menu-extension` (also in a batch query's `type`)
+  is answered from the index only, never from an unfiltered bridge search.
 
 ### Changed
 - **The eval loop runs a dozen task types instead of about 130 example cases.** A full
@@ -75,7 +85,9 @@ those are called out explicitly below.
 - **A wrong menu-extension name now suggests the right ones.** `get_object_info` for a
   `menu-extension` that does not exist, and the `include="xml"` "no file on disk" error,
   list the extensions that do exist for the same base menu (name and model), or those with
-  the typed text in the name, instead of ending at "not in the index".
+  the typed text in the name, instead of ending at "not in the index". The list leaves out
+  the extension you asked for, and is left off when the error already names the model that
+  holds it.
 
 ### Removed
 - **The coverage matrix and the README coverage badges are gone,** together with the

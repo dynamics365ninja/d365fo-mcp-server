@@ -290,9 +290,10 @@ export async function searchTool(request: CallToolRequest, context: XppServerCon
 
     // TYPE-SCOPED → bridge first. Measured 0.33 s, and it is live metadata, so an
     // object written seconds ago is in the answer. Unchanged behaviour, splice included.
-    // menu-extension: the bridge's search has no such type, so only the index can answer it.
-    if (searchTypes && args.type !== 'menu-extension') {
-      const bridgeResult = await tryBridgeSearch(
+    if (searchTypes) {
+      // menu-extension: the bridge's search has no such type, so only the index answers it —
+      // and never the untyped bridge confirmation below, which would drop the filter.
+      const bridgeResult = args.type === 'menu-extension' ? null : await tryBridgeSearch(
         context.bridge, args.query, args.type, args.limit, await bridgeOptsFor(),
       );
       if (bridgeResult) {

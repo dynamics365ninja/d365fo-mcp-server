@@ -32,6 +32,10 @@ export async function menuItemInfoTool(request: CallToolRequest, context: XppSer
   try {
     const itemType = parsed.data.itemType === 'any' ? undefined : parsed.data.itemType;
     const found = await findMenuItemPlacements(parsed.data.name.trim(), context.symbolIndex, itemType);
+    // An error or "not found" result gets the section only when a menu does hold the name:
+    // "placed nowhere" and the not-read list are noise after a failed lookup.
+    const failed = result.isError || /^Menu item not found/.test(first.text);
+    if (failed && found.placements.length === 0) return result;
     first.text = `${first.text}\n\n${renderPlacements(parsed.data.name.trim(), found).join('\n')}\n`;
   } catch { /* placements are an addition to the details */ }
   return result;

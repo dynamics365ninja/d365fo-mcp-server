@@ -11,7 +11,7 @@ export const searchTool = {
       '• single (default) → pass `query`; returns name, type, model.\n' +
       '• batch → pass `queries[]` (max 10) to run searches in parallel.\n' +
       '• extensions → set `scope:"extensions"` for custom/ISV models only. Model names in those results are SOURCE models — never use them as create/modify targets.\n' +
-      'Use get_object_info(objectType, name) when you already know the exact name and need full details.',
+      'Use get_object_info(objectType, name) when you know the exact name.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -33,7 +33,7 @@ export const searchTool = {
           description: '[single] Filter by object type ("all" = no filter).',
           default: 'all'
         },
-        types: { type: 'array', items: { type: 'string' } },
+        types: { type: 'array', items: { type: 'string' }, description: 'Several types.' },
         prefix: { type: 'string', description: '[extensions] Object name prefix (e.g., ISV_, Contoso).' },
         limit: { type: 'number', description: '[single|extensions] Maximum results to return', default: 20 },
         verbose: {

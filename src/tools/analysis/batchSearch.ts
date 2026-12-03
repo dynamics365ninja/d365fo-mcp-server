@@ -11,11 +11,11 @@ import { searchTool } from './search.js';
 
 /** Valid D365FO symbol type values (mirrors SearchArgsSchema) */
 const SYMBOL_TYPES = [
-  'class', 'table', 'form', 'field', 'method', 'enum', 'edt', 'query', 'view', 'report',
+  'class', 'table', 'form', 'field', 'method', 'enum', 'edt', 'query', 'view', 'map', 'report',
   'security-privilege', 'security-duty', 'security-role',
   'menu-item-display', 'menu-item-action', 'menu-item-output',
   'table-extension', 'class-extension', 'form-extension',
-  'enum-extension', 'edt-extension', 'data-entity-extension',
+  'enum-extension', 'edt-extension', 'data-entity-extension', 'menu-extension',
   'all',
 ] as const;
 
@@ -62,7 +62,7 @@ export const BatchSearchArgsSchema = z.object({
 
 // Regex to extract [TYPE] SymbolName from search result lines
 const RESULT_LINE_RE =
-  /\[(CLASS|TABLE|FORM|FIELD|METHOD|ENUM|EDT|QUERY|VIEW|REPORT|SECURITY-PRIVILEGE|SECURITY-DUTY|SECURITY-ROLE|MENU-ITEM-DISPLAY|MENU-ITEM-ACTION|MENU-ITEM-OUTPUT|TABLE-EXTENSION|CLASS-EXTENSION|FORM-EXTENSION|ENUM-EXTENSION|EDT-EXTENSION|DATA-ENTITY-EXTENSION|WORKFLOW-TYPE|AGGREGATE-MEASUREMENT|CONFIGURATION-KEY)\]\s+(\w+)/;
+  /\[(CLASS|TABLE|FORM|FIELD|METHOD|ENUM|EDT|QUERY|VIEW|REPORT|SECURITY-PRIVILEGE|SECURITY-DUTY|SECURITY-ROLE|MENU-ITEM-DISPLAY|MENU-ITEM-ACTION|MENU-ITEM-OUTPUT|TABLE-EXTENSION|CLASS-EXTENSION|FORM-EXTENSION|ENUM-EXTENSION|EDT-EXTENSION|DATA-ENTITY-EXTENSION|MENU-EXTENSION|MAP|WORKFLOW-TYPE|AGGREGATE-MEASUREMENT|CONFIGURATION-KEY)\]\s+(\w+(?:\.\w+)?)/;
 
 /**
  * Annotate duplicate symbol lines in `text`, given already-seen keys from earlier queries.

@@ -171,6 +171,9 @@ export async function readObjectXml(
 ): Promise<ObjectXmlResult> {
   const result = await readObjectXmlCore(objectType, objectName, options);
   if (!result.isError || objectType !== 'menu-extension' || !result.text.includes('no file on disk')) return result;
+  // The core already named the model that holds this very extension: a list of "existing"
+  // extensions would repeat it as if it were missing.
+  if (result.text.includes('retry with options.modelName')) return result;
   const base = objectName.split('.')[0];
   const known = options.index ? indexedMenuExtensions(base, options.index) : [];
   const files = await findAotFilesInAllPackages('AxMenuExtension',
@@ -181,8 +184,9 @@ export async function readObjectXml(
     names.set(n.toLowerCase(), `${n} (model ${path.basename(path.dirname(path.dirname(f)))})`);
   }
   for (const k of known) if (!names.has(k.name.toLowerCase())) names.set(k.name.toLowerCase(), `${k.name} (model ${k.model})`);
+  names.delete(objectName.toLowerCase());
   const text = names.size
-    ? `${result.text}\nExtensions that exist for menu "${base}":\n${[...names.values()].map(n => `- ${n}`).join('\n')}`
+    ?`${result.text}\nExtensions that exist for menu "${base}":\n${[...names.values()].map(n => `- ${n}`).join('\n')}`
     : `${result.text}\nNo extension of menu "${base}" exists. List a model's extensions: get_object_info(objectType="menu-extension", name="*", options={"modelName":"<model>"}).`;
   return { ...result, text };
 }

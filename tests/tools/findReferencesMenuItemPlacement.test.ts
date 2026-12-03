@@ -1,8 +1,8 @@
 /**
  * find_references for a menu item also reports the menus and menu extensions that
  * place it. The xref database did not (a menu extension's element names the item in
- * <MenuItemName>), so the where-used said "0" for an item that was in a menu. And
- * search's `types` array, which used to be dropped so the filter was ignored.
+ * <MenuItemName>), so the where-used said "0" for an item that was in a menu. The same
+ * section ends get_object_info for a menu item.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs/promises';
@@ -17,6 +17,7 @@ vi.mock('../../src/utils/objectFileLookup.js', async (importOriginal) => ({
 }));
 
 import { findReferencesTool } from '../../src/tools/analysis/findReferences';
+import { menuItemInfoTool } from '../../src/tools/readers/menuItemInfo';
 
 const emptyDb = { prepare: () => ({ get: () => undefined, all: () => [] }) };
 const bridge = {
@@ -51,6 +52,25 @@ describe('find_references targetType menu-item', () => {
 
   it('adds nothing for another target type', async () => {
     const out = (await call({ targetName: 'ContosoOrderHeader', targetType: 'class' })).content[0].text;
+    expect(out).not.toContain('Placed in menus');
+  });
+});
+
+describe('get_object_info menu-item', () => {
+  const info = async (name: string) => ((await menuItemInfoTool(
+    { method: 'tools/call', params: { name: 'get_menu_item_info', arguments: { name } } } as any,
+    { symbolIndex: { getReadDb: () => emptyDb } } as any,
+  )) as any).content[0].text as string;
+
+  it('adds the placement even when the index does not know the item', async () => {
+    const out = await info('ContosoOrderHeader');
+    expect(out).toContain('Menu item not found');
+    expect(out).toContain('menu extension `ContosoMain.ContosoExt` (model ContosoExt): top level');
+  });
+
+  it('adds nothing to a not-found result when no menu holds the name', async () => {
+    const out = await info('ContosoNoSuchItem');
+    expect(out).toContain('Menu item not found');
     expect(out).not.toContain('Placed in menus');
   });
 });

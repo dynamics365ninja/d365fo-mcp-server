@@ -22,6 +22,7 @@ const SearchArgsSchema = z
   .object({
     scope: z.enum(['all', 'extensions']).optional().default('all'),
     queries: z.array(z.any()).optional(),
+    types: z.array(z.string()).min(1).optional(),
   })
   .passthrough();
 
@@ -38,27 +39,32 @@ export async function searchUnifiedTool(request: CallToolRequest, context: XppSe
     };
   }
 
-  const { scope, queries, ...rest } = parsed.data;
+  const { scope, queries, types, ...rest } = parsed.data;
+  // `types` next to `type`: both count. An unknown `types` key used to be dropped without
+  // a word, so the filter was ignored and every type came back.
+  const explicit = typeof rest.type === 'string' && rest.type !== 'all' ? [rest.type] : [];
+  const wanted = [...new Set([...explicit, ...(types ?? [])])];
 
-  // Batch mode: queries[] forwarded verbatim to batch_search.
+  // Batch mode: queries[] forwarded verbatim to batch_search; `types` is its default type filter.
   if (Array.isArray(queries) && queries.length > 0) {
-    return batchSearchTool(subRequest('batch_search', { queries, ...rest }), context);
+    return batchSearchTool(subRequest('batch_search', {
+      queries, ...rest, ...(types && !rest.globalTypeFilter ? { globalTypeFilter: wanted } : {}),
+    }), context);
   }
 
-  // Extensions-only single search.
+  // Extensions-only single search: one type filter only.
   if (scope === 'extensions') {
-    return extensionSearchTool(subRequest('search_extensions', rest), context);
+    if (wanted.length > 1) {
+      return { content: [{ type: 'text', text: '❌ search: scope="extensions" takes one type; pass `type`, or search without scope for several `types`.' }], isError: true };
+    }
+    return extensionSearchTool(subRequest('search_extensions', { ...rest, ...(wanted.length ? { type: wanted[0] } : {}) }), context);
   }
 
-  // `types` (array) next to `type`: the search has always filtered by one type, and an
-  // unknown `types` key used to be dropped silently, so the filter was ignored and every
-  // type came back. One entry is that type; several run one search per type.
-  const { types, ...single } = rest as Record<string, unknown> & { types?: unknown };
-  if (Array.isArray(types) && types.length > 0 && types.every(t => typeof t === 'string')) {
-    const wanted = [...new Set(types as string[])];
-    if (wanted.length === 1) return searchTool(subRequest('search', { ...single, type: wanted[0] }), context);
+  // One type is a plain filtered search; several run one search per type.
+  if (types) {
+    if (wanted.length === 1) return searchTool(subRequest('search', { ...rest, type: wanted[0] }), context);
     const parts = [];
-    for (const t of wanted) parts.push({ t, r: await searchTool(subRequest('search', { ...single, type: t }), context) });
+    for (const t of wanted) parts.push({ t, r: await searchTool(subRequest('search', { ...rest, type: t }), context) });
     return {
       content: [{ type: 'text', text: parts.map(p => `## type: ${p.t}\n\n${(p.r as any).content?.[0]?.text ?? ''}`).join('\n\n') }],
       ...(parts.every(p => (p.r as any).isError) ? { isError: true } : {}),
@@ -66,7 +72,7 @@ export async function searchUnifiedTool(request: CallToolRequest, context: XppSe
   }
 
   // Default: single full-index search.
-  return searchTool(subRequest('search', single), context);
+  return searchTool(subRequest('search', rest), context);
 }
 
 // This handler has no schema of its own — it is reached through a unified

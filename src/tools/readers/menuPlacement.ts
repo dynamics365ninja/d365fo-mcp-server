@@ -34,8 +34,12 @@ export interface MenuPlacement {
   /** The element's own name inside the menu. */
   elementName: string;
   menuItemType: string;
+  /** What names the item: a menu item element, a submenu that opens it, or the menu itself. */
+  via: 'item' | 'submenu' | 'menu';
   /** Submenus from the top of the menu down to the one holding the item; empty = top level. */
   parentPath: string[];
+  /** false when the top of parentPath is a submenu no read file defines (its base menu was not read). */
+  parentResolved: boolean;
 }
 
 const xmlFile = (f: string) => f.toLowerCase().endsWith('.xml');
@@ -56,13 +60,39 @@ async function readFiles(kind: MenuFile['kind'], folder: string): Promise<MenuFi
   });
 }
 
-/** Every AxMenu and AxMenuExtension file in the package folders. */
-export async function readAllMenuFiles(): Promise<MenuFile[]> {
-  const [menus, extensions] = await Promise.all([
-    readFiles('menu', 'AxMenu'),
-    readFiles('menu-extension', 'AxMenuExtension'),
-  ]);
-  return [...menus, ...extensions];
+/** How long the files read stay valid. Short: a lookup right after a write must see the write. */
+const CACHE_MS = 5000;
+let cached: { at: number; files: Promise<MenuFile[]> } | null = null;
+
+/** Forget the files read; called after every write that indexes an object. */
+export function resetMenuFileCache(): void {
+  cached = null;
+}
+
+/**
+ * Every AxMenu and AxMenuExtension file in the package folders, once per name: the same
+ * model reachable under two roots (a source folder and a junction into the packages
+ * folder) gives one file, not two. Cached for a few seconds and shared by concurrent
+ * callers — a batch of ten menu-item lookups reads the folders once.
+ */
+export function readAllMenuFiles(): Promise<MenuFile[]> {
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.files;
+  const files = (async () => {
+    const [menus, extensions] = await Promise.all([
+      readFiles('menu', 'AxMenu'),
+      readFiles('menu-extension', 'AxMenuExtension'),
+    ]);
+    const seen = new Set<string>();
+    return [...menus, ...extensions].filter(f => {
+      const key = `${f.kind}:${f.name.toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  })();
+  cached = { at: Date.now(), files };
+  files.catch(() => { if (cached?.files === files) cached = null; });
+  return files;
 }
 
 /** Extensions the index lists, name and model; empty without an index. */
@@ -102,18 +132,30 @@ function parentMap(files: MenuFile[]): Map<string, string> {
   return parents;
 }
 
-/** `submenu` and its ancestors, outermost first. */
-function chainTo(submenu: string, parents: Map<string, string>): string[] {
+/** `submenu` and its ancestors, outermost first; `resolved` false when the chain ends at an unknown submenu. */
+function chainTo(submenu: string, parents: Map<string, string>): { chain: string[]; resolved: boolean } {
   const chain: string[] = [];
   const seen = new Set<string>();
-  for (let cur = submenu; cur && !seen.has(cur.toLowerCase()); cur = parents.get(cur.toLowerCase()) ?? '') {
+  let cur = submenu;
+  while (cur && !seen.has(cur.toLowerCase())) {
     seen.add(cur.toLowerCase());
     chain.unshift(cur);
+    const next = parents.get(cur.toLowerCase());
+    if (next === undefined) return { chain, resolved: false };
+    cur = next;
   }
-  return chain;
+  return { chain, resolved: true };
 }
 
-interface RawHit { file: MenuFile; elementName: string; menuItemType: string; directParent: string }
+interface RawHit {
+  file: MenuFile; elementName: string; menuItemType: string; directParent: string; via: MenuPlacement['via'];
+}
+
+const itemMatches = (xml: string, el: ElementSpan, item: string, itemType: string | undefined) => {
+  if (!same(childText(xml, el, 'MenuItemName'), item)) return null;
+  const kind = childText(xml, el, 'MenuItemType') ?? 'Display';
+  return itemType && !same(kind, itemType) ? null : kind;
+};
 
 function scanCollection(
   file: MenuFile, collection: ElementSpan | null, item: string, itemType: string | undefined,
@@ -128,11 +170,15 @@ function scanCollection(
     const here = wrapped ? (childText(xml, c, 'Parent') ?? '') : parent;
     const type = iType(xml, el);
     if (type === 'AxMenuElementSubMenu') {
+      // A submenu can open a menu item itself (a workspace), besides holding elements.
+      const opens = itemMatches(xml, el, item, itemType);
+      if (opens) {
+        out.push({ file, elementName: childText(xml, el, 'Name') ?? item, menuItemType: opens, directParent: here, via: 'submenu' });
+      }
       scanCollection(file, child(xml, el, 'Elements'), item, itemType, childText(xml, el, 'Name') ?? '', out);
-    } else if (type === 'AxMenuElementMenuItem' && same(childText(xml, el, 'MenuItemName'), item)) {
-      const kind = childText(xml, el, 'MenuItemType') ?? 'Display';
-      if (itemType && !same(kind, itemType)) continue;
-      out.push({ file, elementName: childText(xml, el, 'Name') ?? item, menuItemType: kind, directParent: here });
+    } else if (type === 'AxMenuElementMenuItem') {
+      const kind = itemMatches(xml, el, item, itemType);
+      if (kind) out.push({ file, elementName: childText(xml, el, 'Name') ?? item, menuItemType: kind, directParent: here, via: 'item' });
     }
   }
 }
@@ -146,6 +192,11 @@ export function placementsInFiles(files: MenuFile[], menuItem: string, itemType?
     const m = new RegExp(`<${rootTag}\\b[^>]*>`).exec(f.xml);
     if (!m) continue;
     const root: ElementSpan = { tag: rootTag, open: m.index, openEnd: m.index + m[0].length, close: 0, end: 0, selfClosed: false };
+    if (f.kind === 'menu') {
+      // A menu can itself open an item (<MenuItemName> directly under AxMenu).
+      const opens = itemMatches(f.xml, root, menuItem, itemType);
+      if (opens) hits.push({ file: f, elementName: f.name, menuItemType: opens, directParent: '', via: 'menu' });
+    }
     scanCollection(f, child(f.xml, root, 'Elements'), menuItem, itemType, '', hits);
   }
   const byBase = new Map<string, Map<string, string>>();
@@ -156,6 +207,7 @@ export function placementsInFiles(files: MenuFile[], menuItem: string, itemType?
       parents = parentMap(files.filter(f => f.baseMenu.toLowerCase() === key));
       byBase.set(key, parents);
     }
+    const { chain, resolved } = chainTo(h.directParent, parents);
     return {
       container: h.file.kind,
       name: h.file.name,
@@ -163,7 +215,9 @@ export function placementsInFiles(files: MenuFile[], menuItem: string, itemType?
       model: h.file.model,
       elementName: h.elementName,
       menuItemType: h.menuItemType,
-      parentPath: chainTo(h.directParent, parents),
+      via: h.via,
+      parentPath: chain,
+      parentResolved: resolved,
     };
   });
 }
@@ -187,22 +241,37 @@ export async function findMenuItemPlacements(
   };
 }
 
-const where = (p: MenuPlacement) => p.parentPath.length ? `under ${p.parentPath.map(n => `**${n}**`).join(' › ')}` : 'top level';
+const where = (p: MenuPlacement) => {
+  if (!p.parentPath.length) return 'top level';
+  const path = p.parentPath.map(n => `**${n}**`).join(' › ');
+  return `under ${path}${p.parentResolved ? '' : ` (partial path: the menu \`${p.baseMenu}\` that defines it was not read)`}`;
+};
+
+const how = (p: MenuPlacement) => {
+  const type = p.menuItemType !== 'Display' ? ` (${p.menuItemType})` : '';
+  if (p.via === 'submenu') return `opened by submenu \`${p.elementName}\`${type}`;
+  if (p.via === 'menu') return `opened by the menu itself${type}`;
+  return `element \`${p.elementName}\`${type}`;
+};
 
 /** Markdown for the placements; the same text for find_references and get_object_info. */
 export function renderPlacements(menuItem: string, r: MenuPlacementResult): string[] {
   const out = [`## Placed in menus (${r.placements.length})`, ''];
-  if (r.placements.length === 0) {
+  if (r.filesRead === 0) {
+    // Nothing was read, so nothing can be said about a menu: not even "not placed".
+    out.push('This server has no AxMenu / AxMenuExtension files, so where menus place this item cannot be told here. ' +
+      'Ask a server that runs on the dev machine (the local companion).');
+  } else if (r.placements.length === 0) {
     out.push(`No menu or menu extension in the ${r.filesRead} AxMenu/AxMenuExtension files read holds an element ` +
       `for \`${menuItem}\`.`);
   } else {
     for (const p of r.placements) {
       out.push(`- ${p.container === 'menu' ? 'menu' : 'menu extension'} \`${p.name}\` (model ${p.model}): ` +
-        `${where(p)}, element \`${p.elementName}\`${p.menuItemType !== 'Display' ? ` (${p.menuItemType})` : ''}` +
+        `${where(p)}, ${how(p)}` +
         (p.container === 'menu-extension' ? ` — extends menu \`${p.baseMenu}\`` : ''));
     }
   }
-  if (r.notRead.length) {
+  if (r.filesRead > 0 && r.notRead.length) {
     out.push('', `**Not read (${r.notRead.length}):** the index lists these menu extensions but this server has no file ` +
       `for them, so a placement in one is not shown: ` +
       r.notRead.slice(0, 20).map(n => `${n.name} (${n.model})`).join(', ') + (r.notRead.length > 20 ? ', …' : ''));

@@ -295,7 +295,15 @@ async function modelExtensions(args: z.infer<typeof MenuInfoArgsSchema>, symbolI
 export async function menuExtensionInfoTool(request: CallToolRequest, context: XppServerContext) {
   try {
     const args = MenuInfoArgsSchema.parse(request.params.arguments);
-    if (args.modelName) return await modelExtensions(args, context.symbolIndex);
+    if (args.name === '*' && !args.modelName) {
+      return {
+        content: [{ type: 'text', text: 'name="*" lists the menu extensions of one model: also pass options={"modelName":"<model>"}.' }],
+        isError: true,
+      };
+    }
+    // modelName is a generic option; it turns this into a model listing only for "*" or a
+    // base menu name, never for a full extension name (that one asks for its entries).
+    if (args.modelName && !args.name.includes('.')) return await modelExtensions(args, context.symbolIndex);
     const asGiven = args.name.split('.')[0];
     const single = args.name.includes('.') ? args.name.toLowerCase() : null;
     const all = await readMenuExtensions(asGiven, context.symbolIndex);

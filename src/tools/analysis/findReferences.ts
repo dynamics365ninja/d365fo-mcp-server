@@ -452,7 +452,7 @@ export async function findReferencesTool(
   try {
     const found = await findMenuItemPlacements(target, context.symbolIndex);
     const first = result?.content?.[0];
-    if (first?.type === 'text') {
+    if (first?.type === 'text' && !(result.isError && found.placements.length === 0)) {
       // A placement is a reference the xref DB did not count: do not leave "0" standing alone.
       const note = '\n> ℹ️ The cross-reference database does not record where a menu holds an item; the ' +
         'placements below are read from the AxMenu / AxMenuExtension files.\n';

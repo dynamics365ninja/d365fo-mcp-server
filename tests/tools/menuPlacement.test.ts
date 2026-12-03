@@ -1,5 +1,5 @@
 /**
- * Where a menu item is placed (utils/menuPlacement.ts) and the menu-extension lookups
+ * Where a menu item is placed (tools/readers/menuPlacement.ts) and the menu-extension lookups
  * built on the same files: a model's extensions, and suggestions after a wrong name.
  *
  * A menu extension's element names its item in <MenuItemName>, which the xref database
@@ -73,6 +73,17 @@ beforeAll(async () => {
   await put('ContosoExt', 'ContosoExt', 'AxMenuExtension', 'ContosoMain.ContosoRent',
     EXT('ContosoMain.ContosoRent', extItem('Rent', 'ContosoOrderHeaderRent', 'ContosoOrderHeader', 'Output')));
   await put('ContosoOther', 'ContosoOther', 'AxMenuExtension', 'ContosoMain.ContosoOther', EXT('ContosoMain.ContosoOther', ''));
+  // The same model reached under a second root (a junction): the same file must count once.
+  await put('ContosoDup', 'ContosoExt', 'AxMenuExtension', 'ContosoMain.ContosoExt',
+    EXT('ContosoMain.ContosoExt', extItem('', 'ContosoOrderHeader', 'ContosoOrderHeader')));
+  // A submenu that opens an item itself (a workspace), and a menu that does.
+  await put('ContosoApp', 'ContosoApp', 'AxMenu', 'ContosoWork',
+    '<AxMenu xmlns:i="x"><Name>ContosoWork</Name><MenuItemName>ContosoMenuOpened</MenuItemName><Elements>' +
+    '<AxMenuElement xmlns="" i:type="AxMenuElementSubMenu"><Name>Wks</Name><MenuItemName>ContosoWorkspaceItem</MenuItemName>' +
+    '<Elements></Elements></AxMenuElement></Elements></AxMenu>');
+  // An extension whose base menu file is not among the files read: its Parent cannot be resolved.
+  await put('ContosoExt', 'ContosoExt', 'AxMenuExtension', 'ContosoLost.ContosoExt',
+    EXT('ContosoLost.ContosoExt', extItem('Gone', 'ContosoLostItem', 'ContosoLostItem')));
 });
 afterAll(async () => { await fs.rm(root.dir, { recursive: true, force: true }); });
 
@@ -111,7 +122,47 @@ describe('findMenuItemPlacements', () => {
   });
 });
 
+describe('findMenuItemPlacements: more cases', () => {
+  it('counts a file reached under two package roots once', async () => {
+    const r = await findMenuItemPlacements('ContosoOrderHeader', {});
+    expect(r.placements.filter(p => p.name === 'ContosoMain.ContosoExt')).toHaveLength(1);
+  });
+
+  it('finds a submenu that opens the item, and a menu that opens it', async () => {
+    const sub = (await findMenuItemPlacements('ContosoWorkspaceItem', {})).placements;
+    expect(sub).toEqual([expect.objectContaining({ container: 'menu', name: 'ContosoWork', via: 'submenu', elementName: 'Wks' })]);
+    const menu = (await findMenuItemPlacements('ContosoMenuOpened', {})).placements;
+    expect(menu).toEqual([expect.objectContaining({ container: 'menu', name: 'ContosoWork', via: 'menu' })]);
+    expect(renderPlacements('x', { placements: sub, filesRead: 1, notRead: [] }).join('\n')).toContain('opened by submenu `Wks`');
+  });
+
+  it('marks a parent path as partial when the base menu that defines it was not read', async () => {
+    const [p] = (await findMenuItemPlacements('ContosoLostItem', {})).placements;
+    expect(p).toMatchObject({ parentPath: ['Gone'], parentResolved: false });
+    expect(renderPlacements('x', { placements: [p], filesRead: 1, notRead: [] }).join('\n')).toContain('partial path');
+  });
+
+  it('does not report a placement whose item type differs from the one asked for', async () => {
+    expect((await findMenuItemPlacements('ContosoOrderHeader', {}, 'Action')).placements).toEqual([]);
+  });
+
+  it('reads the folders once for concurrent lookups', async () => {
+    const { findAotFilesInAllPackages } = await import('../../src/utils/objectFileLookup.js');
+    const { resetMenuFileCache } = await import('../../src/tools/readers/menuPlacement.js');
+    resetMenuFileCache();
+    (findAotFilesInAllPackages as any).mockClear();
+    await Promise.all(Array.from({ length: 5 }, () => findMenuItemPlacements('ContosoOrderHeader', {})));
+    expect((findAotFilesInAllPackages as any).mock.calls.length).toBe(2); // AxMenu + AxMenuExtension, once
+  });
+});
+
 describe('renderPlacements', () => {
+  it('says the server has no menu files, rather than "placed nowhere", when none were read', () => {
+    const text = renderPlacements('x', { placements: [], filesRead: 0, notRead: [{ name: 'A.B', model: 'M' }] }).join('\n');
+    expect(text).toContain('has no AxMenu / AxMenuExtension files');
+    expect(text).not.toContain('Not read');
+  });
+
   it('names the menu extension, its model, the parent path and the menu it extends', async () => {
     const text = renderPlacements('ContosoOrderHeader', await findMenuItemPlacements('ContosoOrderHeader', {})).join('\n');
     expect(text).toContain('menu extension `ContosoMain.ContosoExt` (model ContosoExt): top level');
@@ -120,7 +171,7 @@ describe('renderPlacements', () => {
   });
 
   it('says plainly when nothing places the item', () => {
-    expect(renderPlacements('Nope', { placements: placementsInFiles([], 'Nope'), filesRead: 0, notRead: [] }).join('\n'))
+    expect(renderPlacements('Nope', { placements: placementsInFiles([], 'Nope'), filesRead: 3, notRead: [] }).join('\n'))
       .toContain('No menu or menu extension');
   });
 });
@@ -150,4 +201,25 @@ describe('menu-extension readers', () => {
     expect(res.text).toContain('no file on disk');
     expect(res.text).toContain('ContosoMain.ContosoExt (model ContosoExt)');
   });
+
+it('treats modelName as a model listing only for "*" or a base menu, not for a full extension name', async () => {
+    const res: any = await call({ name: 'ContosoMain.ContosoRent', modelName: 'ContosoExt' });
+    const text = res.content[0].text;
+    expect(text).toContain('AxMenuExtension: `ContosoMain.ContosoRent`');
+    expect(text).toContain('under **Rent**');
+  });
+
+  it('says modelName is needed when name is "*" alone', async () => {
+    const res: any = await call({ name: '*' });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain('modelName');
+  });
+
+  it('does not list the requested extension itself among the ones that "exist"', async () => {
+    const res = await readObjectXml('menu-extension', 'ContosoMain.ContosoExt', { modelName: 'NoSuchModel' });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain('ContosoMain.ContosoRent (model ContosoExt)');
+    expect(res.text).not.toContain('- ContosoMain.ContosoExt (model');
+  });
 });
+

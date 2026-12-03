@@ -18,6 +18,7 @@
 
 import type { XppServerContext } from '../../types/context.js';
 import { indexOneFile } from '../sdlc/updateSymbolIndex.js';
+import { resetMenuFileCache } from '../readers/menuPlacement.js';
 
 /**
  * Suffix appended to a write response, or '' when there is nothing to say.
@@ -31,6 +32,8 @@ export async function upsertWrittenFileIntoIndex(
   filePath: string | undefined,
   context: Partial<XppServerContext> | undefined,
 ): Promise<string> {
+  // A menu or menu extension just written must show in the next placement lookup.
+  if (filePath && /Ax(Menu|MenuExtension)[\\/]/.test(filePath)) resetMenuFileCache();
   if (!filePath || !context?.symbolIndex) return '';
 
   try {
