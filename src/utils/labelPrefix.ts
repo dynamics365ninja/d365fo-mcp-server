@@ -24,9 +24,9 @@ export function labelPrefixApplies(objectType: string): boolean {
 
 /** True when `text` starts with `word` as a whole word, ignoring case. */
 export function startsWithWord(text: string, word: string): boolean {
-  const t = text.trim().toLowerCase();
-  const w = word.toLowerCase();
-  return t === w || (t.startsWith(w) && /[^\p{L}\p{N}]/u.test(t[w.length]));
+  // Matched on the original text: lower-casing can change a string's length.
+  const escaped = word.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text.trim());
 }
 
 /**
@@ -40,6 +40,8 @@ export function startsWithWord(text: string, word: string): boolean {
 export function labelPrefixNote(objectType: string, objectName: string, label: unknown): string {
   const word = getLabelPrefix();
   if (!word || !labelPrefixApplies(objectType)) return '';
+  // A value that is not text cannot be judged; only a missing label is "no label text".
+  if (label !== undefined && label !== null && typeof label !== 'string') return '';
   if (typeof label === 'string' && label.trim().startsWith('@')) return '';
   if (typeof label === 'string' && startsWithWord(label, word)) return '';
   const given = typeof label === 'string' && label.trim() !== '';

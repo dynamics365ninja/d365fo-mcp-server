@@ -44,6 +44,20 @@ describe('company label prefix (advisory)', () => {
       expect(labelPrefixNote('data-entity', 'X', 'Acmeville stuff')).not.toBe('');
     });
 
+    it('compares on the original text, so length-changing case folds do not shift the boundary', () => {
+      process.env.EXTENSION_LABEL_PREFIX = 'İstanbul';
+      expect(startsWithWord('İstanbul Rental maintain', 'İstanbul')).toBe(true);
+      expect(startsWithWord('Acme.Rental', 'Acme')).toBe(true);
+      expect(startsWithWord('Acme', 'Acme')).toBe(true);
+      expect(startsWithWord('A.me Rental', 'A.me')).toBe(true);
+      expect(startsWithWord('Axme Rental', 'A.me')).toBe(false);
+    });
+
+    it('does not judge a label that is not text', () => {
+      expect(labelPrefixNote('data-entity', 'X', { text: 'Rental' })).toBe('');
+      expect(labelPrefixNote('data-entity', 'X', 42)).toBe('');
+    });
+
     it('leaves an @Ref label and every other object type alone', () => {
       expect(labelPrefixNote('security-privilege', 'X', '@ContosoExt:RentMaintain')).toBe('');
       for (const t of ['table', 'form', 'enum', 'edt', 'menu-item-display', 'class']) {
