@@ -214,11 +214,30 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'string',
     description:
       'String (default), Integer, Real, CheckBox (NoYes/boolean), ComboBox (enums), Date, DateTime, ' +
-      'Int64, Group, Button, CommandButton, MenuFunctionButton, ReferenceGroup (controlDataField becomes its ' +
+      'Int64, Group, TabPage (parent must be a Tab control), Button, CommandButton, MenuFunctionButton, ReferenceGroup (controlDataField becomes its ' +
       'ReferenceField). Auto-picked from the EDT base type when controlDataField is provided, and ' +
       'ReferenceGroup for a surrogate foreign key, as the form designer does. Any other type is refused.',
   },
-  controlLabel: { type: 'string', description: 'Optional label for the new control.' },
+  controlLabel: { type: 'string', description: 'Optional label (caption) for the new control — a label id such as "@MyModel:MyCaption".' },
+  controlPattern: {
+    type: 'string',
+    description:
+      'form-extension: <Pattern> of a new Group or TabPage, e.g. "FieldsFieldGroups". A TabPage defaults to ' +
+      'FieldsFieldGroups 1.1 (what the form designer writes); "none" writes no pattern.',
+  },
+  controlPatternVersion: {
+    type: 'string',
+    description: 'form-extension: <PatternVersion> to go with controlPattern. Defaults to "1.1" for FieldsFieldGroups.',
+  },
+  controlChildren: {
+    type: 'array of { controlName, controlType?, controlDataSource?, controlDataField?, controlLabel?, controlPattern?, controlPatternVersion?, controlChildren? }',
+    description:
+      'form-extension: controls to create INSIDE the new one in the same write, nested the way the designer ' +
+      'nests them. controlName is required on every entry (an explicit, meaningful name, never FormGroupControl1). ' +
+      'An entry with controlChildren and no controlType is a Group; one with only a controlDataField gets the ' +
+      'control type of that field.',
+  },
+  newControlName: { type: 'string', description: 'rename-control: the new name of the control (controlName is the current one).' },
   positionType: {
     type: 'string',
     description:
@@ -659,9 +678,17 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     note:
       'Adds OR updates in place when the method name exists (position preserved). methodName is derived ' +
       'from the source signature when omitted. sourceCode may carry several methods at once. ' +
-      'Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" adds that override.',
+      'Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" adds that override; ' +
+      'one that exists already (LineDs.init, OkButton.clicked) has its source replaced in place.',
   },
-  'remove-method': { required: ['methodName'], optional: [] },
+  'remove-method': {
+    required: ['methodName'],
+    optional: [],
+    note:
+      'Forms: methodName="DataSource.method" or "Control.method" removes that data source or control method ' +
+      '(the last override of a control also removes its holder; a data source keeps an empty <Methods />). ' +
+      'A data source FIELD method ("DS.Field.method") is refused: change it with replace-code.',
+  },
   'replace-code': {
     required: ['oldCode', 'newCode'],
     optional: ['methodName'],
@@ -799,6 +826,18 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     optional: ['fieldGroupFields', 'fieldGroupLabel', 'tags', 'tagsMode'],
   },
   'remove-field-group': { required: ['fieldGroupName'], optional: [] },
+  'remove-field-from-field-group': {
+    required: ['fieldGroupName', 'fieldName'],
+    optional: [],
+    note:
+      'objectType="table-extension" (or "table"). The undo of add-field-to-field-group for ONE field: works on a ' +
+      'group the extension owns (<FieldGroups>) and on a <FieldGroupExtensions> entry that extends a BASE-table group ' +
+      '(remove-field-group refuses those, correctly: the group belongs to the base table). When the removed field ' +
+      'was the last in a <FieldGroupExtensions> entry the whole entry is deleted, and an emptied ' +
+      '<FieldGroupExtensions> collapses to <FieldGroupExtensions />; an extension-owned group that becomes empty ' +
+      'stays (remove-field-group deletes it). A field that is not in the group is reported and nothing is written. ' +
+      'fieldName is the name as written in the group, prefix included.',
+  },
   'add-field-to-field-group': {
     required: ['fieldGroupName', 'fieldName'],
     optional: ['extendBaseFieldGroup', 'autoCorrect'],
@@ -876,6 +915,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     optional: [
       'controlDataSource', 'controlDataField', 'controlType', 'controlLabel',
       'positionType', 'previousSibling', 'baseFormName',
+      'controlPattern', 'controlPatternVersion', 'controlChildren',
     ],
     note: 'objectType="form": parentControl="Design" adds the control at the TOP LEVEL of the '
       + 'form design — use it for the first control on a form whose design is still empty. '
@@ -897,7 +937,35 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       + 'Without controlType, a surrogate foreign key (an Int64 field whose EDT derives from RefRecId, related '
       + 'to RecId of a table that has a replacement key, e.g. SalesTable.WorkerSalesTaker) gets a reference group '
       + 'bound by ReferenceField, the control the form designer adds; pass controlType="Int64" for a plain one. '
-      + 'Set a reference group\'s ReplacementFieldGroup afterwards with modify-property.',
+      + 'Set a reference group\'s ReplacementFieldGroup afterwards with modify-property. '
+      + 'NEW TAB PAGE with a group and a bound field, with explicit names, in one call (form-extension): '
+      + 'parentControl = the Tab control (base form or extension), controlType="TabPage", controlName="<Prefix>FooTab", '
+      + 'controlLabel="@MyModel:Foo", controlChildren=[{controlName:"<Prefix>FooGroup", controlType:"Group", '
+      + 'controlChildren:[{controlName:"<Prefix>FooField", controlDataSource:"PurchTable", controlDataField:"<Prefix>Foo"}]}]. '
+      + 'The same structure can be built step by step in one operations[] batch: the TabPage first, then add-control '
+      + 'with parentControl set to the name of the page, then the field with parentControl set to the name of the group. '
+      + 'A TabPage is written as an AxFormExtensionControl envelope around an AxFormTabPageControl (Pattern '
+      + 'FieldsFieldGroups, PatternVersion 1.1 unless controlPattern says otherwise) whose nested <Controls> hold the '
+      + 'group and the field, the shape Visual Studio saves. A Tab holds only TabPages; a TabPage goes only into a Tab. '
+      + 'NAMES: always pass an explicit controlName. The designer defaults (FormTabPageControl1, FormGroupControl1) '
+      + 'say nothing about the control and are flagged. The AxFormExtensionControl wrapper is named "<controlName>Extension" '
+      + '(numbered when taken), the same on every run; rename-control changes names later. '
+      + 'A BASE-FORM parent is refused only when that parent control (or an ancestor) itself carries <DataGroup> '
+      + 'in the base form XML. A group that is merely NAMED like a table field group is fine.',
+  },
+  'rename-control': {
+    required: ['controlName', 'newControlName'],
+    optional: [],
+    note:
+      'objectType="form-extension". Renames a control THE EXTENSION defines: its <Name>, its wrapper ' +
+      '<AxFormExtensionControl> name (when that is the generated "<control>Extension" or FormExtensionControl<random> ' +
+      'kind; a hand-chosen wrapper name is kept) and every <Parent> / <PreviousSibling> in the same extension that ' +
+      'points at it. A control of the BASE form cannot be renamed from an extension, and a new name the base form ' +
+      'already uses is refused. Other occurrences left in the extension file are counted, as is AutoDeclaration=Yes; ' +
+      'X++ in other objects (formControlStr / element.<name> in CoC classes) is NOT searched or rewritten: check it ' +
+      'with find_references. ' +
+      'Idempotent: a second run, finding only the new name, changes nothing. This is the operation that ' +
+      'modify-property on a control Name points to.',
   },
   'remove-control': {
     required: ['controlName'],

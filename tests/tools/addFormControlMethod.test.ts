@@ -243,12 +243,23 @@ describe('add-method — Control.method on a form', () => {
     expect(fsState.xml).toBe(FORM_XML);
   });
 
-  it('leaves an override that already exists to the bridge, which updates it in place', async () => {
-    const r = await modifyD365FileTool(addMethod('CloseButton.clicked'), buildContext());
+  it('leaves a new DataSource.Field.method to the bridge instead of refusing it', async () => {
+    const r = await modifyD365FileTool(addMethod('ContosoRentHeader.Name.modified', 'public void modified()\n{\n    super();\n}'), buildContext());
 
     expect(r.isError, textOf(r)).toBeFalsy();
+    expect(textOf(r)).not.toContain('replace-code');
     expect(mockBridgeAddMethod).toHaveBeenCalledTimes(1);
-    expect(mockBridgeAddMethod.mock.calls[0][3]).toBe('CloseButton.clicked');
-    expect(fsState.xml).toBe(FORM_XML);
+    expect(mockBridgeAddMethod.mock.calls[0][3]).toBe('ContosoRentHeader.Name.modified');
+  });
+
+  it('updates an override that already exists in place on the XML, without the bridge', async () => {
+    const source = ['public void clicked()', '{', '    super();', '    info("updated");', '}'].join('\n');
+    const r = await modifyD365FileTool(addMethod('CloseButton.clicked', source), buildContext());
+
+    expect(r.isError, textOf(r)).toBeFalsy();
+    expect(mockBridgeAddMethod).not.toHaveBeenCalled();
+    expect(fsState.xml).toContain('info("updated");');
+    // Replaced, not duplicated: the control still has exactly one clicked override.
+    expect(fsState.xml.match(/<Name>clicked<\/Name>/g)).toHaveLength(1);
   });
 });
