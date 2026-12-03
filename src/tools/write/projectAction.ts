@@ -1,6 +1,6 @@
 /**
  * d365fo_file(action="project") — VS project operations, discriminated by `operation`:
- * create | delete | add-object | remove-object.
+ * create | delete | add-to-solution | add-object | remove-object.
  */
 
 import * as fs from 'fs/promises';
@@ -17,9 +17,9 @@ import {
   axFolderForObjectType, hasAxFolder, labelLanguagesInIncludes, readProjectIncludes, resolveMembership,
 } from '../../workspace/projectMembership.js';
 import { isValidAssemblyReference } from '../../workspace/projectFile.js';
-import { handleCreateProject, handleDeleteProject } from './createProject.js';
+import { handleCreateProject, handleDeleteProject, handleAddToSolution } from './createProject.js';
 
-export const PROJECT_OPERATIONS = ['create', 'delete', 'add-object', 'remove-object'] as const;
+export const PROJECT_OPERATIONS = ['create', 'delete', 'add-to-solution', 'add-object', 'remove-object'] as const;
 const MAX_OBJECTS = 20;
 
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
@@ -40,6 +40,7 @@ export async function handleProject(args: Record<string, unknown>) {
   switch (op) {
     case 'create': return handleCreateProject(args);
     case 'delete': return handleDeleteProject(args);
+    case 'add-to-solution': return handleAddToSolution(args);
     case 'add-object':
     case 'remove-object': return handleMembership(op, args);
     default:

@@ -21,7 +21,7 @@ export const d365foFileTool = {
     name: 'd365fo_file',
     description: `D365FO AOT object files and VS projects. Choose an \`action\`:
 • create → write a NEW object file into PackagesLocalDirectory (auto-added to .rnrproj). THE WRITE STEP — incomplete until isError=false; ⚠️/❌ = failure. Extensions: objectName="Base.PrefixExtension".
-• project → VS project + .sln ops via params.operation: create|delete (confirm first)|add-object|remove-object.
+• project → VS project + .sln ops via params.operation: create|delete (confirm first)|add-to-solution|add-object|remove-object.
 • modify → edit an EXISTING object. APPLIES IMMEDIATELY, no dry-run — confirm with the user first; revert with action="undo". Needs \`operation\`.
 • delete → remove an object's XML from disk AND un-register it from every .rnrproj listing it. IRREVERSIBLE — confirm with the user first.
 • undo → roll back \`filePath\`: git-tracked → git checkout HEAD, which discards ALL uncommitted changes to that file, not just the last edit; untracked/outside git → deleted only if created this session.
