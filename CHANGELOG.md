@@ -29,6 +29,17 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`d365fo_file(action="project")` has an `add-to-solution` operation that puts an existing
+  project back into a solution.** `create` refuses a project whose .rnrproj already exists, so
+  an entry lost from the .sln (for example in a merge conflict on a shared solution) could only
+  be restored by editing the .sln by hand. `add-to-solution` reads `<ProjectGuid>` from the
+  .rnrproj and adds just the `Project` block, its configuration lines and any `dependsOn`
+  dependencies, in the format `create` writes; the .rnrproj and every other .sln line stay as
+  they are, with line endings and BOM kept. Parameters: `projectPath` or `projectName`
+  (+ `projectsRoot` / `modelName`), `solutionMode` (auto | shared | per-project), `solutionFile`,
+  `dependsOn`, `displayName`. A project the .sln already lists is reported as a no-op; a GUID
+  or path the .sln holds for a different project is refused. The "already exists" refusal of
+  `create` now names this operation. See `get_knowledge(kind="op-spec", topic="project")`.
 - **`build_d365fo_project` can refresh the cross-reference database with `xref: true`.**
   No build refilled the database `find_references` reads, so after a platform update left
   it empty, or after code changed, `find_references` could answer "no callers" for code that
