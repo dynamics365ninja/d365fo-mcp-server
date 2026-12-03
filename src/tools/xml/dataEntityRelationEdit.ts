@@ -26,9 +26,14 @@
 
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { detectIndentUnit } from './tableFieldPropertyEdit.js';
-import type { EditResult } from './dataEntityViewEdit.js';
+import type { EditResult as BaseEditResult } from './dataEntityViewEdit.js';
 
+/** `skipped`: the relation was already there (same definition), nothing was written. */
+export type EditResult = BaseEditResult & { skipped?: boolean };
 const fail = (message: string): EditResult => ({ ok: false, message });
+
+/** A relation's text without its <Tags> lines (the relation's and its constraints'): tags do not make a definition differ. */
+const withoutTags = (text: string): string => text.replace(/^[ \t]*<Tags>[^<]*<\/Tags>\n/gm, '').replace(/\s+/g, ' ').trim();
 
 export const ENTITY_RELATION_CARDINALITIES = ['ZeroMore', 'ZeroOne', 'ExactlyOne', 'OneMore'] as const;
 /** RelationshipType values seen in shipped entities; ForeignKey is the i:type, written with Association. */
@@ -161,8 +166,8 @@ export function addDataEntityRelation(xml: string, spec: EntityRelationSpec, rel
   const existing = span.empty ? [] : relationElements(xml, u, span);
   const dup = existing.find(e => e.name.toLowerCase() === spec.name.toLowerCase());
   if (dup) {
-    if (dup.text.trim().replace(/\s+/g, ' ') === element.trim().replace(/\s+/g, ' ')) {
-      return { ok: true, xml, message: `relation ${dup.name} already exists with this definition; nothing changed` };
+    if (withoutTags(dup.text) === withoutTags(element)) {
+      return { ok: true, xml, skipped: true, message: `relation ${dup.name} already exists with this definition; nothing changed (tags untouched; use modify-property / tagsMode to retag)` };
     }
     return fail(`relation '${dup.name}' already exists on this entity with a different definition; remove-relation it first or pick another relationName`);
   }

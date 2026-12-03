@@ -1,4 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { applyOperationTags } from '../../src/tools/write/tagsApply';
 import {
   addDataEntityRelation, removeDataEntityRelation, entityFieldNames,
 } from '../../src/tools/xml/dataEntityRelationEdit';
@@ -166,9 +170,43 @@ describe('removeDataEntityRelation', () => {
 });
 
 describe('Tags on an entity relation', () => {
-  it('are not written: no shipped entity relation shows where they go', () => {
-    const r = setElementTags(entity('E', CHILD_FIELDS, COMPOSITION), 'relation', 'ContosoOrderHeader', 'JIRA-1');
-    expect(r.ok).toBe(false);
-    expect(r.message).toContain('not supported');
+  const tagged = () => {
+    const base = entity('E', CHILD_FIELDS, COMPOSITION);
+    const a = setElementTags(base, 'relation', 'ContosoOrderHeader', 'JIRA-1');
+    const b = setElementTags(a.xml!, 'constraint', 'RelationConstraintField1', 'JIRA-1', 'replace', 'ContosoOrderHeader');
+    return b.xml!;
+  };
+
+  it('go after Role and before UseDefaultRoleNames on the relation, and after Name on a constraint', () => {
+    const xml = tagged();
+    expect(xml).toContain('\t\t\t<Role>ContosoOrderLines</Role>\n\t\t\t<Tags>JIRA-1</Tags>\n\t\t\t<UseDefaultRoleNames>');
+    expect(xml).toContain('<Name>RelationConstraintField1</Name>\n\t\t\t\t\t<Tags>JIRA-1</Tags>\n\t\t\t\t\t<Field>');
+  });
+
+  it('do not make a re-add differ: same definition stays a skipped no-op', () => {
+    const xml = tagged();
+    const r = addDataEntityRelation(xml, spec, PARENT_FIELDS);
+    expect(r.ok).toBe(true);
+    expect(r.skipped).toBe(true);
+    expect(r.xml).toBe(xml);
+  });
+
+  it('are written by the add-* tag step on the relation and on each constraint it created', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'entity-rel-'));
+    try {
+      const file = join(dir, 'E.xml');
+      const added = addDataEntityRelation(entity('E', CHILD_FIELDS, '\t<Relations />'), spec, PARENT_FIELDS);
+      writeFileSync(file, added.xml!, 'utf-8');
+      const note = await applyOperationTags(file, 'add-relation', { relationName: spec.name, tags: 'JIRA-1' });
+      expect(note).toContain('Tags "JIRA-1" on relation ContosoOrderHeader');
+      expect(readFileSync(file, 'utf-8').replace(/\r\n/g, '\n').trimEnd()).toBe(tagged().trimEnd());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('are removed together with the relation', () => {
+    const r = removeDataEntityRelation(tagged(), 'ContosoOrderHeader');
+    expect(r.xml).toBe(entity('E', CHILD_FIELDS, '\t<Relations />'));
   });
 });

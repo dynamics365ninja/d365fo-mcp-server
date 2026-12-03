@@ -42,8 +42,12 @@ those are called out explicitly below.
   `validate`. The same definition twice is a no-op; a different one under an existing name is
   refused. For an OData parent with expandable lines put the Composition on the CHILD entity
   and set `role` to the collection navigation property name on the parent
-  (`get_knowledge kind="op-spec" topic="add-relation"` says so). `tags` and `relationOnDelete`
-  do not apply to an entity relation (no shipped entity relation shows where Tags go).
+  (`get_knowledge kind="op-spec" topic="add-relation"` says so). `relationOnDelete`
+  does not apply to an entity relation. `tags` / `tagsMode` and the default tag work as on a
+  table: `<Tags>` is written on the relation and on each constraint it creates, in the
+  element order the platform serialises (after `Role`, before `UseDefaultRoleNames`; right
+  after `Name` in a constraint). Re-adding a relation that differs only in its tags is a
+  no-op that leaves the existing tags alone.
 
 ## [1.25.0] — 2026-11-20
 

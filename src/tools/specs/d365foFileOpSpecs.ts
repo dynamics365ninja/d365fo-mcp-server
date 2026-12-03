@@ -796,8 +796,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'relationshipType is Association (default) | Composition | Aggregation | Link | Specialization | ForeignKey ' +
       '(ForeignKey writes i:type AxDataEntityViewRelationForeignKey with RelationshipType Association), cardinalities ' +
       'ZeroMore | ZeroOne | ExactlyOne | OneMore (defaults ZeroMore / ExactlyOne). role / relatedEntityRole / ' +
-      'useDefaultRoleNames / validate are entity-only. A relation of the same name with the same definition is a no-op, ' +
-      'with a different one it is refused. relationOnDelete and tags do not apply to an entity relation. ' +
+      'useDefaultRoleNames / validate are entity-only. A relation of the same name with the same definition (tags ignored) is a no-op ' +
+      'and its tags are left alone, with a different definition it is refused. tags / tagsMode write <Tags> on the ' +
+      'relation and on each constraint it creates, like on a table; relationOnDelete does not apply to an entity relation. ' +
       'ODATA $expand: to expose child lines under a parent entity, put a Composition relation on the CHILD entity ' +
       '(relatedTable = the parent, relatedTableCardinality=ExactlyOne, constraints = the key fields linking child to ' +
       'parent) and set role to the name of the collection navigation property that appears on the PARENT ' +

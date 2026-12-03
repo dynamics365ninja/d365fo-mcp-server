@@ -3570,7 +3570,7 @@ export const directXmlAddDataEntityRelation = serializedOnFile(async (
   filePath: string,
   spec: EntityRelationSpec,
   relatedFields: string[] | null | ((ownXml: string) => string[] | null),
-): Promise<{ success: boolean; message: string }> => {
+): Promise<{ success: boolean; message: string; skipped?: boolean }> => {
   try {
     const raw = await fs.readFile(filePath, 'utf-8');
     const content = raw.replace(/^﻿/, '').replace(/\r\n/g, '\n');
@@ -3578,7 +3578,7 @@ export const directXmlAddDataEntityRelation = serializedOnFile(async (
     const r = addDataEntityRelation(content, spec, typeof relatedFields === 'function' ? relatedFields(content) : relatedFields);
     if (!r.ok) return { success: false, message: `❌ add-relation: ${r.message} — nothing was written.` };
     if (r.xml !== content) await writeFileAtomic(filePath, normalizeD365Xml(r.xml!));
-    return { success: true, message: `✅ ${r.message} on the data entity via direct XML. File: ${filePath}` };
+    return { success: true, skipped: r.skipped, message: `✅ ${r.message} on the data entity via direct XML. File: ${filePath}` };
   } catch (err) {
     return { success: false, message: `❌ add-relation: could not edit ${filePath}: ${err instanceof Error ? err.message : err} — nothing was written.` };
   }
