@@ -83,11 +83,11 @@ export async function isFieldGroupMember(
  */
 export async function gateAddControlUnderDataGroup(
   baseFormXml: string,
-  args: { parentControl: string; controlDataField: string; controlName?: string },
+  args: { parentControl: string; controlDataField: string; controlName?: string; controlDataSource?: string },
   symbolIndex: any,
 ): Promise<{ refusal?: string; note: string }> {
-  const { parentControl, controlDataField: field, controlName } = args;
-  const verdict = await checkAddControlAgainstDataGroup(baseFormXml, parentControl, field, controlName);
+  const { parentControl, controlDataField: field, controlName, controlDataSource } = args;
+  const verdict = await checkAddControlAgainstDataGroup(baseFormXml, parentControl, field, controlName, controlDataSource);
   if (!verdict) return { note: '' };
   const { dataGroup, dataSource, table, generatedName } = verdict;
   const member = table ? await isFieldGroupMember(table, dataGroup, field, symbolIndex) : undefined;
@@ -116,7 +116,10 @@ export async function gateAddControlUnderDataGroup(
     note: '',
     refusal:
       `⛔ add-control blocked — parent control "${parentControl}" renders field group ` +
-      `**${dataGroup}**${onTable} via \`<DataGroup>\`.\n\n` +
+      `**${dataGroup}**${onTable} via ` +
+      (verdict.viaAncestor
+        ? `the \`<DataGroup>\` of its ancestor "${verdict.viaAncestor}".\n\n`
+        : `its own \`<DataGroup>\` element.\n\n`) +
       `The compiler generates one control per member of that field group, named ` +
       `\`${generatedName}\`. Adding \`${field}\` to the field group AND an explicit ` +
       `control for it fails the build with "The duplicate name '${generatedName}' was detected"` +

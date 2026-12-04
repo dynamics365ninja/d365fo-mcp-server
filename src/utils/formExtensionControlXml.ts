@@ -75,14 +75,14 @@ const extensionNameOf = (xml: string, root: XmlNode): string => {
  * present, skipped", and naming it as a parent nested the new control inside
  * the dead subtree, so that one was discarded too.
  */
-interface ExtensionControls {
+export interface ExtensionControls {
   /** Controls the deserializer reads. */
   live: Map<string, XmlNode>;
   /** Controls present in the file but inside a discarded subtree. */
   discarded: Map<string, XmlNode>;
 }
 
-function collectExtensionControls(
+export function collectExtensionControls(
   xml: string,
   root: XmlNode,
   discardedRoots: XmlNode[] = [],
@@ -294,6 +294,51 @@ export interface FormExtensionControlSpec {
   previousSibling?: string;
   /** "AfterItem" (needs previousSibling), "Begin", or "End" (default). Envelope shape only. */
   positionType?: string;
+  /** Form pattern of a container (<Pattern>), e.g. "FieldsFieldGroups". Group and TabPage carry one. */
+  pattern?: string;
+  /** <PatternVersion> to go with `pattern`, e.g. "1.1". */
+  patternVersion?: string;
+  /**
+   * Controls to create INSIDE this one, in the same write — a tab page holding a
+   * group holding the bound field. They are written the way the designer nests
+   * them: bare <AxFormControl> elements in this control's own <Controls>, so none
+   * has a wrapper or a <Parent>. Each child may carry children of its own.
+   */
+  children?: FormExtensionChildSpec[];
+}
+
+/** A control created inside another one: everything a spec carries except where it goes. */
+export type FormExtensionChildSpec =
+  Omit<FormExtensionControlSpec, 'parentControl' | 'wrapperName' | 'previousSibling' | 'positionType'>;
+
+/**
+ * Names Visual Studio's designer hands out (FormTabPageControl1, FormGroupControl2,
+ * FormStringControl1, …). They say nothing about what the control is for, and the
+ * next control of that type the designer adds takes the next number — so the name
+ * a developer sees in a form extension is usually an accident of insertion order.
+ */
+const DESIGNER_DEFAULT_NAME = /^Form[A-Za-z0-9]*Control\d+$/;
+
+/** The i:type a control element declares, e.g. "AxFormTabControl", or undefined. */
+function declaredIType(xml: string, node: XmlNode): string | undefined {
+  return /i:type="([^"]+)"/.exec(xml.slice(node.start, node.openEnd))?.[1];
+}
+
+/** Every wrapper <Name> already used by an envelope in the extension's root <Controls>. */
+function usedWrapperNames(xml: string, root: XmlNode): Set<string> {
+  const used = new Set<string>();
+  const rootControls = firstChild(root, 'Controls');
+  for (const env of rootControls?.children ?? []) {
+    const nameNode = env.name === 'AxFormExtensionControl' ? firstChild(env, 'Name') : undefined;
+    if (nameNode) used.add(textValueOf(xml, nameNode).toLowerCase());
+  }
+  return used;
+}
+
+/** The name of a control and of everything nested under it. */
+function collectSpecNames(spec: Pick<FormExtensionChildSpec, 'controlName' | 'children'>, out: string[]): void {
+  out.push(spec.controlName);
+  for (const c of spec.children ?? []) collectSpecNames(c, out);
 }
 
 export type InsertFormExtensionControlResult =
@@ -355,6 +400,33 @@ export function insertFormExtensionControl(
     );
   }
 
+  // Every control this call creates — the one named and everything nested under it.
+  const createdNames: string[] = [];
+  collectSpecNames(spec, createdNames);
+  const seenNames = new Set<string>();
+  for (const n of createdNames) {
+    const key = n.toLowerCase();
+    if (seenNames.has(key) || (key !== spec.controlName.toLowerCase() && owned.live.has(key))) {
+      return {
+        kind: 'refused',
+        message:
+          `Control name "${n}" is used more than once (or already exists in this extension) among the controls ` +
+          `this call creates — every control in a form needs a name of its own. Nothing was written.`,
+      };
+    }
+    seenNames.add(key);
+  }
+  for (const n of createdNames) {
+    if (DESIGNER_DEFAULT_NAME.test(n)) {
+      notes.push(
+        `control name "${n}" is the designer's default numbering, which says nothing about what the control ` +
+        `is for — pick a name that does (e.g. "<Prefix>DeliveryExtraTab"); rename-control changes it later.`,
+      );
+    }
+  }
+  const containerProblem = findChildrenProblem(spec);
+  if (containerProblem) return { kind: 'refused', message: containerProblem };
+
   const parentNode = owned.live.get(spec.parentControl.toLowerCase());
 
   // A parent that is itself discarded cannot host anything: nesting into it
@@ -373,6 +445,9 @@ export function insertFormExtensionControl(
 
   if (parentNode) {
     // ── Shape 2: parent is extension-owned → bare AxFormControl, nested ──────
+    const parentProblem = tabParentProblem(spec, declaredIType(xml, parentNode));
+    if (parentProblem) return { kind: 'refused', message: parentProblem };
+
     const dataGroup = firstChild(parentNode, 'DataGroup');
     if (dataGroup) {
       const dsNode = firstChild(parentNode, 'DataSource');
@@ -431,9 +506,68 @@ export function insertFormExtensionControl(
   if (position.kind === 'invalid') return { kind: 'refused', message: position.message };
   if (position.note) notes.push(position.note);
 
-  const block = envelopeControlLines(spec, position, notes);
+  // The wrapper name is derived from the control's name, so it is the same on every run; it only
+  // has to differ from the wrappers already in the file.
+  const takenWrappers = usedWrapperNames(xml, root);
+  let wrapperName = spec.wrapperName;
+  for (let n = 2; takenWrappers.has(wrapperName.toLowerCase()); n++) wrapperName = `${spec.wrapperName}${n}`;
+  const block = envelopeControlLines({ ...spec, wrapperName }, position, notes);
   const updated = insertIntoControls(xml, rootControls, block, undefined, notes);
   return finish(updated, spec, 'envelope', notes, baseline);
+}
+
+/**
+ * A Tab holds TabPages and nothing else, and a TabPage only goes into a Tab. Anything
+ * else is a structure the form designer cannot even draw. `parentIType` is the parent's
+ * declared i:type; undefined (unknown) never refuses.
+ */
+export function tabParentProblem(
+  spec: Pick<FormExtensionControlSpec, 'controlName' | 'parentControl' | 'typeValue'>,
+  parentIType: string | undefined,
+): string | undefined {
+  if (!parentIType) return undefined;
+  const parentIsTab = parentIType === 'AxFormTabControl';
+  if (spec.typeValue === 'TabPage' && !parentIsTab) {
+    return (
+      `A TabPage goes into a Tab control, but "${spec.parentControl}" is a ${parentIType.replace(/^AxForm|Control$/g, '')}. ` +
+      `Pass the name of the Tab control (e.g. the tab that holds the existing header pages) as parentControl. ` +
+      `Nothing was written.`
+    );
+  }
+  if (parentIsTab && spec.typeValue !== 'TabPage') {
+    return (
+      `"${spec.parentControl}" is a Tab control, which holds only TabPage controls — ` +
+      `"${spec.controlName}" (${spec.typeValue}) cannot be its direct child. Create a TabPage first ` +
+      `(controlType="TabPage") and put ${spec.controlName} inside it. Nothing was written.`
+    );
+  }
+  return undefined;
+}
+
+/**
+ * Nested children need a container that can hold them, and the Tab/TabPage pairing has to hold at
+ * every level. Leaf controls (a String, a Button) have no <Controls>.
+ */
+function findChildrenProblem(spec: FormExtensionChildSpec | FormExtensionControlSpec): string | undefined {
+  if (!spec.children?.length) return undefined;
+  const order = FORM_CONTROL_ELEMENT_ORDER[spec.iType];
+  if (order && !order.includes('Controls')) {
+    return (
+      `"${spec.controlName}" is a ${spec.typeValue} control, which cannot hold child controls — only containers ` +
+      `(TabPage, Group, Tab, ButtonGroup, …) can. Nothing was written.`
+    );
+  }
+  for (const child of spec.children) {
+    if (child.typeValue === 'TabPage' && spec.typeValue !== 'Tab') {
+      return `TabPage "${child.controlName}" must sit directly in a Tab control, not in a ${spec.typeValue}. Nothing was written.`;
+    }
+    if (spec.typeValue === 'Tab' && child.typeValue !== 'TabPage') {
+      return `A Tab holds only TabPage controls; "${child.controlName}" is a ${child.typeValue}. Nothing was written.`;
+    }
+    const nested = findChildrenProblem(child);
+    if (nested) return nested;
+  }
+  return undefined;
 }
 
 /**
@@ -687,7 +821,7 @@ const escapeXmlAttr = (value: string): string =>
   escapeXmlText(value).replace(/"/g, '&quot;');
 
 /** The bare nested shape — no wrapper, no <Parent>; nesting encodes parentage. */
-function nestedControlLines(spec: FormExtensionControlSpec, notes: string[]): string[] {
+function nestedControlLines(spec: FormExtensionControlSpec | FormExtensionChildSpec, notes: string[]): string[] {
   return [
     `<AxFormControl xmlns="" i:type="${escapeXmlAttr(spec.iType)}">`,
     ...innerControlLines(spec, notes).map(l => `\t${l}`),
@@ -744,9 +878,10 @@ const CAPTION_ELEMENTS = ['Label', 'Text', 'Caption'] as const;
  * a note rather than written: it would be discarded on load all the same, only
  * silently. A type the census has never seen keeps the old behaviour.
  */
-function innerControlLines(spec: FormExtensionControlSpec, notes: string[]): string[] {
+function innerControlLines(spec: FormExtensionControlSpec | FormExtensionChildSpec, notes: string[]): string[] {
   const order = FORM_CONTROL_ELEMENT_ORDER[spec.iType];
   const carries = (element: string): boolean => !order || order.includes(element);
+  // `line` may hold several lines (a nested <Controls> block); they are indented as one.
   const optional: Array<{ element: string; line: string }> = [];
 
   const add = (param: string, element: string, value: string | undefined): void => {
@@ -760,6 +895,17 @@ function innerControlLines(spec: FormExtensionControlSpec, notes: string[]): str
     }
     optional.push({ element, line: `<${element}>${escapeXmlText(value)}</${element}>` });
   };
+
+  // A pattern is meaningless without its version, and a version without a pattern is noise.
+  add('pattern', 'Pattern', spec.pattern);
+  if (spec.pattern) add('patternVersion', 'PatternVersion', spec.patternVersion);
+  else if (spec.patternVersion) notes.push(`patternVersion "${spec.patternVersion}" was not written: no pattern was given.`);
+
+  // Children, one nested <AxFormControl> each — see FormExtensionControlSpec.children.
+  if (spec.children?.length) {
+    const childLines = spec.children.flatMap(c => nestedControlLines(c, notes).map(l => `\t${l}`));
+    optional.push({ element: 'Controls', line: ['<Controls>', ...childLines, '</Controls>'].join('\n') });
+  }
 
   // A reference group has no <DataField>: the foreign key field is its <ReferenceField>,
   // and its <Controls /> stays empty — Visual Studio writes it so (all 46 of 46
@@ -786,20 +932,24 @@ function innerControlLines(spec: FormExtensionControlSpec, notes: string[]): str
   }
   if (spec.typeValue === 'ComboBox') optional.push({ element: 'Items', line: '<Items />' });
 
+  const all: Array<{ element: string; line: string }> = [
+    { element: 'Name', line: `<Name>${escapeXmlText(spec.controlName)}</Name>` },
+    { element: 'Type', line: `<Type>${escapeXmlText(spec.typeValue)}</Type>` },
+    { element: 'FormControlExtension', line: `<FormControlExtension i:nil="true" />` },
+    ...optional,
+  ];
+  // Name, Type and FormControlExtension take part in the sort: a container's <Pattern> and
+  // <PatternVersion> precede <Type> in shipped metadata, while <Caption> and <DataGroup> follow
+  // <Controls>. A type the census has not seen keeps the fixed three first.
   if (order) {
     const rank = (element: string): number => {
       const at = order.indexOf(element);
       return at < 0 ? Number.MAX_SAFE_INTEGER : at;
     };
-    optional.sort((a, b) => rank(a.element) - rank(b.element));
+    all.sort((a, b) => rank(a.element) - rank(b.element));
   }
 
-  return [
-    `<Name>${escapeXmlText(spec.controlName)}</Name>`,
-    `<Type>${escapeXmlText(spec.typeValue)}</Type>`,
-    `<FormControlExtension i:nil="true" />`,
-    ...optional.map(o => o.line),
-  ];
+  return all.flatMap(o => o.line.split('\n'));
 }
 
 /**

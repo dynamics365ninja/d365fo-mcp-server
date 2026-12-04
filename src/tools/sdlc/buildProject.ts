@@ -2028,7 +2028,7 @@ async function runPostBuildBpCheck(
   try {
     const bp = await import('./runBpCheck.js');
     const result: any = await bp.runBpCheckTool(
-      { modelName: targetModel, projectPath: params?.projectPath, packagePath: params?.packagePath },
+      { modelName: targetModel, projectPath: params?.projectPath, packagePath: params?.packagePath, showKnown: params?.showKnown },
       context,
     );
     const text = (result?.content ?? [])

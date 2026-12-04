@@ -172,11 +172,14 @@ export function methodStubsForPattern(
 
 // String-level injection into AxForm XML
 
+/** A data-source method sits two levels in, as Visual Studio writes it (see methodBaseDepth). */
+const DATA_SOURCE_METHOD_DEPTH = 2;
+
 function methodXml(stub: MethodStub, indent: string): string {
   return (
     `${indent}<Method>\n` +
     `${indent}\t<Name>${stub.name}</Name>\n` +
-    `${indent}\t<Source><![CDATA[\n${xppMethodSourceForXml(stub.source)}]]></Source>\n` +
+    `${indent}\t<Source><![CDATA[\n${xppMethodSourceForXml(stub.source, DATA_SOURCE_METHOD_DEPTH)}]]></Source>\n` +
     `${indent}</Method>\n`
   );
 }
