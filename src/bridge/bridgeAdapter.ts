@@ -27,7 +27,7 @@ import { markRefreshStarted } from './debouncedRefresh.js';
 import type { BridgeAttempt } from './bridgeFailure.js';
 import * as debouncedRefresh from './debouncedRefresh.js';
 import { debugLog } from '../utils/logger.js';
-import { xppMethodSourceForXml } from '../utils/xppFormat.js';
+import { xppMethodSourceForXml, methodBaseDepth } from '../utils/xppFormat.js';
 import { withEol, type Eol } from '../utils/eolUtils.js';
 import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../utils/xppDocGen.js';
 import { parseXppDeclaration, parseXppClassHeader } from '../metadata/xppDeclaration.js';
@@ -1546,6 +1546,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   // pass through the same modify gate.
   'add-delete-action', 'remove-delete-action',
   'add-field-group', 'remove-field-group', 'add-field-to-field-group',
+  // The bridge removes a whole group, never one field entry of it: XML only, like the two above.
+  'remove-field-from-field-group',
   'modify-property',
   'add-enum-value', 'modify-enum-value', 'remove-enum-value',
   'add-control', 'add-data-source',
@@ -1559,6 +1561,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   // schema. Both this set AND XML_ONLY_MODIFY_PAIRS have to name it; either alone
   // still returns false. (eval case L2-object-delete-and-entry-point-cleanup)
   'remove-control', 'add-entry-point', 'remove-entry-point',
+  // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
+  'rename-control',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
   // AxIgnoreDiagnosticList is not an AOT object at all — MetadataWriteService has
@@ -1869,7 +1873,7 @@ export async function bridgeAddMethod(
       objectType,
       objectName,
       methodName,
-      withEol(xppMethodSourceForXml(ensureXppDocComment(sourceCode)), eol),
+      withEol(xppMethodSourceForXml(ensureXppDocComment(sourceCode), methodBaseDepth(objectType, methodName)), eol),
     );
     return {
       success: result.success,

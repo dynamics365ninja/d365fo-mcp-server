@@ -13,7 +13,7 @@ export const runBpCheckTool = {
       properties: {
         objects: {
           type: 'array',
-          description: 'Several objects in ONE call, findings grouped per object. An entry "git:<ref>" (e.g. "git:origin/main") checks only objects changed since that ref. Later runs list only findings new since the last run.',
+          description: 'Several objects in ONE call, findings grouped per object. An entry "git:<ref>" (e.g. "git:origin/main") checks only objects changed since that ref. Later runs list only NEW findings.',
           items: {
             type: 'object',
             properties: {
@@ -23,14 +23,15 @@ export const runBpCheckTool = {
             required: ['objectName'],
           },
         },
-        projectPath: { type: 'string', description: 'Absolute path to the .rnrproj file to analyze. Auto-detected if omitted.' },
+        projectPath: { type: 'string', description: 'Absolute .rnrproj path. Auto-detected.' },
         // targetFilter / targetElementType are NOT published: they are the
         // single-object spelling of the objects[] array this schema itself calls
         // "preferred", and were passed 0 times in 273 sampled tool calls. The
         // handler still accepts both, so an agent holding the old spelling gets
         // an answer — only the ~330 chars of advertisement are gone.
-        modelName: { type: 'string', description: 'Model name to check. Auto-detected if omitted.' },
-        packagePath: { type: 'string', description: 'PackagesLocalDirectory root path. Auto-detected if omitted.' },
+        modelName: { type: 'string', description: 'Model to check. Auto-detected.' },
+        packagePath: { type: 'string', description: 'PackagesLocalDirectory root. Auto-detected.' },
+        showKnown: { type: 'boolean', description: 'List known findings too (with path).' },
       },
       required: [],
     },

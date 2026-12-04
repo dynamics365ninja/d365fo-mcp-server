@@ -174,3 +174,44 @@ describe('resolveControlTypeForField', () => {
     expect(resolveControlTypeForField('CustTable', 'TransDate', undefined)).toBe('Date');
   });
 });
+
+describe('resolveControlTypeForField: the field\'s own type beats the EDT guess', () => {
+  it('picks Real/Date/Int64 for a field on a root EDT the index cannot type, and keeps String as String', async () => {
+    const fs = await import('fs');
+    const os = await import('os');
+    const path = await import('path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctrltype-'));
+    const file = path.join(dir, 'ContosoLine.xml');
+    const field = (iType: string, name: string, edt: string) =>
+      `<AxTableField xmlns="" i:type="${iType}"><Name>${name}</Name><ExtendedDataType>${edt}</ExtendedDataType></AxTableField>`;
+    fs.writeFileSync(file,
+      `<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><Name>ContosoLine</Name><Fields>` +
+      field('AxTableFieldReal', 'LineNum', 'ContosoLineNum') +
+      field('AxTableFieldDate', 'DueOn', 'ContosoDueOn') +
+      field('AxTableFieldInt64', 'Ref', 'ContosoRef') +
+      field('AxTableFieldString', 'Note', 'ContosoNote') +
+      `</Fields></AxTable>`);
+    try {
+      const base = fakeDb({
+        fields: { 'ContosoLine.LineNum': 'ContosoLineNum', 'ContosoLine.Note': 'ContosoNote' },
+        tables: ['ContosoLine'],
+        // Root EDTs: extends null and no string size, so the chain walk answers nothing.
+        edts: { ContosoLineNum: { extends: null, enum_type: null, string_size: null } },
+      });
+      const db = {
+        prepare(sql: string) {
+          const inner = base.prepare(sql);
+          if (/SELECT file_path FROM symbols/.test(sql)) return { ...inner, get: () => ({ file_path: file }) };
+          return inner;
+        },
+      };
+      expect(resolveControlTypeForField('ContosoLine', 'LineNum', db)).toBe('Real');
+      expect(resolveControlTypeForField('ContosoLine', 'DueOn', db)).toBe('Date');
+      expect(resolveControlTypeForField('ContosoLine', 'Ref', db)).toBe('Int64');
+      // A String field is left to the existing path, which has no better answer than String.
+      expect(resolveControlTypeForField('ContosoLine', 'Note', db) ?? 'String').toBe('String');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
