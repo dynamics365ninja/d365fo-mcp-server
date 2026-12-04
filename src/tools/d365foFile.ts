@@ -52,7 +52,7 @@ const D365FileArgsSchema = z
     action: z.enum(D365_FILE_ACTIONS).describe(
       'generate → XML text only (no file written, Azure/Linux fallback); ' +
       'create → write a NEW object file (Windows); modify → edit an EXISTING object (Windows); ' +
-      'project → VS project ops via params.operation: create | delete | add-object | remove-object (Windows); ' +
+      'project → VS project ops via params.operation: create | delete | add-to-solution | add-object | remove-object (Windows); ' +
       'delete → remove an object file and its project registration (Windows); ' +
       'undo → roll a file back to HEAD, or delete it when untracked; outside git, delete only a file ' +
       'created this session (Windows).',
