@@ -169,6 +169,22 @@ describe('removeDataEntityRelation', () => {
   });
 });
 
+describe('what the platform metadata cannot hold', () => {
+  const empty = () => entity('ContosoOrderLineEntity', CHILD_FIELDS, '\t<Relations />');
+
+  it.each(['ZeroMore', 'OneMore'])('refuses %s on the related end', value => {
+    const r = addDataEntityRelation(empty(), { ...spec, relatedCardinality: value }, PARENT_FIELDS);
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('ZeroOne, ExactlyOne');
+  });
+
+  it('refuses a related entity that is not a name', () => {
+    const r = addDataEntityRelation(empty(), { ...spec, relatedEntity: '..\\ContosoOrderHeaderEntity' }, PARENT_FIELDS);
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('not an entity name');
+  });
+});
+
 describe('Tags on an entity relation', () => {
   const tagged = () => {
     const base = entity('E', CHILD_FIELDS, COMPOSITION);

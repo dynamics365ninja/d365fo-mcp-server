@@ -62,6 +62,9 @@ export async function entityAddRelation(filePath: string, objectName: string, ar
   if (r.success && type === 'composition' && !args.role) {
     r.message += '\nNote: no role given, so the related entity gets a default navigation property name. For OData $expand from a parent to its lines put the Composition on the CHILD entity and pass role = the collection navigation property name on the parent.';
   }
+  if (r.success && args.relationOnDelete) {
+    r.message += '\n⚠️ Not applied: relationOnDelete — a data entity relation has no OnDelete.';
+  }
   return viaXmlFallback(r);
 }
 

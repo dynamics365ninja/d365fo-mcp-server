@@ -795,7 +795,8 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'entity, relatedFieldName of the related entity; both are checked, as is that the related entity exists), ' +
       'relationshipType is Association (default) | Composition | Aggregation | Link | Specialization | ForeignKey ' +
       '(ForeignKey writes i:type AxDataEntityViewRelationForeignKey with RelationshipType Association), cardinalities ' +
-      'ZeroMore | ZeroOne | ExactlyOne | OneMore (defaults ZeroMore / ExactlyOne). role / relatedEntityRole / ' +
+      'relationCardinality ZeroMore | ZeroOne | ExactlyOne | OneMore, relatedTableCardinality ZeroOne | ExactlyOne ' +
+      '(defaults ZeroMore / ExactlyOne). role / relatedEntityRole / ' +
       'useDefaultRoleNames / validate are entity-only. A relation of the same name with the same definition (tags ignored) is a no-op ' +
       'and its tags are left alone, with a different definition it is refused. tags / tagsMode write <Tags> on the ' +
       'relation and on each constraint it creates, like on a table; relationOnDelete does not apply to an entity relation. ' +

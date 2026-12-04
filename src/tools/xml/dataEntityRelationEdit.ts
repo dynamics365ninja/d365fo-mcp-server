@@ -36,6 +36,8 @@ const fail = (message: string): EditResult => ({ ok: false, message });
 const withoutTags = (text: string): string => text.replace(/^[ \t]*<Tags>[^<]*<\/Tags>\n/gm, '').replace(/\s+/g, ' ').trim();
 
 export const ENTITY_RELATION_CARDINALITIES = ['ZeroMore', 'ZeroOne', 'ExactlyOne', 'OneMore'] as const;
+/** The related end is a RelatedTableCardinality in the platform metadata: no "many" values, which fail the build. */
+export const ENTITY_RELATED_CARDINALITIES = ['ZeroOne', 'ExactlyOne'] as const;
 /** RelationshipType values seen in shipped entities; ForeignKey is the i:type, written with Association. */
 export const ENTITY_RELATION_TYPES = ['Association', 'Composition', 'Aggregation', 'Link', 'Specialization', 'ForeignKey'] as const;
 
@@ -134,11 +136,15 @@ export function addDataEntityRelation(xml: string, spec: EntityRelationSpec, rel
   const cardinality = pick(ENTITY_RELATION_CARDINALITIES, spec.cardinality, 'ZeroMore');
   if (!cardinality) return fail(`relationCardinality '${spec.cardinality}' is not one of ${ENTITY_RELATION_CARDINALITIES.join(', ')}`);
   // A child's relation to its parent: exactly one parent. Other relations default the same way (the table default).
-  const relatedCardinality = pick(ENTITY_RELATION_CARDINALITIES, spec.relatedCardinality, 'ExactlyOne');
-  if (!relatedCardinality) return fail(`relatedTableCardinality '${spec.relatedCardinality}' is not one of ${ENTITY_RELATION_CARDINALITIES.join(', ')}`);
+  const relatedCardinality = pick(ENTITY_RELATED_CARDINALITIES, spec.relatedCardinality, 'ExactlyOne');
+  if (!relatedCardinality) {
+    return fail(`relatedTableCardinality '${spec.relatedCardinality}' is not one of ${ENTITY_RELATED_CARDINALITIES.join(', ')} ` +
+      '(the "many" end of an entity relation is relationCardinality)');
+  }
   const type = pick(ENTITY_RELATION_TYPES, spec.relationshipType, 'Association');
   if (!type) return fail(`relationshipType '${spec.relationshipType}' is not one of ${ENTITY_RELATION_TYPES.join(', ')}`);
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(spec.name)) return fail(`relation name '${spec.name}' is not a valid identifier`);
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(spec.relatedEntity)) return fail(`relatedTable '${spec.relatedEntity}' is not an entity name`);
   for (const [label, v] of [['role', spec.role], ['relatedEntityRole', spec.relatedEntityRole]] as const) {
     if (v && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v)) return fail(`${label} '${v}' is not a valid identifier (it becomes an OData navigation property name)`);
   }

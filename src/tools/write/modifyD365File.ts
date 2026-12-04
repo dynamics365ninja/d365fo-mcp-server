@@ -768,7 +768,7 @@ export const ModifyD365FileArgsSchema = z.object({
     relatedFieldName: z.string().describe('Field name in the related table.'),
   })).optional().describe('Field constraints for the relation (field = relatedField pairs).'),
   relationCardinality: z.string().optional().describe('Cardinality on local side: ZeroMore | ZeroOne | ExactlyOne (default: ZeroMore).'),
-  relatedTableCardinality: z.string().optional().describe('Cardinality on related side: ZeroMore | ZeroOne | ExactlyOne (default: ExactlyOne).'),
+  relatedTableCardinality: z.string().optional().describe('Cardinality on related side: ZeroOne | ExactlyOne (default: ExactlyOne).'),
   relationshipType: z.string().optional().describe('Relationship type: Association | Composition | Aggregation | Link | Specialization (default: Association).'),
   relationOnDelete: z.string().optional().describe('OnDelete for add-relation: None | Restricted | Cascade | CascadeRestricted. On a relation that already exists (table or table-extension) it sets only OnDelete.'),
 
