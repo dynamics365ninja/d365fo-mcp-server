@@ -7,6 +7,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeMenuItem } from '../../bridge/index.js';
+import { findMenuItemPlacements, renderPlacements } from './menuPlacement.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const MenuItemInfoArgsSchema = z.object({
@@ -22,7 +23,25 @@ const typeMap: Record<string, string> = {
 };
 const ALL_MENU_ITEM_TYPES = Object.values(typeMap);
 
+/** The menu item's details, then the menus and menu extensions that place it. */
 export async function menuItemInfoTool(request: CallToolRequest, context: XppServerContext) {
+  const result: any = await menuItemDetails(request, context);
+  const parsed = MenuItemInfoArgsSchema.safeParse(request.params.arguments);
+  const first = result?.content?.[0];
+  if (!parsed.success || first?.type !== 'text') return result;
+  try {
+    const itemType = parsed.data.itemType === 'any' ? undefined : parsed.data.itemType;
+    const found = await findMenuItemPlacements(parsed.data.name.trim(), context.symbolIndex, itemType);
+    // An error or "not found" result gets the section only when a menu does hold the name:
+    // "placed nowhere" and the not-read list are noise after a failed lookup.
+    const failed = result.isError || /^Menu item not found/.test(first.text);
+    if (failed && found.placements.length === 0) return result;
+    first.text = `${first.text}\n\n${renderPlacements(parsed.data.name.trim(), found).join('\n')}\n`;
+  } catch { /* placements are an addition to the details */ }
+  return result;
+}
+
+async function menuItemDetails(request: CallToolRequest, context: XppServerContext) {
   try {
     const args = MenuItemInfoArgsSchema.parse(request.params.arguments);
 
