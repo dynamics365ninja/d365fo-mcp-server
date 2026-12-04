@@ -1112,7 +1112,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     required: ['propertyPath', 'propertyValue'],
     optional: ['controlName', 'dataSourceName', 'tagsMode'],
     note:
-      'On security-privilege, security-duty and security-role, propertyPath="Label" or "Description" is also served (element written in serializer order Name, Description, Label, Tags; empty propertyValue removes it; idempotent). ' +
+      'On security-privilege, security-duty and security-role, propertyPath="Label" or "Description" is also served (element written in serializer order Name, Description, Label, Tags; empty propertyValue removes it; idempotent; plain text is turned into a label id unless autoCorrect=false). ' +
       'propertyPath="Tags" (any object type, including security-privilege, security-duty, security-role and their extensions, where Tags is the only property modify-property accepts on the extensions) sets the <Tags> of the object in canonical position: replaces by default, tagsMode=add|remove combines with the existing ones, an empty propertyValue removes the element. ' +
       'dataSourceName targets a DATA SOURCE the form or form extension defines: propertyPath is ' +
       'JoinSource (must name another data source of the form), LinkType (InnerJoin | OuterJoin | ' +

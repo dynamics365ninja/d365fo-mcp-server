@@ -30,6 +30,13 @@ vi.mock('../../src/bridge/bridgeAdapter', async (orig) => {
   return { ...actual, bridgeValidateAfterWrite: vi.fn(async () => null) };
 });
 
+const { mockResolveLabel } = vi.hoisted(() => ({ mockResolveLabel: vi.fn(async (): Promise<unknown> => null) }));
+
+vi.mock('../../src/tools/write/createLabel', async (orig) => {
+  const actual = await orig<typeof import('../../src/tools/write/createLabel')>();
+  return { ...actual, resolveOrCreateLabelRef: mockResolveLabel };
+});
+
 const { mockWriteFile, mockAccess, mockCopyFile, files } = vi.hoisted(() => ({
   mockWriteFile: vi.fn(async () => {}),
   mockAccess: vi.fn(async () => {}),
@@ -596,6 +603,27 @@ describe('modify-property Tags on security objects', () => {
     expect(r.isError).toBe(true);
     expect(text(r)).toContain('"Label" or "Description"');
     expect(written('AxSecurityPrivilege')).toBeUndefined();
+  });
+
+  it('turns plain Label text into a label id before writing it', async () => {
+    mockResolveLabel.mockResolvedValueOnce({ ref: '@ContosoExt:RentMaintain', note: 'label @ContosoExt:RentMaintain used' });
+    const r = await modifyD365FileTool(req({
+      objectType: 'security-privilege', objectName: 'ContosoRentMaintain', filePath: PRIV_PATH,
+      operation: 'modify-property', propertyPath: 'Label', propertyValue: 'Rental maintain',
+    }), ctx);
+    expect(r.isError).toBeFalsy();
+    expect(written('AxSecurityPrivilege')).toContain('<Label>@ContosoExt:RentMaintain</Label>');
+    expect(text(r)).not.toContain('BPErrorLabelIsText');
+  });
+
+  it('warns when the text could not become a label id', async () => {
+    const r = await modifyD365FileTool(req({
+      objectType: 'security-privilege', objectName: 'ContosoRentMaintain', filePath: PRIV_PATH,
+      operation: 'modify-property', propertyPath: 'Description', propertyValue: 'Rental maintain',
+    }), ctx);
+    expect(r.isError).toBeFalsy();
+    expect(written('AxSecurityPrivilege')).toContain('<Description>Rental maintain</Description>');
+    expect(text(r)).toContain('BPErrorLabelIsText');
   });
 
   it('writes Label and Description on a security privilege', async () => {

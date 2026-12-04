@@ -78,7 +78,7 @@ import {
   paramCorrectionCandidates, canonicalParamForAlias, D365FO_FILE_OP_SPECS,
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
-import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
+import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
 import { decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
@@ -4260,7 +4260,7 @@ async function autoResolveOperationLabels(
   if (!target.model) return [];
   const notes: string[] = [];
 
-  for (const { key, noun, nameKey } of LABEL_OP_PARAMS) {
+  for (const { key, noun, nameKey } of [...LABEL_OP_PARAMS, ...securityLabelTextParams(args)]) {
     if (!isRawLabelText(args[key])) continue;
     const name = typeof args[nameKey] === 'string' ? args[nameKey] as string : undefined;
     const outcome = await resolveOrCreateLabelRef(

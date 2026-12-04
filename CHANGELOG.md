@@ -67,7 +67,9 @@ those are called out explicitly below.
   roles.** Only `Tags` was served on security objects; any other property was refused, so a
   label or description change meant hand-editing the XML. Both are now written in the
   serializer's order (`Name`, `Description`, `Label`, `Tags`, then the collections), are
-  idempotent, and an empty value removes the element. Extensions
+  idempotent, and an empty value removes the element. Plain text is turned into an
+  `@LabelFile:Id` (reused or created), as on create; with `autoCorrect=false`, or in a model
+  with no label file, it is written as given and the reply warns of `BPErrorLabelIsText`. Extensions
   (`security-duty-extension`, `security-role-extension`) carry neither property and still
   take `Tags` only; any other property is refused with a message naming the supported ones.
 - **`get_object_info(objectType="service")` now reports the backing class, operations and

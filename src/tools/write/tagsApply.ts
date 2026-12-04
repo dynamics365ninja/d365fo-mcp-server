@@ -14,6 +14,7 @@
 import fs from 'fs/promises';
 import { withFileLock, writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
+import { isRawLabelText } from '../../utils/labelReference.js';
 import {
   constraintNamesOf, normalizeTagsInput, readElementTags, readObjectTags,
   setElementTags, setObjectScalarProperty, setObjectTags, SECURITY_SCALAR_PROPERTIES, type TagsElementKind, type TagsMode, type TagsEditResult,
@@ -266,6 +267,19 @@ export async function modifyObjectTagsProperty(
   return { success: r.ok, message: r.ok ? `${r.message} (in canonical element order). File: ${filePath}` : `❌ Tags not written: ${r.message}` };
 }
 
+const SECURITY_ROOT_TYPE = /^security-(privilege|duty|role)$/i;
+
+/**
+ * The raw-text parameter of a security Label / Description write, for the label auto-resolve:
+ * the text becomes an @LabelFile:Id as it does on create, instead of a literal in the XML.
+ */
+export function securityLabelTextParams(a: Record<string, unknown>): Array<{ key: string; noun: string; nameKey: string }> {
+  const property = String(a.propertyPath ?? '').trim().toLowerCase();
+  const applies = a.operation === 'modify-property' && SECURITY_ROOT_TYPE.test(String(a.objectType)) &&
+    !a.controlName && !a.dataSourceName && SECURITY_SCALAR_PROPERTIES.some(p => p.toLowerCase() === property);
+  return applies ? [{ key: 'propertyValue', noun: `${property} of`, nameKey: 'objectName' }] : [];
+}
+
 /**
  * modify-property with propertyPath "Label" or "Description" on a security privilege, duty or
  * role: set, or remove with an empty value. Returns null for any other property or object type.
@@ -275,11 +289,15 @@ export async function modifySecurityScalarProperty(
   objectType: string,
   a: { propertyPath?: string; propertyValue?: string; controlName?: string; dataSourceName?: string },
 ): Promise<{ success: boolean; message: string } | null> {
-  if (!/^security-(privilege|duty|role)$/i.test(objectType) || a.controlName || a.dataSourceName) return null;
+  if (!SECURITY_ROOT_TYPE.test(objectType) || a.controlName || a.dataSourceName) return null;
   const property = SECURITY_SCALAR_PROPERTIES.find(p => p.toLowerCase() === (a.propertyPath ?? '').trim().toLowerCase());
   if (!property) return null;
   const r = await editFile(filePath, xml => setObjectScalarProperty(xml, property, a.propertyValue ?? ''));
-  return { success: r.ok, message: r.ok ? `${r.message}. File: ${filePath}` : `❌ ${property} not written: ${r.message}` };
+  // Still raw here: autoCorrect=false, or the model has no label file to hold the text.
+  const raw = r.ok && isRawLabelText(a.propertyValue)
+    ? `\n⚠️ ${property} is raw text, not a label id (xppbp: BPErrorLabelIsText). Create one with the labels tool and set it.`
+    : '';
+  return { success: r.ok, message: r.ok ? `${r.message}. File: ${filePath}${raw}` : `❌ ${property} not written: ${r.message}` };
 }
 
 /**
