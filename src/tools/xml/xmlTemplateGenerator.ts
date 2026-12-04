@@ -715,8 +715,9 @@ ${enumValuesXml}${isExtensibleXml}</AxEnum>
   static generateAxFormXml(
     formName: string,
     properties?: Record<string, any>,
+    sourceCode?: string,
   ): string {
-    return buildAxFormXml(formName, properties);
+    return buildAxFormXml(formName, properties, sourceCode);
   }
 
   /**
@@ -1308,7 +1309,7 @@ ${defaultParamGroupXml}
       case 'enum':
         return this.generateAxEnumXml(objectName, properties);
       case 'form':
-        return this.generateAxFormXml(objectName, properties);
+        return this.generateAxFormXml(objectName, properties, sourceCode);
       case 'query':
         return this.generateAxQueryXml(objectName, properties);
       case 'view':

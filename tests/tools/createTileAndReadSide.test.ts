@@ -272,6 +272,18 @@ describe('create form with a pattern and a connected bridge', () => {
     expect(r.content[0].text).toContain('Not applied: helpText');
   });
 
+  it('writes sourceCode itself instead of handing the create to the bridge', async () => {
+    const bridge = { isReady: true, metadataAvailable: true, createObject: vi.fn() };
+    const sourceCode = '[Form]\npublic class ContosoRentForm extends FormRun\n{\n}\npublic void run()\n{\n    super();\n}';
+    const r = await handleCreateD365File(req({
+      objectType: 'form', objectName: 'ContosoRentForm', modelName: 'Contoso', packageName: 'Contoso',
+      packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, properties: { dataSource: 'CustTable' }, sourceCode,
+    }), { bridge } as any);
+    expect(r.isError).toBeFalsy();
+    expect(bridge.createObject).not.toHaveBeenCalled();
+    expect([...files.values()].join()).toContain('<Name>run</Name>');
+  });
+
   it('refuses an unknown pattern', async () => {
     const bridge = { isReady: true, metadataAvailable: true, createObject: vi.fn() };
     const r = await create({ pattern: 'ContosoNonsense', dataSource: 'CustTable' }, bridge);

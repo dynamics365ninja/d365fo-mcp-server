@@ -55,6 +55,12 @@ those are called out explicitly below.
   counts as SimpleList: for a form with no table pass `pattern: "Dialog"` or `xmlContent`.
 
 ### Fixed
+- **A form created with `sourceCode` keeps its X++.** `d365fo_file` form create dropped it,
+  with and without the C# bridge, and reported success with an empty form class. The class
+  declaration and its methods are now written into the form (by the server, not the bridge),
+  and the class takes the form's final name and gets `[Form]` if it lacks it. Source that does not start with the class
+  declaration, or cannot be split, is refused before anything is written; beside
+  `xmlContent` it is reported as not applied.
 - **Forms from the Dialog, ListPage and Lookup patterns build with date, number and enum
   fields.** Their templates wrote every field as a String control, so xppc failed with
   "Data type mismatch"; each control now follows the field's type. A DetailsTransaction title, which

@@ -24,6 +24,8 @@ import {
 import { matchTablesToFormName, noTableReason } from '../../utils/formTableFromName.js';
 import { expandPatternToXml } from '../../utils/formControlExpander.js';
 import { chooseFormPattern, type FormPatternChoice } from '../../knowledge/formPatterns/choice.js';
+import { maskXpp } from '../../utils/xppLexer.js';
+import { XmlTemplateGenerator } from './xmlTemplateGenerator.js';
 
 /**
  * Resolve a data source table's field→control types.
@@ -60,7 +62,7 @@ export function describesFormDesign(properties?: Record<string, any>): boolean {
 
 /** Everything a form create can read; any other property is reported as not applied. */
 const CONSUMED_PROPERTIES: ReadonlySet<string> = new Set([
-  ...DESIGN_PROPERTIES, 'caption', 'label', 'dataSource', 'dataSourceTable', 'table', 'fieldTypes', 'linesFieldTypes',
+  ...DESIGN_PROPERTIES, 'sourceCode', 'caption', 'label', 'dataSource', 'dataSourceTable', 'table', 'fieldTypes', 'linesFieldTypes',
 ]);
 
 /** Not every pattern has a place for these, so `xml` is asked whether they arrived. */
@@ -107,6 +109,46 @@ export function withFormDataSource(
   return { properties: { ...properties, dataSource: found[0] }, tableFromName: found[0] };
 }
 
+/** The declaration with the [Form] attribute xppc requires of a form class. */
+function withFormAttribute(declaration: string): string {
+  const header = maskXpp(declaration).split('{')[0];
+  if (/\[[^\]]*\bForm\b/.test(header)) return declaration;
+  const open = header.indexOf('[');
+  if (open !== -1) return `${declaration.slice(0, open + 1)}Form, ${declaration.slice(open + 1)}`;
+  const at = header.search(/^[ \t]*(?:\w+[ \t]+)*class\b/m);
+  return `${declaration.slice(0, at)}[Form]\n${declaration.slice(at)}`;
+}
+
+/**
+ * A form's `sourceCode` as the <Method> elements of its class. Throws when it cannot be
+ * written whole: it has to start with the class declaration, which the methods follow.
+ */
+export function formSourceMethods(formName: string, sourceCode: string): string {
+  const { declaration, methods } = XmlTemplateGenerator.parseSourceForBridge(sourceCode, formName);
+  const header = maskXpp(declaration).split('{')[0];
+  if (!/\bclass\s+\w+/.test(header)) {
+    throw new Error(
+      `A form's sourceCode is its class followed by the methods: "[Form] public class ${formName} ` +
+      'extends FormRun { } public void init() { super(); }".',
+    );
+  }
+  const element = (name: string, source: string) =>
+    '\t\t\t<Method>\n' +
+    `\t\t\t\t<Name>${name}</Name>\n` +
+    `\t\t\t\t<Source><![CDATA[\n${source.replace(/]]>/g, ']]]]><![CDATA[>')}\n]]></Source>\n` +
+    '\t\t\t</Method>\n';
+  return element('classDeclaration', `${withFormAttribute(declaration.trim())}\n`) +
+    methods.map(m => element(m.name, m.source ?? '')).join('');
+}
+
+/** The generated form with its empty class replaced by the caller's. */
+function withFormSource(xml: string, formName: string, sourceCode: string): string {
+  const generated = /[\t ]*<Method>\s*<Name>classDeclaration<\/Name>[\s\S]*?<\/Method>\r?\n/;
+  if (!generated.test(xml)) throw new Error(`The generated ${formName} has no class to put the sourceCode into.`);
+  const methods = formSourceMethods(formName, sourceCode);
+  return xml.replace(generated, () => methods);
+}
+
 /**
  * Build an AxForm from a design pattern.
  *
@@ -115,7 +157,13 @@ export function withFormDataSource(
  * resolved against the pattern catalog. When neither is given we default to
  * SimpleList — the most common shape for a new setup table.
  */
-export function buildAxFormXml(formName: string, properties?: Record<string, any>): string {
+export function buildAxFormXml(formName: string, properties?: Record<string, any>, sourceCode?: string): string {
+  const xml = buildFormDesignXml(formName, properties);
+  const source: unknown = sourceCode ?? properties?.sourceCode;
+  return typeof source === 'string' && source.trim() ? withFormSource(xml, formName, source) : xml;
+}
+
+function buildFormDesignXml(formName: string, properties?: Record<string, any>): string {
   const choice = createPattern(properties);
 
   const source = withFormDataSource([formName], properties).properties;

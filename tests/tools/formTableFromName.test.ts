@@ -150,3 +150,47 @@ describe('the requested pattern is the pattern written', () => {
       .toContain('<Caption xmlns="">@SYS1</Caption>');
   });
 });
+
+describe('create form with sourceCode', () => {
+  const source = `[Form]
+public class ContosoForm extends FormRun
+{
+    str note;
+}
+
+public void init()
+{
+    super();
+    note = '$& ]]> ';
+}
+
+public void run()
+{
+    super();
+}`;
+
+  it('writes the class and every method', () => {
+    const xml = buildAxFormXml('ContosoForm', { pattern: 'Dialog' }, source);
+    expect([...xml.matchAll(/<Method>\s*<Name>(\w+)<\/Name>/g)].map(m => m[1])).toEqual(['classDeclaration', 'init', 'run']);
+    expect(xml).toContain('str note;');
+    expect(xml).toContain("'$& ]]]]><![CDATA[> '");
+    expect(xml.match(/public class ContosoForm/g)).toHaveLength(1);
+  });
+
+  it('names the class after the form written', () => {
+    expect(buildAxFormXml('ContosoExtForm', { pattern: 'Dialog' }, source)).toContain('public class ContosoExtForm extends');
+  });
+
+  it.each([
+    ['public class ContosoForm extends FormRun\n{\n}', '[Form]\npublic class ContosoForm'],
+    ['/// <summary>[x]</summary>\npublic class ContosoForm extends FormRun\n{\n}', '</summary>\n[Form]\npublic class'],
+    ['[SysObsolete]\npublic class ContosoForm extends FormRun\n{\n}', '[Form, SysObsolete]'],
+  ])('gives the class the [Form] attribute it needs to compile', (declaration, written) => {
+    expect(buildAxFormXml('ContosoForm', { pattern: 'Dialog' }, declaration)).toContain(written);
+  });
+
+  it('refuses methods with no class declaration', () => {
+    expect(() => buildAxFormXml('ContosoForm', { pattern: 'Dialog' }, 'public void init()\n{\n    super();\n}'))
+      .toThrow('its class followed by the methods');
+  });
+});

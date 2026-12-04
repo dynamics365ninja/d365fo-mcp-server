@@ -9,7 +9,7 @@ import { directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWri
 import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
-import { describesFormDesign, unappliedFormProperties, withFormDataSource } from '../xml/formXml.js';
+import { describesFormDesign, formSourceMethods, unappliedFormProperties, withFormDataSource } from '../xml/formXml.js';
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
@@ -850,6 +850,12 @@ function writtenAfterBridgeCreate(objectType: string, key: string): boolean {
   return false;
 }
 
+/** The X++ a form create was given, as `sourceCode` or `properties.sourceCode`. */
+function formSourceOf(sourceCode: unknown, properties: unknown): string | undefined {
+  const source = sourceCode ?? (properties as { sourceCode?: unknown } | undefined)?.sourceCode;
+  return typeof source === 'string' && source.trim() ? source : undefined;
+}
+
 /** Form properties the template does not read, so the caller is not left believing they took. */
 function formPropertiesNote(objectType: string, properties: unknown, xml: string): string {
   if (objectType !== 'form' || !describesFormDesign(properties as Record<string, unknown>)) return '';
@@ -1257,6 +1263,8 @@ export async function handleCreateD365File(
         );
         args.properties = source.properties;
         tableFromName = source.tableFromName;
+        const code = formSourceOf(args.sourceCode, args.properties);
+        if (code) formSourceMethods(finalObjectName, code);
       } catch (refusal) {
         return {
           content: [{ type: 'text', text: `❌ ${(refusal as Error).message} Nothing was written.` }],
@@ -1552,8 +1560,9 @@ export async function handleCreateD365File(
       args.properties = await withEdtTypeFromExtends(args.properties, context?.bridge, context?.symbolIndex?.getReadDb?.());
     }
 
-    // The bridge writes a form with no design, dropping the pattern it was asked for.
-    const skipBridgeForForm = args.objectType === 'form' && describesFormDesign(args.properties);
+    // The bridge writes a form with no design and no source, dropping what it was asked for.
+    const skipBridgeForForm = args.objectType === 'form' &&
+      (describesFormDesign(args.properties) || !!formSourceOf(args.sourceCode, args.properties));
 
     if (!args.xmlContent && !skipBridgeForEnum && !skipBridgeForForm && context?.bridge && actualModelName &&
       canBridgeCreate(args.objectType)) {
@@ -2541,6 +2550,9 @@ export async function handleCreateD365File(
             formPatternWarnings +
             tableFromNameNote(tableFromName) +
             (args.xmlContent ? '' : formPropertiesNote(args.objectType, args.properties, xmlContent)) +
+            (args.objectType === 'form' && args.xmlContent && formSourceOf(args.sourceCode, args.properties)
+              ? '\n⚠️ sourceCode was not applied: xmlContent is written as given.'
+              : '') +
             bridgeFallbackNote +
             tableHonestyReport +
             createTagsNote +
