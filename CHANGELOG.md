@@ -28,6 +28,8 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+## [1.27.1] — 2026-12-04
+
 ### Changed
 - **The form pattern you ask for is the one written, or the create is refused.** With the
   C# bridge connected, `d365fo_file` form create ignored `pattern` and wrote a form with no
