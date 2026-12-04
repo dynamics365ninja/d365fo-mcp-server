@@ -9,6 +9,7 @@ import { directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWri
 import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
+import { describesFormDesign, formSourceMethods, unappliedFormProperties, withFormDataSource } from '../xml/formXml.js';
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
@@ -849,6 +850,24 @@ function writtenAfterBridgeCreate(objectType: string, key: string): boolean {
   return false;
 }
 
+/** The X++ a form create was given, as `sourceCode` or `properties.sourceCode`. */
+function formSourceOf(sourceCode: unknown, properties: unknown): string | undefined {
+  const source = sourceCode ?? (properties as { sourceCode?: unknown } | undefined)?.sourceCode;
+  return typeof source === 'string' && source.trim() ? source : undefined;
+}
+
+/** Form properties the template does not read, so the caller is not left believing they took. */
+function formPropertiesNote(objectType: string, properties: unknown, xml: string): string {
+  if (objectType !== 'form' || !describesFormDesign(properties as Record<string, unknown>)) return '';
+  const unapplied = unappliedFormProperties(properties as Record<string, unknown>, xml);
+  return unapplied.length > 0 ? `\n⚠️ Not applied: ${unapplied.join(', ')}.` : '';
+}
+
+/** The reply line for a form whose table nobody named. */
+function tableFromNameNote(table: string | undefined): string {
+  return table ? `\n🔍 dataSource not given — "${table}" was taken from the form name.` : '';
+}
+
 /**
  * Create D365FO file handler function
  */
@@ -1232,6 +1251,27 @@ export async function handleCreateD365File(
     if (finalObjectName !== args.objectName) {
       console.error(`[create_d365fo_file] Applied naming: ${args.objectName} → ${finalObjectName}`);
     }
+    // A form's table is settled here: ahead of the label writes below, and for both writers
+    // (the bridge would otherwise write a form with no data source). The name as given is
+    // searched too, since the model prefix would hide a table the form is named after.
+    let tableFromName: string | undefined;
+    if (args.objectType === 'form' && !args.xmlContent) {
+      try {
+        const source = withFormDataSource(
+          [finalObjectName, args.objectName],
+          args.properties as Record<string, unknown> | undefined,
+        );
+        args.properties = source.properties;
+        tableFromName = source.tableFromName;
+        const code = formSourceOf(args.sourceCode, args.properties);
+        if (code) formSourceMethods(finalObjectName, code);
+      } catch (refusal) {
+        return {
+          content: [{ type: 'text', text: `❌ ${(refusal as Error).message} Nothing was written.` }],
+          isError: true,
+        };
+      }
+    }
     // Published here, before any of the return paths below, so a caller chaining
     // work onto this create targets the name that was WRITTEN rather than the one
     // that was asked for.
@@ -1520,7 +1560,12 @@ export async function handleCreateD365File(
       args.properties = await withEdtTypeFromExtends(args.properties, context?.bridge, context?.symbolIndex?.getReadDb?.());
     }
 
-    if (!args.xmlContent && !skipBridgeForEnum && context?.bridge && actualModelName && canBridgeCreate(args.objectType)) {
+    // The bridge writes a form with no design and no source, dropping what it was asked for.
+    const skipBridgeForForm = args.objectType === 'form' &&
+      (describesFormDesign(args.properties) || !!formSourceOf(args.sourceCode, args.properties));
+
+    if (!args.xmlContent && !skipBridgeForEnum && !skipBridgeForForm && context?.bridge && actualModelName &&
+      canBridgeCreate(args.objectType)) {
       try {
         // Settle any rebuild an earlier write in this session scheduled but did not
         // wait for. Everything below reads the provider — the base object of an
@@ -1978,7 +2023,7 @@ export async function handleCreateD365File(
                 // restated this headline and the path below it.
                 text: `✅ Created ${args.objectType} '${finalObjectName}'${crossModelNotice}${renameNote}${targetNote}\n` +
                   `📁 ${bridgeResult.filePath}${projectMsg}` +
-                  `${bridgeMessageNote(bridgeResult.message, bridgeResult.filePath)}${honestyReport}${createTagsNote}${rawLabelWarning}${labelAutoNote}${verifyNote}${indexNote}${bpNote}${xppRuleNote}${readBackNote}${timer.render()}`,
+                  `${tableFromNameNote(tableFromName)}${bridgeMessageNote(bridgeResult.message, bridgeResult.filePath)}${honestyReport}${createTagsNote}${rawLabelWarning}${labelAutoNote}${verifyNote}${indexNote}${bpNote}${xppRuleNote}${readBackNote}${timer.render()}`,
               },
             ],
           };
@@ -2503,6 +2548,11 @@ export async function handleCreateD365File(
             bridgeValidation +
             namespaceNote +
             formPatternWarnings +
+            tableFromNameNote(tableFromName) +
+            (args.xmlContent ? '' : formPropertiesNote(args.objectType, args.properties, xmlContent)) +
+            (args.objectType === 'form' && args.xmlContent && formSourceOf(args.sourceCode, args.properties)
+              ? '\n⚠️ sourceCode was not applied: xmlContent is written as given.'
+              : '') +
             bridgeFallbackNote +
             tableHonestyReport +
             createTagsNote +

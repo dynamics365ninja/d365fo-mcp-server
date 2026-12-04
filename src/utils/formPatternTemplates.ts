@@ -911,7 +911,12 @@ ${gridPanelFieldControls}\t\t\t\t\t\t\t\t</Controls>
     // as DetailsMaster does with its TitleField. The table's own TitleField1 is the field to bind;
     // the first grid field is alphabetical and only right by accident (ContosoEvalRentHeader's title
     // is RentId, and CustAccount sorts before it).
-    const titleField = opt.titleField ?? gridFields[0];
+    // The pattern fixes HeaderTitle to a String control, and a String control over a date,
+    // number or enum field fails the build ("Data type mismatch"): such a title stays unbound.
+    const titleCandidate = opt.titleField ?? gridFields[0];
+    const titleField = titleCandidate && controlForField(titleCandidate, opt.fieldTypes).typeValue === 'String'
+      ? titleCandidate
+      : undefined;
 
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
@@ -1376,15 +1381,17 @@ ${gridPanelColumns}\t\t\t\t\t\t\t\t</Controls>
       ? `\t\t<Caption xmlns="">${caption}</Caption>\n`
       : '';
 
-    // Body fields: from gridFields or empty
+    // Body fields: from gridFields or empty. Without a data source there is nothing to
+    // bind to, so those stay plain strings.
     const bodyFieldControls = gridFields.map(f =>
-      `\t\t\t\t\t<AxFormControl xmlns=""\n` +
-      `\t\t\t\t\t\t\ti:type="AxFormStringControl">\n` +
-      `\t\t\t\t\t\t<Name>${f}</Name>\n` +
-      `\t\t\t\t\t\t<Type>String</Type>\n` +
-      `\t\t\t\t\t\t<FormControlExtension\n\t\t\t\t\t\t\ti:nil="true" />\n` +
-      (dsName ? `\t\t\t\t\t\t<DataField>${f}</DataField>\n\t\t\t\t\t\t<DataSource>${dsName}</DataSource>\n` : '') +
-      `\t\t\t\t\t</AxFormControl>\n`
+      dsName
+        ? FormPatternTemplates.fieldControl(f, dsName, '\t\t\t\t\t', '', opt.fieldTypes)
+        : `\t\t\t\t\t<AxFormControl xmlns=""\n` +
+          `\t\t\t\t\t\t\ti:type="AxFormStringControl">\n` +
+          `\t\t\t\t\t\t<Name>${f}</Name>\n` +
+          `\t\t\t\t\t\t<Type>String</Type>\n` +
+          `\t\t\t\t\t\t<FormControlExtension\n\t\t\t\t\t\t\ti:nil="true" />\n` +
+          `\t\t\t\t\t</AxFormControl>\n`
     ).join('');
 
     const dsXml = dsName && dsTable
@@ -1677,14 +1684,7 @@ ${tabPageControls}\t\t\t\t</Controls>
       : '';
 
     const fieldControls = gridFields.map(f =>
-      `\t\t\t\t\t<AxFormControl xmlns=""\n` +
-      `\t\t\t\t\t\t\ti:type="AxFormStringControl">\n` +
-      `\t\t\t\t\t\t<Name>Grid_${f}</Name>\n` +
-      `\t\t\t\t\t\t<Type>String</Type>\n` +
-      `\t\t\t\t\t\t<FormControlExtension\n\t\t\t\t\t\t\ti:nil="true" />\n` +
-      `\t\t\t\t\t\t<DataField>${f}</DataField>\n` +
-      `\t\t\t\t\t\t<DataSource>${dsName}</DataSource>\n` +
-      `\t\t\t\t\t</AxFormControl>\n`
+      FormPatternTemplates.fieldControl(f, dsName, '\t\t\t\t\t', 'Grid_', opt.fieldTypes)
     ).join('');
 
     return `<?xml version="1.0" encoding="utf-8"?>
@@ -1766,14 +1766,7 @@ ${fieldControls}\t\t\t\t</Controls>
     const defaultCol = gridFields.length > 0 ? `Grid_${gridFields[0]}` : `Grid_${dsName}`;
 
     const fieldControls = gridFields.map(f =>
-      `\t\t\t\t\t<AxFormControl xmlns=""\n` +
-      `\t\t\t\t\t\t\ti:type="AxFormStringControl">\n` +
-      `\t\t\t\t\t\t<Name>Grid_${f}</Name>\n` +
-      `\t\t\t\t\t\t<Type>String</Type>\n` +
-      `\t\t\t\t\t\t<FormControlExtension\n\t\t\t\t\t\t\ti:nil="true" />\n` +
-      `\t\t\t\t\t\t<DataField>${f}</DataField>\n` +
-      `\t\t\t\t\t\t<DataSource>${dsName}</DataSource>\n` +
-      `\t\t\t\t\t</AxFormControl>\n`
+      FormPatternTemplates.fieldControl(f, dsName, '\t\t\t\t\t', 'Grid_', opt.fieldTypes)
     ).join('');
 
     return `<?xml version="1.0" encoding="utf-8"?>

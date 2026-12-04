@@ -17,6 +17,27 @@ import { escapeXml } from '../../utils/xmlEscape.js';
 
 
 /**
+ * `fields[]` / `ranges[]` of a query or view. An entry is an object naming its field, or
+ * just the field name as a string. Anything else is refused: it used to be written as
+ * `<Name>undefined</Name>`.
+ */
+function namedEntries<T extends object>(
+  raw: unknown,
+  property: string,
+  keys: readonly (keyof T & string)[],
+): T[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.map((entry, i) => {
+    if (typeof entry === 'string' && /^[A-Za-z_]\w*$/.test(entry.trim())) return { name: entry.trim() } as T;
+    if (entry && typeof entry === 'object' && keys.some(k => (entry as T)[k])) return entry as T;
+    throw new Error(
+      `properties.${property}[${i}] = ${JSON.stringify(entry)} names no field. ` +
+      `Pass a field name or an object with ${keys.join(' or ')}.`,
+    );
+  });
+}
+
+/**
  * properties.dataSource — REQUIRED for a functional query: the root table.
  * `table` is accepted as an alias (regression: eval/corpus/runs/
  * 2026-07-06T18__L1-query-view-basic__cb1b73d.json — `query` had NO entry in
@@ -34,8 +55,7 @@ export function buildAxQueryXml(queryName: string, properties?: Record<string, a
   const titleXml = title ? `\t<Title>${escapeXml(title)}</Title>\n` : '';
   const dataSource: string | undefined = properties?.dataSource || properties?.table;
   const dataSourceName: string = properties?.dataSourceName || dataSource || '';
-  const fields: Array<{ name: string; field?: string }> | undefined =
-    Array.isArray(properties?.fields) ? properties.fields : undefined;
+  const fields = namedEntries<{ name?: string; field?: string }>(properties?.fields, 'fields', ['field', 'name']);
 
   const classDeclaration = `\t<SourceCode>
 \t\t<Methods>
@@ -108,8 +128,8 @@ ${titleXml}\t<DataSources />
   // AcsAcib_IncomingQueueExternalError.xml for the Value variant): Name, Field and
   // an OPTIONAL Value. `value` carries an X++ expression like `(currentUserId())`
   // verbatim, which is how a per-user policy query is written.
-  const ranges: Array<{ name?: string; field?: string; value?: string }> | undefined =
-    Array.isArray(properties?.ranges) ? properties.ranges : undefined;
+  const ranges = namedEntries<{ name?: string; field?: string; value?: string }>(
+    properties?.ranges, 'ranges', ['field', 'name']);
   const rangesXml = ranges?.length
     ? `\t\t\t<Ranges>\n${ranges.map(r => {
         const field = r.field || r.name;
@@ -187,8 +207,7 @@ export function buildAxViewXml(viewName: string, properties?: Record<string, any
       : undefined)
     || query
     || '';
-  const fields: Array<{ name: string; dataField?: string }> | undefined =
-    Array.isArray(properties?.fields) ? properties.fields : undefined;
+  const fields = namedEntries<{ name?: string; dataField?: string }>(properties?.fields, 'fields', ['name', 'dataField']);
 
   if (!query || !fields || fields.length === 0) {
     return `<?xml version="1.0" encoding="utf-8"?>
@@ -203,7 +222,7 @@ ${labelXml}\t<Fields />
 
   const fieldsXml = fields.map(f => `\t\t<AxViewField xmlns=""
 \t\t\ti:type="AxViewFieldBound">
-\t\t\t<Name>${f.name}</Name>
+\t\t\t<Name>${f.name || f.dataField}</Name>
 \t\t\t<DataField>${f.dataField || f.name}</DataField>
 \t\t\t<DataSource>${dataSource}</DataSource>
 \t\t</AxViewField>`).join('\n');

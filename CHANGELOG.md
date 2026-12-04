@@ -28,6 +28,50 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Changed
+- **The form pattern you ask for is the one written, or the create is refused.** With the
+  C# bridge connected, `d365fo_file` form create ignored `pattern` and wrote a form with no
+  design; without it, patterns lacking a template (`DropDialog`, `Wizard`, `TaskParentChild`,
+  the lookup, workspace and details variants and others) came out as `SimpleList` or a
+  sibling. A create that describes a design (`pattern`, `formTemplate`, `gridFields`,
+  `sections`, `linesDataSource`, `dataGroup`) is now written by the server itself, from the
+  same template or catalog expansion as a scaffold; `Workspace` therefore means the tabbed
+  workspace and `Lookup` the grid-only lookup on both. `label` sets the caption, and
+  properties the pattern has no place for are listed as not applied (a workspace's
+  `sections` among them: the template that read them did not compile). An unknown pattern
+  name, `Custom` and `HubPartChart` (its output does not compile) are refused on create and
+  scaffold alike, and `DetailsTransaction` / `TaskParentChild` creates need
+  `linesDataSource`.
+- **A form scaffolded or created without a data source finds its table, or is refused.**
+  The form's own name was written as the table, so a name with no such table failed only at
+  build, and a scaffold had no field columns even when it existed. The table is now looked
+  up by the form's name: the same name, then without a suffix such as `ListPage` or with
+  `Table`, then with words abbreviated (`CustInvoiceJournal` finds `CustInvoiceJour`;
+  `Trans` is read only as Transaction, never Transfer). The reply names the table taken. When none or several fit, nothing is written: pass
+  `dataSource`. This covers form create too, where the C# bridge used to write such a form
+  with no data source at all; `dataSourceTable` or `table` now reaches the bridge as well.
+  `Dialog` and `TableOfContents` forms still need no table, and neither does a pattern the
+  catalog marks as having none (other dialogs, `Wizard`, workspaces). A bare form create
+  counts as SimpleList: for a form with no table pass `pattern: "Dialog"` or `xmlContent`.
+
+### Fixed
+- **A form created with `sourceCode` keeps its X++.** `d365fo_file` form create dropped it,
+  with and without the C# bridge, and reported success with an empty form class. The class
+  declaration and its methods are now written into the form (by the server, not the bridge),
+  and the class takes the form's final name and gets `[Form]` if it lacks it. Source that does not start with the class
+  declaration, or cannot be split, is refused before anything is written; beside
+  `xmlContent` it is reported as not applied.
+- **Forms from the Dialog, ListPage and Lookup patterns build with date, number and enum
+  fields.** Their templates wrote every field as a String control, so xppc failed with
+  "Data type mismatch"; each control now follows the field's type. A DetailsTransaction title, which
+  the pattern fixes to a String control, is left unbound when its field is not a string.
+- **The Lookup method stubs compile.** With `includeMethodStubs=true`, `executeQuery` was
+  written as a form method, where `super()` is not allowed; it is now a method of the data
+  source.
+- **Query and view `fields` given as plain strings are written correctly.** A query (also
+  its `ranges`) or view created with `fields: ["AccountNum"]` got `<Name>undefined</Name>`.
+  A string is now read as the field name, and an entry that names no field is refused.
+
 ## [1.27.0] — 2026-12-04
 
 ### Added

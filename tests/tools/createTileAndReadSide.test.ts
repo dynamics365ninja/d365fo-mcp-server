@@ -224,3 +224,71 @@ describe('create view — the label is the caller’s or nothing', () => {
     expect(spec).toContain('root data source');
   });
 });
+
+describe('create query / view — an entry that names no field', () => {
+  it.each([
+    ['query', 'ContosoRentQuery', { dataSource: 'CustTable', fields: [{}] }, 'properties.fields[0]'],
+    ['query', 'ContosoRentQuery', { dataSource: 'CustTable', ranges: [{ value: 'All' }] }, 'properties.ranges[0]'],
+    ['view', 'ContosoRentView', { query: 'ContosoRentQuery', fields: [{}] }, 'properties.fields[0]'],
+  ])('refuses the %s create and writes nothing', async (objectType, name, properties, where) => {
+    const r = await createInContoso(objectType, name, properties);
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain(`${where} =`);
+    expect(r.content[0].text).toContain('names no field');
+    expect(files.size).toBe(0);
+  });
+});
+
+
+describe('create form with no dataSource and no table of that name', () => {
+  it.each([
+    ['the XML writer', undefined],
+    ['the bridge', { bridge: { isReady: true, metadataAvailable: true, createObject: vi.fn() } }],
+  ])('is refused before %s runs', async (_writer, context) => {
+    const r = await handleCreateD365File(req({
+      objectType: 'form', objectName: 'ContosoNothing', modelName: 'Contoso', packageName: 'Contoso',
+      packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, properties: { pattern: 'SimpleList' },
+    }), context as any);
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('needs a table');
+    expect(files.size).toBe(0);
+    if (context) expect(context.bridge.createObject).not.toHaveBeenCalled();
+  });
+});
+
+describe('create form with a pattern and a connected bridge', () => {
+  const create = (properties: Record<string, unknown>, bridge: unknown) =>
+    handleCreateD365File(req({
+      objectType: 'form', objectName: 'ContosoRentForm', modelName: 'Contoso', packageName: 'Contoso',
+      packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, properties,
+    }), { bridge } as any);
+
+  it('writes the pattern itself instead of handing the create to the bridge', async () => {
+    const bridge = { isReady: true, metadataAvailable: true, createObject: vi.fn() };
+    const r = await create({ pattern: 'DropDialog', helpText: 'x' }, bridge);
+    expect(r.isError).toBeFalsy();
+    expect(bridge.createObject).not.toHaveBeenCalled();
+    expect([...files.values()].join()).toContain('<Pattern xmlns="">DropDialog</Pattern>');
+    expect(r.content[0].text).toContain('Not applied: helpText');
+  });
+
+  it('writes sourceCode itself instead of handing the create to the bridge', async () => {
+    const bridge = { isReady: true, metadataAvailable: true, createObject: vi.fn() };
+    const sourceCode = '[Form]\npublic class ContosoRentForm extends FormRun\n{\n}\npublic void run()\n{\n    super();\n}';
+    const r = await handleCreateD365File(req({
+      objectType: 'form', objectName: 'ContosoRentForm', modelName: 'Contoso', packageName: 'Contoso',
+      packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, properties: { dataSource: 'CustTable' }, sourceCode,
+    }), { bridge } as any);
+    expect(r.isError).toBeFalsy();
+    expect(bridge.createObject).not.toHaveBeenCalled();
+    expect([...files.values()].join()).toContain('<Name>run</Name>');
+  });
+
+  it('refuses an unknown pattern', async () => {
+    const bridge = { isReady: true, metadataAvailable: true, createObject: vi.fn() };
+    const r = await create({ pattern: 'ContosoNonsense', dataSource: 'CustTable' }, bridge);
+    expect(r.isError).toBe(true);
+    expect(files.size).toBe(0);
+    expect(bridge.createObject).not.toHaveBeenCalled();
+  });
+});

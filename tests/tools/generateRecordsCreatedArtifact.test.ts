@@ -79,12 +79,12 @@ describe('generate_object(scaffold) records what it creates, so undo can delete 
 
   it('records a new form, but not one it overwrote', async () => {
     const file = path.join(paths.root, 'MyModel', 'MyModel', 'AxForm', 'ConLedgerForm.xml');
-    await handleGenerateSmartForm({ name: 'ConLedgerForm', modelName: 'MyModel' }, symbolIndex());
+    await handleGenerateSmartForm({ name: 'ConLedgerForm', modelName: 'MyModel', formPattern: 'Dialog' }, symbolIndex());
     expect(fs.existsSync(file)).toBe(true);
     expect(lookupCreatedArtifact(file)).toMatchObject({ objectType: 'form', objectName: 'ConLedgerForm' });
 
     _clearCreatedArtifactLedger();
-    await handleGenerateSmartForm({ name: 'ConLedgerForm', modelName: 'MyModel' }, symbolIndex());
+    await handleGenerateSmartForm({ name: 'ConLedgerForm', modelName: 'MyModel', formPattern: 'Dialog' }, symbolIndex());
     expect(lookupCreatedArtifact(file)).toBeUndefined();
   });
 

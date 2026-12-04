@@ -281,39 +281,49 @@ export function findTableXmlPath(table: string, roots?: readonly string[]): stri
   if (!table?.trim()) return undefined;
   const wanted = table.trim().toLowerCase();
   for (const root of roots ?? packagesRoots()) {
-    let index = tableXmlIndexByRoot.get(root);
-    if (!index) {
-      index = new Map();
-      try {
-        for (const pkg of fs.readdirSync(root, { withFileTypes: true })) {
-          if (!pkg.isDirectory()) continue;
-          const pkgDir = path.join(root, pkg.name);
-          let models: fs.Dirent[];
-          try {
-            models = fs.readdirSync(pkgDir, { withFileTypes: true });
-          } catch { continue; }
-          for (const model of models) {
-            if (!model.isDirectory()) continue;
-            const tablesDir = path.join(pkgDir, model.name, 'AxTable');
-            let entries: string[];
-            try {
-              entries = fs.readdirSync(tablesDir);
-            } catch { continue; }
-            for (const entry of entries) {
-              if (!entry.toLowerCase().endsWith('.xml')) continue;
-              const name = entry.slice(0, -4).toLowerCase();
-              // First package wins, matching how resolveIndexedFilePath picks a root.
-              if (!index.has(name)) index.set(name, path.join(tablesDir, entry));
-            }
-          }
-        }
-      } catch { /* an unreadable root contributes nothing */ }
-      tableXmlIndexByRoot.set(root, index);
-    }
-    const hit = index.get(wanted);
+    const hit = tableXmlIndex(root).get(wanted);
     if (hit && fs.existsSync(hit)) return hit;
   }
   return undefined;
+}
+
+/** Every table on disk, spelled as its file is. */
+export function listTableNames(roots?: readonly string[]): string[] {
+  return (roots ?? packagesRoots())
+    .flatMap(root => [...tableXmlIndex(root).values()].map(file => path.basename(file).slice(0, -4)));
+}
+
+function tableXmlIndex(root: string): Map<string, string> {
+  let index = tableXmlIndexByRoot.get(root);
+  if (!index) {
+    index = new Map();
+    try {
+      for (const pkg of fs.readdirSync(root, { withFileTypes: true })) {
+        if (!pkg.isDirectory()) continue;
+        const pkgDir = path.join(root, pkg.name);
+        let models: fs.Dirent[];
+        try {
+          models = fs.readdirSync(pkgDir, { withFileTypes: true });
+        } catch { continue; }
+        for (const model of models) {
+          if (!model.isDirectory()) continue;
+          const tablesDir = path.join(pkgDir, model.name, 'AxTable');
+          let entries: string[];
+          try {
+            entries = fs.readdirSync(tablesDir);
+          } catch { continue; }
+          for (const entry of entries) {
+            if (!entry.toLowerCase().endsWith('.xml')) continue;
+            const name = entry.slice(0, -4).toLowerCase();
+            // First package wins, matching how resolveIndexedFilePath picks a root.
+            if (!index.has(name)) index.set(name, path.join(tablesDir, entry));
+          }
+        }
+      }
+    } catch { /* an unreadable root contributes nothing */ }
+    tableXmlIndexByRoot.set(root, index);
+  }
+  return index;
 }
 
 /** Forget the cached AxTable listings — for tests, and after a model is written. */
