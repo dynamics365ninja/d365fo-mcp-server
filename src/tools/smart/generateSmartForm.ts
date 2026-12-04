@@ -31,6 +31,9 @@ import { findBaseFormXml, findBaseObjectXml } from '../../utils/baseObjectXml.js
 import { fitScaffoldGridColumns } from '../../utils/gridColumnDisplayHeight.js';
 import { applyReadOnlyDataSources, parentFormInitStub, removeFormLevelInit, systemFieldExists, relationToParent } from '../../utils/parentChildForm.js';
 import { getFieldControlMap, getTableTitleField, type FieldControlMap } from '../../utils/fieldControlTypes.js';
+import {
+  candidatePrefix, matchTablesToFormName, noTableReason, templateNeedsTable,
+} from '../../utils/formTableFromName.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { findTablesRelatedTo, pickLinesTable } from '../../utils/formLinesTable.js';
 import { scaffoldWriteRefusalResult } from '../write/writeAnchorGuard.js';
@@ -96,7 +99,7 @@ export const generateSmartFormTool: Tool = {
       },
       dataSource: {
         type: 'string',
-        description: 'Optional: Table name for primary datasource. Tool will auto-generate grid with fields.',
+        description: 'Primary datasource table (grid fields come from it). Omitted: taken from the form name, else refused.',
       },
       linesTable: {
         type: 'string',
@@ -266,6 +269,44 @@ export function checkTableMappingCoverage(
     }
   }
   return { unknownTargets: [...new Set(unknownTargets)], poorOverlap };
+}
+
+/**
+ * Patterns FormPatternTemplates has a dedicated, hand-tuned builder for. Anything else
+ * previously degraded silently to SimpleList; it is now expanded deterministically from
+ * the catalog instead (single source of truth).
+ */
+const TEMPLATED_PATTERNS: ReadonlySet<string> = new Set([
+  'SimpleList', 'SimpleListDetails', 'DetailsMaster', 'DetailsTransaction',
+  'Dialog', 'TableOfContents', 'Lookup', 'ListPage', 'Workspace',
+]);
+
+/** A catalog-expanded pattern says itself whether it needs a table; otherwise the template does. */
+function scaffoldNeedsTable(formPattern: string | undefined, template: string): boolean {
+  const spec = formPattern ? resolvePattern(formPattern) : undefined;
+  return spec && !TEMPLATED_PATTERNS.has(spec.xmlName)
+    ? spec.requiresDataSource !== 'none'
+    : templateNeedsTable(template);
+}
+
+/** Tables, or failing them views, that fit a form's name. */
+function findTablesForFormName(db: any, formNames: string[]): string[] {
+  const exact = formNames.map(n => lookupSymbolNocase(db, n, DATASOURCE_TYPES)?.name).find(Boolean);
+  if (exact) return [exact];
+  for (const type of DATASOURCE_TYPES) {
+    // A name range, which idx_type_name serves; LIKE … NOCASE would scan the whole table.
+    const names = formNames.flatMap(n => {
+      const from = candidatePrefix(n);
+      const to = from.slice(0, -1) + String.fromCharCode(from.charCodeAt(from.length - 1) + 1);
+      const rows = db
+        .prepare(`SELECT name FROM symbols WHERE type = ? AND name >= ? AND name < ?`)
+        .all(type, from, to) as Array<{ name: string }>;
+      return rows.map(r => r.name);
+    });
+    const found = matchTablesToFormName(formNames, names);
+    if (found.length > 0) return found;
+  }
+  return [];
 }
 
 export async function handleGenerateSmartForm(
@@ -737,6 +778,41 @@ export async function handleGenerateSmartForm(
     console.log(`[generateSmartForm] Applied naming: ${name} → ${finalName}`);
   }
 
+  // No table named, and the pattern cannot do without one: take it from the form's name,
+  // or write nothing.
+  const takesTableFromName = !dataSource && !cloneFrom && !(copyFrom && dataSources.length > 0);
+  if (takesTableFromName && scaffoldNeedsTable(formPattern, normalizedPattern)) {
+    const patternName = (formPattern && resolvePattern(formPattern)?.xmlName) || normalizedPattern;
+    const names = [name, finalName];
+    let found: string[] = [];
+    try {
+      found = findTablesForFormName(symbolIndex.getReadDb(), names);
+    } catch {
+      /* index unavailable — treated as no match, which refuses below */
+    }
+    if (found.length !== 1) {
+      return {
+        content: [{
+          type: 'text',
+          text:
+            `❌ A ${patternName} form needs a table and no dataSource was given. Nothing was written.\n\n` +
+            `${noTableReason(name, found)}\n\n` +
+            `Pass it: generate_object(mode="scaffold", objectType="form", name="${name}", ` +
+            `params={formPattern:"${patternName}", dataSource:"<the table>"}). If the table was just created, ` +
+            `call update_symbol_index first.`,
+        }],
+        isError: true,
+      };
+    }
+    const result = await handleGenerateSmartForm({ ...args, dataSource: found[0] }, symbolIndex);
+    if (result?.content?.[0]?.text && !result.isError) {
+      result.content[0].text +=
+        `\n\n🔍 dataSource not given — "${found[0]}" was taken from the form name. If that is the wrong table, ` +
+        `pass dataSource.`;
+    }
+    return result;
+  }
+
   // See generateSmartTable: the resolved model follows the ACTIVE project, the
   // write anchor does not. Checked before the first byte is written.
   const anchorRefusal = await scaffoldWriteRefusalResult({
@@ -969,13 +1045,6 @@ export async function handleGenerateSmartForm(
       }
     }
 
-    // Patterns FormPatternTemplates has a dedicated, hand-tuned builder for.
-    // Anything else previously degraded silently to SimpleList; we now expand it
-    // deterministically from the catalog instead (single source of truth).
-    const TEMPLATED_PATTERNS = new Set([
-      'SimpleList', 'SimpleListDetails', 'DetailsMaster', 'DetailsTransaction',
-      'Dialog', 'TableOfContents', 'Lookup', 'ListPage', 'Workspace',
-    ]);
     const intendedSpec = formPattern ? resolvePattern(formPattern) : undefined;
 
     let expanded: string | undefined;

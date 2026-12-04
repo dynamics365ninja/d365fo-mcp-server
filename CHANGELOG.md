@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Changed
+- **A form scaffolded or created without a data source finds its table, or is refused.**
+  The form's own name was written as the table, so a name with no such table failed only at
+  build, and a scaffold had no field columns even when it existed. The table is now looked
+  up by the form's name: the same name, then without a suffix such as `ListPage` or with
+  `Table`, then with words abbreviated (`CustInvoiceJournal` finds `CustInvoiceJour`). The
+  reply names the table taken. When none or several fit, nothing is written: pass
+  `dataSource`. `Dialog` and `TableOfContents` forms still need none.
+
 ### Fixed
 - **Forms created from the Dialog, ListPage and Lookup patterns build with date, number
   and enum fields.** Their templates, used by scaffolding and form create, wrote every field as a String control, so xppc failed with "Data type

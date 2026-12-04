@@ -2050,8 +2050,18 @@ export async function handleCreateD365File(
           // when no baseClass is given — against THIS model's prefix and token.
           args.objectType === 'class-extension' && !effectiveProperties?.modelName
             ? { ...effectiveProperties, modelName: actualModelName }
-            : effectiveProperties
+            // A form with no data source finds its table by name, and the model prefix on
+            // the final name would hide a table it was named after.
+            : args.objectType === 'form'
+              ? { ...effectiveProperties, requestedName: args.objectName }
+              : effectiveProperties
         );
+
+    // The template took a table from the form's name: say which, since nobody named it.
+    const tableFromName = args.objectType === 'form' && !args.xmlContent &&
+      !effectiveProperties?.dataSource && !effectiveProperties?.dataSourceTable
+      ? xmlContent.match(/<AxFormDataSource[^>]*>\s*<Name>[^<]+<\/Name>\s*<Table>([^<]+)<\/Table>/)?.[1]
+      : undefined;
 
     // Guard against HTML-entity-escaped xmlContent (e.g. "&lt;?xml..." instead of "<?xml...").
     // This writes silently — no XML parse happens on this path — so a caller mistake here
@@ -2503,6 +2513,7 @@ export async function handleCreateD365File(
             bridgeValidation +
             namespaceNote +
             formPatternWarnings +
+            (tableFromName ? `${String.fromCharCode(10)}🔍 dataSource not given — "${tableFromName}" was taken from the form name.` : '') +
             bridgeFallbackNote +
             tableHonestyReport +
             createTagsNote +

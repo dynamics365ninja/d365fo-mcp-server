@@ -16,10 +16,12 @@
 import { FormPatternTemplates } from '../../utils/formPatternTemplates.js';
 import {
   getFieldControlMapFromDisk,
+  listTableNames,
   resetTableXmlIndexCache,
   tableDeclaresFieldGroup,
   type FieldControlMap,
 } from '../../utils/fieldControlTypes.js';
+import { matchTablesToFormName, noTableReason, templateNeedsTable } from '../../utils/formTableFromName.js';
 
 /**
  * Resolve a data source table's field→control types.
@@ -59,7 +61,8 @@ export function buildAxFormXml(formName: string, properties?: Record<string, any
     ? FormPatternTemplates.normalizePattern(String(rawPattern))
     : 'SimpleList';
 
-  const dsTable = properties?.dataSourceTable || properties?.dataSource || undefined;
+  let dsTable: string | undefined = properties?.dataSourceTable || properties?.dataSource || undefined;
+  let dsName: string | undefined = properties?.dataSource || undefined;
   const linesDsTable = properties?.linesDataSourceTable || properties?.linesDataSource;
 
   // A table written moments ago in this same call is on disk but in no cached
@@ -72,6 +75,20 @@ export function buildAxFormXml(formName: string, properties?: Record<string, any
   // column plus a `<DataGroup>` that is not dangling — both of which otherwise
   // cost a whole build to discover.
   resetTableXmlIndexCache();
+
+  // No table named, and the pattern's template cannot do without one.
+  if (!dsTable && templateNeedsTable(pattern)) {
+    const names = [formName, String(properties?.requestedName ?? formName)];
+    const found = matchTablesToFormName(names, listTableNames());
+    if (found.length !== 1) {
+      throw new Error(
+        `A ${pattern} form needs a table and no dataSource was given. ${noTableReason(formName, found)} ` +
+        'Pass properties.dataSource.',
+      );
+    }
+    dsTable = found[0];
+    dsName ??= found[0];
+  }
 
   // The grid binds to a field group through <DataGroup>, exactly as shipped
   // forms do (CustGroup and VendGroup both bind Overview). It is a build error
@@ -91,7 +108,7 @@ export function buildAxFormXml(formName: string, properties?: Record<string, any
 
   return FormPatternTemplates.build(pattern, {
     formName,
-    dsName: properties?.dataSource || undefined,
+    dsName,
     dsTable,
     caption: properties?.caption,
     gridFields: Array.isArray(properties?.gridFields) ? properties.gridFields : undefined,

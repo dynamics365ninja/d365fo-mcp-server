@@ -1,0 +1,106 @@
+/**
+ * A form scaffolded or created without a data source. The templates used to write the form's
+ * own name as the table, which only builds when the two happen to match.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { handleGenerateSmartForm } from '../../src/tools/smart/generateSmartForm';
+import { buildAxFormXml } from '../../src/tools/xml/formXml';
+import { listTableNames } from '../../src/utils/fieldControlTypes';
+import { matchTablesToFormName } from '../../src/utils/formTableFromName';
+
+vi.mock('../../src/utils/fieldControlTypes', async orig => ({
+  ...(await orig<typeof import('../../src/utils/fieldControlTypes')>()),
+  listTableNames: vi.fn(() => []),
+}));
+
+describe('matchTablesToFormName', () => {
+  const tables = [
+    'CustInvoiceJour', 'CustInvoiceTrans', 'CustInvoiceTable', 'CustGroup', 'CustTable',
+    'ContosoRentTable', 'ContosoRentLine', 'ContosoPayment', 'ContosoPaymSched', 'ContosoPaymentSchedule',
+  ];
+  it.each([
+    ['CustGroup', ['CustGroup']],
+    ['custgroup', ['CustGroup']],
+    // An abbreviated word.
+    ['CustInvoiceJournal', ['CustInvoiceJour']],
+    ['ContosoRentLines', ['ContosoRentLine']],
+    // A form suffix, and the Table suffix.
+    ['CustTableListPage', ['CustTable']],
+    ['CustGroupLookup', ['CustGroup']],
+    ['ContosoRent', ['ContosoRentTable']],
+    // Several fit equally well: all are returned for the caller to choose.
+    ['ContosoPaymentSched', ['ContosoPaymSched', 'ContosoPaymentSchedule']],
+    ['ContosoUnrelated', []],
+    ['Contoso', []],
+  ])('%s → %j', (form, expected) => {
+    expect(matchTablesToFormName([form], tables)).toEqual(expected);
+  });
+
+  it('prefers the name itself over an abbreviation of it', () => {
+    expect(matchTablesToFormName(['CustInvoiceJournal'], [...tables, 'CustInvoiceJournal']))
+      .toEqual(['CustInvoiceJournal']);
+  });
+});
+
+/** An index that holds only these tables. */
+const index = (tables: string[]) => {
+  const db = {
+    prepare: (sql: string) => ({
+      get: (name: unknown) => {
+        const hit = tables.find(t => t === name);
+        return sql.includes('name = ?') && hit ? { name: hit, type: 'table' } : undefined;
+      },
+      all: (type: unknown, from: unknown, to: unknown) =>
+        sql.includes('name >= ?') && type === 'table'
+          ? tables.filter(t => t >= String(from) && t < String(to)).map(name => ({ name }))
+          : [],
+      run: () => undefined,
+    }),
+  };
+  return { db, getReadDb: () => db, getSymbolByName: () => undefined, searchSymbols: () => [], getTableFields: () => [], getCustomModels: () => [] } as any;
+};
+
+describe('generate_object(scaffold, form) without a dataSource', () => {
+  it.each(['SimpleList', 'DetailsMaster', 'ListPage', 'Lookup', 'TaskParentChild'])(
+    'refuses a %s form when no table fits the name',
+    async formPattern => {
+      const r = await handleGenerateSmartForm({ name: 'ContosoNothing', formPattern, modelName: 'MyModel' } as any, index([]));
+      expect(r.isError).toBe(true);
+      expect(r.content[0].text).toContain('needs a table');
+      expect(r.content[0].text).toContain('Nothing was written');
+      expect(r.content[0].text).not.toContain('<AxForm');
+    },
+  );
+
+  it('lists the tables when several fit', async () => {
+    const r = await handleGenerateSmartForm(
+      { name: 'ContosoPaymentSched', formPattern: 'SimpleList', modelName: 'MyModel' } as any,
+      index(['ContosoPaymSched', 'ContosoPaymentSchedule']),
+    );
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('ContosoPaymSched, ContosoPaymentSchedule');
+  });
+});
+
+describe('create form without a dataSource', () => {
+  it('takes the table whose name the form name abbreviates', () => {
+    vi.mocked(listTableNames).mockReturnValueOnce(['CustInvoiceJour', 'CustTable']);
+    const xml = buildAxFormXml('CustInvoiceJournal', { pattern: 'SimpleList' });
+    expect(xml).toContain('<Table>CustInvoiceJour</Table>');
+    expect(xml).not.toContain('<Table>CustInvoiceJournal</Table>');
+  });
+
+  it('looks for the name as the caller gave it, not only the prefixed one', () => {
+    vi.mocked(listTableNames).mockReturnValueOnce(['CustInvoiceJour']);
+    const xml = buildAxFormXml('ContosoCustInvoiceJournal', { pattern: 'SimpleList', requestedName: 'CustInvoiceJournal' });
+    expect(xml).toContain('<Table>CustInvoiceJour</Table>');
+  });
+
+  it.each(['SimpleList', 'Workspace'])('refuses a %s form when no table fits', pattern => {
+    expect(() => buildAxFormXml('ContosoNothing', { pattern })).toThrow('needs a table');
+  });
+
+  it.each(['Dialog', 'TableOfContents'])('writes a %s form with no data source', pattern => {
+    expect(buildAxFormXml('ContosoNothing', { pattern })).not.toContain('<Table>');
+  });
+});
