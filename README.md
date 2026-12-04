@@ -4,7 +4,7 @@
 
 ### Grounded AI development for Dynamics 365 Finance & Operations
 
-**22 MCP tools that know every X++ class, table, form, EDT and label in *your* D365FO codebase —<br/>
+**23 MCP tools that know every X++ class, table, form, EDT and label in *your* D365FO codebase —<br/>
 so GitHub Copilot and Claude Code write X++ that compiles.**
 
 [![npm](https://img.shields.io/npm/v/d365fo-mcp.svg?logo=npm&color=cb3837)](https://www.npmjs.com/package/d365fo-mcp)
@@ -12,9 +12,6 @@ so GitHub Copilot and Claude Code write X++ that compiles.**
 [![Node.js](https://img.shields.io/badge/node-%3E%3D24.0.0-brightgreen.svg)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](https://www.typescriptlang.org/)
 [![Tests](https://img.shields.io/badge/tests-5000%2B-brightgreen.svg)](docs/TESTING.md)
-<!-- coverage-badge:start -->
-[![Core coverage](https://img.shields.io/badge/core_coverage-100%25-brightgreen.svg)](eval/COVERAGE.md) [![Total coverage](https://img.shields.io/badge/total_coverage-100%25-lightgrey.svg)](eval/COVERAGE.md)
-<!-- coverage-badge:end -->
 
 [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_d365fo-0098FF?style=flat-square&logo=githubcopilot&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=d365fo&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22d365fo_server_url%22%2C%22description%22%3A%22D365FO%20MCP%20server%20URL%20(e.g.%20https%3A%2F%2Fyour-server.azurewebsites.net%2Fmcp%2F)%22%7D%5D&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22%24%7Binput%3Ad365fo_server_url%7D%22%7D)
 [![Install in VS Code Insiders](https://img.shields.io/badge/VS_Code_Insiders-Install_d365fo-24bfa5?style=flat-square&logo=githubcopilot&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=d365fo&quality=insiders&inputs=%5B%7B%22type%22%3A%22promptString%22%2C%22id%22%3A%22d365fo_server_url%22%2C%22description%22%3A%22D365FO%20MCP%20server%20URL%20(e.g.%20https%3A%2F%2Fyour-server.azurewebsites.net%2Fmcp%2F)%22%7D%5D&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22%24%7Binput%3Ad365fo_server_url%7D%22%7D)
@@ -25,7 +22,7 @@ so GitHub Copilot and Claude Code write X++ that compiles.**
 [**Quick start**](#-quick-start) ·
 [**How it works**](#-how-it-works) ·
 [**What to ask**](#-what-to-ask) ·
-[**Tools**](#-the-22-tools) ·
+[**Tools**](#-the-23-tools) ·
 [**Docs**](#-documentation) ·
 [**Changelog**](CHANGELOG.md)
 
@@ -245,11 +242,12 @@ More real tool chains: [docs/USAGE_EXAMPLES.md](docs/USAGE_EXAMPLES.md).
 | | |
 |---|---|
 | 🗄️ **`axdb_sql`** | Read-only, parameterized queries against AxDB on the development VM, so the agent can check what the code actually persisted. Windows authentication, one SELECT validated on the parsed T-SQL tree, always rolled back. [Setup](docs/AXDB_SQL.md) |
+| 🗂️ **`tfvc`** | Pending changes, add/undo/diff and check-in for metadata under TFVC, with work items linked and resolved as Visual Studio does — confined to the active model and project, never the whole PackagesLocalDirectory. [Setup](docs/TFVC.md) |
 | ⏱️ **`trace_d365fo`** | Captures the AOS's ETW events while a slow scenario is reproduced and shows where the time goes — per X++ method, and which SQL statements run thousands of times from one caller. No timer code added. [Setup and accuracy](docs/TRACE.md) |
 
 ---
 
-## 🧰 The 22 tools
+## 🧰 The 23 tools
 
 Several tools are unified behind a discriminator (`mode`, `action`, `domain`, `objectType`), so the
 agent chooses from fewer, broader tools.
@@ -261,32 +259,33 @@ agent chooses from fewer, broader tools.
 | 🛡️ **Ground & validate** | `prepare` · `validate_code` · `validate_object_naming` |
 | ✍️ **Generate & write** | `generate_object` · `d365fo_file` · `update_symbol_index` |
 | 🏗️ **Build & verify** | `build_d365fo_project` · `run_bp_check` · `run_systest_class` · `verify_d365fo_project` · `get_workspace_info` |
-| 🧪 **Opt-in diagnostics** | `axdb_sql` · `trace_d365fo` |
+| 🧪 **Opt-in diagnostics** | `axdb_sql` · `trace_d365fo` · `tfvc` |
 
 Workspaces that already run other MCP servers can set `MCP_TOOL_PROFILE=core` to publish only the
-17-tool create-and-build loop. Every tool, parameter and example prompt:
+18-tool create-and-build loop. Every tool, parameter and example prompt:
 **[docs/MCP_TOOLS.md](docs/MCP_TOOLS.md)**.
+
+No MCP client, or a script? `d365fo-mcp call <tool> key=value …` runs any of them from a shell
+against a running server: [Tools from a shell](docs/QUICK_START.md#tools-from-a-shell).
 
 ---
 
 ## 🧪 How we keep it honest
 
-Gates prove a *single* write is grounded. A self-improving **eval loop** checks that the server as a
-whole keeps getting better at producing X++ that compiles, is BP-clean and matches the intended
-metadata — on a real D365FO VM, against captured golden metadata and SysTest oracles.
+Gates prove a *single* write is grounded. The **eval loop** checks the server as a whole: a dozen
+task types are implemented through the grounded tools on a real D365FO VM, then judged by a full
+build, the best-practice check, structural assertions on the written metadata and, where behaviour
+matters, SysTests.
 
 ```mermaid
 flowchart LR
-    impl["<b>Implementer agent</b><br/>runs eval cases on a VM<br/>through the grounded tools"] -- "run records" --> corpus[("Corpus")]
-    corpus -- "clustered failures" --> imp["<b>Improver agent</b><br/>reproduce → fix → PR"]
-    imp -- "human review & merge" --> srv["<b>d365fo-mcp</b><br/>tools · knowledge · validators"]
-    srv -. "next run tests the fix" .-> impl
+    run["<b>Run</b><br/>each task type on the VM<br/>through the grounded tools"] -- "report" --> fix["<b>Improve</b><br/>reproduce → fix → PR"]
+    fix -- "human review & merge" --> srv["<b>d365fo-mcp</b><br/>tools · knowledge · validators"]
+    srv -. "rerun what failed" .-> run
 ```
 
-The coverage badges at the top count a topic only when the knowledge base teaches it, an eval case
-with a captured golden proves it, and the tool path can build it — see
-[eval/COVERAGE.md](eval/COVERAGE.md) and [docs/AGENT_EVAL_LOOP.md](docs/AGENT_EVAL_LOOP.md). The loop
-opens pull requests; humans review and merge them.
+How to run it and add a task: [eval/README.md](eval/README.md). The loop opens pull requests; humans
+review and merge them.
 
 ---
 
@@ -296,12 +295,12 @@ The full map, grouped by audience: **[docs/README.md](docs/README.md)**.
 
 | Getting started | Reference | Operations |
 |---|---|---|
-| [Quick start](docs/QUICK_START.md) — connect or install | [All 22 tools](docs/MCP_TOOLS.md) | [Azure deployment](docs/SETUP_AZURE.md) |
+| [Quick start](docs/QUICK_START.md) — connect or install | [All 23 tools](docs/MCP_TOOLS.md) | [Azure deployment](docs/SETUP_AZURE.md) |
 | [Setup scenarios A–F](docs/SETUP.md) | [`.mcp.json` reference](docs/MCP_CONFIG.md) | [DevOps pipelines](docs/SETUP_AZURE.md#azure-devops-pipelines) |
 | [Claude Code setup](docs/SETUP.md#claude-code-cli) | [Configuration](docs/CONFIGURATION.md) | [Custom / ISV models](docs/CUSTOM_EXTENSIONS.md) |
 | [Usage examples](docs/USAGE_EXAMPLES.md) — real tool chains | [Architecture](docs/ARCHITECTURE.md) | [Testing](docs/TESTING.md) |
-| [Changelog](CHANGELOG.md) | [Knowledge authoring](docs/KNOWLEDGE_AUTHORING.md) | [Coverage](eval/COVERAGE.md) — what the badge counts |
-| [Backlog](docs/BACKLOG.md) — deferred work | [New tool checklist](docs/NEW_TOOL_CHECKLIST.md) | [Eval loop](docs/AGENT_EVAL_LOOP.md) — the self-improvement harness |
+| [Changelog](CHANGELOG.md) | [Knowledge authoring](docs/KNOWLEDGE_AUTHORING.md) | [Eval loop](eval/README.md) — the end-to-end check on a VM |
+| [Backlog](docs/BACKLOG.md) — deferred work | [New tool checklist](docs/NEW_TOOL_CHECKLIST.md) | |
 
 ## 🤝 Contributing & security
 

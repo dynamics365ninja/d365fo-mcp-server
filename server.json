@@ -1,0 +1,48 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dynamics365ninja/d365fo-mcp-server",
+  "title": "D365 F&O X++ MCP Server",
+  "description": "X++ code intelligence for Dynamics 365 F&O: search, object info, codegen, build and BP check.",
+  "repository": {
+    "url": "https://github.com/dynamics365ninja/d365fo-mcp-server",
+    "source": "github"
+  },
+  "version": "1.26.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "d365fo-mcp",
+      "version": "1.26.2",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{server_host}/mcp/",
+      "variables": {
+        "server_host": {
+          "description": "Host name of your D365FO MCP server, e.g. your-server.azurewebsites.net",
+          "isRequired": true
+        }
+      },
+      "headers": [
+        {
+          "name": "X-Api-Key",
+          "description": "API key, if your server enforces one",
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

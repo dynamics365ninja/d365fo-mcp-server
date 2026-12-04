@@ -6,7 +6,7 @@
  * package.json's `files` list keeps out of the published tarball
  * (`"!dist/eval/**"`). A shipped module importing across that boundary makes
  * the installed server fail to start with ERR_MODULE_NOT_FOUND. The eval
- * oracle re-exports this from `src/eval/oracle/systest.ts`; the dependency
+ * loop re-exports this from `src/eval/systest.ts`; the dependency
  * runs eval → tools, never the other way.
  */
 

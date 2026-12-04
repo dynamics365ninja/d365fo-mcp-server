@@ -7,7 +7,7 @@ honest.
 
 **On this page:** [High-level view](#high-level-view) · [Request flow](#request-flow) ·
 [Quality gates](#quality-gates--the-grounding-chain) · [C# bridge](#c-metadata-bridge) ·
-[Databases](#databases) · [Eval loop](#self-improving-eval-loop) · [Deployment](#deployment) ·
+[Databases](#databases) · [Eval loop](#eval-loop) · [Deployment](#deployment) ·
 [Performance & security](#performance--security) · [Stack](#technology-stack)
 
 ---
@@ -31,7 +31,7 @@ flowchart TB
 
     subgraph server["MCP server — Node.js 24 · TypeScript"]
         TRANSPORT["Transport<br/>stdio · Express HTTP<br/>rate limiting · dedup cache"]
-        TOOLS["22 tool handlers"]
+        TOOLS["23 tool handlers"]
         GATES["Quality gates<br/>grounding · references · BP · form patterns"]
     end
 
@@ -126,7 +126,7 @@ flowchart LR
 |---|---|---|---|
 | Provenance | `prepare` (mode=change/create) issues a grounding token (30 min TTL, object-bound). In-memory by default; with `GROUNDING_SECRET` set on both instances the token is HMAC-signed and portable, so the hybrid write-only companion (and scaled-out App Service) can validate it — without the secret, write-only mode bypasses enforcement | write called without a valid token | `GROUNDING_ENFORCE` + `GROUNDING_SECRET` |
 | References | `validate_code(mode="references")` — every type, field, method (incl. arity), enum, label checked against the index | any identifier unresolved | `GROUNDING_ENFORCE` |
-| Best practices | `validate_code(mode="syntax")` — **56 rules**: 52 static (ATTR001–003, BP001–006, COC001–006, CS001, DOC001, EXT001, FN001/002, KW001, MAC001, OP001, RPT001/002/101–103, SEL001–011, SET001, TST001–003, TTS001–003, XML001/006–010) + 4 data-driven (XML002–005) mined from standard models (`property_stats`). FN001/FN002/KW001/ATTR001/SEL010 read the captured compiler tables (`src/knowledge/compilerFacts.ts`) rather than a hand-kept list; the `reserved-words` knowledge topic is generated from the same table | error-severity violations | — (advisory in output) |
+| Best practices | `validate_code(mode="syntax")` — **57 rules**: 53 static (ATTR001–003, BP001–006, COC001–006, CS001, DOC001, EXT001, FN001/002, INT001, KW001, MAC001, OP001, RPT001/002/101–103, SEL001–011, SET001, TST001–003, TTS001–003, XML001/006–010) + 4 data-driven (XML002–005) mined from standard models (`property_stats`). FN001/FN002/KW001/ATTR001/SEL010 read the captured compiler tables (`src/knowledge/compilerFacts.ts`) rather than a hand-kept list; the `reserved-words` knowledge topic is generated from the same table | error-severity violations | — (advisory in output) |
 | Form patterns | `object_patterns (domain=form, action=validate)` — rules FP000–FP011 against the platform pattern definitions (generated from the Patterns DLL) | what the compiler rejects (FP001–FP005, FP007, FP011) | `FORM_PATTERN_ENFORCE` |
 
 > [!IMPORTANT]
@@ -285,37 +285,31 @@ cache, 1 GiB mmap. `READ_POOL_SIZE` opens more connections and splits the cache 
 
 ---
 
-## Self-improving eval loop
+## Eval loop
 
-The gates above say whether a *single* write is grounded. The eval loop answers the larger question
-— is the server getting better at producing X++ that compiles, is BP-clean, and matches the
-intended metadata shape? Full spec: [AGENT_EVAL_LOOP.md](AGENT_EVAL_LOOP.md).
+The gates above say whether a *single* write is grounded. The eval loop answers the larger question —
+does the server, used end to end, produce X++ that compiles, is BP-clean, carries everything that was
+asked for and behaves correctly? How to run it: [eval/README.md](../eval/README.md).
 
 ```mermaid
 flowchart LR
-    IMPL["<b>Implementer agent</b><br/>on the VM — full mode + bridge<br/>grounded MCP tools only"] -- "run records" --> CORP[("<b>Corpus</b><br/>one NDJSON record per run<br/>held-out split")]
-    CORP -- "clustered failures" --> IMPV["<b>Improver agent</b><br/>in the repo — reproduce as a<br/>minimal test → fix → validate"]
-    IMPV -- "pull request,<br/>humans merge" --> SRV["<b>mcp-server</b><br/>tools · knowledge · validators"]
-    SRV -. "next run tests the fix" .-> IMPL
+    TASKS["<b>Task types</b><br/>eval/tasks/*.json"] --> RUN["<b>Run on the VM</b><br/>full mode + bridge<br/>grounded MCP tools only"]
+    RUN --> CHECK["<b>Check</b><br/>build · BP · assertions · SysTest"]
+    CHECK -- "report" --> FIX["<b>Improve</b><br/>reproduce as a repo test → fix"]
+    FIX -- "pull request,<br/>humans merge" --> SRV["<b>mcp-server</b><br/>tools · knowledge · validators"]
+    SRV -. "rerun what failed" .-> RUN
 ```
-
-Two agents, one shared store, **no shared in-memory state** — either can run on its own cadence.
-The split is deliberate: the VM has the platform and the compiler, the repo is where TypeScript
-edits, golden tests and CI belong. Mixing them couples slow platform builds to fast unit-test
-iteration.
 
 | Element | What it is |
 |---|---|
-| Case catalog | ~130 cases in `eval/cases/`, tiered L0–L4, each with a JSON spec validated against `schema.json` |
-| Primary oracle | **golden metadata** — a diff of produced XML against the case's captured golden, not merely "it compiled" |
-| Runtime oracle | `run_systest_class` against `eval/systests/<id>.xml` — a SysTest references only standard objects, so it fails when a CoC wrapper is missing or wrong, which a golden cannot detect |
-| Fixtures | shared INPUT objects (e.g. `ConDemoNoteHeader`) live in `eval/fixtures/`, re-provisioned per run and excluded from rollback — case OUTPUTS are never pre-provisioned |
-| Isolation | every run works in a throwaway sandbox model and rolls back, so runs never pollute each other or the index |
-| Coverage | a taxonomy leaf counts as covered only when **K**nowledge teaches it, an **E**val case with a captured golden proves it, and the **T**ool path can build it — current numbers in [eval/COVERAGE.md](../eval/COVERAGE.md) |
+| Task types | about a dozen, one per family of work (data model, change and delete, forms, extensions, CoC and events, X++ logic, batch, integration, security, report …); each creates its own inputs |
+| Verdict | full build without errors, no best-practice finding the task cannot avoid, structural assertions on the written XML, SysTests where behaviour matters; missing evidence is `incomplete`, never a pass |
+| Isolation | every task works in a throwaway sandbox model and rolls back |
+| Records | local files under `eval/runs/`; nothing from a run is committed |
 
 > [!NOTE]
-> The loop is an eval and self-improvement harness, **not** a production code generator and **not**
-> auto-merge — the improver opens PRs that humans review.
+> The loop is a check and self-improvement harness, **not** a production code generator and **not**
+> auto-merge — fixes arrive as pull requests that humans review.
 
 ---
 
@@ -338,7 +332,7 @@ flowchart LR
 
 | Mode | `MCP_SERVER_MODE` | Tools exposed | Typical host |
 |---|---|---|---|
-| Full | `full` (default) | all 22 | developer VM |
+| Full | `full` (default) | all 23 | developer VM |
 | Read-only | `read-only` | 14 — everything except the eight `LOCAL_TOOLS` (build, BP, tests, SQL, trace, reindex, workspace, verify) | Azure App Service |
 | Write-only | `write-only` | up to 12 — the eight `LOCAL_TOOLS` + the four `ALWAYS_TOOLS` (`get_object_info`, `labels`, `d365fo_file`, `find_references`) | hybrid local companion |
 
@@ -350,7 +344,7 @@ server would search by name it says so and points there. Its cross-references ar
 the developer's last Visual Studio build with cross-references.
 
 A second, independent axis controls how many of those tools are worth advertising.
-`MCP_TOOL_PROFILE=core` publishes only the create-and-build loop (17 tools) instead of all 22, with
+`MCP_TOOL_PROFILE=core` publishes only the create-and-build loop (18 tools) instead of all 23, with
 `MCP_EXTRA_TOOLS` adding individual ones back; `isToolEnabled()` in `serverMode.ts` combines both
 axes and is the single predicate used by the ListTools filter, the runtime call gate and the
 startup banner. It exists because hosts stop sending the tool catalogue inline past a limit (VS
@@ -386,4 +380,4 @@ App Service downloads updated databases from Blob Storage on restart.
 | Storage | node:sqlite (WAL, FTS5) — core module, no native addon |
 | Bridge | .NET Framework 4.8, Microsoft.Dynamics.AX.Metadata DLLs |
 | Tests | Vitest — ~5,450 tests, golden quality-gate suites |
-| CI/CD | GitHub Actions — app CI + `eval-gate` (bridge attestation, golden regression, knowledge audit, coverage matrix); Azure DevOps (metadata pipelines) |
+| CI/CD | GitHub Actions — app CI + `eval-gate` (bridge attestation, full suite, knowledge audit); Azure DevOps (metadata pipelines) |

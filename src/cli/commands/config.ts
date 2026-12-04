@@ -7,12 +7,13 @@
  */
 import { SECTIONS, settingByPath, settingsInSection, type SectionId, type Setting } from '../../config/settings.js';
 import { askSecrets, askSetting, askSettings } from '../settingsPrompt.js';
-import { readSetting, saveStore, writeSetting, type SettingsStore } from '../settingsStore.js';
+import { readSetting, saveStore, unreadableConfigRefusal, writeSetting, type SettingsStore } from '../settingsStore.js';
 import { pickTarget } from '../target.js';
 import { askSelect, p } from '../ui.js';
 import { listXppConfigs, xppConfigDir } from '../xppConfig.js';
 import { readAosWebConfig } from '../aosWebConfig.js';
 import { configureSql } from '../sqlSetup.js';
+import { configureTfvc } from '../tfvcSetup.js';
 
 const xppConfigNameSetting = settingByPath('environment.xppConfigName')!;
 const envTypeSetting = settingByPath('environment.type')!;
@@ -53,6 +54,12 @@ export async function configCommand(
   const target = await pickTarget(opts.instance, 'Which configuration do you want to edit?');
   const store = target.store;
   p.log.info(`Editing ${target.label}: ${store.configPath}`);
+  const unreadable = unreadableConfigRefusal(store);
+  if (unreadable) {
+    p.log.error(unreadable);
+    process.exitCode = 1;
+    return;
+  }
 
   if (opts.xppConfig) {
     if (!await selectXppConfig(store)) process.exitCode = 1;
@@ -94,6 +101,13 @@ export async function configCommand(
     saveStore(store);
     p.log.success(`Saved ${store.configPath}`);
     p.outro('Restart the server for SQL configuration changes to take effect.');
+    return;
+  }
+  if (section === 'tfvc') {
+    await configureTfvc(store);
+    saveStore(store);
+    p.log.success(`Saved ${store.configPath}`);
+    p.outro('Restart the server (or Visual Studio) for the change to take effect.');
     return;
   }
   await askSettings(store, [

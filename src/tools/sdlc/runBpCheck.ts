@@ -167,6 +167,77 @@ export function describeNonRun(output: string, targetName?: string): string {
   return '';
 }
 
+/** Does the output report anything — a finding line, or a non-zero tally? */
+function hasIssues(output: string): boolean {
+  // xppbp emits either "BPError..."/XML <Diagnostic severity="error"> or
+  // "BestPractices Warning/Error: ..." — both count as a violation.
+  return /BPError|<Diagnostic|severity="error"|BestPractices (Warning|Error):/i.test(output)
+    || /severity\s*[:=]\s*error/i.test(output)
+    || /^Warnings:\s*[1-9]/m.test(output)
+    || /^Errors:\s*[1-9]/m.test(output);
+}
+
+/** How an xppbp process ended, when it did not end with exit code 0 (execFile's error fields). */
+export interface XppbpFailure {
+  code?: number | string | null;
+  signal?: string | null;
+  killed?: boolean;
+  message?: string;
+}
+
+/** The closing tally of a run that got to the end. */
+const TALLY_PATTERN = /^\s*Errors:\s*\d+\s*$/m;
+
+/** e.g. "MetadataProvider Fatal Error: No module with the name … could be found". */
+const FATAL_LINE_PATTERN = /^\s*(?:\w+ )?Fatal Error:/m;
+
+/**
+ * An xppbp run that broke off, as a sentence — or '' when it finished.
+ *
+ * "No findings" is a pass only when the checker reached the end. A crashed run
+ * prints no findings either, and with the exit code unread it came back as
+ * `✅ BP Check passed`.
+ *
+ * xppbp 7.0.7996.33 exited 0 on every completed run probed (with warnings, and
+ * with an "element not found" error), 1 on a rejected argument and 6 on a fatal
+ * error. A non-zero exit is still accepted when the run printed its tally AND
+ * reported something: those findings are real, and they cannot read as a pass.
+ */
+export function describeFailedRun(output: string, failure?: XppbpFailure): string {
+  const how = !failure ? ''
+    : failure.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'xppbp printed more output than the server can hold, and was stopped'
+    : failure.killed ? 'xppbp was stopped before it finished (the time limit is 5 minutes per run)'
+    : typeof failure.code === 'number' ? `xppbp exited with code ${failure.code}`
+    : failure.signal ? `xppbp was terminated by ${failure.signal}`
+    : `xppbp could not be run (${failure.message ?? failure.code})`;
+  if (FATAL_LINE_PATTERN.test(output)) {
+    return `${how || 'xppbp finished'} after reporting a fatal error, so the check is incomplete.`;
+  }
+  if (failure && !(TALLY_PATTERN.test(output) && hasIssues(output))) {
+    return `${how} without a completed result, so the absence of findings below proves nothing.`;
+  }
+  if (!output.trim()) {
+    return 'xppbp printed nothing, so there is no evidence that any rule ran.';
+  }
+  return '';
+}
+
+/**
+ * Does a run_bp_check reply say that something went unchecked? A refusal or a
+ * broken-off run starts with "❌", a batch marks the object, a build result puts
+ * the reply under its best-practices heading, and a diff with nothing in it never
+ * starts xppbp. Such a reply with no finding in it is no evidence of a clean
+ * object — the eval oracle must not score it as one.
+ */
+export function replyLeavesBpUnchecked(reply: string): boolean {
+  const text = reply.replace(/^﻿/, '').trim();
+  return text === ''
+    || text.startsWith('❌')
+    || text.startsWith('✅ Nothing to check')
+    || /^❌ BP Check\b|── ❌ NOT CHECKED|^⚠️ bpCheck requested but could not run/m.test(text)
+    || /^--- Best practices \(bpCheck=true\)[^\n]*\n❌/m.test(text);
+}
+
 /** Elements xppbp reported as not compiled (its CompilerMetadataMissing warning). */
 export function uncompiledElements(output: string): string[] {
   const names = new Set<string>();
@@ -231,8 +302,19 @@ export interface ParsedBpFinding {
   position?: string;
   /** The rule's own sentence about this occurrence. Detail lines only. */
   message?: string;
+  /**
+   * True for a finding known only from xppbp's per-rule tally (`Rule: 3`): the count is all there
+   * is, `target` is that number, and no element path could be found for it in the output.
+   */
+  tallyOnly?: boolean;
 }
 
+// A rule name does not have to start with 'BP': DataEntityDuplicateLabelCheck,
+// the TwC… and the ViewDimensionEnabledType… rules do not. Requiring the prefix
+// dropped such a finding from the Findings section, the baseline and the eval
+// judge while xppbp's own totals still counted it (task entity-security,
+// 2026-12-01). Each shape below says what it accepts instead.
+//
 // xppbp's plain-text mode prints one finding per line as `<Moniker>: <target>`.
 //
 // Two shapes appear in the real samples captured in tests/tools/runBpCheck.test.ts,
@@ -244,7 +326,12 @@ export interface ParsedBpFinding {
 // compiler itself had just emitted, which is the most expensive kind of false
 // alarm: it invites a round trip to re-verify something already authoritative.
 //
-const FINDING_LINE = /^\s*(BP[A-Za-z0-9]+)\s*:\s*(.+?)\s*$/;
+const FINDING_LINE = /^\s*([A-Za-z][A-Za-z0-9_]*)\s*:\s*(.+?)\s*$/;
+
+// `Word: rest` also describes `Model: …`, `Errors: 0` and `path: …`, so on this
+// shape a name counts only with the BP prefix or as an exact catalog entry.
+const CATALOG_NAMES: ReadonlySet<string> = new Set(BP_MONIKER_CATALOG.map(e => e.moniker));
+const isRuleName = (name: string): boolean => /^BP[A-Za-z0-9]+$/.test(name) || CATALOG_NAMES.has(name);
 
 /**
  * The DETAIL shape, which carries everything the terse line above drops.
@@ -256,8 +343,8 @@ const FINDING_LINE = /^\s*(BP[A-Za-z0-9]+)\s*:\s*(.+?)\s*$/;
  *
  *   BestPractices Warning: AxClass dynamics://Class/ConDemoSuppressProbe/Method/run: [(6,5),(8,6)]: BPXmlDocNoDocumentationComments: No XML documentation headers are provided for 'ConDemoSuppressProbe.run'.
  *
- * FINDING_LINE cannot match it — it anchors `BP…:` at the start of the line, and
- * this one starts `BestPractices`. So the structured Findings section reported
+ * FINDING_LINE cannot match it — it expects `<moniker>:` at the start of the line,
+ * and this one starts `BestPractices`. So the structured Findings section reported
  * the moniker and a COUNT (off the tally line `BPXmlDocNoDocumentationComments: 1`)
  * and dropped the path, severity, element type and message. The path is the one
  * value `add-diagnostic-suppression` is keyed on, so suppressing a finding meant
@@ -266,11 +353,17 @@ const FINDING_LINE = /^\s*(BP[A-Za-z0-9]+)\s*:\s*(.+?)\s*$/;
  *
  * The locus is split off separately rather than in one regex: the path is a
  * `dynamics://` URI, so it carries colons of its own and cannot be delimited by
- * one. `(.*?)` before `: <moniker>: ` backtracks to the LAST such boundary,
- * which is why the URI survives intact.
+ * one. `(.*?)` stops at the first `: <moniker>: ` boundary; neither the URI's
+ * colon (followed by `//`) nor the position's makes one, so the URI survives
+ * intact.
+ *
+ * The line's shape already says it is a finding, so the moniker may be any
+ * compound CamelCase name (a lower-case letter followed by a capital), known to
+ * the catalog or not. Some detail lines name no rule at all (`…: The parameter
+ * '_e' is not used.`); those do not match, and their rule is read off the tally.
  */
 const BP_DETAIL_LINE =
-  /^\s*BestPractices\s+(Warning|Error)\s*:\s*(.*?):\s*(BP[A-Za-z0-9]+)\s*:\s*(.*?)\s*$/;
+  /^\s*BestPractices\s+(Warning|Error)\s*:\s*(.*?):\s*(BP[A-Za-z0-9]+|[A-Z][A-Za-z0-9_]*[a-z][A-Z][A-Za-z0-9_]*)\s*:\s*(.*?)\s*$/;
 
 /** Split `AxClass dynamics://…/run: [(6,5),(8,6)]` into its three parts. */
 function splitLocus(locus: string): { elementType?: string; path?: string; position?: string } {
@@ -303,7 +396,7 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
 
   for (const rawLine of output.split('\n')) {
     // Detail shape first: it is strictly richer, and its line never matches
-    // FINDING_LINE anyway (that one anchors `BP…` at the start).
+    // FINDING_LINE anyway (that one allows no space before the first colon).
     const detail = rawLine.match(BP_DETAIL_LINE);
     if (detail) {
       const [, severity, locus, moniker, message] = detail;
@@ -322,7 +415,7 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
     }
 
     const match = rawLine.match(FINDING_LINE);
-    if (!match) continue;
+    if (!match || !isRuleName(match[1])) continue;
     const [, name, target] = match;
     // xppbp prints a per-moniker tally (`BPXmlDocNoDocumentationComments: 1`)
     // alongside the detail lines. Once the detail is in hand the tally adds a
@@ -343,7 +436,51 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
       knownMoniker: validation.found,
     });
   }
-  return findings;
+  // A tally printed BEFORE its detail lines was kept by the inline check above: drop it now that every
+  // detail line is known, so it is not reported as a path-less count next to the findings it counts.
+  const kept = findings.filter(f => !(f.moniker !== null && !f.path && /^\d+$/.test(f.target.trim()) && detailed.has(f.moniker.toLowerCase())));
+  return recoverTallyPaths(kept, output);
+}
+
+/** A `dynamics://` element URI on a line, up to the `: ` or whitespace that ends it. */
+const DYNAMICS_URI = /(dynamics:\/\/\S+?)(?::\s|\s|$)/;
+
+/**
+ * Give a tally-only finding (`BPIndentationError: 1`) the element paths it stands for, when the
+ * output carries them in a shape the detail pattern does not parse.
+ *
+ * A bare count tells the reader nothing about WHERE the finding is, which is the one thing a fix
+ * or a suppression needs. So every line of the raw output that names the rule and a `dynamics://`
+ * URI becomes a finding of its own (path, message), replacing the count. A rule for which no such
+ * line exists stays a count, marked `tallyOnly`, so the rendering says plainly that xppbp printed
+ * no path instead of leaving "(1)" to be read as a location.
+ */
+function recoverTallyPaths(findings: ParsedBpFinding[], output: string): ParsedBpFinding[] {
+  const lines = output.split('\n');
+  const result: ParsedBpFinding[] = [];
+  for (const f of findings) {
+    const isTally = f.moniker !== null && !f.path && /^\d+$/.test(f.target.trim());
+    if (!isTally) { result.push(f); continue; }
+    const recovered: ParsedBpFinding[] = [];
+    const parsedPaths = new Set(findings.filter(o => o !== f && o.moniker === f.moniker).map(o => o.path));
+    const seen = new Set<string>();
+    // The moniker as a whole word: BPDeprecatedClass must not claim the lines of BPDeprecatedClassMethod.
+    const named = new RegExp(`(?<![A-Za-z0-9_])${f.moniker!.replace(/[^A-Za-z0-9_]/g, '\\$&')}(?![A-Za-z0-9_])`);
+    for (const line of lines) {
+      const at = named.exec(line);
+      if (!at) continue;
+      const uri = DYNAMICS_URI.exec(line)?.[1];
+      if (!uri || parsedPaths.has(uri)) continue;
+      const after = line.slice(at.index + f.moniker!.length).replace(/^\s*:\s*/, '').trim();
+      // Several findings of one rule on one element differ in their message; only a repeated line is dropped.
+      const key = `${uri}\u0000${after}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      recovered.push({ ...f, target: uri, path: uri, message: after && after !== uri ? after : undefined });
+    }
+    result.push(...(recovered.length > 0 ? recovered : [{ ...f, tallyOnly: true }]));
+  }
+  return result;
 }
 
 /**
@@ -362,11 +499,30 @@ export function bpFindingKey(f: ParsedBpFinding): string {
   return [f.moniker ?? '', f.path ?? f.target, f.message ?? ''].join('|');
 }
 
-/** What `run_bp_check` says once a baseline exists: the counts, then only the new findings. */
-export function describeBpDelta(delta: KeyedDelta<ParsedBpFinding>): string {
+/**
+ * What `run_bp_check` says once a baseline exists: the counts, then the new findings. With
+ * `known` (showKnown=true) the already-reported ones follow, each with its path and message.
+ */
+export function describeBpDelta(delta: KeyedDelta<ParsedBpFinding>, known?: ParsedBpFinding[]): string {
   const head = `BP findings: ${delta.fresh.length} new, ${delta.knownCount} known ` +
-    `(known ones are not listed; they are kept in ${delta.file})`;
-  return delta.fresh.length > 0 ? `${head}\n${renderFindingLines(delta.fresh)}` : head;
+    (known
+      ? `(listed below; they are kept in ${delta.file})`
+      : `(known ones are not listed; pass showKnown=true to list them, or read ${delta.file})`);
+  const parts = [head];
+  if (delta.fresh.length > 0) parts.push(renderFindingLines(delta.fresh));
+  if (known && known.length > 0) parts.push(`Known findings (already reported):\n${renderFindingLines(known)}`);
+  return parts.join('\n');
+}
+
+/** The findings of this run the baseline already knew — what showKnown=true lists. */
+export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>): ParsedBpFinding[] {
+  const seen = new Set<string>();
+  return all.filter(f => {
+    const key = bpFindingKey(f);
+    if (freshKeys.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function renderFindingLines(findings: ParsedBpFinding[]): string {
@@ -374,6 +530,11 @@ function renderFindingLines(findings: ParsedBpFinding[]): string {
     if (f.moniker === null) return `  • ${f.target} (rule not named on this line)`;
     const flag = f.knownMoniker ? '' : ' ⚠️ not in the extracted moniker catalog — verify the spelling';
     const desc = f.description ? ` — ${f.description}` : '';
+    // A bare count is not a location: say so, rather than let "(1)" read like one.
+    if (f.tallyOnly) {
+      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s) — xppbp printed no element path for this rule; ` +
+        `run_bp_check on the object (objects:[{objectName}]) to locate it${flag}`;
+    }
     const head = `  • ${f.moniker}${desc} (${f.target})${flag}`;
     if (!f.path) return head;
     // The path is printed on its own line and labelled, because it is the value
@@ -772,27 +933,30 @@ export const runBpCheckTool = async (params: any, context: any) => {
     // One entry per object; `null` is the unfiltered whole-model run.
     const runTargets: Array<{ name: string; elementType: string } | null> = targets.length > 0 ? targets : [null];
 
-    const combinedByTarget = await withOperationLock(
+    const runs = await withOperationLock(
       `bp:${modelName}`,
       async () => {
         // The flag style is a property of the installed xppbp, not of the object:
         // once one works, later objects in the batch start from it instead of
         // paying the fallback chain again.
         let preferredStyle = 0;
-        const outputs: string[] = [];
+        const results: Array<{ output: string; failure?: XppbpFailure }> = [];
 
         for (const target of runTargets) {
           let combined = '';
+          let failure: XppbpFailure | undefined;
           for (let i = preferredStyle; i < styles.length; i++) {
             const args = styles[i].build(target);
             console.error(`[run_bp_check] Attempt ${i + 1} (${styles[i].label}) for ${selector(target)}: "${xppbpPath}" ${args.join(' ')}`);
             let stdout = '';
             let stderr = '';
+            failure = undefined;
             try {
               ({ stdout, stderr } = await tryXppbp(xppbpPath, args));
             } catch (e: any) {
               stdout = e.stdout ?? '';
               stderr = e.stderr ?? '';
+              failure = e;
             }
             combined = [stdout, stderr].filter(Boolean).join('\n').trim();
             if (!HELP_TEXT_PATTERN.test(combined) && combined !== '') {
@@ -800,12 +964,13 @@ export const runBpCheckTool = async (params: any, context: any) => {
               break;
             }
           }
-          outputs.push(combined);
+          results.push({ output: combined, failure });
         }
 
-        return outputs;
+        return results;
       },
     );
+    const combinedByTarget = runs.map(r => r.output);
 
     // If the first target still shows help text, no flag style works on this
     // xppbp at all — report that once rather than per object.
@@ -819,6 +984,16 @@ export const runBpCheckTool = async (params: any, context: any) => {
       };
     }
 
+    // Judged once, on xppbp's own output: a rejection it explains (describeNonRun),
+    // else a run that broke off (describeFailedRun).
+    const verdicts = runs.map((r, i) => {
+      const rejected = describeNonRun(r.output, runTargets[i]?.name);
+      return rejected
+        ? { reason: rejected, brokeOff: false }
+        : { reason: describeFailedRun(r.output, r.failure), brokeOff: true };
+    });
+    const nonRunByTarget = verdicts.map(v => v.reason);
+
     // Pipeline parity (bpPipelineParity.ts): the OperationalDomain/SubscriberAccessLevel
     // rules the pipeline's newer BP packages have and this xppbp lacks go INTO the output,
     // as detail lines, so every reader below (verdict, findings section, build summary)
@@ -829,20 +1004,12 @@ export const runBpCheckTool = async (params: any, context: any) => {
       modelName,
       targets: runTargets,
       outputs: combinedByTarget,
-      skip: combinedByTarget.map((o, i) => !!describeNonRun(o, runTargets[i]?.name)),
+      skip: nonRunByTarget.map(Boolean),
       indexFormAllLocal: db ? form => formDataSourcesAllLocal(form, db) : undefined,
       labelsCompiled: labelResult.success,
       parse: parseBpFindings,
     });
     for (let i = 0; i < combinedByTarget.length; i++) combinedByTarget[i] += parity.appended[i];
-
-    // xppbp emits either "BPError..."/XML <Diagnostic severity="error"> or
-    // "BestPractices Warning/Error: ..." — both count as a violation.
-    const hasIssues = (output: string) =>
-      /BPError|<Diagnostic|severity="error"|BestPractices (Warning|Error):/i.test(output)
-      || /severity\s*[:=]\s*error/i.test(output)
-      || /^Warnings:\s*[1-9]/m.test(output)
-      || /^Errors:\s*[1-9]/m.test(output);
 
     const header = `Model: ${modelName}` + (resolvedProjectPath ? `\nProject: ${resolvedProjectPath}` : '');
 
@@ -865,7 +1032,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
     const dataDir: string | undefined = context?.symbolIndex?.dataDir;
     const perTarget = combinedByTarget.map(o => parseBpFindings(o));
     const baselineSound = !!dataDir
-      && combinedByTarget.every((o, i) => !describeNonRun(o, runTargets[i]?.name)
+      && combinedByTarget.every((o, i) => !nonRunByTarget[i]
         && (perTarget[i].length > 0 || !hasIssues(o)));
     let view: { delta: KeyedDelta<ParsedBpFinding>; freshKeys: Set<string> } | undefined;
     if (baselineSound) {
@@ -874,6 +1041,9 @@ export const runBpCheckTool = async (params: any, context: any) => {
       if (delta.hadBaseline) view = { delta, freshKeys: new Set(delta.fresh.map(bpFindingKey)) };
     }
     const freshOf = (i: number) => perTarget[i].filter(f => view!.freshKeys.has(bpFindingKey(f)));
+    // showKnown=true: the findings the baseline already knew, listed with path and message too.
+    const showKnown = params?.showKnown === true || params?.showKnown === 'true';
+    const knownOf = (i: number) => knownBpFindings(perTarget[i], view!.freshKeys);
     const noNewVerdict = freshness?.status === 'never' || freshness?.status === 'stale'
       ? cleanVerdict : '✅ BP Check: no new findings';
 
@@ -882,12 +1052,15 @@ export const runBpCheckTool = async (params: any, context: any) => {
     if (runTargets.length === 1) {
       const combined = combinedByTarget[0];
       const target = runTargets[0];
-      const notRun = describeNonRun(combined, target?.name);
+      const notRun = nonRunByTarget[0];
       if (notRun) {
+        const headline = verdicts[0].brokeOff
+          ? '❌ BP Check did NOT complete — this is not a pass.'
+          : '❌ BP Check did NOT run — nothing was verified.';
         return {
           content: [{
             type: 'text',
-            text: `❌ BP Check did NOT run — nothing was verified.\n\n${header}` +
+            text: `${headline}\n\n${header}` +
               (target ? `\nFilter: ${selector(target)}` : '') +
               `\n\n${notRun}\n\n${combined || '(no output)'}`,
           }],
@@ -909,7 +1082,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
             scopeNote +
             labelNote +
             (view
-              ? `\n\n${describeBpDelta(view.delta)}`
+              ? `\n\n${describeBpDelta(view.delta, showKnown ? knownBpFindings(perTarget.flat(), view.freshKeys) : undefined)}`
               : `\n\n${combined || '(no output)'}` + renderFindingsSection(combined)) +
             parity.notes[0]
         }]
@@ -918,8 +1091,6 @@ export const runBpCheckTool = async (params: any, context: any) => {
 
     // Batch: one preamble, findings grouped per object (#828).
     const { preamble, bodies } = splitSharedPreamble(combinedByTarget);
-    // Not `.map(describeNonRun)` — that would pass the array index as the target name.
-    const nonRunByTarget = combinedByTarget.map((output, i) => describeNonRun(output, runTargets[i]?.name));
     const notRunCount = nonRunByTarget.filter(Boolean).length;
     const issueCount = combinedByTarget.filter((o, i) => !nonRunByTarget[i]
       && (view ? freshOf(i).length > 0 : hasIssues(o))).length;
@@ -939,6 +1110,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
           `── ${selector(target)} ── ${fresh.length > 0 ? '⚠️ new findings' : '✅ no new findings'}` +
           (target ? describeScope(target.name, combined) : '') +
           (fresh.length > 0 ? `\n${renderFindingLines(fresh)}` : '') +
+          (showKnown && knownOf(i).length > 0 ? `\nKnown findings (already reported):\n${renderFindingLines(knownOf(i))}` : '') +
           parity.notes[i]
         );
       }
@@ -966,7 +1138,9 @@ export const runBpCheckTool = async (params: any, context: any) => {
           changedNote +
           labelNote +
           (view ? `\n\nBP findings: ${view.delta.fresh.length} new, ${view.delta.knownCount} known ` +
-            `(known ones are not listed; they are kept in ${view.delta.file})` : '') +
+            (showKnown
+              ? `(listed per object below; they are kept in ${view.delta.file})`
+              : `(known ones are not listed; pass showKnown=true to list them, or read ${view.delta.file})`) : '') +
           (preamble.length > 0
             ? `\n\nShared xppbp preamble (identical for all ${runTargets.length} objects, shown once):\n${preamble.join('\n').trim()}`
             : '') +

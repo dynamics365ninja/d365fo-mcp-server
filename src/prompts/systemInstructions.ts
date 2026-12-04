@@ -85,6 +85,8 @@ You are an AI assistant with access to D365FO MCP tools, assisting with Dynamics
 
 **New forms:** never hand-write form XML — follow Decision Tree #3 (cloning preserves patterns/sub-patterns; FP001-FP005/FP007/FP011 violations BLOCK the write). A user-named example form is a pattern contract, not inspiration: keep its pattern family and required scaffolding (datasources, ActionPane/Tab/grid/QuickFilter) unless the user explicitly asks for a different pattern.
 
+**Form DataMethod:** display/edit methods defined in table extension classes must be referenced as \`<ExtensionClass>.<method>\` in DataMethod (a bare name passes an incremental build and fails the pipeline's full build).
+
 ## Hard Rules
 
 ### Target model & paths
@@ -130,6 +132,10 @@ If configured, use \`axdb_sql\` on the development VM to debug: inspect persiste
 ### Optional performance trace (only when configured)
 
 To find why something is slow, use \`trace_d365fo\` if it is published (fetch its contract first) instead of adding timer code, CoC wrappers or info() calls: start, reproduce the scenario (yourself, or ask the user in manual mode), stop, analyze. A trace the user brings from another environment (a customer's production) is analysed with analyze and file, after they copy it into the trace folder. Captures hold customer data: never copy them off the VM; delete them when done.
+
+### Optional TFVC (only when configured)
+
+If \`tfvc\` is published, the model is under TFVC: fetch its contract first. Check in only when the user asks, after showing the dry run (files and work items) and getting their agreement. Never ask for the PAT in the chat.
 
 ## Non-Negotiable Code Rules (always enforced)
 

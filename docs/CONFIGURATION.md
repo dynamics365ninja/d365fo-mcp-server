@@ -89,8 +89,10 @@ The model/project the server writes to. Auto-detected from the IDE when left emp
 | `workspace.solutionsPath` | setup | `D365FO_SOLUTIONS_PATH` | — | Scanned once at startup so the server can switch model automatically when you open another solution or git branch. Optional, but it is what makes multi-project workspaces work without reconfiguring. The scan resolves the MODEL; it does not pick a project when several .rnrproj under it build that model — get_workspace_info then reports `Project : (not selected)` and names them, and anything that registers a file needs an explicit projectName/projectPath. Picking one meant every write landed in whichever project the scan saw first. With `workspace.modelName` set, only projects of that model are candidates. It is also the bound on which .rnrproj the server may write: `d365fo_file(action="project")` and the project registration done by create, modify, labels and generate_object all refuse a project that is not under this folder, the IDE's workspace/solution path, `workspace.solutionPath`, or the folder of `workspace.projectPath`. A project activated with `get_workspace_info(projectPath=…)` does not extend the bound — set this to the folder that holds your projects instead. |
 | `workspace.projectPath` | advanced | `D365FO_PROJECT_PATH` | — | Forces one specific project instead of auto-detection. Rarely needed outside CI. Its folder counts as a solution root for project writes (see `workspace.solutionsPath`). |
 | `workspace.solutionPath` | advanced | `D365FO_SOLUTION_PATH` | — | Forces one specific solution instead of auto-detection. Rarely needed outside CI. |
-| — | — | `D365FO_CROSS_MODEL_WRITE_MODELS` | — | Comma-separated models this workspace may write into besides its own. By default any create/modify/label write into another custom model is refused and the extension route in the active model is offered instead — see [Objects owned by another model](CUSTOM_EXTENSIONS.md#objects-owned-by-another-model). Consent lives here, in configuration, because a tool parameter is something the agent can grant itself. Re-read from `.env` before every decision, so an edit applies to the next attempt without a restart. |
-| — | — | `D365FO_ALLOW_CROSS_MODEL_WRITE` | `false` | Set to `true` to allow writes into **any** other custom model — the blanket form of the setting above. |
+| `workspace.models` | advanced | `D365FO_WORKSPACE_MODELS` | — | Comma-separated models this workspace develops besides the one its project targets — a test model, or the other models of a solution split into several. Writes into them are made, and registered in the project of that model, like writes into the main model. The models of every project in the active project's `.sln` count already, so this is for models whose projects are not in that solution, and for a workspace where no single project is detected or configured: no solution is read then. Any other custom model is refused and the extension route is offered instead — see [Objects owned by another model](CUSTOM_EXTENSIONS.md#objects-owned-by-another-model). Re-read from the config file (or `.env`) before every write, so an edit applies without a restart. |
+| `workspace.excludeModels` | advanced | `D365FO_WORKSPACE_EXCLUDE_MODELS` | — | Comma-separated models to take out of this workspace's models, whatever the `.sln` or `workspace.models` says — typically ISV models shipped as source, which a build solution holds a project for only so that they compile. Writes into them are refused like writes into any other custom model, and the extension route is offered instead. The model of the workspace's own project cannot be excluded. Re-read from the config file (or `.env`) before every write. |
+| — | — | `D365FO_CROSS_MODEL_WRITE_MODELS` | — | The older environment name of `workspace.models`, still honoured with the same meaning. Re-read from `.env` before every write. Creating a model with `d365fo_file` adds the new model here. |
+| `workspace.allowCrossModelWrite` | advanced | `D365FO_ALLOW_CROSS_MODEL_WRITE` | `false` | Set to `true` to allow writes into **any** other custom model — the blanket form of `workspace.models`. Each such write carries a one-line note naming the model it went into. |
 
 ### Naming convention
 
@@ -101,6 +103,7 @@ How generated objects, extensions and fields are named.
 | `naming.prefix` | setup | `EXTENSION_PREFIX` | — | Your ISV/customer prefix. Prepended to every generated object, field and method name and enforced by the naming validator, so BP checks pass on the first build. Used as the **fallback**: when the active model's existing objects already show a prefix, that one wins — see [Where the prefix comes from](CUSTOM_EXTENSIONS.md#where-the-prefix-comes-from). No prefix at all (a suffix convention)? Leave it empty and set `naming.prefixSource` to `none`; empty on its own still falls back to the model name. |
 | `naming.prefixSource` | advanced | `EXTENSION_PREFIX_SOURCE` | `model` | Whether the effective prefix is learned from the active model's own objects or pinned to the configured `naming.prefix`. Pin it when one model carries several feature prefixes that share a stem — inference learns the shared stem, while the objects you write need the full one. `none` is for teams that use no prefix (e.g. a suffix convention with `naming.suffix`): new objects, fields and methods keep the name as given, and extension elements/classes embed the model name (CustTable.MyModel, CustTable_MyModel_Extension). `as-given` goes further: the server renames nothing, extensions included, and only refuses a name that cannot be an AOT name (no dot on an element extension, no `_Extension` on a class extension) — state the convention in the project's instruction file (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md). See [Where the prefix comes from](CUSTOM_EXTENSIONS.md#where-the-prefix-comes-from). Values: `model` — the model's own objects decide, falling back to naming.prefix; `config` — always naming.prefix, inference off (pre-1.8.2 behaviour); `none` — no prefix at all — names as given; extensions embed the model name; `as-given` — never rename — every name as given, extensions too; convention in your instruction file. |
 | `naming.suffix` | advanced | `EXTENSION_SUFFIX` | — | Optional suffix appended to new object names (MyTableZZ with suffix "ZZ"). Most projects use only a prefix — leave empty unless your convention requires one. |
+| `naming.labelPrefix` | advanced | `EXTENSION_LABEL_PREFIX` | — | The word your company puts in front of the labels of new security privileges, duties, roles and data entities (`Contoso Rental journal maintain`), so users can tell them from standard ones. Not the object prefix: that is a code, this is a word people read. Advisory only: the server never rewrites a label, it names the word in `get_workspace_info` and warns when a create of one of those types has a label without it. Empty = no advice, no warning. |
 | `naming.extensionStyle` | advanced | `EXTENSION_NAMING_STYLE` | `prefix` | Whether extension classes/elements embed the prefix (per the Microsoft prefix guideline) or the model name (the Visual Studio default). Use model-name when your model name is long but your prefix is a short abbreviation. Values: `prefix` — CustTable.CrExtension — embeds the extension prefix; `model-name` — CustTable.ContosoRobotics — embeds the model name (VS default). |
 | `naming.extensionClassStyle` | advanced | `EXTENSION_CLASS_NAMING_STYLE` | `inherit` | Overrides naming.extensionStyle for CoC extension classes only, leaving element extensions alone. Some conventions spell the two differently — Visual Studio elements (CustTable.ContosoRobotics) with prefix-style classes (CustTableCtso_Extension) — which a single style cannot express: it renames one or the other. Leave on inherit unless your convention names classes differently from elements. Values: `inherit` — follow naming.extensionStyle — the default, behaviour unchanged; `prefix` — CustTableCtso_Extension — embeds the extension prefix, trailing; `model-name` — CustTable_ContosoRobotics_Extension — embeds the model name; `prefix-leading` — CtsoCustTable_Extension — embeds the extension prefix, leading (e.g. Avanade Development Guidelines). |
 | `naming.elementNameFormat` | advanced | `EXTENSION_ELEMENT_NAME_FORMAT` | — | A fixed name shape for every element extension (tables, forms, EDTs, enums, menus, menu items, security objects …), `{0}` = the extended object: `{0}.Contoso` names the InventTable extension `InventTable.Contoso`. Set, it replaces `naming.extensionStyle` for element extensions; create, prepare and validate_object_naming all apply it. Empty (the default) = the style decides, as before. See [Extension name formats](CUSTOM_EXTENSIONS.md#extension-name-formats). |
@@ -117,7 +120,10 @@ What gets extracted into the SQLite index and where it is stored.
 | --- | --- | --- | --- | --- |
 | `index.extractMode` | setup | `EXTRACT_MODE` | `all` | Scope of the metadata extraction. "all" gives full cross-reference search over the standard application but takes 1–2 hours and produces a multi-GB database; "custom" indexes only your own models and finishes in minutes. Values: `all` — standard + custom — full search, 1–2 h build; `custom` — custom models only — minutes; `standard` — Microsoft models only. |
 | `index.includeLabels` | setup | `INCLUDE_LABELS` | `true` | Builds the labels database so labels(action="search") and label reuse work. Disabling it speeds up the build and shrinks the index, at the cost of label lookup. |
+| `index.reindexChangedOnStartup` | advanced | `REINDEX_CHANGED_ON_STARTUP` | `true` | Shortly after start, re-index the files of the custom models of the workspace that changed while the server was not running (a git pull, a branch switch, a Visual Studio session), in the background, as update_symbol_index(model) does. Off = the index stays as it was until update_symbol_index runs. |
 | `index.labelLanguages` | setup | `LABEL_LANGUAGES` | `en-US` | Comma-separated language codes, or `all` for every language shipped with the model. Each extra language multiplies the label table (~125 MB apiece) — indexing only the languages you actually ship keeps the database small. `labels(action="create")` follows the same list: a translation for a language the label file does not have yet is written only when it is listed here (or passed in `languages`), and a new label file starts with every listed language. |
+| `index.binaryIsvModels` | advanced | `BINARY_ISV_MODELS` | — | ISV models shipped as compiled output only (bin\\*.dll, no object XML), as names or masks by module or model name (`ContosoIsv*,!ContosoIsvDemo`). `d365fo-mcp index` then dumps them with BinaryModelExtractor (Windows, built on first use with the .NET SDK) from the packages path and imports their signatures, forms, security and labels after the normal extraction, so a full rebuild no longer drops them. Empty = off. See docs/BINARY_ISV_MODELS.md. |
+| `index.binaryIsvDumpPath` | advanced | `BINARY_ISV_DUMP_PATH` | — | A folder written by BinaryModelExtractor on another Windows machine or in a pipeline. When set, `d365fo-mcp index` imports it as it is instead of dumping on this machine, so it also works on Linux, macOS and UDE. Relative paths resolve from the installation (or instance) directory. |
 | `index.dbPath` | advanced | `DB_PATH` | `./data/xpp-metadata.db` | SQLite file holding the indexed X++ metadata. Relative paths resolve from the config file directory. |
 | `index.labelsDbPath` | advanced | `LABELS_DB_PATH` | `./data/xpp-metadata-labels.db` | Second SQLite file for labels (dual-database architecture keeps label writes from locking metadata reads). Defaults to <dbPath>-labels.db. |
 | `index.xrefSqlitePath` | advanced | `D365FO_XREF_SQLITE_PATH` | — | A SQLite export of DYNAMICSXREFDB (tables Modules, Names, References; meta.schema 1) for a server without the C# bridge, e.g. a shared read-only server. find_references and the extension/event/API-usage lookups then answer from it instead of a name-based search; the bridge still takes precedence when it has the database. Opened read-only and immutable on first use: replace the file by rename, never in place (on Windows an open file cannot be renamed over: stop the server, replace the file, start it again). A missing or invalid file is logged and ignored. get_workspace_info shows its export date. |
@@ -136,7 +142,7 @@ Transport, timeouts and logging of the MCP server process.
 | Key | Asked | Env var | Default | Description |
 | --- | --- | --- | --- | --- |
 | `server.mode` | advanced | `MCP_SERVER_MODE` | `full` | Which half of the toolset this process exposes. "full" is a single local server; the hybrid deployment splits into an Azure "read-only" instance plus a local "write-only" companion that owns the C# bridge. Values: `full` — all tools — single local server; `read-only` — search/inspect only — Azure-hosted shared index; `write-only` — create/modify/build only — local companion. |
-| `server.toolProfile` | advanced | `MCP_TOOL_PROFILE` | `full` | How many tools this server advertises. "full" publishes all 22 (axdb_sql and trace_d365fo only once configured). "core" publishes only the plan → discover → write → build → verify loop (17 tools) and leaves out the specialist ones (extension_info, analyze_code, validate_code, security_info, run_systest_class). Worth switching when the workspace runs several MCP servers at once: hosts stop sending the tool catalogue inline past a limit (VS Code: ~100 tools) and make the model search for tools first, which costs a round trip per tool. Values: `full` — all 22 tools; `core` — 17-tool create-and-build loop. |
+| `server.toolProfile` | advanced | `MCP_TOOL_PROFILE` | `full` | How many tools this server advertises. "full" publishes all 23 (axdb_sql, trace_d365fo and tfvc only once configured). "core" publishes only the plan → discover → write → build → verify loop (18 tools) and leaves out the specialist ones (extension_info, analyze_code, validate_code, security_info, run_systest_class). Worth switching when the workspace runs several MCP servers at once: hosts stop sending the tool catalogue inline past a limit (VS Code: ~100 tools) and make the model search for tools first, which costs a round trip per tool. Values: `full` — all 23 tools; `core` — 18-tool create-and-build loop. |
 | `server.extraTools` | advanced | `MCP_EXTRA_TOOLS` | — | Tool names to publish in addition to the core profile, e.g. security_info,run_systest_class. Ignored when the tool profile is "full". |
 | `server.port` | setup | `PORT` | `8080` | Port for the HTTP transport. Only relevant when clients connect over http://localhost:<port>/mcp/ — an IDE that spawns the server itself uses stdio and ignores this. |
 | `server.host` | advanced | `HOST` | `0.0.0.0` | Interface the HTTP transport binds to. Left unset it follows the API key: 0.0.0.0 once a key (or ALLOW_UNAUTHENTICATED) is configured, which is what a container or App Service needs, and 127.0.0.1 when neither is, so an unauthenticated server stays off the network. Setting it to a public interface without a key is refused at startup. |
@@ -167,6 +173,7 @@ The metadata-provider child process — the only write path to the AOT.
 | `bridge.maxRetries` | advanced | `BRIDGE_MAX_RETRIES` | `2` | Read calls are retried after a health-checked restart of the child process. Writes are never retried — a timed-out write may already have been applied. 0 disables retries. |
 | `bridge.healthcheckMs` | advanced | `BRIDGE_HEALTHCHECK_MS` | `0` | Proactively detects a wedged bridge while idle. 0 disables the ping. |
 | `bridge.maxRestarts` | advanced | `BRIDGE_MAX_RESTARTS` | `3` | Circuit breaker: after this many respawns within 60 s the server stops trying. |
+| `bridge.platformCheckMs` | advanced | `BRIDGE_PLATFORM_CHECK_MS` | `60000` | How often, at most, a bridge call checks whether the platform changed (a new XPP config, or a junction moved to a newer platform folder) and restarts the bridge on it. 0 = off. |
 | `bridge.exePath` | advanced | `D365FO_BRIDGE_EXE_PATH` | — | Absolute path to D365MetadataBridge.exe. Leave empty to auto-detect inside the installation — the setup wizard fills this in for an npm install, where the binary is built outside the package so that updating the package does not delete it. |
 | `bridge.logFile` | advanced | `D365FO_BRIDGE_LOG_FILE` | — | Absolute path the C# bridge appends its own diagnostics to. |
 | `bridge.xrefDbServer` | advanced | `D365FO_XREF_DB_SERVER` | — | SQL Server holding the X++ cross-reference database that find_references reads through the bridge. Leave empty to use the XPP config (UDE), or localhost when only the database name is set. Takes precedence over the XPP config. |
@@ -197,6 +204,20 @@ Capture and analyse an ETW trace of X++ methods and SQL on this D365FO VM.
 | `trace.outputDir` | advanced | `D365FO_TRACE_DIR` | — | Where captures are written. A capture grows by tens of MB per second, so pick a drive with space. Left empty, the folder the agent proposes when it first needs one is remembered for this installation. |
 | `trace.maxSeconds` | advanced | `D365FO_TRACE_MAX_SECONDS` | `120` | A running capture is stopped after this many seconds even if nobody stops it. |
 | `trace.maxSizeMB` | advanced | `D365FO_TRACE_MAX_SIZE_MB` | `4096` | logman stops the capture by itself when the file reaches this size. |
+
+### TFVC source control (optional)
+
+Pending changes, check-in and work items for metadata under Team Foundation Version Control.
+
+| Key | Asked | Env var | Default | Description |
+| --- | --- | --- | --- | --- |
+| `tfvc.enabled` | advanced | `D365FO_TFVC_ENABLED` | `false` | Publish the optional tfvc tool: pending changes, add/delete/undo/diff and check-in with work items for a D365FO VM whose metadata is under Team Foundation Version Control (a local workspace). Also lets d365fo_file(action="undo") and get_workspace_info(changes=true) use TFVC for files outside git. |
+| `tfvc.tfPath` | advanced | `D365FO_TF_PATH` | — | Team Explorer's TF.exe. Left empty, it is found with vswhere and then in the usual Visual Studio 2022/2019 folders. |
+| `tfvc.collectionUrl` | advanced | `D365FO_TFVC_COLLECTION` | — | e.g. https://dev.azure.com/<organization>. Left empty, it is read from `tf vc workfold`. Used for the work item REST calls. |
+| `tfvc.extraPaths` | advanced | `D365FO_TFVC_EXTRA_PATHS` | — | By default the tool acts only inside the active model's folder (plus its descriptor) and the active .rnrproj's folder. List more folders here, e.g. the folders of other custom models. |
+| `tfvc.resolveState` | advanced | `D365FO_TFVC_RESOLVE_STATE` | — | Normally the state comes from the work item type, as Visual Studio does it: the transition from the current state whose actions contain Microsoft.VSTS.Actions.Checkin. Set this only to force one state for every resolve. |
+| `tfvc.timeoutSeconds` | advanced | `D365FO_TFVC_TIMEOUT` | `300` | A check-in of many files over a slow link can take minutes. |
+| `tfvc.pat` | secret | `AZURE_DEVOPS_PAT` | — | Needed for check-in (passed to TF.exe as /login) and for the work item REST calls, when the VM holds no cached credentials. Scopes: Code (read & write) and Work Items (read & write). Stored in config/secrets.json; never logged or returned. TF.exe takes it on its command line, which administrators of the VM and other processes of the same user can read while a command runs. |
 
 ### Quality gates
 
@@ -244,12 +265,16 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "projectMembership": "active",
     "solutionsPath": "K:\\repos\\MySolution\\projects",
     "projectPath": "",
-    "solutionPath": ""
+    "solutionPath": "",
+    "models": "ContosoCore,ContosoCoreTests",
+    "excludeModels": "ContosoIsvCore,ContosoIsvReports",
+    "allowCrossModelWrite": false
   },
   "naming": {
     "prefix": "ISV_",
     "prefixSource": "model",
     "suffix": "",
+    "labelPrefix": "Contoso",
     "extensionStyle": "prefix",
     "extensionClassStyle": "inherit",
     "elementNameFormat": "{0}.Contoso",
@@ -261,9 +286,12 @@ Downloading a pre-built index from blob storage instead of building it locally.
   "index": {
     "extractMode": "all",
     "includeLabels": true,
+    "reindexChangedOnStartup": true,
     "labelLanguages": [
       "en-US"
     ],
+    "binaryIsvModels": "ContosoIsv*",
+    "binaryIsvDumpPath": "",
     "dbPath": "./data/xpp-metadata.db",
     "labelsDbPath": "./data/xpp-metadata-labels.db",
     "xrefSqlitePath": "",
@@ -301,6 +329,7 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "maxRetries": 2,
     "healthcheckMs": 0,
     "maxRestarts": 3,
+    "platformCheckMs": 60000,
     "exePath": "",
     "logFile": "",
     "xrefDbServer": "",
@@ -329,6 +358,14 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "outputDir": "",
     "maxSeconds": 120,
     "maxSizeMB": 4096
+  },
+  "tfvc": {
+    "enabled": false,
+    "tfPath": "",
+    "collectionUrl": "",
+    "extraPaths": "",
+    "resolveState": "",
+    "timeoutSeconds": 300
   }
 }
 ```
@@ -345,6 +382,9 @@ Downloading a pre-built index from blob storage instead of building it locally.
   },
   "behavior": {
     "groundingSecret": "<secret>"
+  },
+  "tfvc": {
+    "pat": "<secret>"
   }
 }
 ```

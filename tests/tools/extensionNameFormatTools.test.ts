@@ -244,6 +244,19 @@ describe('get_workspace_info reports the active formats', () => {
     expect(String(result.content[0].text)).toContain('EXTENSION_CLASS_NAME_FORMAT_TABLE="CTSO_Dbt" must contain {0}');
   });
 
+  it('names the company label prefix only when one is set', async () => {
+    delete process.env.EXTENSION_LABEL_PREFIX;
+    let out = String((await getWorkspaceInfoTool(req('get_workspace_info', {}), buildContext())).content[0].text);
+    expect(out).not.toContain('Label prefix:');
+    process.env.EXTENSION_LABEL_PREFIX = 'Contoso';
+    try {
+      out = String((await getWorkspaceInfoTool(req('get_workspace_info', {}), buildContext())).content[0].text);
+      expect(out).toContain('Label prefix: "Contoso"');
+    } finally {
+      delete process.env.EXTENSION_LABEL_PREFIX;
+    }
+  });
+
   it('no format set: no format lines, the style samples as before', async () => {
     for (const k of Object.keys(process.env)) if (k.includes('NAME_FORMAT')) delete process.env[k];
     const result = await getWorkspaceInfoTool(req('get_workspace_info', {}), buildContext());

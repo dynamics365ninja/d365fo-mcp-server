@@ -2,13 +2,12 @@
  * The construct map — X++ and the D365FO stack broken down one level BELOW the
  * artifact taxonomy, as a list of named constructs per axis.
  *
- * Why this exists. `eval/COVERAGE.md` answers "is there a knowledge entry, a
- * captured golden and a write path for *SSRS report*?" — one leaf per artifact
- * kind. That is the right granularity for a closure queue and the wrong one for
- * the question a developer actually asks a copilot ("does it know that a TempDB
- * temp table in a non-pre-processed DP must be bound to the report's user
- * connection?"). Coverage read 100% while 147 of 266 reporting constructs and 120
- * of 178 testing constructs had no line anywhere in the knowledge base.
+ * Why this exists. "Is there a knowledge entry and a write path for *SSRS
+ * report*?" is one question per artifact kind, and the wrong granularity for what a
+ * developer actually asks a copilot ("does it know that a TempDB temp table in a
+ * non-pre-processed DP must be bound to the report's user connection?"). At that
+ * level 147 of 266 reporting constructs and 120 of 178 testing constructs once had
+ * no line anywhere in the knowledge base.
  *
  * So: enumerate the constructs, match them against the sources, and let the zeros
  * be the gap list. `termProbe.ts` does the matching; this file is the vocabulary.

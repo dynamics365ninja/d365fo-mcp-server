@@ -140,6 +140,27 @@ afterEach(() => {
   }
 });
 
+describe('create warns when a privilege label lacks the company label prefix', () => {
+  const create = async (label: string): Promise<string> => {
+    const r = await handleCreateD365File(
+      req('security-privilege', 'CtsoRentMaintain', { properties: { label, accessLevel: 'maintain' } }),
+      buildContext(),
+    );
+    return String(r.content[0].text);
+  };
+  afterEach(() => { delete process.env.EXTENSION_LABEL_PREFIX; });
+
+  it('warns, and writes the label as given', async () => {
+    process.env.EXTENSION_LABEL_PREFIX = 'Contoso';
+    expect(await create('@ContosoExt:RentMaintain')).not.toContain('company label prefix');
+    expect(await create('CON Rental maintain')).toContain('company label prefix "Contoso"');
+  });
+
+  it('says nothing when none is configured', async () => {
+    expect(await create('CON Rental maintain')).not.toContain('company label prefix');
+  });
+});
+
 describe('create discloses the name it actually wrote', () => {
   it('names both spellings when the bridge path renames a class extension', async () => {
     const result = await handleCreateD365File(

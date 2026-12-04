@@ -146,7 +146,7 @@ const SearchArgsSchema = z.object({
     'security-privilege', 'security-duty', 'security-role',
     'menu-item-display', 'menu-item-action', 'menu-item-output',
     'table-extension', 'class-extension', 'form-extension',
-    'enum-extension', 'edt-extension', 'data-entity-extension',
+    'enum-extension', 'edt-extension', 'data-entity-extension', 'menu-extension',
     'all',
   ]).optional().default('all').describe('Filter by object type (all=no filter, use specific type to narrow results)'),
   // 20, not 50: the PUBLISHED schema has always said `default: 20`, so a caller
@@ -291,7 +291,9 @@ export async function searchTool(request: CallToolRequest, context: XppServerCon
     // TYPE-SCOPED → bridge first. Measured 0.33 s, and it is live metadata, so an
     // object written seconds ago is in the answer. Unchanged behaviour, splice included.
     if (searchTypes) {
-      const bridgeResult = await tryBridgeSearch(
+      // menu-extension: the bridge's search has no such type, so only the index answers it —
+      // and never the untyped bridge confirmation below, which would drop the filter.
+      const bridgeResult = args.type === 'menu-extension' ? null : await tryBridgeSearch(
         context.bridge, args.query, args.type, args.limit, await bridgeOptsFor(),
       );
       if (bridgeResult) {

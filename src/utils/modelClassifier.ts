@@ -28,6 +28,11 @@ export function registerCustomModel(modelName: string): void {
   console.error(`[ModelClassifier] Registered "${modelName}" as custom model (auto-detected)`);
 }
 
+/** The models registered as custom at run time (workspace and custom packages root). */
+export function getAutoDetectedCustomModels(): string[] {
+  return [...autoDetectedCustomModels];
+}
+
 /**
  * Clear all auto-detected custom models (for test isolation)
  */
@@ -338,11 +343,9 @@ export function deriveExtensionInfix(resolvedPrefix: string, modelName?: string)
  * Name in generated metadata (`{token}{ObjectName}`).
  *
  * Factored out of `applyObjectPrefix`'s "regular objects" branch (same
- * underscore-style-vs-PascalCase derivation) so other callers that need to
- * recognise/strip this token from ALREADY-GENERATED names — notably the eval
- * golden oracle's prefix-agnostic comparison (src/eval/oracle/normalize.ts,
- * see docs/AGENT_EVAL_LOOP.md §6.2) — don't have to duplicate the branching
- * logic. Returns '' when no prefix is configured.
+ * underscore-style-vs-PascalCase derivation) so callers that need to recognise or
+ * strip this token from already-generated names don't have to duplicate the
+ * branching logic. Returns '' when no prefix is configured.
  */
 export function resolveRegularObjectPrefixToken(modelName?: string): string {
   const raw = resolveRawPrefix(modelName ?? '');

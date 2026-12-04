@@ -65,7 +65,7 @@ Thumbs.db
 
 # Testing
 # Anchored: an unanchored "coverage/" also matches nested source directories
-# (it silently swallowed src/eval/coverage/), so only the root artifact dir.
+# (it silently swallows nested source directories), so only the root artifact dir.
 /coverage/
 .nyc_output/
 
@@ -102,6 +102,9 @@ data/
 # name, same category as config/d365fo-mcp.json above.
 config/d365fo-mcp-eval.json
 
+# Eval loop run records: local working files, never committed (eval/README.md).
+eval/runs/
+
 # Oracle harness outputs (scripts/oracles) — measurements, not artefacts.
 # The scripts are committed so anyone can re-measure; the results are a snapshot
 # of one machine at one platform version and go stale silently.
@@ -125,3 +128,7 @@ tests/trace-host/obj/
 .vs/
 bridge/BinaryModelExtractor/bin/
 bridge/BinaryModelExtractor/obj/
+
+# Binary ISV dump written by `d365fo-mcp index` (the ISV's API surface: private)
+binary-isv-dump/
+.binary-isv-import.json

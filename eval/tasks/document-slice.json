@@ -1,0 +1,58 @@
+{
+  "id": "document-slice",
+  "title": "Header/lines document with number sequence, transaction form and security",
+  "instruction": "Create, forward only (no delete-and-retry, no create with overwrite=true): an enum ContosoEvalRentStatus (Open, Confirmed, Returned) and a string EDT ContosoEvalRentId extending Num; a header table ContosoEvalRentHeader (RentId: ContosoEvalRentId, mandatory, unique alternate-key index; CustAccount: EDT CustAccount with a relation to CustTable; FromDate: EDT TransDate; Status: the enum; TitleField1 = RentId; field group Overview); a lines table ContosoEvalRentLine (RentId; LineNum: EDT LineNum; ItemName: EDT Name; Qty: EDT Qty) with a relation to the header on RentId, and a cascading delete action on the header. Wire a number sequence for RentId: an enum extension of NumberSeqModule adding the value ContosoEvalRent, and a NumberSeqApplicationModule subclass ContosoEvalRentNumberSeqModule registering the datatype. Create a DetailsTransaction form ContosoEvalRentForm with the header data source and a joined lines data source with a lines grid, a display menu item ContosoEvalRentMI, a privilege ContosoEvalRentMaintain granting it with Delete access, a duty ContosoEvalRentDuty and a role ContosoEvalRentClerk chaining it. Reuse existing labels.",
+  "expect": [
+    {
+      "object": "AxTable/*ContosoEvalRentHeader",
+      "has": [
+        "TitleField1=RentId",
+        "Fields/AxTableField[Name=RentId]/Mandatory=Yes",
+        "Fields/AxTableField[Name=Status]/EnumType=*ContosoEvalRentStatus",
+        "Indexes/AxTableIndex/Fields/AxTableIndexField/DataField=RentId",
+        "Relations/AxTableRelation/RelatedTable=CustTable",
+        "DeleteActions/AxTableDeleteAction/DeleteAction=Cascade"
+      ]
+    },
+    {
+      "object": "AxTable/*ContosoEvalRentLine",
+      "has": [
+        "Fields/AxTableField[Name=LineNum]/ExtendedDataType=LineNum",
+        "Relations/AxTableRelation/RelatedTable=*ContosoEvalRentHeader"
+      ]
+    },
+    { "object": "AxEnum/*ContosoEvalRentStatus", "has": ["EnumValues/AxEnumValue[Name=Returned]"] },
+    { "object": "AxEdt/*ContosoEvalRentId", "has": ["Extends=Num"] },
+    { "object": "AxEnumExtension/NumberSeqModule.*", "has": ["EnumValues/AxEnumValue/Name=*ContosoEvalRent"] },
+    {
+      "object": "AxClass/*ContosoEvalRentNumberSeqModule",
+      "code": ["extends\\s+NumberSeqApplicationModule", "ContosoEvalRentId"]
+    },
+    {
+      "object": "AxForm/*ContosoEvalRentForm",
+      "has": [
+        "Design/Pattern=DetailsTransaction",
+        "DataSources/AxFormDataSource/Table=*ContosoEvalRentHeader",
+        "DataSources/AxFormDataSource[Table=*ContosoEvalRentLine]/JoinSource=*ContosoEvalRentHeader",
+        "Design/**/AxFormControl[Type=Grid]"
+      ]
+    },
+    { "object": "AxMenuItemDisplay/*ContosoEvalRentMI", "has": ["Object=*ContosoEvalRentForm"] },
+    {
+      "object": "AxSecurityPrivilege/*ContosoEvalRentMaintain",
+      "has": [
+        "EntryPoints/AxSecurityEntryPointReference[ObjectName=*ContosoEvalRentMI]/Grant/Create=Allow",
+        "EntryPoints/AxSecurityEntryPointReference[ObjectName=*ContosoEvalRentMI]/Grant/Delete=Allow"
+      ]
+    },
+    {
+      "object": "AxSecurityDuty/*ContosoEvalRentDuty",
+      "has": ["Privileges/AxSecurityPrivilegeReference/Name=*ContosoEvalRentMaintain"]
+    },
+    {
+      "object": "AxSecurityRole/*ContosoEvalRentClerk",
+      "has": ["Duties/AxSecurityDutyReference/Name=*ContosoEvalRentDuty"]
+    }
+  ],
+  "bpAllow": ["BPErrorDeveloperDocumentationNotDefined"]
+}

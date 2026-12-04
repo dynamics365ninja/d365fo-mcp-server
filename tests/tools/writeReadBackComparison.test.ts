@@ -26,7 +26,19 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 // like a disk: a write (and the rename writeFileAtomic ends with) must be what
 // the next read returns.
 
-const { files } = vi.hoisted(() => ({ files: new Map<string, string>() }));
+// The paths are a Windows drive's (K:\…), and on Windows `/` and `\` name the same
+// file. The writer joins with the host's path module, so on Linux it hands over
+// `K:\Root/Model/…`: the map treats both separators alike, as that disk would.
+const { files } = vi.hoisted(() => {
+  const key = (p: string) => String(p).replace(/\//g, '\\');
+  class WindowsDisk extends Map<string, string> {
+    override get(p: string) { return super.get(key(p)); }
+    override set(p: string, content: string) { return super.set(key(p), content); }
+    override has(p: string) { return super.has(key(p)); }
+    override delete(p: string) { return super.delete(key(p)); }
+  }
+  return { files: new WindowsDisk() };
+});
 
 vi.mock('fs/promises', () => ({
   readFile: vi.fn(async (p: string) => {

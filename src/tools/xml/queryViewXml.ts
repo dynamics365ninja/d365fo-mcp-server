@@ -174,7 +174,10 @@ export function extractQueryRootDataSourceName(queryXml: string): string | undef
  * `ConDemoNoteHeader`, not `ConDemoNoteHeaderQuery`).
  */
 export function buildAxViewXml(viewName: string, properties?: Record<string, any>): string {
-  const label = properties?.label || viewName;
+  // <Label> is a label slot, so it is the caller's or absent (989 of 2244 shipped
+  // Application* views carry none). Defaulting it to the object name wrote a
+  // literal where a label ID belongs.
+  const labelXml = properties?.label ? `\t<Label>${escapeXml(properties.label)}</Label>\n` : '';
   const query: string | undefined = properties?.query;
   const dataSource: string =
     properties?.dataSource
@@ -191,8 +194,7 @@ export function buildAxViewXml(viewName: string, properties?: Record<string, any
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxView xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>${viewName}</Name>
-\t<Label>${escapeXml(label)}</Label>
-\t<Fields />
+${labelXml}\t<Fields />
 \t<Mappings />
 \t<ViewMetadata />
 </AxView>
@@ -209,8 +211,7 @@ export function buildAxViewXml(viewName: string, properties?: Record<string, any
   return `<?xml version="1.0" encoding="utf-8"?>
 <AxView xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>${viewName}</Name>
-\t<Label>${escapeXml(label)}</Label>
-\t<Query>${query}</Query>
+${labelXml}\t<Query>${query}</Query>
 \t<Fields>
 ${fieldsXml}
 \t</Fields>

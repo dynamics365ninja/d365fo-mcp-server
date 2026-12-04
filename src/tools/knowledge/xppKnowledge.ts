@@ -1174,6 +1174,7 @@ MyRentEquipmentId newId = numSeq.num();
       'ALWAYS use form extensions — never modify standard forms (overlayering is blocked)',
       'Form extension file: AxFormExtension XML — holds new controls, data sources, property overrides',
       'Form extension class: [ExtensionOf(formStr(Target))] — holds CoC logic for form methods',
+      'Display/edit methods defined in table extension classes must be referenced as <ExtensionClass>.<method> in DataMethod (e.g. ContosoCustTable_Extension.contosoName, not contosoName). A bare name passes an incremental build and fails the pipeline\'s full build: "The data method \'contosoName\' was not found on the data source". d365fo_file rewrites a bare name to Class.method when exactly one extension class declares it, and refuses it when none or several do.',
       'Use get_object_info(objectType="form", name=formName, options={searchControl:"..."}) to find exact control names before extending',
       'New controls: add via d365fo_file(action="modify", operation="add-control", parentControl="TabGeneral") — the control type is checked against the parent container\'s sub-pattern',
       'Data sources: add via d365fo_file(action="modify", operation="add-data-source")',
@@ -4636,8 +4637,9 @@ public static void runIfPresent(ClassId _classId, str _methodName)
       'and opening a menu item when clicked. A KPI is the analytical sibling: it scores a measure from an ' +
       'aggregate measurement against a goal. Both are metadata-only elements — no X++ is required.',
     rules: [
-      'AxTile properties that matter: Name, Label, Query (the AOT query whose row count is displayed), MenuItemName (what opens on click) and Size (Small / Medium / Wide / Large)',
-      'A tile without a Query is a link tile — it just navigates; with a Query it becomes a Cue and shows a live count',
+      'AxTile properties that matter: Name, Label, MenuItemName (what opens on click), Query (the AOT query to count), Size (Medium / Wide / ShortWide / Large; there is no Small) and Type (Standard / Count / KPI / Link)',
+      'Type decides what the tile shows, not the presence of a Query: the default Standard only navigates, Count makes it a Cue with a live count. A Count tile may omit Query — 199 of 246 shipped Application* count tiles do',
+      'The root element is in xmlns="Microsoft.Dynamics.AX.Metadata.V1" and the elements after <Name> are in alphabetical order; one out of order is silently dropped',
       'The tile\'s query is executed per user per refresh: keep it narrow (indexed ranges, firstonly-friendly) or the workspace becomes the slowest page in the app',
       'Range the query on the CURRENT user/company where that is the intent — a tile query without a user range shows a count nobody can act on',
       'Surface a tile on a workspace form through a tile/cue-group control that references the tile by name; the tile element itself carries no layout',
@@ -4657,6 +4659,7 @@ public static void runIfPresent(ClassId _classId, str _methodName)
 	<MenuItemName>MyRequestListPage</MenuItemName>
 	<Query>MyOpenRequestsQuery</Query>
 	<Size>Wide</Size>
+	<Type>Count</Type>
 </AxTile>`,
       },
       {

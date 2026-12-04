@@ -30,6 +30,11 @@ export interface SessionRequest {
    * report it, Copilot among them.
    */
   cacheWriteTokens?: number;
+  /**
+   * The part of `cacheWriteTokens` written with the 1-hour lifetime, which is
+   * priced above a 5-minute write. Absent (= 0) when the host does not split them.
+   */
+  cacheWrite1hTokens?: number;
   outputTokens: number;
   /**
    * What the host says it was billed, in `costUnit`. `null` when the host
@@ -52,6 +57,38 @@ export interface SessionToolCall {
   resultChars: number;
   /** Content-based, deliberately narrow — see copilotChatLog.ts for why. */
   failed: boolean;
+  /** `valueTokens` of the call's arguments. Absent when the host log has none. */
+  argTokens?: string[];
+  /** `valueTokens` of the logged result — of the cut-off text when the host truncated it. */
+  resultTokens?: string[];
+}
+
+/**
+ * The values in a call's arguments or result that one call can hand to the next:
+ * GUIDs and numbers of four or more digits (line numbers, ids, record numbers).
+ * Words and paths are left out on purpose — they recur in unrelated calls, and a
+ * dependency that is not there would make batching look harder than it is.
+ */
+export function valueTokens(text: string): string[] {
+  const found = text.match(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|\d{4,}/g);
+  return found ? [...new Set(found.map(t => t.toLowerCase()))] : [];
+}
+
+/**
+ * The host's own running total for the whole session, where it keeps one.
+ * It is one figure for the session, not per request, so it cannot be fitted;
+ * it is reported next to the per-request figures, and comparing the two shows
+ * how much of the session the log's requests account for.
+ */
+export interface RecordedTotals {
+  cost: number;
+  unit: string;
+  /** Whole prompt, as in `SessionRequest.inputTokens`: uncached + cache reads + cache writes. */
+  inputTokens: number;
+  cachedTokens: number;
+  cacheWriteTokens: number;
+  cacheWrite1hTokens: number;
+  outputTokens: number;
 }
 
 /** One agent of a multi-agent session: the main agent or a helper it started. */
@@ -86,6 +123,11 @@ export interface AgentSession {
    * is a LOWER BOUND once this is set.
    */
   resultTruncationCap: number | null;
+  /**
+   * The host's session total, when it keeps one and the whole session was read.
+   * Absent for Copilot (its cost is per request) and for a partial read.
+   */
+  recorded?: RecordedTotals;
 }
 
 export interface ReadOptions {

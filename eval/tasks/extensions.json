@@ -1,0 +1,35 @@
+{
+  "id": "extensions",
+  "title": "Metadata extensions of standard table, form, EDT and enum",
+  "instruction": "Without editing any base element: (1) extend table CustGroup with the field ContosoEvalPriority backed by the enum NoYes, with a label, and put it into a new field group ContosoEvalPriorityGroup of the extension (not into Overview or another group the CustGroup form renders: step 2 adds the control explicitly); (2) extend form CustGroup with a CheckBox control bound to that field on the CustGroup data source, as a child of the form's Grid control; (3) extend the EDT AccountNum, changing its HelpText through the extension; (4) create an enum ContosoEvalChannel (IsExtensible) with the value Store, then an enum extension of it adding the value ContosoEvalWeb.",
+  "expect": [
+    {
+      "object": "AxTableExtension/CustGroup.*",
+      "has": [
+        "Fields/AxTableField[Name=*ContosoEvalPriority]/EnumType=NoYes",
+        "Fields/AxTableField[Name=*ContosoEvalPriority]/Label",
+        "FieldGroups/AxTableFieldGroup[Name=*ContosoEvalPriorityGroup]/Fields/AxTableFieldGroupField[DataField=*ContosoEvalPriority]"
+      ],
+      "lacks": ["FieldGroupExtensions/**/AxTableFieldGroupField[DataField=*ContosoEvalPriority]"]
+    },
+    {
+      "object": "AxFormExtension/CustGroup.*",
+      "has": [
+        "Controls/AxFormExtensionControl[Parent=Grid]/FormControl[DataField=*ContosoEvalPriority]/DataSource=CustGroup"
+      ]
+    },
+    {
+      "object": "AxEdtExtension/AccountNum.*",
+      "has": ["PropertyModifications/AxPropertyModification[Name=HelpText]/Value"]
+    },
+    {
+      "object": "AxEnum/*ContosoEvalChannel",
+      "has": ["IsExtensible=true", "EnumValues/AxEnumValue[Name=Store]"]
+    },
+    {
+      "object": "AxEnumExtension/*ContosoEvalChannel.*",
+      "has": ["EnumValues/AxEnumValue/Name=*ContosoEvalWeb"]
+    }
+  ],
+  "bpAllow": ["BPErrorDeveloperDocumentationNotDefined"]
+}

@@ -34,6 +34,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { handleCreateD365File, type CreateOutcome } from './createD365File.js';
 import { heuristicEdtBaseType, resolveEdtBaseType } from '../smart/generateSmartTable.js';
 import { isKernelEdt } from '../../knowledge/kernelEdts.js';
+import { isKernelEnum } from '../../knowledge/kernelEnums.js';
 import { lookupSymbolsNocase } from '../../utils/symbolLookup.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
@@ -50,6 +51,8 @@ export interface FieldTypeSlot {
   enumValues?: unknown;
   setEdt(name: string): void;
   setEnumType(name: string): void;
+  /** What was named as the EDT is an enum: make this an enum field. */
+  useAsEnum(name: string): void;
   /** Remove the field's own label (it moved to the new type). */
   dropLabel(): void;
 }
@@ -129,7 +132,8 @@ export function labelTextFor(name: string): string {
 type Db = Parameters<typeof lookupSymbolsNocase>[0];
 
 function exists(db: Db, name: string, type: 'edt' | 'enum'): boolean {
-  if (type === 'edt' && isKernelEdt(name)) return true;
+  // Kernel types have no AOT file, so the index never lists them: NoYes is not missing.
+  if (type === 'edt' ? isKernelEdt(name) : isKernelEnum(name)) return true;
   try {
     return lookupSymbolsNocase(db, name, { types: [type], limit: 1 }).length > 0;
   } catch {
@@ -244,6 +248,12 @@ export async function provisionFieldTypes(
 
     // ── An EDT the field names ──
     if (f.edt) {
+      // No writer can look a kernel enum up, so say here that the field is an enum field.
+      if (isKernelEnum(f.edt)) {
+        f.useAsEnum(f.edt);
+        result.notes.push(`Field ${f.fieldName}: ${f.edt} is an enum, not an EDT, so it is written as an enum field.`);
+        continue;
+      }
       if (exists(db, f.edt, 'edt') || exists(db, f.edt, 'enum')) continue;
       const baseType = primitiveOf(f.baseType) ?? heuristicEdtBaseType(f.edt) ?? 'String';
       const props = edtProperties(f.edt, baseType, label, f.stringSize);
@@ -329,6 +339,13 @@ export function slotsFromFieldSpecs(fields: unknown): FieldTypeSlot[] {
           else f.edt = name;
         },
         setEnumType(name: string) { f.enumType = name; },
+        useAsEnum(name: string) {
+          delete f.edt;
+          delete f.extendedDataType;
+          delete f.fieldType;
+          f.type = 'Enum';
+          f.enumType = name;
+        },
         dropLabel() { delete f.label; },
       };
     });
@@ -350,6 +367,11 @@ export function slotFromAddField(op: Record<string, unknown>): FieldTypeSlot | u
     enumValues: op.fieldEnumValues,
     setEdt(name: string) { op.fieldType = name; delete op.fieldBaseType; },
     setEnumType(name: string) { op.fieldEnumType = name; },
+    useAsEnum(name: string) {
+      delete op.fieldType;
+      delete op.fieldBaseType;
+      op.fieldEnumType = name;
+    },
     dropLabel() { delete op.fieldLabel; },
   };
 }

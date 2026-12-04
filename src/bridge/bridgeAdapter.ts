@@ -27,7 +27,8 @@ import { markRefreshStarted } from './debouncedRefresh.js';
 import type { BridgeAttempt } from './bridgeFailure.js';
 import * as debouncedRefresh from './debouncedRefresh.js';
 import { debugLog } from '../utils/logger.js';
-import { xppMethodSourceForXml } from '../utils/xppFormat.js';
+import { xppMethodSourceForXml, methodBaseDepth } from '../utils/xppFormat.js';
+import { withEol, type Eol } from '../utils/eolUtils.js';
 import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../utils/xppDocGen.js';
 import { parseXppDeclaration, parseXppClassHeader } from '../metadata/xppDeclaration.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE } from '../metadata/binaryModelImport.js';
@@ -37,7 +38,7 @@ import { subscriberAccessLevelValue } from '../utils/subscriberAccessLevel.js';
 import {
   pageFields, fieldsHeading, fieldsFooter,
   createControlBudget, chargeControl, chargeSkippedSubtree, controlsFooter,
-  methodOffsetPastEndNote, methodRangeText,
+  methodOffsetPastEndNote, methodRangeText, moreMethodsNote, FORM_METHOD_PAGE_SIZE,
   type ControlBudget,
 } from '../utils/payloadBudget.js';
 import type {
@@ -539,19 +540,20 @@ export async function tryBridgeForm(
   bridge: BridgeClient | undefined,
   formName: string,
   maxControls?: number,
+  methodOffset = 0,
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
   try {
     const form = await bridge.readForm(formName);
     if (!form) return null;
-    return { content: [{ type: 'text', text: formatForm(form, maxControls) }] };
+    return { content: [{ type: 'text', text: formatForm(form, maxControls, methodOffset) }] };
   } catch (e) {
     recordBridgeFailure(`readForm(${formName})`, e);
     return null;
   }
 }
 
-function formatForm(form: BridgeFormInfo, maxControls?: number): string {
+function formatForm(form: BridgeFormInfo, maxControls?: number, methodOffset = 0): string {
   let out = `# Form: ${form.name}\n\n`;
   if (form.model) out += `**Model:** ${form.model}\n`;
   if (form.formPattern) out += `**Pattern:** ${form.formPattern}\n`;
@@ -580,10 +582,15 @@ function formatForm(form: BridgeFormInfo, maxControls?: number): string {
   out += buildControlTreeV2(form.controls, 0, budget);
   out += controlsFooter(budget);
 
-  // Methods
+  // Methods, paged like a class's: each carries up to 400 chars of source, and
+  // with the control tree capped this list was the largest part of a big form.
   if (form.methods && form.methods.length > 0) {
-    out += `\n## 🔧 Form Methods (${form.methods.length})\n\n`;
-    for (const m of form.methods) {
+    const total = form.methods.length;
+    out += `\n## 🔧 Form Methods (${total}`;
+    if (total > FORM_METHOD_PAGE_SIZE) out += methodRangeText(methodOffset, total, FORM_METHOD_PAGE_SIZE);
+    out += `)\n\n`;
+    out += methodOffsetPastEndNote(methodOffset, total, FORM_METHOD_PAGE_SIZE);
+    for (const m of form.methods.slice(methodOffset, methodOffset + FORM_METHOD_PAGE_SIZE)) {
       out += `### ${m.name}\n`;
       if (m.source) {
         const preview = m.source.substring(0, 400);
@@ -591,6 +598,7 @@ function formatForm(form: BridgeFormInfo, maxControls?: number): string {
       }
       out += '\n';
     }
+    out += moreMethodsNote(methodOffset, total, FORM_METHOD_PAGE_SIZE);
   }
 
   // Summary
@@ -1538,6 +1546,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   // pass through the same modify gate.
   'add-delete-action', 'remove-delete-action',
   'add-field-group', 'remove-field-group', 'add-field-to-field-group',
+  // The bridge removes a whole group, never one field entry of it: XML only, like the two above.
+  'remove-field-from-field-group',
   'modify-property',
   'add-enum-value', 'modify-enum-value', 'remove-enum-value',
   'add-control', 'add-data-source',
@@ -1551,6 +1561,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   // schema. Both this set AND XML_ONLY_MODIFY_PAIRS have to name it; either alone
   // still returns false. (eval case L2-object-delete-and-entry-point-cleanup)
   'remove-control', 'add-entry-point', 'remove-entry-point',
+  // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
+  'rename-control',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
   // AxIgnoreDiagnosticList is not an AOT object at all — MetadataWriteService has
@@ -1612,6 +1624,12 @@ const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   'remove-duty': new Set(['security-role', 'security-role-extension']),
   'add-privilege': new Set(['security-role', 'security-role-extension', 'security-duty', 'security-duty-extension']),
   'remove-privilege': new Set(['security-role', 'security-role-extension', 'security-duty', 'security-duty-extension']),
+  // Only propertyPath="Tags" is served (modifyObjectTagsProperty); the dispatcher refuses any
+  // other property on these types, since the bridge has no write path for security objects.
+  'modify-property': new Set([
+    'security-privilege', 'security-duty', 'security-role',
+    'security-duty-extension', 'security-role-extension',
+  ]),
   'remove-diagnostic-suppression': new Set(['ignore-diagnostic-list']),
   'add-diagnostic-suppression': new Set(['ignore-diagnostic-list']),
   'add-module-reference': new Set(['model-descriptor']),
@@ -1827,6 +1845,10 @@ export async function bridgeCreateSmartTable(
 
 /**
  * Adds/replaces a method via the C# bridge (IMetadataProvider.Update()).
+ *
+ * `eol` is the line ending of the file on disk. The bridge stores the source
+ * verbatim, so without it the method lands in a CRLF file with LF line breaks.
+ * Null leaves the formatted source on LF.
  */
 export async function bridgeAddMethod(
   bridge: BridgeClient | undefined,
@@ -1834,6 +1856,7 @@ export async function bridgeAddMethod(
   objectName: string,
   methodName: string,
   sourceCode: string,
+  eol: Eol | null = null,
 ): Promise<{ success: boolean; message: string } | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
   if (!BRIDGE_MODIFY_TYPES.has(objectType.toLowerCase())) return null;
@@ -1844,11 +1867,13 @@ export async function bridgeAddMethod(
     // from brace depth so ragged/flush-left input doesn't produce garbled formatting,
     // and add the doc comment `BPXmlDocNoDocumentationComments` asks for, so a method
     // added through the bridge is not the one shape of write that fails BP.
+    // The re-indenter joins with LF; the bridge then writes that verbatim, so the
+    // source goes over in the file's own line endings (as replace-code does).
     const result = await bridge.addMethod(
       objectType,
       objectName,
       methodName,
-      xppMethodSourceForXml(ensureXppDocComment(sourceCode)),
+      withEol(xppMethodSourceForXml(ensureXppDocComment(sourceCode), methodBaseDepth(objectType, methodName)), eol),
     );
     return {
       success: result.success,

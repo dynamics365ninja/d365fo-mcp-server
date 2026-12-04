@@ -169,7 +169,8 @@ describe('#13 AxTable canonical element order', () => {
     const xml = XmlTemplateGenerator.generateAxTableXml('ConDemoAgentNote', {});
     expect(xml).not.toContain('<TitleField1></TitleField1>');
     expect(xml).not.toContain('<TitleField1>');
-    expect(xml).toContain('<Label>ConDemoAgentNote</Label>');
+    // the name is not a label id: a table with no label gets none here (create derives one)
+    expect(xml).not.toContain('<Label>');
     expect(xml).not.toContain('<AllowRowVersionChangeTracking>');
   });
 

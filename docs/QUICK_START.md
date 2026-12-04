@@ -340,11 +340,14 @@ every round trip, and — the number that matters most — how many tool-turns i
 tool call. Each of those is a full round trip paying the whole prompt again before it does any work.
 
 ```powershell
-$log = Get-ChildItem "$env:APPDATA\Code\User\workspaceStorage\*\GitHub.copilot-chat\debug-logs\*\main.jsonl" |
-       Sort-Object LastWriteTime -Descending | Select-Object -First 1
-npx d365fo-mcp session $log.FullName          # human-readable
-npx d365fo-mcp session $log.FullName --json   # for tracking across releases
+npx d365fo-mcp session --host copilot            # the newest session of the current folder
+npx d365fo-mcp session --host claude --last 5    # the five newest, newest first, plus a summary table
+npx d365fo-mcp session --host copilot --project K:\repos\ContosoApp --json   # for tracking across releases
+npx d365fo-mcp session <path-to-log>             # or name the file yourself
 ```
+
+`--host` finds the log for the current folder, or for `--project <folder>`; the folder must be the
+one the host was opened on. Logs under 2 KB (an empty chat) are skipped.
 
 It reads GitHub Copilot Chat's `main.jsonl` (the log only exists while chat debug logging is on) and
 Claude Code's transcript, `~/.claude/projects/<project>/<sessionId>.jsonl`:
@@ -355,18 +358,60 @@ npx d365fo-mcp session <transcript> --rates 0.5,5,6.25,25   # price the tokens, 
 npx d365fo-mcp session <transcript> --no-subagents         # main conversation only
 ```
 
-Claude Code records tokens but no cost, so without `--rates` the report is tokens only (where the
-prompt tokens went, round trips, per-tool result size and carry in tokens) and exits 0.
-`--rates <cached>,<uncached>,<cacheWrite>,<output>` takes your own price per million tokens and adds
-the cost attribution; nothing in the repo holds a price table. Helper agents the session started
+Claude Code records tokens per request but no cost per request, so without `--rates` the report is
+tokens only (where the prompt tokens went, round trips, per-tool result size and carry in tokens) and
+exits 0. `--rates <cached>,<uncached>,<cacheWrite>,<output>[,<cacheWrite1h>]` takes your own price
+per million tokens and adds the cost attribution; nothing in the repo holds a price table. The
+optional fifth value prices 1-hour cache writes, which cost more than 5-minute ones; without it every
+write is priced at `<cacheWrite>`. Helper agents the session started
 (`<sessionId>/subagents/agent-*.jsonl`) are read too: the report covers the whole session, counts
 round trips per agent, and adds one row per agent. Tool time in that format is wall time between the
 call and its result, so it includes any permission prompt.
+
+Newer Claude Code versions also keep a running total for the session (a `cost-state` line). The
+report shows it as **recorded**, with how much of it the requests in the transcript account for: that
+total includes requests the transcript does not write as messages, so a per-request figure can come
+out lower. The report warns when the transcript holds less than 95 % of a token class.
+
+The single-call share counts every tool, the host's own included (in Claude Code most calls are
+file reads, searches and helper agents). The round-trip section therefore also shows one line per
+MCP server: of the tool-turns that called it, how many issued exactly one call. That is the figure a
+change to this server can move.
 
 Where the host records a cost (Copilot), the command fits that billing to the token counts and
 **refuses to print any attribution when that fit is poor** — a bad residual means the log is not what the tool
 assumes, and it exits 1 rather than printing a confident number. Round-trip counts do not depend on
 the fit and are printed either way.
+
+### Tools from a shell
+
+For an agent that works through a terminal instead of an MCP client, or for a script,
+`npx d365fo-mcp call` runs one tool on a server that is already running in HTTP mode and prints its
+answer:
+
+```powershell
+npx d365fo-mcp start                                          # once, in its own terminal: loads the index and stays up
+npx d365fo-mcp tools                                          # one line per tool
+npx d365fo-mcp tools get_object_info                          # one tool's description and arguments
+npx d365fo-mcp call search query=CustTable                    # key=value, typed from the tool's schema
+npx d365fo-mcp call get_object_info objectType=table name=CustTable
+npx d365fo-mcp call search '{"query":"CustTable"}' --json     # one JSON object in, the raw result out
+```
+
+It never starts a server itself: a stdio server loads its own copy of the index (~1.5 GB) before
+its first answer, and a command that did that would pay it on every call. By default it reaches the
+root server's port on this machine; `--instance <name>` picks an instance's, and `--url` (or
+`D365FO_MCP_URL`) any other server, with `--api-key` (or `D365FO_MCP_API_KEY`) when that server
+wants a key. The key in your configuration is only sent to the local server.
+
+`a.b=value` sets a field of a nested object, arrays take comma-separated values, and a key the tool
+does not have is refused with the list of the ones it has, so a misspelt argument is not silently
+dropped. Where the schema gives no type, as for the fields of a free-form `options` object,
+`true`/`false` and numbers are sent as JSON values and anything else as text
+(`options.compact=true options.methodOffset=25`). The answer goes to stdout as an HTTP client receives it, progress line included. Exit code
+0 means the tool answered, 1 that it answered with an error or not within `--timeout` (default
+660 s), 2 that nothing was called: an unknown tool, a bad argument, or no server. No workspace is
+sent unless you pass `--workspace <path>`, because the server derives the package and model from it.
 
 ---
 
@@ -374,7 +419,7 @@ the fit and are printed either way.
 
 | Topic | Documentation |
 |---|---|
-| All 22 tools | [MCP_TOOLS.md](MCP_TOOLS.md) |
+| All 23 tools | [MCP_TOOLS.md](MCP_TOOLS.md) |
 | Real-world tool chains (CoC, forms, security, reports) | [USAGE_EXAMPLES.md](USAGE_EXAMPLES.md) |
 | Full `.mcp.json` reference | [MCP_CONFIG.md](MCP_CONFIG.md) |
 | Every setting and its environment variable | [CONFIGURATION.md](CONFIGURATION.md) |

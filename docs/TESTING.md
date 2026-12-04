@@ -64,7 +64,7 @@ no `develop` trigger, and neither workflow can compile the C# bridge — it refe
 | Workflow | Jobs |
 |---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | `typecheck` (`tsc --noEmit`), `lint` (Biome + the generated-docs check), `coverage` (full suite under v8 with enforced thresholds), `integration` (the VM-free `*.integration.test.ts` tier) |
-| [`eval-gate.yml`](../.github/workflows/eval-gate.yml) | bridge-source attestation, full suite, knowledge-audit snapshot verify, eval coverage matrix |
+| [`eval-gate.yml`](../.github/workflows/eval-gate.yml) | bridge-source attestation, full suite, knowledge-audit snapshot verify |
 
 Two gaps worth knowing about, because a green check does not mean what it looks like:
 
@@ -97,40 +97,21 @@ that issued exactly ONE call, and lists the per-tool carry cost — the number t
 identifies where context actually accumulates.
 
 ```bash
+# Let the command find the newest log(s) of the current folder instead of passing a path:
+npm run cli -- session --host copilot            # or --host claude; --last 5 for the five newest
+
 # Copilot Chat writes one directory per session:
 #   %APPDATA%/Code/User/workspaceStorage/*/GitHub.copilot-chat/debug-logs/<id>/main.jsonl
 npm run cli -- session <path-to-main.jsonl>
 npm run cli -- session <path-to-main.jsonl> --json   # for tracking across releases
 
 # Claude Code writes ~/.claude/projects/<project>/<sessionId>.jsonl, helper agents next to it
-# in <sessionId>/subagents/. It records tokens but no cost: tokens-only report, or add your own prices.
+# in <sessionId>/subagents/. No cost per request: tokens-only report, or add your own prices
+# (the session total Claude Code records, if any, is shown as "recorded").
 npm run cli -- session <path-to-transcript.jsonl>
-npm run cli -- session <path-to-transcript.jsonl> --rates <cached>,<uncached>,<cacheWrite>,<output>
+npm run cli -- session <path-to-transcript.jsonl> --rates <cached>,<uncached>,<cacheWrite>,<output>[,<cacheWrite1h>]
 npm run cli -- session <path-to-transcript.jsonl> --no-subagents
 ```
 
-### The committed baseline
-
-`eval/round-trip-baseline.json` holds derived numbers for three sessions: **A**
-and **B** measured *before* the Phase 1 round-trip work landed (the first audit
-PR merged 2026-08-08T12:22Z; both predate it), and **C** measured *after*, on
-merged main. It exists so the improvement is shown with numbers instead of
-re-derived by hand.
-
-**Read `whatThisDoesAndDoesNotShow` in that file before quoting any delta.** The
-three sessions are three different tasks, and C lands *between* A and B on every
-shape metric, which is what a task difference looks like — not a change signal.
-The spread between A and B, both measured on the same build, is already as wide
-as anything C adds. What is attributable across differently-shaped sessions is
-the fixed prefix (same bytes on every request): 22,404 tokens in A → 21,746 in C,
-tracking the measured 2,928-char schema trim. The plan's 8–14 → 4–6 round-trip
-claim is **not** established by these three; that needs the *same* task run once
-per build.
-
-When you record a new session, set `phase`, and if the session was still running
-at capture, say so in `sessionComplete`/`captureCaveat` as entry C does — an
-in-progress log keeps growing and its totals are a lower bound.
-
 ⚠️ **Never commit a raw log.** They contain real prompts and customer object
-names. The baseline holds derived numbers only, and the test fixture for the
-analyzer is redacted.
+names. The test fixture for the analyzer is redacted.

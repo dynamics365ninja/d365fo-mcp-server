@@ -1,5 +1,6 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { withFirstRunNotice } from '../server/firstRunHint.js';
 import type { XppServerContext } from '../types/context.js';
 import { getConfigManager } from '../utils/configManager.js';
 import {
@@ -30,12 +31,13 @@ import { extensionInfoTool } from './readers/extensionInfo.js';
 import { getKnowledgeTool } from './knowledge/getKnowledge.js';
 import { validateObjectNamingTool } from './analysis/validateObjectNaming.js';
 import { verifyD365ProjectTool } from './sdlc/verifyD365Project.js';
-import { updateSymbolIndexTool } from './sdlc/updateSymbolIndex.js';
+import { updateSymbolIndexRequest } from './sdlc/updateSymbolIndex.js';
 import { buildProjectTool } from './sdlc/buildProject.js';
 import { dbSyncTool } from './sdlc/dbSync.js';
 import { runBpCheckTool } from './sdlc/runBpCheck.js';
 import { axdbSqlTool } from './sdlc/axdbSql.js';
 import { traceD365foTool } from './sdlc/traceD365fo.js';
+import { tfvcTool } from './sdlc/tfvcTool.js';
 import { sysTestRunnerTool } from './sdlc/sysTestRunner.js';
 import { reviewWorkspaceChangesTool } from './sdlc/reviewWorkspaceChanges.js';
 import { undoLastModificationTool } from './sdlc/undoLastModification.js';
@@ -44,12 +46,12 @@ import { prepareTool } from './prepare/prepare.js';
 import { getWorkspaceInfoTool } from './readers/getWorkspaceInfo.js';
 import { recordToolStart, startMetricsLogging, recordCallSequence, occurrencesInEpoch, reportSlowCall } from '../utils/toolMetrics.js';
 import {
-  DEDUP_EXCLUDED_TOOLS, DEDUP_TTL_MS,
-  dedupKey, getDedupedResult, storeDedupResult, appendNote,
+  DEDUP_EXCLUDED_TOOLS, DEDUP_TTL_MS, dedupKey, getDedupedResult, storeDedupResult, appendNote,
   getInFlight, registerInFlight, clearInFlight,
   MUTATING_TOOLS, currentWriteEpoch, bumpWriteEpoch,
 } from '../utils/callDedup.js';
 import { capToolResponse } from './responseCaps.js';
+import { refusePathAsName } from '../utils/nameArguments.js';
 
 /**
  * Tools whose call can WRITE to the model. Used only to pick the right wording
@@ -60,7 +62,6 @@ const WRITE_CAPABLE_TOOLS = new Set(['d365fo_file', 'labels']);
 import { buildProgressMessage } from '../utils/toolProgressMessage.js';
 import { createProgressReporter, startProgressHeartbeat } from '../utils/progressReporter.js';
 import { describeDbWait } from '../utils/startupProgress.js';
-
 
 /**
  * Extract workspace path from GitHub Copilot _meta.
@@ -105,10 +106,6 @@ function extractWorkspaceFromMeta(meta: any): string | null {
 }
 
 /**
- * Centralized tool handler that dispatches to individual tool implementations
- */
-
-/**
  * Published tools that answer from IN-REPO STATIC DATA and so must not queue
  * behind dbReady. VERIFIED LIVE (2026-08-25): five parallel first calls at
  * server start all exceeded 120 s and were pushed to the background, including
@@ -134,7 +131,7 @@ const SELF_REPORTING_TOOLS = new Set(['build_d365fo_project']);
 export function registerToolHandler(server: Server, context: XppServerContext): void {
   startMetricsLogging();
 
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+  server.setRequestHandler(CallToolRequestSchema, withFirstRunNotice(context.firstRunHint, async (request, extra) => {
     const toolName = request.params.name;
     const configManager = getConfigManager();
 
@@ -251,6 +248,8 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       };
     }
 
+    const pathAsName = refusePathAsName(toolName, request.params.arguments); // every tool, one place
+    if (pathAsName) return pathAsName;
     // Loop detection + duplicate-call dedup
     const callKey = dedupKey(toolName, request.params.arguments);
     // Captured HERE, not after the tool runs: it tags this occurrence in the
@@ -367,7 +366,7 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       case 'verify_d365fo_project':
         return verifyD365ProjectTool(request, context);
       case 'update_symbol_index':
-        return await updateSymbolIndexTool(request.params.arguments as any, context);
+        return await updateSymbolIndexRequest(request.params.arguments as any, context);
       case 'build_d365fo_project':
         // Streams progress while xppc runs, so a build longer than any timeout
         // still completes inside this one call instead of handing back a stub.
@@ -377,6 +376,7 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       case 'run_bp_check':          return await runBpCheckTool(request.params.arguments as any, context);
       case 'axdb_sql':              return await axdbSqlTool(request.params.arguments, context);
       case 'trace_d365fo':          return await traceD365foTool(request.params.arguments, context);
+      case 'tfvc':                  return await tfvcTool(request.params.arguments);
       case 'run_systest_class':
         return await sysTestRunnerTool(request.params.arguments as any, context);
       case 'review_workspace_changes':
@@ -494,5 +494,5 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       clearInFlight(callKey);
     }
     return capped;
-  });
+  }));
 }

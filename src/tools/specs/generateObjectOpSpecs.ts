@@ -165,7 +165,50 @@ export const GENERATE_OBJECT_PARAM_SPECS: Record<string, { type: string; descrip
     description: 'Auto-generate common fields based on table group patterns.',
   },
   preview: { type: 'boolean', description: 'Return the XML without writing to disk.' },
-  dataSource: { type: 'string', description: 'Table name for the primary datasource.' },
+  dataSource: { type: 'string', description: 'Table name for the primary datasource (the PARENT table of a parent/child form).' },
+  linesTable: {
+    type: 'string',
+    description:
+      '[scaffold:form, DetailsTransaction] The LINES table: it gets a second data source joined to the header ' +
+      '(JoinSource, Delayed link) and its fields fill the lines grid. It must exist and carry a relation to ' +
+      'dataSource. Omit it and the table with a relation to the header is used when exactly one has; with none or ' +
+      'several the call is refused with the candidates, nothing is written.',
+  },
+  linesDataSource: {
+    type: 'string',
+    description: '[scaffold:form, DetailsTransaction] Lines data source name (defaults to the lines table name, which is what shipped forms use).',
+  },
+  childDataSource: {
+    type: 'string',
+    description:
+      'Parent/child and header+lines forms: the CHILD table (alias linesTable). A second data source is created, ' +
+      'joined to the parent (JoinSource, no LinkType, InsertIfEmpty No: the link comes from the child table\'s relation ' +
+      'to the parent, as on shipped TaskParentChild forms), and the second grid is bound to it with one column per ' +
+      'field. Both data sources list the fields their grid binds.',
+  },
+  childJoinField: {
+    type: 'string',
+    description: 'With childDataSource: the child field that points at the parent; checked against the child table.',
+  },
+  parentCaption: { type: 'string', description: 'With childDataSource: label id (@File:Id) for the parent tab page. Default: the parent table\'s label.' },
+  childCaption: { type: 'string', description: 'With childDataSource: label id (@File:Id) for the child tab page. Default: the child table\'s label.' },
+  readOnly: {
+    type: 'boolean',
+    description: 'AllowCreate / AllowEdit / AllowDelete = No on every data source (a read-only list).',
+  },
+  sortField: {
+    type: 'string',
+    description:
+      'A field of the parent table (or CreatedDateTime / ModifiedDateTime / CreatedBy / ModifiedBy / RecId when the ' +
+      'table has it): the form\'s init() sorts the list by it.',
+  },
+  sortDescending: { type: 'boolean', description: 'With sortField: sort descending.' },
+  callerRangeField: {
+    type: 'string',
+    description:
+      'A parent field holding the RecId of the record the form is opened from: init() adds a range on it when the ' +
+      'form is opened from another form.',
+  },
   formPattern: {
     type: 'string',
     description:
@@ -304,11 +347,17 @@ export const GENERATE_OBJECT_MODE_SPECS: Record<string, GenerateObjectModeSpec> 
   'scaffold:form': {
     required: ['name'],
     optional: [
-      'caption', 'dataSource', 'formPattern', 'cloneFrom', 'tableMapping',
+      'caption', 'dataSource', 'linesTable', 'linesDataSource', 'childDataSource', 'childJoinField', 'parentCaption', 'childCaption', 'readOnly',
+      'sortField', 'sortDescending', 'callerRangeField', 'formPattern', 'cloneFrom', 'tableMapping',
       'includeMethodStubs', 'generateControls', 'label', 'copyFrom',
       'modelName', 'projectPath', 'solutionPath',
     ],
-    note: 'cloneFrom + tableMapping is the highest-fidelity route — it re-binds a real reference form.',
+    note:
+      'cloneFrom + tableMapping is the highest-fidelity route — it re-binds a real reference form. For two NEW tables ' +
+      '(where the clone check refuses because the field names differ) use formPattern="TaskParentChild" with ' +
+      'dataSource=<parent table> and childDataSource=<child table> (add readOnly=true for a read-only list): both data ' +
+      'sources, a grid per table with one column per field, system fields skipped. A child table with no relation to ' +
+      'the parent is reported.',
   },
   'scaffold:report': {
     required: ['name'],

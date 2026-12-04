@@ -26,12 +26,14 @@ import {
   formatClassExtensionName, formatElementExtensionName,
 } from '../../utils/extensionNameFormat.js';
 import { buildPrefixDiagnostics, modelWritesLandIn } from '../analysis/prefixDiagnostics.js';
+import { getLabelPrefix } from '../../utils/labelPrefix.js';
 import {
   buildContextSnapshot, renderContextSnapshotSection, renderContextSnapshotCompact,
 } from '../../workspace/contextSnapshot.js';
 import { selectProject, renderSelectionFailure } from '../../workspace/projectSelector.js';
 import { projectDisplayName } from '../../workspace/projectMembership.js';
 import { activeCrossModelAllowance } from '../../utils/crossModelWriteGuard.js';
+import { isWorkspaceModel, refreshWorkspaceModels, workspaceModels } from '../../workspace/workspaceModels.js';
 import { parseModuleReferences } from '../../metadata/modelDescriptor.js';
 import { findModelDescriptorPath } from '../../utils/objectFileLookup.js';
 import { assertProjectPathAllowed } from '../../utils/pathContainment.js';
@@ -162,11 +164,24 @@ export async function getWorkspaceInfoTool(
       ? '(still detecting — writes do not need it; the model is configured)'
       : '(not detected)');
 
+  // The workspace's OTHER models: a test model, the rest of a solution split into
+  // several models. Writes into them are as ordinary as writes into the model
+  // above, so the agent has to know them before it writes, not from a refusal
+  // (#1332). Said only when there are any — the common one-model workspace pays
+  // nothing for it.
+  await refreshWorkspaceModels(configManager);
+  const otherModels = workspaceModels(configManager.getWriteAnchorModel?.() ?? modelName)
+    .filter(m => m.source !== 'anchor');
+  const otherModelsLine = otherModels.length > 0
+    ? otherModels.map(m => `${m.name} (${m.source === 'solution' ? 'in the solution' : 'workspace.models'})`).join(', ')
+    : '';
+
   const lines: string[] = diagnostics
     ? [
         `## D365FO Workspace Configuration`,
         ``,
         `Model name      : ${modelName ?? '(not configured)'}  (source: ${modelSource})`,
+        ...(otherModelsLine ? [`Also develops   : ${otherModelsLine}`] : []),
         `Custom write path: ${effectiveWritePath ?? '(not configured)'}  (custom metadata, source: ${effectiveWriteSource})`,
         `Framework dir   : ${msFrameworkPath ?? '(not applicable — single-root setup)'}  (Microsoft metadata, read-only)`,
         `Project path    : ${projectDisplay}  (source: ${projectSource})`,
@@ -178,6 +193,7 @@ export async function getWorkspaceInfoTool(
         `## D365FO Workspace`,
         ``,
         `Model       : ${modelName ?? '(not configured)'}  (${modelSource})`,
+        ...(otherModelsLine ? [`Also models : ${otherModelsLine} — pass modelName to write there`] : []),
         ...prefixLines,
         `Write path  : ${effectiveWritePath ?? '(not configured)'}`,
         `Project     : ${projectDisplay}`,
@@ -240,6 +256,14 @@ export async function getWorkspaceInfoTool(
     );
   } else if (effectiveSuffix) {
     lines.push(`Suffix      : "${effectiveSuffix}" appended to new objects (EXTENSION_SUFFIX)`);
+  }
+
+  const labelWord = getLabelPrefix();
+  if (labelWord) {
+    lines.push(
+      `Label prefix: "${labelWord}" — start the label of every new security privilege, duty, role and data entity ` +
+      `with it (e.g. "${labelWord} Rental journal maintain"), not with the object prefix. Other labels: no prefix.`,
+    );
   }
 
   // Extension naming: prefix is the infix unless EXTENSION_NAMING_STYLE="model-name"
@@ -494,7 +518,9 @@ export async function getWorkspaceInfoTool(
   // used to reach an object the cross-model guard refused. Say both here,
   // before anything is written, so the switch is not mistaken for access.
   const toolSwitch = configManager.getToolProjectSwitch();
-  if (toolSwitch) {
+  // A switch to another model OF this workspace moves nothing worth warning about:
+  // writes into that model are allowed either way (#1332).
+  if (toolSwitch && !isWorkspaceModel(toolSwitch.forcedModel)) {
     lines.push(
       ``,
       `## ⚠️  Project switched — writes are NOT switched`,
@@ -505,9 +531,9 @@ export async function getWorkspaceInfoTool(
       `anchored to "${toolSwitch.anchorModel}" — the model the open workspace targets — and ` +
       `a create/modify into "${toolSwitch.forcedModel}" will be refused.`,
       `Tell the user the model they asked about is owned by "${toolSwitch.forcedModel}" and let ` +
-      `THEM decide: extend it from "${toolSwitch.anchorModel}", or have THEM allow the write by ` +
-      `adding D365FO_CROSS_MODEL_WRITE_MODELS=${toolSwitch.forcedModel} to the server's ` +
-      `environment — that applies to the next attempt, no restart.`,
+      `THEM decide: extend it from "${toolSwitch.anchorModel}", or have THEM add ` +
+      `"${toolSwitch.forcedModel}" to \`workspace.models\` in the server's config file (or its project ` +
+      `to the solution) — that applies to the next attempt, no restart.`,
       `That setting is the USER'S to make, in their own editor. Do not write it yourself: editing ` +
       `mcp.json, .env or any other server configuration to widen what you may write is granting ` +
       `yourself the permission this guard exists to withhold, whatever the reason seems to be.`,
@@ -522,13 +548,40 @@ export async function getWorkspaceInfoTool(
       `## ⚠️  Cross-model writes are currently ALLOWED`,
       ``,
       `${allowance}.`,
-      `Writes into that model will succeed and will NOT appear in this workspace's project or ` +
-      `version control. If nobody deliberately granted this, remove the setting from the server's ` +
-      `environment before writing anything.`,
+      `Writes into a model this workspace does not develop will succeed. They land outside this ` +
+      `workspace's projects and version control. Check with the user that this setting is wanted ` +
+      `before you write into such a model.`,
     );
   }
 
-  if (isPlaceholder) {
+  // A server nobody has set up has no model by design. The first-run hint in
+  // front of this result already tells the user what to do (run setup), so a
+  // second, contradicting instruction ("fix modelName in .mcp.json") would only
+  // compete with it.
+  const notSetUp = !!context.firstRunHint;
+
+  if (notSetUp) {
+    // Nothing to add — see notSetUp. Not "configuration looks valid" either.
+  } else if (isPlaceholder && !modelName) {
+    const rawDetectedModel = await configManager.getRawAutoDetectedModelName();
+    lines.push(
+      ``,
+      `⛔ CONFIGURATION PROBLEM — no model name is configured or detected.`,
+      ``,
+      `**YOU MUST STOP** and tell the user:`,
+      `> The MCP server does not know which D365FO model to work on.`,
+      rawDetectedModel
+        ? `> ✅ Auto-detected from .rnrproj: **${rawDetectedModel}** — set \`modelName\` to \`"${rawDetectedModel}"\`.`
+        : `> ⚠️ No .rnrproj was found — make sure the MCP server is running in the right directory.`,
+      `>`,
+      `> Please check that:`,
+      `> 1. The MCP server is running in the correct workspace directory`,
+      `> 2. The server's configuration (d365fo-mcp.json, or the .mcp.json / mcp.json entry) sets modelName`,
+      `> 3. The projectPath points to a valid .rnrproj file`,
+      `>`,
+      `> Do you want to fix the configuration first, or continue with built-in tools (limited functionality)?`,
+    );
+  } else if (isPlaceholder) {
     const rawDetectedModel = await configManager.getRawAutoDetectedModelName();
     const detectedHint = rawDetectedModel
       ? `> ✅ Auto-detected from .rnrproj: **${rawDetectedModel}**\n` +

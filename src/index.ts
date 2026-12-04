@@ -10,7 +10,6 @@ import './bootstrapEnv.js';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
 import express from 'express';
-import compression from 'compression';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createXppMcpServer } from './server/mcpServer.js';
 import { createStreamableHttpTransport } from './server/transport.js';
@@ -24,9 +23,12 @@ import { initializeDatabase } from './database/download.js';
 import { initializeConfig, getConfigManager } from './utils/configManager.js';
 import { SERVER_MODE, LOCAL_TOOLS, TOOL_PROFILE, EXTRA_TOOLS, isToolEnabled } from './server/serverMode.js';
 import { TOOL_ANNOTATIONS } from './server/toolAnnotations.js';
-import { apiKeyAuth, authStartupError, resolveBindHost } from './middleware/apiKeyAuth.js';
+import { authStartupError, resolveBindHost } from './middleware/apiKeyAuth.js';
+import { installHttpMiddleware } from './middleware/httpPipeline.js';
 import { VERSION } from './version.js';
 import { setInitializeParams } from './utils/stdioSessionInfo.js';
+import { firstRunHint } from './server/firstRunHint.js';
+import { configurationFileFound, loadedEnvFile } from './utils/loadEnv.js';
 import { setModelObjectNameSource } from './utils/modelPrefixInference.js';
 import { trackBridgeStartup } from './bridge/bridgeReadiness.js';
 import { describeXrefSource } from './xref/xrefSource.js';
@@ -557,11 +559,30 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
     let axdb;
     try { axdb = resolveAxDbConfig(); }
     catch (error) { console.error(`[AxDB] SQL configuration unavailable: ${error}`); }
+    // UDE: a platform update writes a new XPP config whose FrameworkDirectory is the new
+    // platform folder. The bridge re-reads it (at most once a minute, see BridgeClient) and
+    // restarts on the new platform instead of serving the old one until the server restarts.
+    // Paths pinned in .mcp.json context are the user's choice and are not followed.
+    const startedXpp = devEnvType === 'ude' && !configMgr.getContext()?.microsoftPackagesPath
+      ? await configMgr.getActiveXppConfig()
+      : null;
+    const startedPackagesPath = packagesPath;
+    const resolveLaunchPaths = startedXpp && startedPackagesPath
+      ? async () => {
+          const { udeLaunchPaths } = await import('./bridge/udeLaunchPaths.js');
+          return udeLaunchPaths(
+            { config: startedXpp, packagesPath: startedPackagesPath },
+            process.env.XPP_CONFIG_NAME || undefined,
+          );
+        }
+      : undefined;
+
     const bridge = await createBridgeClient({
       axdb,
       packagesPath,
       referencePackagesPath,
       binPath,
+      resolveLaunchPaths,
       xrefServer,
       xrefDatabase,
       logFile: configMgr.getContext()?.bridgeLogFile ?? undefined,
@@ -756,7 +777,21 @@ async function main() {
       workspaceScanner: stubScanner,
       hybridSearch: stubHybrid,
       dbReady: dbReadyPromise,
+      firstRunHint: firstRunHint({
+        stdio: true,
+        configFileFound: configurationFileFound() ?? true,
+        // Set in the real environment (a .mcp.json env block), these mean someone
+        // wired the server by hand; blob storage means the index is downloaded.
+        // Only the real environment counts: loadEnv() fills defaults for both paths.
+        configuredByEnvironment: ['DB_PATH', 'METADATA_PATH', 'AZURE_STORAGE_CONNECTION_STRING']
+          .some(key => !!process.env[key] && (loadedEnvFile()?.ownedByRealEnv(key) ?? true)),
+        databaseBytes: fsSync.existsSync(DB_PATH) ? fsSync.statSync(DB_PATH).size : 0,
+        fromCheckout: fsSync.existsSync(resolve(__serverDir, '..', '.git')),
+      }) ?? undefined,
     };
+    if (stubContext.firstRunHint) {
+      log.warn('Not set up: no configuration file and no metadata index — the first tool result tells the user to run setup');
+    }
     const mcpServer = createXppMcpServer(stubContext);
 
     // Step 2: connect transport — handshake completes here
@@ -799,6 +834,9 @@ async function main() {
       // Resolve dbReady AFTER context is patched — tools can now run with real index.
       resolveDbReady();
       log.ok(`Database loaded in ${Date.now() - dbLoadStart} ms — all tools fully operational`);
+      // Files changed while the server was down (git pull, branch switch, VS) are
+      // re-indexed once in the background, so reads do not miss them.
+      void import('./tools/sdlc/modelReindex.js').then(m => m.scheduleStartupReindex(stubContext, line => log.detail(line)));
 
       // The in-memory stub symbol index is also unreachable once swapped.
       try { stubIndex.close(); } catch { /* ignore */ }
@@ -869,16 +907,8 @@ async function main() {
     // Trust proxy - required for Azure App Service (behind reverse proxy)
     app.set('trust proxy', 1);
 
-    // Compress responses — JSON search results can be 50–200 KB;
-    // gzip typically gives 70–80 % reduction and Azure egress billing benefits.
-    app.use(compression());
-
-    app.use(express.json());
-
-    // API key authentication — enforced when API_KEY env var is set.
-    // Must be after express.json() but before route handlers.
-    // /health is excluded so Azure health probes still work unauthenticated.
-    app.use(apiKeyAuth);
+    // Compression, API key check and body parsing, in that order.
+    installHttpMiddleware(app);
 
     // Health check endpoint — dynamic: reflects serverState at request time
     app.get('/health', (_req, res) => {
@@ -950,6 +980,7 @@ async function main() {
         if (status.ok) log.ok(status.summary); else log.warn(status.summary);
         if (status.detail) log.detail(status.detail);
         logXrefSqlite(context);
+        void import('./tools/sdlc/modelReindex.js').then(m => m.scheduleStartupReindex(context, line => log.detail(line)));
       }
       console.log('');
 
@@ -990,6 +1021,7 @@ async function main() {
           { name: 'run_bp_check',                 desc: 'Run Microsoft Best Practices (xppbp.exe) analysis' },
           { name: 'axdb_sql',                     desc: 'Optional: query AxDB on the dev VM (shown only when SQL is configured)' },
           { name: 'trace_d365fo',                 desc: 'Optional: ETW trace of X++/SQL time on the dev VM (shown only when tracing is enabled)' },
+          { name: 'tfvc',                         desc: 'Optional: TFVC pending changes and check-in with work items (shown only when TFVC is enabled)' },
           { name: 'run_systest_class',            desc: 'Execute unit tests using SysTestConsole' },
         ]},
         { icon: '🧪', category: 'Code Quality & Grounding', tools: [

@@ -32,6 +32,7 @@
 import { type XmlNode, parseNodes, firstChild, textValueOf, lineIndentOf } from './xmlNodeTree.js';
 import { detectEol } from './eolUtils.js';
 import { FORM_CONTROL_ELEMENT_ORDER } from '../validation/formControlElementOrder.generated.js';
+import { enumValueProblem } from '../validation/formControlEnumValues.js';
 
 export type FormControlPropertyOutcome =
   | {
@@ -46,6 +47,9 @@ export type FormControlPropertyOutcome =
 
 /** An AOT element/property name. Anything else is a caller mistake, not a value to escape. */
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The <Name> text of a control element. */
+const name0 = (xml: string, control: XmlNode): string => textValueOf(xml, firstChild(control, 'Name')!);
 
 /** The elements that hold a form control: <AxFormControl> in a form, <FormControl> in an extension. */
 const CONTROL_ELEMENTS = new Set(['AxFormControl', 'FormControl']);
@@ -167,12 +171,22 @@ export function upsertFormControlProperty(
     };
   }
   if (STRUCTURAL.has(property.toLowerCase())) {
+    const renameHint = property.toLowerCase() === 'name'
+      ? root.name === 'AxFormExtension'
+        ? `To rename it use operation="rename-control" with controlName="${name0(xml, control)}" and ` +
+          `newControlName (it updates the control name, its wrapper name and the references to it in this extension).`
+        : `rename-control works on controls a form EXTENSION defines; on a form, X++ and other controls refer ` +
+          `to a control by name, so replace it (remove-control, then add-control with the new name).`
+      : `Use add-control / remove-control to change the structure; a different type is a different control.`;
     return {
       ok: false,
-      reason: `<${property}> is part of the control's structure, not a property value — use the operation ` +
-        `built for it (rename, add-control / remove-control).`,
+      reason: `<${property}> is part of the control's structure, not a property value, so modify-property ` +
+        `does not write it. ${renameHint}`,
     };
   }
+
+  const enumProblem = enumValueProblem(property, String(propertyValue));
+  if (enumProblem) return { ok: false, reason: enumProblem };
 
   const name = textValueOf(xml, firstChild(control, 'Name')!);
   const existing = control.children.find(c => c.name === property);
