@@ -2186,6 +2186,126 @@ describe('modify_d365fo_file', () => {
     expect(writtenContent).not.toContain('ParentControlName');
   });
 
+  describe('form-extension control operations through the handler', () => {
+    const EXT_PATH = 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxFormExtension\\PurchOrder.MyExt.xml';
+    const EMPTY_EXT =
+      `<?xml version="1.0" encoding="utf-8"?>\n` +
+      `<AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">\n` +
+      `\t<Name>PurchOrder.MyExt</Name>\n` +
+      `\t<ControlModifications />\n` +
+      `\t<Controls />\n` +
+      `\t<DataSourceModifications />\n` +
+      `\t<PropertyModifications />\n` +
+      `</AxFormExtension>`;
+
+    async function run(xml: string, args: Record<string, unknown>) {
+      const fsMod = await import('fs/promises');
+      (fsMod.readFile as any).mockResolvedValue(xml);
+      (ctx as any).bridge = { isReady: true, metadataAvailable: true, addControl: vi.fn(), refreshProvider: vi.fn() };
+      const result = await modifyD365FileTool(
+        req('modify_d365fo_file', { objectType: 'form-extension', objectName: 'PurchOrder.MyExt', filePath: EXT_PATH, ...args }),
+        ctx,
+      );
+      const written = (fsMod.writeFile as any).mock.calls.filter((c: any[]) => String(c[0]).includes('PurchOrder.MyExt'));
+      return { result, written, text: result.content[0].text as string };
+    }
+
+    it('add-control TabPage creates the page, its group and the bound field from controlChildren', async () => {
+      const { result, written } = await run(EMPTY_EXT, {
+        operation: 'add-control',
+        controlName: 'MyExtraTab',
+        parentControl: 'TabHeader',
+        controlType: 'TabPage',
+        controlLabel: '@MyModel:ExtraTab',
+        controlChildren: [{
+          controlName: 'MyExtraGroup', controlType: 'Group',
+          controlChildren: [{ controlName: 'MyExtraField', controlType: 'String', controlDataSource: 'PurchTable', controlDataField: 'MyExtra' }],
+        }],
+      });
+      expect(result.isError).toBeFalsy();
+      const xml: string = written.at(-1)[1];
+      expect(xml).toContain('i:type="AxFormTabPageControl"');
+      expect(xml).toContain('<Pattern>FieldsFieldGroups</Pattern>');
+      expect(xml).toContain('<PatternVersion>1.1</PatternVersion>');
+      expect(xml).toContain('<Name>MyExtraTabExtension</Name>');
+      expect(xml).toContain('<Name>MyExtraGroup</Name>');
+      expect(xml).toContain('<DataField>MyExtra</DataField>');
+      expect(xml).toContain('<Parent>TabHeader</Parent>');
+    });
+
+    it('add-control refuses controlChildren on a plain form instead of dropping them', async () => {
+      const fsMod = await import('fs/promises');
+      (fsMod.readFile as any).mockResolvedValue(`<AxForm><Name>MyForm</Name><Design><Controls /></Design></AxForm>`);
+      (ctx as any).bridge = { isReady: true, metadataAvailable: true, addControl: vi.fn(), refreshProvider: vi.fn() };
+      const result = await modifyD365FileTool(
+        req('modify_d365fo_file', {
+          objectType: 'form', objectName: 'MyForm', operation: 'add-control', controlName: 'A', parentControl: 'Design',
+          controlType: 'Group', controlChildren: [{ controlName: 'B' }],
+          filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxForm\\MyForm.xml',
+        }),
+        ctx,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('form-extension');
+    });
+
+    it('rename-control renames the control, wrapper and references in the extension', async () => {
+      const ext = EMPTY_EXT.replace('\t<Controls />',
+        `\t<Controls>\n\t\t<AxFormExtensionControl xmlns="">\n\t\t\t<Name>FormExtensionControlab12cd34e</Name>\n` +
+        `\t\t\t<FormControl xmlns="" i:type="AxFormGroupControl">\n\t\t\t\t<Name>FormGroupControl1</Name>\n\t\t\t\t<Type>Group</Type>\n` +
+        `\t\t\t\t<FormControlExtension i:nil="true" />\n\t\t\t</FormControl>\n\t\t\t<Parent>TabHeader</Parent>\n\t\t</AxFormExtensionControl>\n\t</Controls>`);
+      const { result, written, text } = await run(ext, {
+        operation: 'rename-control', controlName: 'FormGroupControl1', newControlName: 'MyDeliveryGroup',
+      });
+      expect(result.isError).toBeFalsy();
+      expect(text).toContain("renamed control 'FormGroupControl1' to 'MyDeliveryGroup'");
+      const xml: string = written.at(-1)[1];
+      expect(xml).toContain('<Name>MyDeliveryGroup</Name>');
+      expect(xml).toContain('<Name>MyDeliveryGroupExtension</Name>');
+      expect(xml).not.toContain('FormGroupControl1');
+    });
+
+    it('rename-control on a plain form says what to do instead', async () => {
+      const fsMod = await import('fs/promises');
+      (fsMod.readFile as any).mockResolvedValue(`<AxForm><Name>MyForm</Name><Design><Controls /></Design></AxForm>`);
+      (ctx as any).bridge = { isReady: true, metadataAvailable: true, addControl: vi.fn(), refreshProvider: vi.fn() };
+      const result = await modifyD365FileTool(
+        req('modify_d365fo_file', {
+          objectType: 'form', objectName: 'MyForm', operation: 'rename-control', controlName: 'A', newControlName: 'B',
+          filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxForm\\MyForm.xml',
+        }),
+        ctx,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('remove-control, then add-control');
+    });
+
+    it('remove-field-from-field-group takes a field out of a base-group extension entry', async () => {
+      const fsMod = await import('fs/promises');
+      const tableExt =
+        `<?xml version="1.0" encoding="utf-8"?>\n<AxTableExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\n` +
+        `\t<Name>PurchTable.MyExt</Name>\n\t<FieldGroupExtensions>\n\t\t<AxTableFieldGroupExtension>\n\t\t\t<Name>Delivery</Name>\n` +
+        `\t\t\t<Fields>\n\t\t\t\t<AxTableFieldGroupField>\n\t\t\t\t\t<DataField>MyExtra</DataField>\n\t\t\t\t</AxTableFieldGroupField>\n` +
+        `\t\t\t</Fields>\n\t\t</AxTableFieldGroupExtension>\n\t</FieldGroupExtensions>\n\t<FieldGroups />\n\t<Fields />\n</AxTableExtension>`;
+      (fsMod.readFile as any).mockResolvedValue(tableExt);
+      (ctx as any).bridge = { isReady: true, metadataAvailable: true, refreshProvider: vi.fn() };
+      const result = await modifyD365FileTool(
+        req('modify_d365fo_file', {
+          objectType: 'table-extension', objectName: 'PurchTable.MyExt', operation: 'remove-field-from-field-group',
+          fieldGroupName: 'Delivery', fieldName: 'MyExtra',
+          filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTableExtension\\PurchTable.MyExt.xml',
+        }),
+        ctx,
+      );
+      expect(result.isError).toBeFalsy();
+      const written = (fsMod.writeFile as any).mock.calls.filter((c: any[]) => String(c[0]).includes('PurchTable.MyExt'));
+      const xml: string = written.at(-1)[1];
+      expect(xml).toContain('<FieldGroupExtensions />');
+      expect(xml).not.toContain('AxTableFieldGroupExtension');
+      expect(result.content[0].text).toContain('whole entry was removed');
+    });
+  });
+
   describe('modify-property on a control the document defines', () => {
     const FORM_PATH = 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxForm\\MyForm.xml';
     const FORM =

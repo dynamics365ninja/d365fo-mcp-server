@@ -286,7 +286,27 @@ export function reindentXppSource(source: string, baseDepth = 1): string {
  * add one back produced classes whose methods sit directly on top of each
  * other — visible in Visual Studio, and in the XML against any shipped file.
  */
-export function xppMethodSourceForXml(source: string): string {
-  const body = reindentXppSource(source);
+export function xppMethodSourceForXml(source: string, baseDepth = 1): string {
+  const body = reindentXppSource(source, baseDepth);
   return body === '' ? '' : `${body}\n`;
+}
+
+/**
+ * The indent level (in 4-space units) Visual Studio writes a method at, by where the method lives.
+ *
+ * A class or table method sits one level in. A FORM nests its methods inside <SourceCode>, and the
+ * designer indents each source by the depth of its holder — measured over every method of the
+ * 11,460 forms of the shipped application suite: form-level methods start at 4 spaces (depth 1),
+ * data-source and control methods at 8 (depth 2), data-source-FIELD methods at 12 (depth 3), with
+ * the signature, the braces and the doc comment all on that same level and the body one deeper.
+ * Writing every one of them at 4 left each data-source method one level short of what the designer
+ * writes, and the best-practice indentation rule then reports it.
+ *
+ * `methodName` is the name as passed to add-method: "init" (the form), "DataSource.init" or
+ * "Control.clicked" (two segments) and "DataSource.Field.modified" (three).
+ */
+export function methodBaseDepth(objectType: string, methodName: string): number {
+  if (objectType.toLowerCase() !== 'form') return 1;
+  const segments = methodName.split('.').filter(Boolean).length;
+  return Math.min(Math.max(segments, 1), 3);
 }

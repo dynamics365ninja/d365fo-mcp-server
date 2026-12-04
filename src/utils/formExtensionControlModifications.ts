@@ -59,6 +59,7 @@ import {
   type XmlNode, parseNodes, firstChild, textValueOf, lineIndentOf,
 } from './xmlNodeTree.js';
 import { detectEol } from './eolUtils.js';
+import { enumValueProblem } from '../validation/formControlEnumValues.js';
 
 export type ControlModificationOutcome =
   | {
@@ -192,6 +193,9 @@ function upsertControlProperty(
   if (!IDENTIFIER.test(propertyName)) {
     return { ok: false, reason: `"${propertyName}" is not a plain property name.` };
   }
+
+  const enumProblem = enumValueProblem(propertyName, String(propertyValue));
+  if (enumProblem) return { ok: false, reason: enumProblem };
 
   const root = parseNodes(xml);
   if (!root) return { ok: false, reason: 'the file is not balanced XML — refusing to splice into it.' };

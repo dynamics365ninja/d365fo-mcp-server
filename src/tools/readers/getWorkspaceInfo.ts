@@ -26,6 +26,7 @@ import {
   formatClassExtensionName, formatElementExtensionName,
 } from '../../utils/extensionNameFormat.js';
 import { buildPrefixDiagnostics, modelWritesLandIn } from '../analysis/prefixDiagnostics.js';
+import { getLabelPrefix } from '../../utils/labelPrefix.js';
 import {
   buildContextSnapshot, renderContextSnapshotSection, renderContextSnapshotCompact,
 } from '../../workspace/contextSnapshot.js';
@@ -255,6 +256,14 @@ export async function getWorkspaceInfoTool(
     );
   } else if (effectiveSuffix) {
     lines.push(`Suffix      : "${effectiveSuffix}" appended to new objects (EXTENSION_SUFFIX)`);
+  }
+
+  const labelWord = getLabelPrefix();
+  if (labelWord) {
+    lines.push(
+      `Label prefix: "${labelWord}" — start the label of every new security privilege, duty, role and data entity ` +
+      `with it (e.g. "${labelWord} Rental journal maintain"), not with the object prefix. Other labels: no prefix.`,
+    );
   }
 
   // Extension naming: prefix is the infix unless EXTENSION_NAMING_STYLE="model-name"

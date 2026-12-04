@@ -469,3 +469,71 @@ export function constraintNamesOf(xml: string, relationName: string): string[] {
   }
   return names;
 }
+
+// ── a scalar property of a security object ──────────────────────────────────────────────────
+
+/** Roots whose own `Label` / `Description` may be edited (the extensions carry neither). */
+const SCALAR_PROPERTY_ROOTS: ReadonlySet<string> = new Set(['AxSecurityPrivilege', 'AxSecurityDuty', 'AxSecurityRole']);
+
+/** The scalar properties `setObjectScalarProperty` serves. */
+export const SECURITY_SCALAR_PROPERTIES: readonly string[] = ['Label', 'Description'];
+
+/**
+ * Set or remove (`value === ''`) a scalar property (`Label`, `Description`) of a security
+ * privilege, duty or role. The serializer writes `Name` first, then the scalars alphabetically
+ * (`Description`, `Label`, `Tags`), then the collections; a new element goes where that puts it.
+ * Idempotent: an unchanged value reports `changed: false`.
+ */
+export function setObjectScalarProperty(xml: string, property: string, value: string): TagsEditResult {
+  const root = findRoot(xml);
+  if (!root) return failure(xml, 'no Ax* root element found');
+  if (!SCALAR_PROPERTY_ROOTS.has(root.name)) {
+    return failure(xml, `unsupported: ${property} cannot be edited on ${root.name}`);
+  }
+  const parent = root.node;
+  const children = childrenOf(xml, parent.innerStart, parent.innerEnd);
+  const existing = children.find(c => c.name === property);
+  const what = `${root.name}: ${property}`;
+
+  if (existing) {
+    if (value === '') {
+      const ls = lineStart(xml, existing.start);
+      let from = existing.start;
+      let to = existing.end;
+      const lead = xml.slice(ls, existing.start);
+      const trail = /^[ \t]*\r?\n/.exec(xml.slice(existing.end));
+      if (/^[ \t]*$/.test(lead) && trail) { from = ls; to = existing.end + trail[0].length; }
+      return { ok: true, xml: xml.slice(0, from) + xml.slice(to), changed: true, message: `${what} removed` };
+    }
+    if (!existing.selfClosing && textOf(xml, existing) === value) {
+      return { ok: true, xml, changed: false, message: `${what} already "${value}"` };
+    }
+    const text = `<${property}>${escapeText(value)}</${property}>`;
+    return { ok: true, xml: xml.slice(0, existing.start) + text + xml.slice(existing.end), changed: true, message: `${what} set to "${value}"` };
+  }
+  if (value === '') return { ok: true, xml, changed: false, message: `${what}: nothing to remove` };
+
+  const eol = eolOf(xml);
+  const text = `<${property}>${escapeText(value)}</${property}>`;
+  const at = children.findIndex(c => !LEADING.has(c.name) && (isCollection(c) || c.name > property));
+  const unit = detectIndentUnit(xml);
+  const set = (next: string): TagsEditResult => ({ ok: true, xml: next, changed: true, message: `${what} set to "${value}"` });
+  if (at >= 0) {
+    const ref = children[at];
+    const indent = indentAt(xml, ref.start);
+    const ls = lineStart(xml, ref.start);
+    return indent !== null
+      ? set(xml.slice(0, ls) + indent + text + eol + xml.slice(ls))
+      : set(xml.slice(0, ref.start) + text + xml.slice(ref.start));
+  }
+  const last = children[children.length - 1];
+  const parentIndent = indentAt(xml, parent.start) ?? '';
+  if (last) {
+    const indent = indentAt(xml, last.start) ?? parentIndent + unit;
+    const ls = lineStart(xml, parent.innerEnd);
+    return indentAt(xml, parent.innerEnd) !== null
+      ? set(xml.slice(0, ls) + indent + text + eol + xml.slice(ls))
+      : set(xml.slice(0, last.end) + text + xml.slice(last.end));
+  }
+  return set(xml.slice(0, parent.innerStart) + eol + parentIndent + unit + text + eol + parentIndent + xml.slice(parent.innerEnd));
+}
