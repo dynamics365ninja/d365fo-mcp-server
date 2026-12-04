@@ -201,3 +201,34 @@ describe('add-data-source + add-field on a data-entity', () => {
     expect(text(r)).toMatch(/BOTH dataField and dataSource/);
   });
 });
+
+describe('add-relation / remove-relation on a data-entity', () => {
+  const rel = {
+    operation: 'add-relation', relationName: 'ContosoParent', relatedTable: 'ContosoParentEntity',
+    relationshipType: 'Composition', role: 'ContosoLines',
+    relationConstraints: [{ fieldName: 'AssetId', relatedFieldName: 'AssetId' }],
+  };
+
+  it('writes the relation without touching the bridge, and removes it again', async () => {
+    const add: any = await modifyD365FileTool(req({ ...base, ...rel }), buildContext());
+    expect(add.isError, text(add)).toBeFalsy();
+    const xml = written();
+    expect(xml).toContain('<Role>ContosoLines</Role>');
+    expect(xml).toContain('<RelationshipType>Composition</RelationshipType>');
+    expect(xml).toContain('<Field>AssetId</Field>');
+    expect(xml).not.toContain('<Relations />');
+
+    fixture.xml = xml;
+    const rm: any = await modifyD365FileTool(req({ ...base, operation: 'remove-relation', relationName: 'ContosoParent' }), buildContext());
+    expect(rm.isError, text(rm)).toBeFalsy();
+    expect(written()).toContain('<Relations />');
+  });
+
+  it('refuses a constraint field the entity does not have', async () => {
+    const r: any = await modifyD365FileTool(req({
+      ...base, ...rel, relationConstraints: [{ fieldName: 'Missing', relatedFieldName: 'AssetId' }],
+    }), buildContext());
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("'Missing' is not a field of this entity");
+  });
+});

@@ -206,6 +206,7 @@ export async function applyOperationTags(
 
   const mode = explicitGiven ? parseTagsMode(args.tagsMode) : 'replace';
   const notes: string[] = [];
+  let wrote = false;
   try {
     for (const name of target.names) {
       const r = await editFile(filePath, xml => {
@@ -216,6 +217,7 @@ export async function applyOperationTags(
         }
         return setElementTags(xml, target.kind, name, tags, mode);
       });
+      if (r.ok) wrote = true;
       // The default is silent where this object type cannot carry the element's tag (view / map fields, …).
       if (!r.ok && !(source === 'default' && r.message.includes('not supported'))) {
         notes.push(`Tags not written for ${target.kind} ${name}: ${r.message}`);
@@ -231,13 +233,13 @@ export async function applyOperationTags(
           }
           return setElementTags(xml, 'constraint', c, tags, mode, target.names[0]);
         });
-        if (!cr.ok) notes.push(`Tags not written for constraint ${c}: ${cr.message}`);
+        if (!cr.ok && !(source === 'default' && cr.message.includes('not supported'))) notes.push(`Tags not written for constraint ${c}: ${cr.message}`);
       }
     }
   } catch (e) {
     notes.push(`Tags not written: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (notes.length === 0) {
+  if (notes.length === 0 && wrote) {
     notes.push(
       `Tags "${normalizeTagsInput(tags)}" on ${target.kind} ${target.names.join(', ')} ` +
       `(${source === 'default' ? 'D365FO_DEFAULT_TAG' : 'tags argument'}); pass tags="" to opt out.`,

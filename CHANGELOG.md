@@ -29,6 +29,26 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`d365fo_file` `add-relation` / `remove-relation` now work on a data entity.** On
+  `objectType="data-entity"` they failed with "Table or table-extension '<Entity>' not found",
+  so a relation (for example the Composition that lets OData `$expand` a parent's lines) had to
+  be written into the entity XML by hand. They now write and remove an
+  `AxDataEntityViewRelation` in the entity's `<Relations>`, in the element order shipped
+  entities use, replacing `<Relations />` when empty. `relatedTable` is the related entity,
+  `relationConstraints` are required and checked against the fields of both entities, the
+  related entity must exist, `relationshipType` is Association | Composition | Aggregation |
+  Link | Specialization | ForeignKey (the last writes the ForeignKey-typed element), and the
+  new entity-only parameters are `role`, `relatedEntityRole`, `useDefaultRoleNames` and
+  `validate`. The related side takes `relatedTableCardinality` ZeroOne or ExactlyOne only, as the
+  platform metadata does, and a `relationOnDelete` passed anyway is reported as not applied.
+  The same definition twice is a no-op; a different one under an existing name is
+  refused. For an OData parent with expandable lines put the Composition on the CHILD entity
+  and set `role` to the collection navigation property name on the parent
+  (`get_knowledge kind="op-spec" topic="add-relation"` says so). `tags` / `tagsMode` and the default tag work as on a
+  table: `<Tags>` is written on the relation and on each constraint it creates, in the
+  element order the platform serialises (after `Role`, before `UseDefaultRoleNames`; right
+  after `Name` in a constraint). Re-adding a relation that differs only in its tags is a
+  no-op that leaves the existing tags alone.
 - **You can now find which menu or menu extension holds a menu item, and under which
   submenu.** A menu item placed by a model's menu extension was invisible: `find_references`
   with `targetType="menu-item"` returned 0 (the xref database does not record a menu
