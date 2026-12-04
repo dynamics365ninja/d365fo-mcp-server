@@ -22,6 +22,7 @@ vi.mock('fs/promises', () => ({
 import {
   describeFieldGroupRendering,
   describeUnrenderedFieldGroup,
+  warnBaseFieldGroupUnrendered,
 } from '../../src/tools/write/modifyD365File';
 
 const FORM_PATH = 'K:\\Packages\\ContosoFinanceCore\\ContosoFinanceCore\\AxForm\\TaxLog.xml';
@@ -78,12 +79,12 @@ describe('add-field-to-field-group names the form the group already renders on',
 
   it('names the form, the control and the control the compiler will generate', async () => {
     const note = await describeFieldGroupRendering(
-      'TaxLog', 'Modified', 'ConSK_QualityTier', indexWith(ON_TAX_LOG),
+      'TaxLog', 'Modified', 'Contoso_QualityTier', indexWith(ON_TAX_LOG),
     );
 
     expect(note).toContain('TaxLog');
     expect(note).toContain('Modified');
-    expect(note).toContain('Modified_ConSK_QualityTier');
+    expect(note).toContain('Modified_Contoso_QualityTier');
     expect(note).toContain('already on the form');
     // The whole point: do not build the thing that then has to be undone.
     expect(note).toMatch(/form extension/i);
@@ -91,13 +92,13 @@ describe('add-field-to-field-group names the form the group already renders on',
 
   it('says nothing for a field group no control renders', async () => {
     expect(await describeFieldGroupRendering(
-      'TaxLog', 'Identification', 'ConSK_QualityTier', indexWith(ON_TAX_LOG),
+      'TaxLog', 'Identification', 'Contoso_QualityTier', indexWith(ON_TAX_LOG),
     )).toBe('');
   });
 
   it('says nothing when no form uses the table', async () => {
     expect(await describeFieldGroupRendering(
-      'TaxLog', 'Modified', 'ConSK_QualityTier', indexWith([]),
+      'TaxLog', 'Modified', 'Contoso_QualityTier', indexWith([]),
     )).toBe('');
   });
 
@@ -105,7 +106,7 @@ describe('add-field-to-field-group names the form the group already renders on',
     // Same group name on another table's datasource renders another table's
     // fields — claiming it would send the agent after the wrong form.
     const note = await describeFieldGroupRendering(
-      'TaxLog', 'Modified', 'ConSK_QualityTier',
+      'TaxLog', 'Modified', 'Contoso_QualityTier',
       indexWith([{ form_name: 'TaxLog', datasource_name: 'SomeOtherTable' }]),
     );
     expect(note).toBe('');
@@ -114,7 +115,7 @@ describe('add-field-to-field-group names the form the group already renders on',
   it('says nothing when the form XML cannot be read', async () => {
     mockReadFile.mockRejectedValue(new Error('ENOENT'));
     expect(await describeFieldGroupRendering(
-      'TaxLog', 'Modified', 'ConSK_QualityTier', indexWith(ON_TAX_LOG),
+      'TaxLog', 'Modified', 'Contoso_QualityTier', indexWith(ON_TAX_LOG),
     )).toBe('');
   });
 
@@ -176,5 +177,92 @@ describe('a field group nothing renders names the groups that are rendered', () 
     const broken = { getReadDb: () => { throw new Error('no index'); } };
     expect(await describeUnrenderedFieldGroup('TaxLog', 'QualityAssessment', broken)).toBe('');
     expect(await describeUnrenderedFieldGroup('TaxLog', 'QualityAssessment', undefined)).toBe('');
+  });
+});
+
+/**
+ * Both probes read the same form XML the add-control guard reads, and look at more than the first
+ * few forms bound to the table: the form that renders a group is often not among the first three.
+ */
+describe('the render probes look past the first forms bound to the table', () => {
+  const manyForms = Array.from({ length: 10 }, (_, i) => ({ form_name: `Form${i}`, datasource_name: 'TaxLog' }));
+  const UNRELATED = '<AxForm><Name>X</Name><Design><Controls /></Design></AxForm>';
+
+  /** The Nth form read (1-based) renders the group; the rest carry no DataGroup at all. */
+  const renderedOnForm = (n: number) => {
+    let reads = 0;
+    mockReadFile.mockReset();
+    mockReadFile.mockImplementation(async () => (++reads === n ? FORM_XML : UNRELATED));
+  };
+
+  it('finds a renderer on the seventh form', async () => {
+    renderedOnForm(7);
+    const note = await describeFieldGroupRendering('TaxLog', 'Modified', 'Contoso_QualityTier', indexWith(manyForms));
+    expect(note).toContain('already on the form');
+  });
+
+  it('does not report a group as unrendered when a later form renders it', async () => {
+    renderedOnForm(7);
+    expect(await warnBaseFieldGroupUnrendered('TaxLog', 'Modified', indexWith(manyForms))).toBe('');
+  });
+});
+
+describe('add-field-to-field-group on a base group: one sentence when no checked form renders it', () => {
+  beforeEach(() => {
+    mockReadFile.mockReset();
+    mockReadFile.mockResolvedValue(FORM_XML);
+  });
+
+  it('warns once, naming the group, how many forms were checked, and not to rely on it', async () => {
+    const note = await warnBaseFieldGroupUnrendered('TaxLog', 'Delivery', indexWith(ON_TAX_LOG));
+    expect(note).toContain('No form checked (1 of 1 bound to `TaxLog`)');
+    expect(note).toContain('**Delivery**');
+    expect(note).toMatch(/do not rely on it/);
+    // One paragraph, one sentence: nothing after the closing full stop.
+    expect(note.trim().includes('\n')).toBe(false);
+  });
+
+  it('is quiet when a form renders the group, when no form could be read, and when the index fails', async () => {
+    expect(await warnBaseFieldGroupUnrendered('TaxLog', 'Modified', indexWith(ON_TAX_LOG))).toBe('');
+    mockReadFile.mockRejectedValue(new Error('ENOENT'));
+    expect(await warnBaseFieldGroupUnrendered('TaxLog', 'Delivery', indexWith(ON_TAX_LOG))).toBe('');
+    expect(await warnBaseFieldGroupUnrendered('TaxLog', 'Delivery', undefined)).toBe('');
+  });
+
+  it('ignores a renderer bound to another datasource, like the other two checks', async () => {
+    const note = await warnBaseFieldGroupUnrendered(
+      'TaxLog', 'Modified', indexWith([{ form_name: 'TaxLog', datasource_name: 'SomeOtherTable' }]),
+    );
+    expect(note).toContain('No form checked');
+  });
+});
+
+describe('a form that binds the table through several data sources counts once', () => {
+  beforeEach(() => {
+    mockReadFile.mockReset();
+    mockReadFile.mockResolvedValue(FORM_XML);
+  });
+
+  it('reports forms, not (form, data source) pairs, and opens each form once', async () => {
+    const note = await warnBaseFieldGroupUnrendered(
+      'TaxLog', 'Delivery',
+      indexWith([
+        { form_name: 'TaxLog', datasource_name: 'TaxLog' },
+        { form_name: 'TaxLog', datasource_name: 'TaxLogHistory' },
+      ]),
+    );
+    expect(note).toContain('(1 of 1 bound to `TaxLog`)');
+    expect(mockReadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders for any of the form data sources of the table', async () => {
+    // The container is bound to TaxLog; the form lists TaxLogHistory first.
+    expect(await describeFieldGroupRendering(
+      'TaxLog', 'Modified', 'F',
+      indexWith([
+        { form_name: 'TaxLog', datasource_name: 'TaxLogHistory' },
+        { form_name: 'TaxLog', datasource_name: 'TaxLog' },
+      ]),
+    )).toContain('already on the form');
   });
 });

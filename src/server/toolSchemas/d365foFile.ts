@@ -69,7 +69,7 @@ Model + prefix auto-applied.`,
         properties: {
           type: 'object',
           additionalProperties: true,
-          description: '[create] Per-objectType properties, per the op-spec lookup above.'
+          description: '[create] Per-objectType properties (op-spec).'
         },
         addToProject: { type: 'boolean', description: 'Add to the ACTIVE .rnrproj — keep the default.', default: true },
         projectPath: {
@@ -94,9 +94,9 @@ Model + prefix auto-applied.`,
             'add-table-mapping', 'remove-table-mapping',
             'add-relation', 'remove-relation',
             'add-delete-action', 'remove-delete-action',
-            'add-field-group', 'remove-field-group', 'add-field-to-field-group',
+            'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
             'add-field-modification',
-            'add-data-source', 'add-control', 'remove-control',
+            'add-data-source', 'add-control', 'remove-control', 'rename-control',
             'add-entry-point', 'remove-entry-point',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
             'remove-diagnostic-suppression', 'add-diagnostic-suppression',
@@ -126,9 +126,9 @@ Model + prefix auto-applied.`,
           additionalProperties: true,
           description:
             '[modify|project] Operation-specific parameters as ONE nested object, per the op-spec lookup above. ' +
-            'A missing/wrong one returns that COMPLETE spec — follow it, do not guess.',
+            'A missing/wrong one returns the COMPLETE spec.',
         },
-        createBackup: { type: 'boolean', description: '[modify] Back up before modifying.', default: false },
+        createBackup: { type: 'boolean', description: '[modify] Back up first.', default: false },
         filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED: the file to roll back.' },
       },
       required: ['action'],

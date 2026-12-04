@@ -20,6 +20,7 @@ import { isStandardModel, resolveRegularObjectPrefixToken, resolveObjectPrefix, 
 import { normalizeModelToken } from '../../utils/modelToken.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
 import { findBaseObjectXml, findBaseFormXml } from '../../utils/baseObjectXml.js';
+import { fitAddedGridColumnFor } from '../../utils/gridColumnDisplayHeight.js';
 import { describeTableAlreadyBound } from './formDataSourceNote.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
@@ -46,6 +47,7 @@ import {
 } from './preserveMetadataElements.js';
 import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
 import { heuristicEdtBaseType, resolveEdtBaseType, isEnumName, resolveEdtEnumType, bridgeEdtBaseType } from '../smart/generateSmartTable.js';
+import { getFieldControlMap } from '../../utils/fieldControlTypes.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
   entityAddDataSource, entityRemoveField, entityAddFieldBindingError, entityAddField, isUnmappedEntityField, entityAddUnmappedField, modifyFieldOp, ENTITY_AND_FIELD_ZOD_PARAMS,
@@ -53,14 +55,18 @@ import {
 import { formStructureOp, FORM_STRUCTURE_ZOD_PARAMS } from './formStructureOps.js';
 import { bridgeAddFormControl, pickAddControlType } from './referenceGroupControl.js';
 import {
+  describeFieldGroupRendering, describeUnrenderedFieldGroup, warnBaseFieldGroupUnrendered, baseObjectDefinesFieldGroup,
+} from './fieldGroupRenderProbe.js';
+import { resolveChildControlTypes } from './addControlChildren.js';
+import {
   upsertFormExtensionControlProperty, resolveControlPropertyTarget,
 } from '../../utils/formExtensionControlModifications.js';
 import { enforceGrounding } from '../../utils/provenanceStore.js';
 import { gateOnReferenceErrors } from './resolveReferences.js';
 import {
   checkAddControlAgainstParentPattern,
-  findDataGroupRenderers,
-  listDataGroupRenderers,
+  checkAddControlTabPairing,
+  checkNewControlNamesAgainstBase,
   isFormPatternEnforceEnabled,
 } from '../analysis/validateFormPattern.js';
 import { gateAddControlUnderDataGroup } from './dataGroupGate.js';
@@ -116,6 +122,8 @@ import {
   DELETE_ACTION_TYPES,
   directXmlDeleteAction,
   directXmlRemoveControl,
+  directXmlRenameControl,
+  directXmlRemoveFieldFromFieldGroup,
   addBaseFormControl,
   addControlMovesExisting,
   directXmlAddEntryPoint,
@@ -526,11 +534,11 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-table-mapping', 'remove-table-mapping',
     'add-relation', 'remove-relation',
     'add-delete-action', 'remove-delete-action',
-    'add-field-group', 'remove-field-group', 'add-field-to-field-group',
+    'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
     'add-field-modification',
     'add-data-source',
     'modify-property',
-    'add-control', 'remove-control',
+    'add-control', 'remove-control', 'rename-control',
     'add-entry-point', 'remove-entry-point', 'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
     'remove-diagnostic-suppression', 'add-diagnostic-suppression',
     'add-module-reference', 'remove-module-reference',
@@ -631,12 +639,27 @@ export const ModifyD365FileArgsSchema = z.object({
   ),
   controlType: z.string().optional().describe(
     'Form control type (default: String). Determines i:type and <Type> in the XML. ' +
-    'Supported values: String, Integer, Real, CheckBox, ComboBox, Date, DateTime, Int64, Group, Button, CommandButton, MenuFunctionButton, ReferenceGroup. ' +
+    'Supported values: String, Integer, Real, CheckBox, ComboBox, Date, DateTime, Int64, Group, TabPage, Button, CommandButton, MenuFunctionButton, ReferenceGroup. ' +
     'Use CheckBox for NoYes/boolean fields. Use ComboBox for enum fields. ' +
     'If omitted the tool auto-picks based on the EDT base type if controlDataField is provided, and ReferenceGroup for a surrogate foreign key.'
   ),
   controlLabel: z.string().optional().describe(
     'Caption of the new control (add-control); Label, Text or Caption by type.'
+  ),
+  controlPattern: z.string().optional().describe(
+    'Form pattern of a new Group or TabPage (add-control, form-extension), e.g. "FieldsFieldGroups". ' +
+    'A TabPage defaults to FieldsFieldGroups 1.1, as the form designer writes it; "none" writes no pattern.'
+  ),
+  controlPatternVersion: z.string().optional().describe(
+    'PatternVersion for controlPattern (add-control). Defaults to "1.1" for FieldsFieldGroups.'
+  ),
+  controlChildren: z.array(z.record(z.string(), z.any())).optional().describe(
+    'add-control on a form-extension: controls to create INSIDE the new one, in the same write. Each entry takes ' +
+    'controlName (required), controlType, controlDataSource, controlDataField, controlLabel, controlPattern, ' +
+    'controlPatternVersion and its own controlChildren — e.g. a TabPage holding a Group holding the bound field.'
+  ),
+  newControlName: z.string().optional().describe(
+    'rename-control: the new name of the control. controlName is the current one.'
   ),
   positionType: z.string().optional().describe(
     'Optional positioning: AfterItem (needs previousSibling) | Begin | End. Omit to append at the ' +
@@ -1528,6 +1551,52 @@ async function runModify(
         const gate = await gateAddControlUnderDataGroup(baseXml, args as any, symbolIndex);
         if (gate.refusal) return { content: [{ type: 'text', text: gate.refusal }], isError: true };
         addControlNote += gate.note;
+      }
+    }
+
+    // ── Tab / TabPage pairing pre-flight for add-control ──────────────────────
+    // Structural, so it refuses regardless of FORM_PATTERN_ENFORCE: a Group directly in a Tab, or a
+    // TabPage in a Group, is not a form the designer can open.
+    if (
+      !isControlMove &&
+      operation === 'add-control' &&
+      (objectType === 'form' || objectType === 'form-extension') &&
+      args.parentControl
+    ) {
+      // An omitted controlType is never a TabPage: the writer picks a field control (String by default).
+      const pairingType: string = (args as any).controlType ?? 'String';
+      const baseFormName =
+        objectType === 'form'
+          ? objectName
+          : ((args as any).baseFormName || objectName.split('.')[0]);
+      const baseXml = await findBaseFormXml(baseFormName, symbolIndex);
+      const pairing = baseXml
+        ? await checkAddControlTabPairing(baseXml, args.parentControl, pairingType)
+        : null;
+      if (pairing) {
+        return {
+          content: [{ type: 'text', text: `⛔ add-control blocked — ${pairing} Nothing was written.` }],
+          isError: true,
+        };
+      }
+    }
+
+    // ── Base-form name clash for a form extension: add-control (and its controlChildren), rename-control ──
+    if (objectType === 'form-extension' && (operation === 'add-control' || operation === 'rename-control')) {
+      const names: string[] = [];
+      const collect = (c: any): void => {
+        if (c?.controlName) names.push(String(c.controlName));
+        for (const k of c?.controlChildren ?? []) collect(k);
+      };
+      if (operation === 'rename-control') {
+        if ((args as any).newControlName) names.push(String((args as any).newControlName));
+      } else {
+        collect(args);
+      }
+      const baseXml = names.length ? await findBaseFormXml((args as any).baseFormName || objectName.split('.')[0], symbolIndex) : null;
+      const clash = baseXml ? await checkNewControlNamesAgainstBase(baseXml, names) : null;
+      if (clash) {
+        return { content: [{ type: 'text', text: `⛔ ${operation} blocked — ${clash} Nothing was written.` }], isError: true };
       }
     }
 
@@ -2661,6 +2730,18 @@ ${roles.message}` };
         }
         break;
       }
+      case 'remove-field-from-field-group': {
+        // The bridge removes a whole group, never one entry — XML only. Works on a group the extension
+        // owns and on a <FieldGroupExtensions> entry of a base-table group.
+        if ((args as any).fieldGroupName && args.fieldName) {
+          bridgeResult = viaXmlFallback(await directXmlRemoveFieldFromFieldGroup(
+            actualFilePath,
+            (args as any).fieldGroupName,
+            args.fieldName,
+          ));
+        }
+        break;
+      }
       case 'modify-property': {
         if (args.propertyPath && args.propertyValue !== undefined) {
           const tagsWrite = await modifyObjectTagsProperty(actualFilePath, args as any);
@@ -2919,6 +3000,24 @@ ${roles.message}` };
           // to the XML writer. Metadata-root freshness is not a factor either way.
           const isFormExtension = objectType === 'form-extension';
 
+          // Nested creation and patterns are written by the form-extension XML writer; the bridge's
+          // AddControl on a plain form takes one control and no pattern, and would drop the rest in silence.
+          if (!isFormExtension && ((args as any).controlChildren?.length || (args as any).controlPattern || (args as any).controlPatternVersion)) {
+            return {
+              content: [{
+                type: 'text',
+                text:
+                  `❌ controlChildren / controlPattern / controlPatternVersion are supported on objectType="form-extension" only — ` +
+                  `nothing was written. On a form, call add-control once per control (parent first).`,
+              }],
+              isError: true,
+            };
+          }
+          if (isFormExtension && (args as any).controlChildren?.length) {
+            (args as any).controlChildren = resolveChildControlTypes((args as any).controlChildren, (ds, field) =>
+            resolveControlTypeForField(ds, field, symbolIndex?.getReadDb?.()));
+          }
+
           if (!isFormExtension) {
             // The bridge appends; addBaseFormControl moves the control to previousSibling/positionType.
             bridgeResult = await addBaseFormControl(actualFilePath, args as any, () => bridgeAddFormControl(
@@ -2940,6 +3039,8 @@ ${roles.message}` };
             );
             if (xmlFallbackResult) bridgeResult = viaXmlFallback(xmlFallbackResult);
           }
+          // A String column that would render multi-line in a grid gets DisplayHeight=1 / Fixed.
+          if (bridgeResult?.success) addControlNote += await fitAddedGridColumnFor(actualFilePath, args as any, resolvedControlType, objectName, symbolIndex);
         }
         break;
       }
@@ -2952,6 +3053,24 @@ ${roles.message}` };
             actualFilePath,
             (args as any).controlName,
             (args as any).removeSeparator,
+          ));
+        }
+        break;
+      }
+      case 'rename-control': {
+        // XML only: no bridge operation exists, and only a form EXTENSION's own controls are renamed here.
+        if (objectType !== 'form-extension') {
+          bridgeResult = {
+            success: false,
+            message:
+              `rename-control applies to controls a form-extension defines. On a form, X++ and other controls refer ` +
+              `to a control by name, so replace it instead: remove-control, then add-control with the new name.`,
+          };
+        } else if ((args as any).controlName && (args as any).newControlName) {
+          bridgeResult = viaXmlFallback(await directXmlRenameControl(
+            actualFilePath,
+            (args as any).controlName,
+            (args as any).newControlName,
           ));
         }
         break;
@@ -3547,6 +3666,17 @@ ${roles.message}` };
       if (!fieldGroupRenderNote) {
         fieldGroupRenderNote = await timer.time('field-group reach probe', () =>
           describeUnrenderedFieldGroup(baseTableName, groupName, symbolIndex));
+      }
+      // The group is the BASE table's (a <FieldGroupExtensions> entry): the one
+      // sentence that keeps the developer from assuming it reaches a form.
+      if (
+        !fieldGroupRenderNote &&
+        operation === 'add-field-to-field-group' &&
+        objectType === 'table-extension' &&
+        (await baseObjectDefinesFieldGroup(baseTableName, groupName, symbolIndex))
+      ) {
+        fieldGroupRenderNote = await timer.time('base field-group unrendered probe', () =>
+          warnBaseFieldGroupUnrendered(baseTableName, groupName, symbolIndex));
       }
     }
 
@@ -4320,150 +4450,6 @@ function isBaseFieldGroupMissError(message: string | undefined): boolean {
     && /extendBaseFieldGroup=true/i.test(message);
 }
 
-/** How many forms on the base table are opened looking for a <DataGroup> renderer. */
-const DATA_GROUP_FORM_PROBE_LIMIT = 3;
-
-/**
- * Note for a successful add-field-to-field-group: is this field group already
- * rendered on a form through a container's <DataGroup>?
- *
- * If it is, the compiler puts the new field on that form by itself and any
- * hand-added control for it collides with the generated one. The add-control
- * guard says the same thing, but only once a form extension exists and a control
- * is being added to it — a create that then has to be undone. Said here it costs
- * one indexed lookup.
- *
- * Returns '' on any miss — no form on the table, no container with that
- * DataGroup, an unreadable form, a database that cannot answer — which leaves
- * the reactive guard exactly as it was.
- */
-export async function describeFieldGroupRendering(
-  baseTableName: string,
-  groupName: string,
-  fieldName: string,
-  symbolIndex: any,
-): Promise<string> {
-  try {
-    const rdb = symbolIndex?.getReadDb?.();
-    if (!rdb) return '';
-
-    // BINARY probe on idx_form_datasources_table first; table_name casing comes
-    // from the form XML, so fall back to NOCASE only when that misses
-    // (form_datasources is small — the scan is cheap).
-    const sql = (collate: string) =>
-      `SELECT DISTINCT form_name, datasource_name FROM form_datasources ` +
-      `WHERE table_name = ?${collate} LIMIT ${DATA_GROUP_FORM_PROBE_LIMIT}`;
-    let rows = rdb.prepare(sql('')).all(baseTableName) as
-      Array<{ form_name: string; datasource_name: string }>;
-    if (rows.length === 0) {
-      rows = rdb.prepare(sql(' COLLATE NOCASE')).all(baseTableName) as typeof rows;
-    }
-
-    for (const row of rows) {
-      const xml = await findBaseFormXml(row.form_name, symbolIndex);
-      if (!xml) continue;
-      const renderers = await findDataGroupRenderers(xml, groupName);
-      // A container bound to a different datasource renders a different table's
-      // group of the same name — not this field's.
-      const hit = renderers.find(
-        r => !r.dataSource || r.dataSource.toLowerCase() === row.datasource_name.toLowerCase(),
-      );
-      if (!hit) continue;
-
-      return (
-        `\n\n🖼️ Form \`${row.form_name}\` renders field group **${groupName}** via ` +
-        `\`<DataGroup>\` on control "${hit.controlName}" — the compiler generates ` +
-        `\`${hit.generatedNameFor(fieldName)}\` for this field, so **it is already on the form**. ` +
-        `Do not create a form extension or an add-control for it: that control and the ` +
-        `generated one collide as a duplicate name, which only the build reports.`
-      );
-    }
-  } catch {
-    // A hint must never be the reason a successful write reports failure.
-  }
-  return '';
-}
-
-/**
- * The other half of {@link describeFieldGroupRendering}: the field group reaches
- * no form, and these are the groups on this table that do.
- *
- * A field group a form does not name in `<DataGroup>` generates no controls, so a
- * field parked in a brand-new group on a table extension is on no form at all.
- * Nothing said so, and the two paths look identical from the outside: put the
- * field in a rendered base group and it appears for free, or invent a group and
- * then need a form extension, an add-control, the duplicate-name guard and an
- * undo. Run 81803f01 spent ~24 AIU discovering the difference.
- *
- * Returns '' whenever the answer would be a guess — no form on the table, no
- * `<DataGroup>` anywhere, an unreadable form, an index that cannot answer — and
- * also when the group IS rendered, which is the sibling's sentence to say.
- */
-export async function describeUnrenderedFieldGroup(
-  baseTableName: string,
-  groupName: string,
-  symbolIndex: any,
-): Promise<string> {
-  try {
-    const rdb = symbolIndex?.getReadDb?.();
-    if (!rdb) return '';
-
-    const sql = (collate: string) =>
-      `SELECT DISTINCT form_name, datasource_name FROM form_datasources ` +
-      `WHERE table_name = ?${collate} LIMIT ${DATA_GROUP_FORM_PROBE_LIMIT}`;
-    let rows = rdb.prepare(sql('')).all(baseTableName) as
-      Array<{ form_name: string; datasource_name: string }>;
-    if (rows.length === 0) {
-      rows = rdb.prepare(sql(' COLLATE NOCASE')).all(baseTableName) as typeof rows;
-    }
-
-    const needle = groupName.trim().toLowerCase();
-    const rendered = new Map<string, string>();
-    for (const row of rows) {
-      const xml = await findBaseFormXml(row.form_name, symbolIndex);
-      if (!xml) continue;
-      for (const r of await listDataGroupRenderers(xml)) {
-        // A container bound to another datasource renders another table's group.
-        if (r.dataSource && r.dataSource.toLowerCase() !== row.datasource_name.toLowerCase()) continue;
-        // Rendered after all — describeFieldGroupRendering owns this case.
-        if (r.dataGroup.toLowerCase() === needle) return '';
-        if (!rendered.has(r.dataGroup.toLowerCase())) {
-          rendered.set(r.dataGroup.toLowerCase(), `\`${r.dataGroup}\` (form \`${row.form_name}\`, control "${r.controlName}")`);
-        }
-      }
-    }
-    if (rendered.size === 0) return '';
-
-    return (
-      `\n\n🖼️ No form checked on \`${baseTableName}\` renders field group **${groupName}** — a group ` +
-      `no container names in \`<DataGroup>\` generates no controls, so a field in it is on no form.\n` +
-      `Rendered instead: ${[...rendered.values()].join(', ')}.\n` +
-      `Add the field to one of those (\`add-field-to-field-group\` with \`extendBaseFieldGroup=true\`) and it ` +
-      `appears with no form extension. Keeping **${groupName}** means a form extension plus an explicit ` +
-      `control — and that control must not collide with a generated one.`
-    );
-  } catch {
-    // A hint must never be the reason a successful write reports failure.
-  }
-  return '';
-}
-
-/** True when the base table's own <FieldGroups> defines `groupName`. */
-async function baseObjectDefinesFieldGroup(
-  baseTableName: string,
-  groupName: string,
-  symbolIndex: any,
-): Promise<boolean> {
-  const xml = await findBaseObjectXml('table', baseTableName, symbolIndex);
-  if (!xml) return false;
-  // <Name> is the first child of every <AxTableFieldGroup>, so a non-greedy hop
-  // from the opening tag to the first Name reads one group name per block.
-  for (const m of xml.matchAll(/<AxTableFieldGroup>[\s\S]*?<Name>([^<]+)<\/Name>/g)) {
-    if (m[1].trim().toLowerCase() === groupName.trim().toLowerCase()) return true;
-  }
-  return false;
-}
-
 /**
  * Resolve a possibly-fuzzy `parentControl` value to the exact control name in the base form.
  *
@@ -4581,6 +4567,13 @@ export function resolveControlTypeForField(
   db: any,
 ): string | undefined {
   if (!dataField) return undefined;
+
+  // The field's own AxTableField type is the one thing that cannot be wrong. The EDT chain cannot tell a
+  // root Real/Date EDT from a String one (the index stores no primitive for it), so a Real-based EDT used
+  // to fall through to the String default and fail the build with "Data type mismatch". Strings and enums
+  // stay with the paths below (an enum's control depends on WHICH enum).
+  const own = dataSource && db ? getFieldControlMap(db, dataSource).get(dataField.toLowerCase()) : undefined;
+  if (own && own.typeValue !== 'String' && own.typeValue !== 'ComboBox' && own.typeValue !== 'CheckBox') return own.typeValue;
 
   // The field's declared EDT or enum type, via the data source's table. Form
   // data sources are conventionally named after the table they bind.
@@ -4823,3 +4816,5 @@ export { resetRepeatedNoteMemory };
 // can read a form without importing this write tool. Re-exported because it was
 // part of this module's surface.
 export { findBaseObjectXml, findBaseFormXml };
+// Where the field-group render probes live; re-exported so existing importers keep working.
+export { describeFieldGroupRendering, describeUnrenderedFieldGroup, warnBaseFieldGroupUnrendered };

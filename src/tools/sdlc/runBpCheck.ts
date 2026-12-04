@@ -302,6 +302,11 @@ export interface ParsedBpFinding {
   position?: string;
   /** The rule's own sentence about this occurrence. Detail lines only. */
   message?: string;
+  /**
+   * True for a finding known only from xppbp's per-rule tally (`Rule: 3`): the count is all there
+   * is, `target` is that number, and no element path could be found for it in the output.
+   */
+  tallyOnly?: boolean;
 }
 
 // A rule name does not have to start with 'BP': DataEntityDuplicateLabelCheck,
@@ -431,7 +436,51 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
       knownMoniker: validation.found,
     });
   }
-  return findings;
+  // A tally printed BEFORE its detail lines was kept by the inline check above: drop it now that every
+  // detail line is known, so it is not reported as a path-less count next to the findings it counts.
+  const kept = findings.filter(f => !(f.moniker !== null && !f.path && /^\d+$/.test(f.target.trim()) && detailed.has(f.moniker.toLowerCase())));
+  return recoverTallyPaths(kept, output);
+}
+
+/** A `dynamics://` element URI on a line, up to the `: ` or whitespace that ends it. */
+const DYNAMICS_URI = /(dynamics:\/\/\S+?)(?::\s|\s|$)/;
+
+/**
+ * Give a tally-only finding (`BPIndentationError: 1`) the element paths it stands for, when the
+ * output carries them in a shape the detail pattern does not parse.
+ *
+ * A bare count tells the reader nothing about WHERE the finding is, which is the one thing a fix
+ * or a suppression needs. So every line of the raw output that names the rule and a `dynamics://`
+ * URI becomes a finding of its own (path, message), replacing the count. A rule for which no such
+ * line exists stays a count, marked `tallyOnly`, so the rendering says plainly that xppbp printed
+ * no path instead of leaving "(1)" to be read as a location.
+ */
+function recoverTallyPaths(findings: ParsedBpFinding[], output: string): ParsedBpFinding[] {
+  const lines = output.split('\n');
+  const result: ParsedBpFinding[] = [];
+  for (const f of findings) {
+    const isTally = f.moniker !== null && !f.path && /^\d+$/.test(f.target.trim());
+    if (!isTally) { result.push(f); continue; }
+    const recovered: ParsedBpFinding[] = [];
+    const parsedPaths = new Set(findings.filter(o => o !== f && o.moniker === f.moniker).map(o => o.path));
+    const seen = new Set<string>();
+    // The moniker as a whole word: BPDeprecatedClass must not claim the lines of BPDeprecatedClassMethod.
+    const named = new RegExp(`(?<![A-Za-z0-9_])${f.moniker!.replace(/[^A-Za-z0-9_]/g, '\\$&')}(?![A-Za-z0-9_])`);
+    for (const line of lines) {
+      const at = named.exec(line);
+      if (!at) continue;
+      const uri = DYNAMICS_URI.exec(line)?.[1];
+      if (!uri || parsedPaths.has(uri)) continue;
+      const after = line.slice(at.index + f.moniker!.length).replace(/^\s*:\s*/, '').trim();
+      // Several findings of one rule on one element differ in their message; only a repeated line is dropped.
+      const key = `${uri}\u0000${after}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      recovered.push({ ...f, target: uri, path: uri, message: after && after !== uri ? after : undefined });
+    }
+    result.push(...(recovered.length > 0 ? recovered : [{ ...f, tallyOnly: true }]));
+  }
+  return result;
 }
 
 /**
@@ -450,11 +499,30 @@ export function bpFindingKey(f: ParsedBpFinding): string {
   return [f.moniker ?? '', f.path ?? f.target, f.message ?? ''].join('|');
 }
 
-/** What `run_bp_check` says once a baseline exists: the counts, then only the new findings. */
-export function describeBpDelta(delta: KeyedDelta<ParsedBpFinding>): string {
+/**
+ * What `run_bp_check` says once a baseline exists: the counts, then the new findings. With
+ * `known` (showKnown=true) the already-reported ones follow, each with its path and message.
+ */
+export function describeBpDelta(delta: KeyedDelta<ParsedBpFinding>, known?: ParsedBpFinding[]): string {
   const head = `BP findings: ${delta.fresh.length} new, ${delta.knownCount} known ` +
-    `(known ones are not listed; they are kept in ${delta.file})`;
-  return delta.fresh.length > 0 ? `${head}\n${renderFindingLines(delta.fresh)}` : head;
+    (known
+      ? `(listed below; they are kept in ${delta.file})`
+      : `(known ones are not listed; pass showKnown=true to list them, or read ${delta.file})`);
+  const parts = [head];
+  if (delta.fresh.length > 0) parts.push(renderFindingLines(delta.fresh));
+  if (known && known.length > 0) parts.push(`Known findings (already reported):\n${renderFindingLines(known)}`);
+  return parts.join('\n');
+}
+
+/** The findings of this run the baseline already knew — what showKnown=true lists. */
+export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>): ParsedBpFinding[] {
+  const seen = new Set<string>();
+  return all.filter(f => {
+    const key = bpFindingKey(f);
+    if (freshKeys.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function renderFindingLines(findings: ParsedBpFinding[]): string {
@@ -462,6 +530,11 @@ function renderFindingLines(findings: ParsedBpFinding[]): string {
     if (f.moniker === null) return `  • ${f.target} (rule not named on this line)`;
     const flag = f.knownMoniker ? '' : ' ⚠️ not in the extracted moniker catalog — verify the spelling';
     const desc = f.description ? ` — ${f.description}` : '';
+    // A bare count is not a location: say so, rather than let "(1)" read like one.
+    if (f.tallyOnly) {
+      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s) — xppbp printed no element path for this rule; ` +
+        `run_bp_check on the object (objects:[{objectName}]) to locate it${flag}`;
+    }
     const head = `  • ${f.moniker}${desc} (${f.target})${flag}`;
     if (!f.path) return head;
     // The path is printed on its own line and labelled, because it is the value
@@ -968,6 +1041,9 @@ export const runBpCheckTool = async (params: any, context: any) => {
       if (delta.hadBaseline) view = { delta, freshKeys: new Set(delta.fresh.map(bpFindingKey)) };
     }
     const freshOf = (i: number) => perTarget[i].filter(f => view!.freshKeys.has(bpFindingKey(f)));
+    // showKnown=true: the findings the baseline already knew, listed with path and message too.
+    const showKnown = params?.showKnown === true || params?.showKnown === 'true';
+    const knownOf = (i: number) => knownBpFindings(perTarget[i], view!.freshKeys);
     const noNewVerdict = freshness?.status === 'never' || freshness?.status === 'stale'
       ? cleanVerdict : '✅ BP Check: no new findings';
 
@@ -1006,7 +1082,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
             scopeNote +
             labelNote +
             (view
-              ? `\n\n${describeBpDelta(view.delta)}`
+              ? `\n\n${describeBpDelta(view.delta, showKnown ? knownBpFindings(perTarget.flat(), view.freshKeys) : undefined)}`
               : `\n\n${combined || '(no output)'}` + renderFindingsSection(combined)) +
             parity.notes[0]
         }]
@@ -1034,6 +1110,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
           `── ${selector(target)} ── ${fresh.length > 0 ? '⚠️ new findings' : '✅ no new findings'}` +
           (target ? describeScope(target.name, combined) : '') +
           (fresh.length > 0 ? `\n${renderFindingLines(fresh)}` : '') +
+          (showKnown && knownOf(i).length > 0 ? `\nKnown findings (already reported):\n${renderFindingLines(knownOf(i))}` : '') +
           parity.notes[i]
         );
       }
@@ -1061,7 +1138,9 @@ export const runBpCheckTool = async (params: any, context: any) => {
           changedNote +
           labelNote +
           (view ? `\n\nBP findings: ${view.delta.fresh.length} new, ${view.delta.knownCount} known ` +
-            `(known ones are not listed; they are kept in ${view.delta.file})` : '') +
+            (showKnown
+              ? `(listed per object below; they are kept in ${view.delta.file})`
+              : `(known ones are not listed; pass showKnown=true to list them, or read ${view.delta.file})`) : '') +
           (preamble.length > 0
             ? `\n\nShared xppbp preamble (identical for all ${runTargets.length} objects, shown once):\n${preamble.join('\n').trim()}`
             : '') +

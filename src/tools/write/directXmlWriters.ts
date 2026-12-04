@@ -18,8 +18,10 @@ import * as fs from 'fs/promises';
 import path from 'path';
 import { withFileLock, writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
-import { insertFormExtensionControl } from '../../utils/formExtensionControlXml.js';
+import { insertFormExtensionControl, type FormExtensionChildSpec } from '../../utils/formExtensionControlXml.js';
 import { removeFormControl } from '../../utils/formControlRemoval.js';
+import { renameFormExtensionControl } from '../../utils/formExtensionControlRename.js';
+import { removeFieldFromFieldGroup } from '../../utils/tableFieldGroupFieldXml.js';
 import { findBaseObjectXml } from '../../utils/baseObjectXml.js';
 import { readMenuExtensions } from '../../utils/menuFiles.js';
 import { checkNewControlPosition, findFormControl, formDefinesControl, placeFormControl, type PlaceFormControlSpec } from '../../utils/formControlPlacement.js';
@@ -768,6 +770,8 @@ const CONTROL_TYPE_TO_FORM_CONTROL: Record<string, { iType: string; typeValue: s
   commandbutton:      { iType: 'AxFormCommandButtonControl',      typeValue: 'CommandButton' },
   menufunctionbutton: { iType: 'AxFormMenuFunctionButtonControl', typeValue: 'MenuFunctionButton' },
   group:       { iType: 'AxFormGroupControl',    typeValue: 'Group' },
+  // A page of a Tab control. Takes <Pattern>/<PatternVersion> and holds a group (or fields) in <Controls>.
+  tabpage:     { iType: 'AxFormTabPageControl',  typeValue: 'TabPage' },
   // Bound by <ReferenceField>, not <DataField>: see innerControlLines.
   referencegroup: { iType: 'AxFormReferenceGroupControl', typeValue: 'ReferenceGroup' },
 };
@@ -788,12 +792,18 @@ export function viaXmlFallback<T extends { success: boolean; message: string } |
   return (result ? { ...result, viaXmlFallback: true } : result) as T;
 }
 
-/** Random 9-char lowercase-alphanumeric suffix, matching the SDK's
- *  `FormExtensionControl<rand>` wrapper-name convention (e.g. "fh5riowy1"). */
-function formExtensionControlName(): string {
-  let s = '';
-  while (s.length < 9) s += Math.random().toString(36).slice(2);
-  return `FormExtensionControl${s.slice(0, 9)}`;
+/**
+ * Wrapper <Name> of the <AxFormExtensionControl> envelope around a control, derived from the name of
+ * the control it wraps ("MyTabPage" → "MyTabPageExtension").
+ *
+ * The designer and this tool used to write FormExtensionControl<random>, which says nothing about
+ * what it wraps and differs on every run. Shipped extensions use both that and hand-chosen names
+ * (the wrapper only has to be unique among the extension's envelopes), so a name that reads as
+ * "the extension of <control>" is as valid as any and stable. insertFormExtensionControl numbers it
+ * (…Extension2) when a wrapper of that name is already in the file.
+ */
+export function formExtensionControlWrapperName(controlName: string): string {
+  return `${controlName}Extension`;
 }
 
 /**
@@ -842,11 +852,17 @@ export const directXmlAddControl = serializedOnFile(async (
     }
     const { iType, typeValue } = mapped ?? DEFAULT_FORM_CONTROL;
 
+    const built = buildChildSpecs(asked?.controlChildren);
+    if (typeof built === 'string') return { success: false, message: built };
+    const patternOf = patternFor(typeValue, asked?.controlPattern, asked?.controlPatternVersion);
+
     const outcome = insertFormExtensionControl(content, {
       controlName, parentControl, iType, typeValue,
       dataSource, dataField, label,
-      wrapperName: formExtensionControlName(),
+      wrapperName: formExtensionControlWrapperName(controlName),
       previousSibling, positionType,
+      ...patternOf,
+      ...(built.length ? { children: built } : {}),
     });
 
     switch (outcome.kind) {
@@ -894,15 +910,93 @@ export const directXmlAddControl = serializedOnFile(async (
   }
 });
 
+/** A control to create inside the one add-control names (controlChildren), same keys as the call itself. */
+export interface ControlChildArgs {
+  controlName?: string;
+  controlType?: string;
+  controlDataSource?: string;
+  controlDataField?: string;
+  controlLabel?: string;
+  controlPattern?: string;
+  controlPatternVersion?: string;
+  controlChildren?: ControlChildArgs[];
+}
+
 /** What add-control CREATES a control with; none of it applies to a control that already exists. */
 export interface ControlCreationArgs {
   controlType?: string;
   controlDataSource?: string;
   controlDataField?: string;
   controlLabel?: string;
+  controlPattern?: string;
+  controlPatternVersion?: string;
+  controlChildren?: ControlChildArgs[];
 }
 
-const CREATION_ARG_NAMES = ['controlType', 'controlDataSource', 'controlDataField', 'controlLabel'] as const;
+const CREATION_ARG_NAMES = [
+  'controlType', 'controlDataSource', 'controlDataField', 'controlLabel', 'controlPattern', 'controlPatternVersion',
+] as const;
+
+/** Pattern the designer gives a new tab page: the "Fields and field groups" form pattern. */
+const TAB_PAGE_DEFAULT_PATTERN = { pattern: 'FieldsFieldGroups', patternVersion: '1.1' } as const;
+
+/**
+ * The <Pattern>/<PatternVersion> a control is written with. A TabPage gets the designer's default
+ * (FieldsFieldGroups 1.1) unless the caller names one; a pattern without a version gets the one
+ * version the pattern is known to ship as (1.1) — an unknown pattern is left versionless rather
+ * than guessed at.
+ */
+function patternFor(
+  typeValue: string,
+  pattern: string | undefined,
+  patternVersion: string | undefined,
+): { pattern?: string; patternVersion?: string } {
+  const asked = pattern?.trim();
+  if (asked?.toLowerCase() === 'none') return {};
+  if (!asked) {
+    if (typeValue !== 'TabPage') return patternVersion ? { patternVersion } : {};
+    return { ...TAB_PAGE_DEFAULT_PATTERN, ...(patternVersion?.trim() ? { patternVersion: patternVersion.trim() } : {}) };
+  }
+  const version = patternVersion?.trim() || (asked === TAB_PAGE_DEFAULT_PATTERN.pattern ? TAB_PAGE_DEFAULT_PATTERN.patternVersion : undefined);
+  return { pattern: asked, ...(version ? { patternVersion: version } : {}) };
+}
+
+/** Maximum nesting add-control builds in one call: tab page → group → field is 3 levels deep, 6 is generous. */
+const MAX_CONTROL_CHILD_DEPTH = 6;
+
+/**
+ * controlChildren → specs the XML writer nests. A string is the refusal to return as-is; a child
+ * needs a name and a type this writer can emit, because a silently swapped type is a wrong form
+ * under a ✅.
+ */
+function buildChildSpecs(children: ControlChildArgs[] | undefined, depth = 1): FormExtensionChildSpec[] | string {
+  if (!children?.length) return [];
+  if (depth > MAX_CONTROL_CHILD_DEPTH) return `controlChildren nests deeper than ${MAX_CONTROL_CHILD_DEPTH} levels — nothing was written.`;
+  const specs: FormExtensionChildSpec[] = [];
+  for (const child of children) {
+    const name = typeof child?.controlName === 'string' ? child.controlName.trim() : '';
+    if (!name) return 'Every entry of controlChildren needs a controlName — the control name is what the form, X++ and later edits refer to. Nothing was written.';
+    const requested = child.controlType?.trim() || (child.controlChildren?.length ? 'Group' : 'String');
+    const mapped = CONTROL_TYPE_TO_FORM_CONTROL[requested.toLowerCase()];
+    if (!mapped) {
+      const known = [...new Set(Object.values(CONTROL_TYPE_TO_FORM_CONTROL).map(c => c.typeValue))].join(', ');
+      return `controlType "${requested}" of child "${name}" cannot be written into a form extension — nothing was written. Supported: ${known}.`;
+    }
+    const nested = buildChildSpecs(child.controlChildren, depth + 1);
+    if (typeof nested === 'string') return nested;
+    specs.push({
+      controlName: name,
+      iType: mapped.iType,
+      typeValue: mapped.typeValue,
+      dataSource: child.controlDataSource,
+      dataField: child.controlDataField,
+      label: child.controlLabel,
+      ...patternFor(mapped.typeValue, child.controlPattern, child.controlPatternVersion),
+      ...(nested.length ? { children: nested } : {}),
+    });
+  }
+  return specs;
+}
 
 /**
  * Append the creation arguments a call on an EXISTING control did not apply. The
@@ -913,15 +1007,20 @@ function withIgnoredOnExisting<T extends { success: boolean; message: string }>(
   result: T,
   asked: ControlCreationArgs | undefined,
 ): T {
-  const ignored = CREATION_ARG_NAMES.filter(k => {
-    const v = asked?.[k];
-    return typeof v === 'string' && v.trim() !== '';
-  });
+  const ignored: string[] = CREATION_ARG_NAMES
+    .filter(k => {
+      const v = asked?.[k];
+      return typeof v === 'string' && v.trim() !== '';
+    })
+    .map(k => `${k}="${asked?.[k]}"`);
+  if (asked?.controlChildren?.length) {
+    ignored.push(`controlChildren=[${asked.controlChildren.map(c => c?.controlName).join(', ')}]`);
+  }
   if (!result.success || ignored.length === 0) return result;
   return {
     ...result,
     message:
-      `${result.message}\n⚠️ Not applied: ${ignored.map(k => `${k}="${asked?.[k]}"`).join(', ')} — the control ` +
+      `${result.message}\n⚠️ Not applied: ${ignored.join(', ')} — the control ` +
       `already exists, so add-control only positions it. DataSource, DataField and Label are set on an ` +
       `existing control with modify-property and controlName; another control type needs remove-control, ` +
       `then add-control.`,
@@ -2154,7 +2253,12 @@ export const directXmlModifyControlProperty = serializedOnFile(async (
     ...(outcome.changed ? {} : { skipped: true }),
     message:
       `${outcome.changed ? '✅' : 'ℹ️'} ${outcome.detail} on control '${target.controlName}'` +
-      `${outcome.changed ? '' : ' — nothing written'}. File: ${filePath}`,
+      `${outcome.changed ? '' : ' — nothing written'}. File: ${filePath}` +
+      // Measured on 14,880 shipped form controls: NoOfDecimals is -1 or 1..12, never 0.
+      (target.propertyName === 'NoOfDecimals' && propertyValue.trim() === '0'
+        ? `\n⚠️ Shipped forms never write NoOfDecimals=0 (they use -1, "as the EDT says", or 1 and up); the platform may drop it ` +
+          `on the next save and the control show the EDT's decimals again. Verify it survives a save in Visual Studio.`
+        : ''),
   };
 });
 
@@ -2213,6 +2317,87 @@ export const directXmlRemoveControl = serializedOnFile(async (
     console.error(`[modify_d365fo_file] directXmlRemoveControl failed: ${err}`);
     return null;
   }
+});
+
+/**
+ * rename-control on a form extension: new name for a control the extension defines, plus its wrapper
+ * name and every <Parent>/<PreviousSibling> in the file that points at it (formExtensionControlRename.ts).
+ * XML only — there is no bridge operation for it.
+ */
+export const directXmlRenameControl = serializedOnFile(async (
+  filePath: string,
+  controlName: string,
+  newName: string,
+): Promise<{ success: boolean; message: string; skipped?: boolean }> => {
+  const content = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  const outcome = renameFormExtensionControl(content, { controlName, newName });
+  switch (outcome.kind) {
+    case 'unsupported':
+      return {
+        success: false,
+        message:
+          `${filePath} is not an AxFormExtension (or its XML is unbalanced) — rename-control only applies to ` +
+          `objectType="form-extension". Nothing was written.`,
+      };
+    case 'not-found':
+      return {
+        success: false,
+        message:
+          `Control '${controlName}' is not defined by this extension — nothing was renamed.\n` +
+          (outcome.present.length > 0
+            ? `Controls this extension defines: ${outcome.present.join(', ')}.`
+            : `This extension defines no controls.`) +
+          `\nA control of the BASE form cannot be renamed from an extension.`,
+      };
+    case 'refused':
+      return { success: false, message: outcome.message };
+    case 'unchanged':
+      return { success: true, skipped: true, message: `ℹ️ ${outcome.detail} — nothing written (idempotent). File: ${filePath}` };
+  }
+  await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+  console.error(`[modify_d365fo_file] ✅ directXmlRenameControl: '${controlName}' → '${newName}' in ${filePath}`);
+  const notes = outcome.notes.length ? '\n' + outcome.notes.map(n => `⚠️ ${n}`).join('\n') : '';
+  return { success: true, message: `✅ ${outcome.detail}. File: ${filePath}${notes}` };
+});
+
+/**
+ * remove-field-from-field-group on a table or table extension: one field out of an extension-owned
+ * group or out of a <FieldGroupExtensions> entry of a base group (tableFieldGroupFieldXml.ts).
+ * XML only — the bridge can remove a whole group, never a single entry.
+ */
+export const directXmlRemoveFieldFromFieldGroup = serializedOnFile(async (
+  filePath: string,
+  groupName: string,
+  fieldName: string,
+): Promise<{ success: boolean; message: string; skipped?: boolean }> => {
+  const content = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  const outcome = removeFieldFromFieldGroup(content, { groupName, fieldName });
+  switch (outcome.kind) {
+    case 'unsupported':
+      return {
+        success: false,
+        message:
+          `${filePath} is not an AxTable or AxTableExtension (or its XML is unbalanced) — ` +
+          `remove-field-from-field-group applies to objectType="table" and "table-extension". Nothing was written.`,
+      };
+    case 'group-not-found':
+      return {
+        success: false,
+        message:
+          `Field group '${groupName}' is not listed in this file — nothing was removed.\n` +
+          (outcome.present.length > 0
+            ? `Groups listed here: ${outcome.present.join(', ')}.`
+            : `This file lists no field groups.`) +
+          `\nA group the file does not list belongs to the base table and has no entry to take the field out of.`,
+      };
+    case 'refused':
+      return { success: false, message: outcome.message };
+    case 'absent':
+      return { success: true, skipped: true, message: `ℹ️ ${outcome.detail} File: ${filePath}` };
+  }
+  await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+  console.error(`[modify_d365fo_file] ✅ directXmlRemoveFieldFromFieldGroup: '${fieldName}' out of '${groupName}' in ${filePath}`);
+  return { success: true, message: `✅ ${outcome.detail}. File: ${filePath}` };
 });
 
 /**

@@ -80,6 +80,7 @@ const REMOVING_OPERATIONS = new Set([
   'remove-entry-point', 'remove-enum-value', 'remove-query-range',
   'remove-table-mapping', 'remove-full-text-index', 'remove-diagnostic-suppression',
   'remove-module-reference', 'remove-duty', 'remove-privilege',
+  'remove-field-from-field-group', 'rename-control',
   'replace-all-fields', 'rename-field', 'replace-code',
 ]);
 

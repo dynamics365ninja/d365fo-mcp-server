@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>MyModelContosoHeaderList</Name>
+	<SourceCode>
+		<Methods xmlns="">
+			<Method>
+				<Name>classDeclaration</Name>
+				<Source><![CDATA[
+[Form]
+public class MyModelContosoHeaderList extends FormRun
+{
+}
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    public void init()
+    {
+        super();
+
+        if (element.args() && element.args().record())
+        {
+            ContosoHeader_ds.queryBuildDataSource()
+                .addRange(fieldNum(ContosoHeader, HeaderId))
+                .value(queryValue(element.args().record().RecId));
+        }
+
+        ContosoHeader_ds.queryBuildDataSource().addSortField(fieldNum(ContosoHeader, CreatedDateTime), SortOrder::Descending);
+    }
+]]></Source>
+			</Method>
+		</Methods>
+		<DataSources xmlns="" />
+		<DataControls xmlns="" />
+		<Members xmlns="" />
+	</SourceCode>
+	<DataSources>
+		<AxFormDataSource xmlns="">
+			<Name>ContosoHeader</Name>
+			<Table>ContosoHeader</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>Description</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>DueOn</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>HeaderId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Total</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<AllowCreate>No</AllowCreate>
+			<AllowDelete>No</AllowDelete>
+			<AllowEdit>No</AllowEdit>
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+		<AxFormDataSource xmlns="">
+			<Name>ContosoLine</Name>
+			<Table>ContosoLine</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>HeaderId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ItemId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>LineNum</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Qty</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<JoinSource>ContosoHeader</JoinSource>
+			<AllowCreate>No</AllowCreate>
+			<AllowDelete>No</AllowDelete>
+			<AllowEdit>No</AllowEdit>
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+	</DataSources>
+	<Design>
+		<Caption xmlns="">@MyModel:HeaderList</Caption>
+		<DataSource xmlns="">ContosoHeader</DataSource>
+		<Pattern xmlns="">TaskParentChild</Pattern>
+		<PatternVersion xmlns="">1.2</PatternVersion>
+		<TitleDataSource xmlns="">ContosoHeader</TitleDataSource>
+		<Controls xmlns="">
+			<AxFormControl xmlns="" i:type="AxFormActionPaneControl">
+				<Name>ApplicationBar</Name>
+				<Type>ActionPane</Type>
+				<FormControlExtension i:nil="true" />
+				<Controls />
+			</AxFormControl>
+			<AxFormControl xmlns="" i:type="AxFormTabControl">
+				<Name>ParentTab</Name>
+				<Type>Tab</Type>
+				<FormControlExtension i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns="" i:type="AxFormTabPageControl">
+						<Name>OverviewTab</Name>
+						<Pattern>ToolbarList</Pattern>
+						<PatternVersion>1.2</PatternVersion>
+						<Type>TabPage</Type>
+						<FormControlExtension i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns="" i:type="AxFormGridControl">
+								<Name>Grid</Name>
+								<Type>Grid</Type>
+								<FormControlExtension i:nil="true" />
+								<Controls>
+									<AxFormControl xmlns=""
+											i:type="AxFormStringControl">
+										<Name>Grid_Description</Name>
+										<Type>String</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>Description</DataField>
+										<DataSource>ContosoHeader</DataSource>
+										<DisplayHeight>1</DisplayHeight>
+										<DisplayHeightMode>Fixed</DisplayHeightMode>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+											i:type="AxFormDateControl">
+										<Name>Grid_DueOn</Name>
+										<Type>Date</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>DueOn</DataField>
+										<DataSource>ContosoHeader</DataSource>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+											i:type="AxFormStringControl">
+										<Name>Grid_HeaderId</Name>
+										<Type>String</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>HeaderId</DataField>
+										<DataSource>ContosoHeader</DataSource>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+											i:type="AxFormRealControl">
+										<Name>Grid_Total</Name>
+										<Type>Real</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>Total</DataField>
+										<DataSource>ContosoHeader</DataSource>
+									</AxFormControl>
+								</Controls>
+								<DataSource>ContosoHeader</DataSource>
+							</AxFormControl>
+						</Controls>
+						<Caption>@MyModel:Headers</Caption>
+					</AxFormControl>
+				</Controls>
+			</AxFormControl>
+			<AxFormControl xmlns="" i:type="AxFormGroupControl">
+				<Name>Splitterbetweenparentandchild</Name>
+				<Type>Group</Type>
+				<FormControlExtension i:nil="true" />
+				<Controls />
+				<Style>SplitterHorizontalContainer</Style>
+			</AxFormControl>
+			<AxFormControl xmlns="" i:type="AxFormTabControl">
+				<Name>ChildTab</Name>
+				<Type>Tab</Type>
+				<FormControlExtension i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns="" i:type="AxFormTabPageControl">
+						<Name>ChildOverviewTab</Name>
+						<Pattern>ToolbarList</Pattern>
+						<PatternVersion>1.2</PatternVersion>
+						<Type>TabPage</Type>
+						<FormControlExtension i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns="" i:type="AxFormGridControl">
+								<Name>Grid2</Name>
+								<Type>Grid</Type>
+								<FormControlExtension i:nil="true" />
+								<Controls>
+									<AxFormControl xmlns=""
+											i:type="AxFormStringControl">
+										<Name>Grid2_HeaderId</Name>
+										<Type>String</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>HeaderId</DataField>
+										<DataSource>ContosoLine</DataSource>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+											i:type="AxFormStringControl">
+										<Name>Grid2_ItemId</Name>
+										<Type>String</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>ItemId</DataField>
+										<DataSource>ContosoLine</DataSource>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+											i:type="AxFormRealControl">
+										<Name>Grid2_LineNum</Name>
+										<Type>Real</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>LineNum</DataField>
+										<DataSource>ContosoLine</DataSource>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+											i:type="AxFormRealControl">
+										<Name>Grid2_Qty</Name>
+										<Type>Real</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>Qty</DataField>
+										<DataSource>ContosoLine</DataSource>
+									</AxFormControl>
+								</Controls>
+								<DataSource>ContosoLine</DataSource>
+							</AxFormControl>
+						</Controls>
+						<Caption>@MyModel:Lines</Caption>
+					</AxFormControl>
+				</Controls>
+			</AxFormControl>
+		</Controls>
+	</Design>
+	<Parts />
+</AxForm>

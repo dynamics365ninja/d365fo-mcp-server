@@ -27,7 +27,9 @@ import { resolvePattern } from '../../knowledge/formPatterns/index.js';
 import { expandPatternToXml, canExpandPattern } from '../../utils/formControlExpander.js';
 import { cloneFormXml } from '../../utils/formCloner.js';
 import { methodStubsForPattern, injectMethodStubs } from '../../knowledge/formPatterns/methodStubs.js';
-import { findBaseFormXml } from '../../utils/baseObjectXml.js';
+import { findBaseFormXml, findBaseObjectXml } from '../../utils/baseObjectXml.js';
+import { fitScaffoldGridColumns } from '../../utils/gridColumnDisplayHeight.js';
+import { applyReadOnlyDataSources, parentFormInitStub, removeFormLevelInit, systemFieldExists, relationToParent } from '../../utils/parentChildForm.js';
 import { getFieldControlMap, getTableTitleField, type FieldControlMap } from '../../utils/fieldControlTypes.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { findTablesRelatedTo, pickLinesTable } from '../../utils/formLinesTable.js';
@@ -48,6 +50,21 @@ interface GenerateSmartFormArgs {
   dataSource?: string;
   linesTable?: string;
   linesDataSource?: string;
+  /** Child table of a parent/child form; same as linesTable (dataSource is the parent table). */
+  childDataSource?: string;
+  /** Field of the child table that points at the parent: checked, and reported when it does not. */
+  childJoinField?: string;
+  /** Label ids for the first tab page of the parent and of the child. */
+  parentCaption?: string;
+  childCaption?: string;
+  /** AllowCreate / AllowEdit / AllowDelete = No on every data source. */
+  readOnly?: boolean;
+  /** Field of the parent table the list is sorted by (an init() on the parent data source). */
+  sortField?: string;
+  /** Sort descending (with sortField). */
+  sortDescending?: boolean;
+  /** Parent field that holds the RecId of the record the form is opened from: init() adds a range on it. */
+  callerRangeField?: string;
   formPattern?: string;
   copyFrom?: string;
   cloneFrom?: string;
@@ -260,8 +277,14 @@ export async function handleGenerateSmartForm(
     label,
     caption,
     dataSource,
-    linesTable,
     linesDataSource,
+    childJoinField,
+    parentCaption,
+    childCaption,
+    readOnly,
+    sortField,
+    sortDescending,
+    callerRangeField,
     formPattern,
     copyFrom,
     cloneFrom,
@@ -272,6 +295,8 @@ export async function handleGenerateSmartForm(
     projectPath,
     solutionPath,
   } = args;
+  // childDataSource is the parent/child name for the same thing: the table of the child (lines) grid.
+  const linesTable = args.linesTable ?? args.childDataSource;
 
   console.log(`[generateSmartForm] Generating form: ${name}, dataSource=${dataSource}, pattern=${formPattern}, copyFrom=${copyFrom}, cloneFrom=${cloneFrom}`);
 
@@ -419,6 +444,10 @@ export async function handleGenerateSmartForm(
   let linesFields: string[] = [];
   let linesFieldTypes: FieldControlMap | undefined;
 
+  // A parent/child list shows every field of both tables; the other patterns keep a narrow grid.
+  const isParentChild = !!formPattern && resolvePattern(formPattern)?.xmlName === 'TaskParentChild';
+  const gridFieldCap = isParentChild ? 30 : 8;
+
   // Table fields minus system fields, capped for a sensible grid width.
   const collectGridFields = (db: any, table: string): string[] => {
     // Canonicalize first — `parent_name = ? COLLATE NOCASE` cannot use
@@ -431,8 +460,8 @@ export async function handleGenerateSmartForm(
     `).all(canonical) as Array<{ name: string }>;
     return dbFields
       .map((f) => f.name)
-      .filter((n) => !['RecId', 'RecVersion', 'DataAreaId', 'Partition'].includes(n))
-      .slice(0, 8);
+      .filter((n) => !['RecId', 'RecVersion', 'DataAreaId', 'Partition', 'TableId'].includes(n))
+      .slice(0, gridFieldCap);
   };
 
   // May differ from the input after fuzzy resolution above.
@@ -928,7 +957,17 @@ export async function handleGenerateSmartForm(
       linesDsTable: linesTableResolved || undefined,
       linesFields: emitFieldControls ? linesFields : [],
       linesFieldTypes,
+      // Tab page captions of a parent/child form: the caller's label ids, else each table's own label.
+      tabCaptions: [
+        parentCaption ?? lookupTableLabel(symbolIndex, primaryDs?.table),
+        childCaption ?? lookupTableLabel(symbolIndex, linesTableResolved || undefined),
+      ].map(c => (c && c.startsWith('@') ? c : '')),
     };
+    for (const [param, value] of [['parentCaption', parentCaption], ['childCaption', childCaption]] as const) {
+      if (value && !value.startsWith('@')) {
+        cloneNotes += `\n   ⚠️ ${param} "${value}" is plain text and was not used: tab captions take a label id (@Model:Key). Create the label first (labels tool).`;
+      }
+    }
 
     // Patterns FormPatternTemplates has a dedicated, hand-tuned builder for.
     // Anything else previously degraded silently to SimpleList; we now expand it
@@ -1012,6 +1051,74 @@ export async function handleGenerateSmartForm(
     xml = stubResult.xml;
     if (stubResult.injected.length > 0) {
       cloneNotes += `\n   Method stubs injected: ${stubResult.injected.join(', ')}`;
+    }
+  }
+
+  // One-line rows: String columns on an EDT with a large DisplayHeight would make every grid row tall.
+  try {
+    const fit = await fitScaffoldGridColumns(xml, symbolIndex);
+    xml = fit.xml;
+    if (fit.note) cloneNotes += `\n   ↕️ ${fit.note}`;
+  } catch {
+    /* advice only: a form without the adjustment is still valid */
+  }
+
+  // Read-only list, parent sort and the relation check for a parent/child form.
+  if (readOnly) {
+    xml = applyReadOnlyDataSources(xml);
+    cloneNotes += `\n   🔒 readOnly: AllowCreate / AllowEdit / AllowDelete = No on every data source.`;
+  }
+  if ((sortField || callerRangeField) && primaryDs?.name) {
+    const parentTable = primaryDs.table;
+    const parentXml = await findBaseObjectXml('table', parentTable, symbolIndex).catch(() => null);
+    const fields = getFieldControlMap(symbolIndex.getReadDb(), parentTable);
+    const exists = (f: string): boolean => fields.has(f.toLowerCase()) || systemFieldExists(parentXml, f) === true;
+    const sort = sortField && exists(sortField) ? sortField : undefined;
+    const range = callerRangeField && exists(callerRangeField) ? callerRangeField : undefined;
+    for (const [param, value, ok] of [['sortField', sortField, sort], ['callerRangeField', callerRangeField, range]] as const) {
+      if (value && !ok) cloneNotes += `\n   ⚠️ ${param} "${value}" is not a field of ${parentTable} — it was left out of init().`;
+    }
+    if (range && fields.size > 0) {
+      // The range value is a RecId: any other field type compiles but filters wrongly.
+      const t = fields.get(range.toLowerCase())?.typeValue;
+      if (t && t !== 'Int64') {
+        cloneNotes += `\n   ⚠️ callerRangeField "${range}" is ${t}, not Int64 (RefRecId): the range on the caller's RecId will not match. Use a field that holds a RecId.`;
+      }
+    }
+    // The form's own init(): replace a stub of the same name rather than declare it twice.
+    const removed = sort || range ? removeFormLevelInit(xml) : { xml, existing: 'none' as const };
+    if (removed.existing === 'custom') {
+      cloneNotes += `\n   ⚠️ The form already has an init() with its own code: sortField/callerRangeField were not written. Add them to it by hand.`;
+    } else if (sort || range) {
+      xml = removed.xml;
+      xml = injectMethodStubs(
+        xml,
+        { formMethods: [parentFormInitStub(primaryDs.name, parentTable, { sortField: sort, descending: sortDescending, callerRangeField: range })], dataSourceMethods: [] },
+        primaryDs.name,
+      ).xml;
+      cloneNotes +=
+        `\n   ↕️ The form's init() ` +
+        [range && `ranges ${primaryDs.name}.${range} on the record the form was opened from`,
+          sort && `sorts the list by ${sort}${sortDescending ? ' (descending)' : ''}`].filter(Boolean).join(' and ') + '.';
+    }
+  }
+  if (linesTableResolved && primaryDs?.table) {
+    try {
+      const childXml = await findBaseObjectXml('table', linesTableResolved, symbolIndex);
+      if (childXml) {
+        const relation = relationToParent(childXml, primaryDs.table);
+        if (!relation) {
+          cloneNotes +=
+            `\n   ⚠️ ${linesTableResolved} has no relation to ${primaryDs.table}: the Delayed link between the two ` +
+            `data sources is built from that relation, so the child grid would show every line. Add the relation ` +
+            `(d365fo_file modify, objectType="table", operation="add-relation") or set DataSourceLinks by hand.`;
+        }
+        if (childJoinField && !getFieldControlMap(symbolIndex.getReadDb(), linesTableResolved).has(childJoinField.toLowerCase())) {
+          cloneNotes += `\n   ⚠️ childJoinField "${childJoinField}" is not a field of ${linesTableResolved}.`;
+        }
+      }
+    } catch {
+      /* index unavailable — the relation check is advice only */
     }
   }
 
