@@ -25,6 +25,7 @@ import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershi
 import { validateWrittenXpp } from './inlineXppValidation.js';
 import { createPhaseTimer } from '../../utils/phaseTimer.js';
 import { registerCustomModel, resolveObjectPrefix } from '../../utils/modelClassifier.js';
+import { labelPrefixNote } from '../../utils/labelPrefix.js';
 import { renameDisclosure, resolveCreateObjectName, applyRenameToContent } from './createObjectName.js';
 import { resolvePackageNameAsModel, resolveWriteTarget } from './resolveWriteTarget.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
@@ -1259,6 +1260,9 @@ export async function handleCreateD365File(
     // the label: BPErrorLabelIsText on the object and on every enum-typed field and
     // control that inherits it. Omitting it only trades that for BPErrorLabelNotDefined,
     // so the label is derived from the name and resolved like any other raw text.
+    // Judged on the text the caller passed, before it becomes a label id.
+    const labelPrefixAdvice = labelPrefixNote(
+      args.objectType, finalObjectName, (args.properties as Record<string, unknown> | undefined)?.label);
     const defaultedLabel = args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? defaultObjectLabelText(
@@ -1299,7 +1303,7 @@ export async function handleCreateD365File(
           `name ("${defaultedLabel}"). Replace it with a real one: modify-property Label = @File:Id.`;
       }
     }
-    const labelAutoNote = defaultedLabelNote + (autoLabelNotes.length > 0
+    const labelAutoNote = defaultedLabelNote + labelPrefixAdvice + (autoLabelNotes.length > 0
       ? `\n\n${autoLabelNotes.map(n => `📝 Note: ${n}`).join('\n')}\n` +
         `(Pass autoCorrect=false to have raw label text written as-is and reported as a BP risk instead.)`
       : '');

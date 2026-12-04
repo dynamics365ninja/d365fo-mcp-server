@@ -143,7 +143,7 @@ function configLinesFor(sln: string, guid: string): string[] {
   const configs = [...declared.matchAll(/^[ \t]*([^=\r\n]+?)[ \t]*=/gm)].map(m => m[1]);
   if (!configs.length) return CONFIG_KEYS(guid);
 
-  const sibling = parseSolutionProjects(sln).find(p => p.typeGuid === D365FO_PROJECT_TYPE_GUID);
+  const sibling = parseSolutionProjects(sln).find(p => p.typeGuid === D365FO_PROJECT_TYPE_GUID && p.guid !== guid.toUpperCase());
   const mapped = new Map<string, string>();
   if (sibling) {
     const re = new RegExp(`^[ \\t]*${escapeRe(sibling.guid)}\\.(.+?)\\.(ActiveCfg|Build\\.0)[ \\t]*=[ \\t]*(.+?)[ \\t]*$`, 'gim');
@@ -163,6 +163,8 @@ function configLinesFor(sln: string, guid: string): string[] {
 /** Add a project to solution text. Pure — the caller reads and writes the file. */
 export function addProjectToSolutionText(sln: string, opts: {
   displayName: string; relPath: string; guid: string; dependsOnGuids: string[];
+  /** false: add the Project block only (its configuration lines are already there). Default true. */
+  withConfig?: boolean;
 }): string {
   const eol = eolOf(sln);
   const block = projectBlock({ ...opts, eol });
@@ -183,8 +185,15 @@ export function addProjectToSolutionText(sln: string, opts: {
     ].join(eol) + eol;
     return sln.replace(/\s*$/, eol) + block + sections;
   }
-  const configLines = configLinesFor(sln, opts.guid);
-  let out = sln.slice(0, globalAt) + block + sln.slice(globalAt);
+  const out = sln.slice(0, globalAt) + block + sln.slice(globalAt);
+  return opts.withConfig === false ? out : addProjectConfigToSolutionText(out, opts.guid);
+}
+
+/** Add the configuration lines of a project already listed in the solution. Pure. */
+export function addProjectConfigToSolutionText(sln: string, guid: string): string {
+  const eol = eolOf(sln);
+  const configLines = configLinesFor(sln, guid);
+  let out = sln;
 
   const cfgRe = /(GlobalSection\(ProjectConfigurationPlatforms\)\s*=\s*postSolution[\s\S]*?)(\r?\n[ \t]*EndGlobalSection)/;
   if (cfgRe.test(out)) {
@@ -296,15 +305,43 @@ async function exists(p: string): Promise<boolean> {
   try { await fs.access(p); return true; } catch { return false; }
 }
 
+/** A name between quotes on a .sln line must not end that line early. */
+function assertValidDisplayName(displayName: string | undefined): void {
+  if (displayName !== undefined && [...displayName].some(c => c === '"' || c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) {
+    throw new ScaffoldError('displayName may not contain a double quote, a line break or another control character');
+  }
+}
+
+/** Resolve dependsOn names to GUIDs of projects already in the solution; ambiguous or unknown names are refused. */
+function resolveDependsOnGuids(existing: SlnProject[], dependsOn: string[], slnName: string): string[] {
+  const guids: string[] = [];
+  const missing: string[] = [];
+  for (const dep of dependsOn) {
+    const hits = findSolutionProjects(existing, dep);
+    if (hits.length > 1) {
+      throw new ScaffoldError(
+        `dependsOn "${dep}" matches ${hits.length} projects of ${slnName}: ` +
+        `${hits.map(h => h.name).join(', ')} — pass the exact name.`,
+      );
+    }
+    if (hits.length) guids.push(hits[0].guid); else missing.push(dep);
+  }
+  if (missing.length) {
+    throw new ScaffoldError(
+      `dependsOn names project(s) not in ${slnName}: ${missing.join(', ')}. ` +
+      `Solution has: ${existing.map(p => p.name).join(', ') || '(none)'}.`,
+    );
+  }
+  return [...new Set(guids)];
+}
+
 /** Create the folder and .rnrproj and register it in a solution. Validates before the first write; a later failure removes what this call created. */
 export async function scaffoldProject(opts: ScaffoldProjectOptions): Promise<ScaffoldResult> {
   const nameError = validateProjectName(opts.projectName);
   if (nameError) throw new ScaffoldError(nameError);
   // The display name sits between quotes on a .sln line: a quote or a line break in it
   // would end that line early and let the rest be read as further solution entries.
-  if (opts.displayName !== undefined && [...opts.displayName].some(c => c === '"' || c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) {
-    throw new ScaffoldError('displayName may not contain a double quote, a line break or another control character');
-  }
+  assertValidDisplayName(opts.displayName);
   if (!opts.modelName || !/^[A-Za-z0-9_]+$/.test(opts.modelName)) {
     throw new ScaffoldError(`modelName "${opts.modelName}" is not a valid model name`);
   }
@@ -312,7 +349,8 @@ export async function scaffoldProject(opts: ScaffoldProjectOptions): Promise<Sca
   const projectDir = path.join(opts.projectsRoot, opts.projectName);
   const projectPath = path.join(projectDir, `${opts.projectName}.rnrproj`);
   if (await exists(projectPath)) {
-    throw new ScaffoldError(`${projectPath} already exists — refusing to overwrite an existing project.`);
+    throw new ScaffoldError(`${projectPath} already exists — refusing to overwrite an existing project. ` +
+      `To register an existing project in a solution, call operation="add-to-solution".`);
   }
 
   // Resolve the solution first, so an undecidable layout stops before anything is written.
@@ -377,24 +415,7 @@ export async function scaffoldProject(opts: ScaffoldProjectOptions): Promise<Sca
     if (existing.some(p => p.relPath.toLowerCase() === relPathCheck)) {
       throw new ScaffoldError(`${path.basename(sharedSln)} already lists ${relPathCheck}.`);
     }
-    const missing: string[] = [];
-    for (const dep of dependsOn) {
-      const hits = findSolutionProjects(existing, dep);
-      if (hits.length > 1) {
-        throw new ScaffoldError(
-          `dependsOn "${dep}" matches ${hits.length} projects of ${path.basename(sharedSln)}: ` +
-          `${hits.map(h => h.name).join(', ')} — pass the exact name.`,
-        );
-      }
-      if (hits.length) dependsOnGuids.push(hits[0].guid); else missing.push(dep);
-    }
-    if (missing.length) {
-      throw new ScaffoldError(
-        `dependsOn names project(s) not in ${path.basename(sharedSln)}: ${missing.join(', ')}. ` +
-        `Solution has: ${existing.map(p => p.name).join(', ') || '(none)'}.`,
-      );
-    }
-    dependsOnGuids = [...new Set(dependsOnGuids)];
+    dependsOnGuids = resolveDependsOnGuids(existing, dependsOn, path.basename(sharedSln));
   }
 
   const template = opts.template ?? await defaultProjectTemplate();
@@ -449,7 +470,7 @@ export async function scaffoldProject(opts: ScaffoldProjectOptions): Promise<Sca
 
 // ── Removal ──────────────────────────────────────────────────────────────────
 
-const norm = (p: string) => p.replace(/\//g, '\\').toLowerCase();
+const norm = (p: string) => path.win32.normalize(p.replace(/\//g, '\\')).toLowerCase();
 
 /** Remove a project's block, configuration lines and dependency lines from solution text. Pure; null when not listed. */
 export function removeProjectFromSolutionText(sln: string, relPath: string): { text: string; guid: string } | null {
@@ -597,4 +618,144 @@ export async function removeProject(opts: {
     await fs.rmdir(projectDir).catch(() => {});
   }
   return { solutions, removed, orphanedElements: [...mine].sort() };
+}
+
+// ── Registering an existing project ──────────────────────────────────────────
+
+export interface RegisterProjectOptions {
+  /** The existing .rnrproj. Its content is never written. */
+  projectPath: string;
+  solutionMode: Exclude<SolutionMode, 'none'>;
+  /** Shared mode only: the .sln to extend, when the folder holds more than one. */
+  solutionFile?: string;
+  displayName?: string;
+  dependsOn?: string[];
+}
+
+export interface RegisterProjectResult {
+  solutionPath: string;
+  solutionMode: 'shared' | 'per-project';
+  projectGuid: string;
+  /** false when the solution already listed the project (nothing written). */
+  changed: boolean;
+  dependsOn: string[];
+}
+
+/** `<ProjectGuid>` of a .rnrproj, upper-cased with braces as a .sln writes it; null when absent or malformed. */
+export function projectGuidOf(rnrprojXml: string): string | null {
+  const m = /<ProjectGuid>\s*\{?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\}?\s*<\/ProjectGuid>/i.exec(rnrprojXml);
+  return m ? `{${m[1].toUpperCase()}}` : null;
+}
+
+/**
+ * Register an EXISTING project in a solution: the entry `scaffoldProject` writes for a
+ * new one, without touching the .rnrproj. Idempotent; refuses a GUID or path that the
+ * solution already uses for a different project. Validated before the first write.
+ */
+export async function registerProjectInSolution(opts: RegisterProjectOptions): Promise<RegisterProjectResult> {
+  const projectPath = path.resolve(opts.projectPath);
+  if (!projectPath.toLowerCase().endsWith('.rnrproj')) throw new ScaffoldError('projectPath must be a .rnrproj file.');
+  if (!(await exists(projectPath))) throw new ScaffoldError(`${projectPath} does not exist.`);
+  assertValidDisplayName(opts.displayName);
+
+  const guid = projectGuidOf((await readTextKeepingBom(projectPath)).text);
+  if (!guid) throw new ScaffoldError(`${path.basename(projectPath)} has no valid <ProjectGuid> — cannot register it.`);
+
+  const projectDir = path.dirname(projectPath);
+  const projectsRoot = path.dirname(projectDir);
+  const dependsOn = (opts.dependsOn ?? []).filter(Boolean);
+
+  let mode: 'shared' | 'per-project';
+  if (opts.solutionMode === 'auto') {
+    const layout = await detectSolutionLayout(projectsRoot);
+    if (layout.mode === 'unknown') {
+      throw new ScaffoldError(
+        `Cannot tell whether "${projectsRoot}" uses one shared .sln or one .sln per project ` +
+        `(no .sln found beside or inside the project folders). Ask the user, then re-run with ` +
+        `solutionMode="shared" or "per-project".`,
+      );
+    }
+    mode = layout.mode;
+  } else {
+    mode = opts.solutionMode;
+  }
+  if (dependsOn.length && mode !== 'shared') {
+    throw new ScaffoldError(
+      `dependsOn needs a solution that already contains the projects it names, so it works only ` +
+      `with a shared solution (this call resolved to "${mode}").`,
+    );
+  }
+
+  let slnPath: string;
+  if (mode === 'shared') {
+    if (opts.solutionFile) {
+      slnPath = path.resolve(opts.solutionFile);
+      if (!(await exists(slnPath))) throw new ScaffoldError(`solutionFile ${slnPath} does not exist.`);
+      if (path.dirname(slnPath).toLowerCase() !== projectsRoot.toLowerCase()) {
+        throw new ScaffoldError(`solutionFile ${slnPath} is not in ${projectsRoot}, beside the project folder.`);
+      }
+    } else {
+      const { sharedCandidates } = await detectSolutionLayout(projectsRoot);
+      if (!sharedCandidates.length) {
+        throw new ScaffoldError(`solutionMode="shared" but no .sln exists in ${projectsRoot}. Pass solutionFile.`);
+      }
+      if (sharedCandidates.length > 1) {
+        throw new ScaffoldError(
+          `${sharedCandidates.length} solutions in ${projectsRoot} — pass solutionFile to choose one:\n` +
+          sharedCandidates.map(c => `  - ${c}`).join('\n'),
+        );
+      }
+      slnPath = sharedCandidates[0];
+    }
+  } else {
+    slnPath = path.join(projectDir, `${path.basename(projectPath, '.rnrproj')}.sln`);
+  }
+
+  const relPath = path.relative(path.dirname(slnPath), projectPath).replace(/\//g, '\\');
+  const displayName = opts.displayName?.trim() || path.basename(projectPath, '.rnrproj');
+  const slnName = path.basename(slnPath);
+
+  type Plan = { kind: 'add'; dependsOnGuids: string[]; withConfig: boolean } | { kind: 'config' } | { kind: 'listed' };
+  /** Decide against the text as it is now. A half-lost entry (block or configuration lines missing) is completed, not duplicated. */
+  const plan = (text: string): Plan => {
+    const existing = parseSolutionProjects(text);
+    const samePath = existing.find(p => norm(p.relPath) === norm(relPath));
+    const sameGuid = existing.find(p => p.guid === guid);
+    if (samePath && samePath.guid !== guid) {
+      throw new ScaffoldError(
+        `${slnName} lists ${relPath} with GUID ${samePath.guid}, but the project file says ${guid}. ` +
+        `Nothing was changed — remove the stale entry (operation="delete" without removeFiles) and re-run.`,
+      );
+    }
+    if (sameGuid && norm(sameGuid.relPath) !== norm(relPath)) {
+      throw new ScaffoldError(
+        `${slnName} already uses GUID ${guid} for another project (${sameGuid.name}, ${sameGuid.relPath}) — refusing.`,
+      );
+    }
+    const hasConfig = new RegExp(`^[ \\t]*${escapeRe(guid)}\\.`, 'im').test(text);
+    if (samePath) return hasConfig ? { kind: 'listed' } : { kind: 'config' };
+    return { kind: 'add', dependsOnGuids: resolveDependsOnGuids(existing, dependsOn, slnName), withConfig: !hasConfig };
+  };
+
+  if (!(await exists(slnPath))) {
+    // Per-project mode with no solution yet: write the one `create` would have.
+    await writeFileAtomic(slnPath, renderNewSolution({ displayName, relPath, guid }));
+    return { solutionPath: slnPath, solutionMode: mode, projectGuid: guid, changed: true, dependsOn: [] };
+  }
+
+  let changed = false;
+  let applied: string[] = [];
+  await withFileLock(slnPath, async () => {
+    const fresh = await readTextKeepingBom(slnPath);
+    const decided = plan(fresh.text);
+    if (decided.kind === 'listed') return;
+    const updated = decided.kind === 'config'
+      ? addProjectConfigToSolutionText(fresh.text, guid)
+      : addProjectToSolutionText(fresh.text, { displayName, relPath, guid, dependsOnGuids: decided.dependsOnGuids, withConfig: decided.withConfig });
+    if (decided.kind === 'add') applied = dependsOn.filter(Boolean);
+    await writeFileAtomic(slnPath, (fresh.bom ? BOM : '') + updated);
+    changed = true;
+  });
+  // dependsOn is written only with a new entry: an already-listed project keeps the dependencies it has.
+  return { solutionPath: slnPath, solutionMode: mode, projectGuid: guid, changed, dependsOn: applied };
 }

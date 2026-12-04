@@ -29,19 +29,6 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
-- **`build_d365fo_project` can refresh the cross-reference database with `xref: true`.**
-  No build refilled the database `find_references` reads, so after a platform update left
-  it empty, or after code changed, `find_references` could answer "no callers" for code that
-  has them, until someone built with cross-references in Visual Studio. With `xref: true`, a
-  successful compile is followed by an `xppc -xrefonly` pass over the whole model. It writes
-  to the database `find_references` reads: `D365FO_XREF_DB_SERVER` / `D365FO_XREF_DB_NAME`
-  when set, else the UDE XPP config, else xppc's own default (the local `DYNAMICSXREFDB`).
-  The pass runs only after a successful compile, and a failure there is a warning: the
-  build stays green, and the result names the target database and xppc's last output lines.
-  It adds time (measured on one model: a 27 s compile, then a 61 s cross-reference pass),
-  which is why it is opt-in. While it runs, progress says so, and a waiting call keeps
-  waiting for as long as the pass's xppc is alive. A `D365FO_XREF_SQLITE_PATH` export is
-  not updated by it. The compile itself is unchanged.
 - **You can now find which menu or menu extension holds a menu item, and under which
   submenu.** A menu item placed by a model's menu extension was invisible: `find_references`
   with `targetType="menu-item"` returned 0 (the xref database does not record a menu
@@ -69,8 +56,119 @@ those are called out explicitly below.
   filter, with `scope="extensions"` it takes one type, and a `types` that is not a list of
   known type names is refused, in every mode, instead of dropped. `menu-extension` (also in a batch query's `type`)
   is answered from the index only, never from an unfiltered bridge search.
+- **`d365fo_file(action="project")` has an `add-to-solution` operation that puts an existing
+  project back into a solution.** `create` refuses a project whose .rnrproj already exists, so
+  an entry lost from the .sln (for example in a merge conflict on a shared solution) could only
+  be restored by editing the .sln by hand. `add-to-solution` reads `<ProjectGuid>` from the
+  .rnrproj and adds just the `Project` block, its configuration lines and any `dependsOn`
+  dependencies, in the format `create` writes; the .rnrproj and every other .sln line stay as
+  they are, with line endings and BOM kept. Parameters: `projectPath` or `projectName`
+  (+ `projectsRoot` / `modelName`), `solutionMode` (auto | shared | per-project), `solutionFile`,
+  `dependsOn`, `displayName`. A project the .sln already lists is reported as a no-op; a GUID
+  or path the .sln holds for a different project is refused. The "already exists" refusal of
+  `create` now names this operation. See `get_knowledge(kind="op-spec", topic="project")`.
+- **A company word for labels: `naming.labelPrefix` (`EXTENSION_LABEL_PREFIX`).** A new
+  privilege or data entity got a label like "CON Rental journal maintain" or plain
+  "Equipment rental": the object-prefix code, or nothing, so users could not tell it from
+  a standard one in the security UI or entity list. Set the word your company wants
+  ("Contoso") and `get_workspace_info` states it, and `d365fo_file` create of a security
+  privilege, duty, role or data entity warns when its label does not start with it. Advisory
+  only: no label is ever rewritten, and every other object type is left alone. Empty (the
+  default) = no advice, no warning, as before.
+- **`d365fo_file modify add-control` can create a tab page, with its group and bound field in
+  the same call.** `controlType="TabPage"` (parent: a Tab control of the base form or of the
+  extension) writes what Visual Studio saves: an `AxFormExtensionControl` around an
+  `AxFormTabPageControl` (`Pattern` `FieldsFieldGroups`, `PatternVersion` `1.1` unless
+  `controlPattern` / `controlPatternVersion` say otherwise; `controlPattern="none"` writes no
+  pattern). New `controlChildren` (form-extension only) takes entries with the same
+  `control*` keys, nested to any depth up to 6, so a tab page holding a group holding the
+  bound field is one call; the same structure can be built in one `operations[]` batch, the
+  parent first. A Tab holds only TabPages and a TabPage goes only into a Tab; both are
+  refused with the fix named, against the base form and against the extension's own
+  controls. Control names that are the designer's numbering (`FormTabPageControl1`) are
+  flagged, and every name in one call must be unique.
+- **The wrapper name of a control in a form extension is now meaningful and stable.**
+  `add-control` wrote `FormExtensionControl<random>`; it now writes `<controlName>Extension`
+  (numbered, `…Extension2`, only when the file already has that wrapper), so the same call
+  produces the same XML. Shipped extensions use both random and hand-chosen wrapper names, and
+  the deserializer only needs the name to be unique. Existing wrappers are not touched.
+- **New `rename-control` operation (form-extension).** Renames a control the extension
+  defines (`controlName` to `newControlName`): its `<Name>`, its wrapper name when that is the
+  generated kind (a hand-chosen wrapper is kept and reported), and every `<Parent>` and
+  `<PreviousSibling>` in the same extension that points at it. Other occurrences of the old
+  name left in the extension file are counted and reported, not rewritten; `AutoDeclaration=Yes`
+  is called out. X++ in other objects (an `[ExtensionOf(formStr(...))]` class using
+  `formControlStr(Form, OldName)` or `element.OldName`) is not searched: the result says so,
+  and the developer checks it with `find_references`. Idempotent. A new name the base form
+  already uses is refused, and `add-control` (with `controlChildren`) refuses such names too. `modify-property` on a control `Name` used to answer "use the
+  operation built for it (rename, ...)" although none existed; it now names `rename-control`
+  (or, on a plain form, remove-control then add-control). Both new operations count towards
+  the 50 published `modify` operations.
+- **New `remove-field-from-field-group` operation (table, table-extension).** The undo of
+  `add-field-to-field-group` for one field. It works on a group the extension owns and on a
+  `<FieldGroupExtensions>` entry that extends a BASE-table group (which `remove-field-group`
+  rightly refuses). Removing the last field of an extension entry deletes the entry, and an
+  emptied `<FieldGroupExtensions>` collapses to `<FieldGroupExtensions />`; an emptied own group
+  stays. A field that is not in the group is reported and nothing is written.
+- **`run_bp_check` can list the findings it already reported (`showKnown=true`).** With a
+  baseline, only new findings were listed and the known ones were a count. `showKnown=true`
+  lists them as well, each
+  with its `dynamics://` path and message. A rule xppbp prints only as a tally
+  (`BPIndentationError: 1`) now gets the element path from any output line that names the rule
+  and a `dynamics://` URI; when there is none the line says "N occurrence(s) — xppbp printed no
+  element path" instead of a bare `(1)`. A tally-only finding that is now resolved to paths
+  has a new baseline key, so it can show once as new after the upgrade.
+- **`generate_object(mode="scaffold", objectType="form")` builds a parent/child list form from
+  two tables.** `formPattern="TaskParentChild"` with `dataSource` (parent table) and the new
+  `childDataSource` (child table; alias of `linesTable`) creates both data sources, the child
+  joined to the parent (`JoinSource`, no `LinkType`, `InsertIfEmpty No`, link from the table
+  relation, as shipped TaskParentChild forms do), binds the first grid to the parent and the second to the child, one column per
+  field (up to 30; `RecId`, `RecVersion`, `DataAreaId`, `Partition` and `TableId` skipped) and
+  puts the splitter between them. Before, the child grid was bound to the parent table and no
+  child data source existed, so a read-only two-grid form took about 40 further operations;
+  `cloneFrom` could not help because it needs shared field names. New optional parameters:
+  `readOnly=true` (AllowCreate/AllowEdit/AllowDelete No on every data source),
+  `parentCaption` / `childCaption` (label ids for the two tab pages; default each table's own
+  label), `sortField` with `sortDescending` and `callerRangeField` (the form's `init()` sorts
+  by it, and ranges the parent on the record the form was opened from; `CreatedDateTime` and
+  the other system fields are accepted when the table has them) and `childJoinField` (checked
+  against the child table). Both data sources list the fields their grid binds, as the form
+  designer writes them. The result matches a reference form checked in the browser
+  (`tests/fixtures/scaffold/ParentChildReadOnly.xml`). The reply warns when the child table has
+  no relation to the parent, because the link is built from that relation. No quick
+  filter is generated.
+- **Scaffolded grid columns are named after their grid.** Pattern scaffolds that go through the
+  catalog expander (`TaskParentChild`, and the other patterns without a hand-written template)
+  name the field controls as the designer does: `Grid_<Field>` for the first grid and
+  `<GridName>_<Field>` (`Grid2_<Field>`) for a further one. The columns sit directly in the grid, as
+  on most shipped forms; the hand-written templates (SimpleList, DetailsTransaction, ...) are unchanged.
+- **Grid string columns on a tall EDT are set to one line.** A String column bound to an EDT
+  with a `DisplayHeight` above 1 (a street, a free-text field) renders multi-line, and one such
+  column makes every row of its grid tall. The scaffold, and `add-control` when the parent is
+  (or is inside) a Grid, now write `DisplayHeight=1` and `DisplayHeightMode=Fixed` on such a
+  column. The height is read from the EDT XML along the `Extends` chain (the nearest EDT that
+  states one decides), and the result text names the controls changed.
+- **`build_d365fo_project` can refresh the cross-reference database with `xref: true`.**
+  No build refilled the database `find_references` reads, so after a platform update left
+  it empty, or after code changed, `find_references` could answer "no callers" for code that
+  has them, until someone built with cross-references in Visual Studio. With `xref: true`, a
+  successful compile is followed by an `xppc -xrefonly` pass over the whole model. It writes
+  to the database `find_references` reads: `D365FO_XREF_DB_SERVER` / `D365FO_XREF_DB_NAME`
+  when set, else the UDE XPP config, else xppc's own default (the local `DYNAMICSXREFDB`).
+  The pass runs only after a successful compile, and a failure there is a warning: the
+  build stays green, and the result names the target database and xppc's last output lines.
+  It adds time (measured on one model: a 27 s compile, then a 61 s cross-reference pass),
+  which is why it is opt-in. While it runs, progress says so, and a waiting call keeps
+  waiting for as long as the pass's xppc is alive. A `D365FO_XREF_SQLITE_PATH` export is
+  not updated by it. The compile itself is unchanged.
 
 ### Changed
+- **A wrong menu-extension name now suggests the right ones.** `get_object_info` for a
+  `menu-extension` that does not exist, and the `include="xml"` "no file on disk" error,
+  list the extensions that do exist for the same base menu (name and model), or those with
+  the typed text in the name, instead of ending at "not in the index". The list leaves out
+  the extension you asked for, and is left off when the error already names the model that
+  holds it.
 - **The eval loop runs a dozen task types instead of about 130 example cases.** A full
   round took days: every case needed its own agent run and full build, and was compared
   with a captured XML copy that broke on harmless differences. A task now covers a family
@@ -82,12 +180,6 @@ those are called out explicitly below.
   the session log where it can be read. Besides Claude Code there are GitHub Copilot agent
   and skill files, not yet run there. Nothing changes for users of the server; contributors
   read `eval/README.md`.
-- **A wrong menu-extension name now suggests the right ones.** `get_object_info` for a
-  `menu-extension` that does not exist, and the `include="xml"` "no file on disk" error,
-  list the extensions that do exist for the same base menu (name and model), or those with
-  the typed text in the name, instead of ending at "not in the index". The list leaves out
-  the extension you asked for, and is left off when the error already names the model that
-  holds it.
 
 ### Removed
 - **The coverage matrix and the README coverage badges are gone,** together with the
@@ -96,6 +188,82 @@ those are called out explicitly below.
   fixtures and run records were deleted from the repository; they remain in git history.
 
 ### Fixed
+- **`modify-property` now sets `Label` and `Description` on security privileges, duties and
+  roles.** Only `Tags` was served on security objects; any other property was refused, so a
+  label or description change meant hand-editing the XML. Both are now written in the
+  serializer's order (`Name`, `Description`, `Label`, `Tags`, then the collections), are
+  idempotent, and an empty value removes the element. Plain text is turned into an
+  `@LabelFile:Id` (reused or created), as on create; with `autoCorrect=false`, or in a model
+  with no label file, it is written as given and the reply warns of `BPErrorLabelIsText`. Extensions
+  (`security-duty-extension`, `security-role-extension`) carry neither property and still
+  take `Tags` only; any other property is refused with a message naming the supported ones.
+- **`add-method` adds a new `DataSource.Field.method` on a form again.** The in-place owner
+  edit refused every name with three parts ("change a field method with replace-code"), though
+  `replace-code` cannot add a method that does not exist. Three-part names now go on to the
+  bridge as before; two-part names (`DataSource.method`, `Control.method`) are still updated in place.
+- **Scaffold `sortField` / `callerRangeField` no longer delete the wrong `init`.** The form-level
+  `init()` is now found in the form's own `<Methods>` only, never a data source's `init`, and an
+  existing `init()` with real code (no TODO marker) is kept with a warning instead of replaced.
+  `callerRangeField` also warns when the field is not Int64, and a plain-text `parentCaption` /
+  `childCaption` (not a label id) is reported instead of silently dropped.
+- **`readOnly` scaffolds set `AllowEdit` / `AllowCreate` / `AllowDelete` on the data source
+  itself.** A same-named property inside a field under `<Fields>` made the data source look
+  done; indentation now follows the file.
+- **Added grid columns get the DisplayHeight fix when the data source is not named after its
+  table**, and when their group sits in a base grid through the extension's `<Parent>` link.
+- **`modify-property` warns when `NoOfDecimals` is set to `0`.** Shipped forms never write 0
+  (they use -1 or 1 and up), and the platform may drop it on the next save.
+- **`modify-property` refuses a value outside an enum property's value set.** It accepted
+  `DisplayHeightMode=Exact`, reported success, and the build then failed with "Invalid enum
+  value ... cannot be deserialized" and no object location. `DisplayHeightMode` and
+  `DisplayLengthMode` (type `FormAutoMode`, read from the platform metadata assembly: `Auto`,
+  `Fixed`) are now checked on a control of the form, of an extension, and on a base-form
+  control modified from an extension; the refusal lists the allowed values. Only properties
+  whose set was read from the assembly are checked (`src/validation/formControlEnumValues.ts`);
+  the other enum properties are written as before.
+- **`remove-method` removes a data source or control method of a form, and `add-method` updates
+  one that exists.** `remove-method` with `methodName="LineDs.init"` answered "not found"
+  because the bridge only looks at the form class, and `add-method` on an existing
+  `LineDs.init` answered "already exists". Both are now done on the form XML: the removal
+  keeps an empty `<Methods />` for a data source and removes the holder of a control whose last
+  override goes; the add replaces the source in place. A data source field method
+  (`DS.Field.method`) is refused by `remove-method` with a pointer to `replace-code`;
+  `add-method` still sends a new one to the bridge.
+- **`add-control` picked a control type that failed the build for a field on a Real-based
+  EDT.** The EDT chain cannot tell a root Real or Date EDT from a String one (the index stores
+  no primitive for it), so the type fell back to String and the build said "Data type
+  mismatch". The type now comes first from the field's own type in the table XML (Real, Date,
+  Int64, Integer, DateTime, Time, Guid), so no explicit `controlType` is needed. Strings and
+  enums are resolved as before. The scaffold already read the table XML and is unchanged.
+- **`rename-control` and `add-control` refuse a control name the base form already uses.** A
+  form-extension write of such a name (also inside `controlChildren`) built fine until the
+  compile reported a duplicate name. The check also runs when `controlType` is left out, so a
+  field aimed straight at a base Tab is refused too. `rename-control` now says that X++ in
+  other objects (`formControlStr`, `element.<name>`) is not searched or changed, instead of
+  implying it was counted.
+- **The "N of M forms checked" count of the field-group render note was wrong for a form that
+  binds the table through several data sources** (it could read "2 of 1"), and the limit of 15
+  counted data sources, not forms. Forms are counted and opened once each.
+- **Paths recovered for a tally-only BP finding no longer take the lines of a longer rule
+  that contains its name** (`BPDeprecatedClass` against `BPDeprecatedClassMethod`), and several
+  findings of one rule on one element are all kept.
+- **`add-control` no longer mistakes a group that is merely named like a field group for one that
+  renders it.** The guard reads the parent's `<DataGroup>` element in the base form XML (or an
+  ancestor's, which generates the parent's children too) and nothing else, and it takes the
+  effective data source from the nearest ancestor. A new control bound to a different data
+  source than the field group resolves against is no longer refused. The check on the
+  `add-field-to-field-group` side now shares that reader and looks at up to 15 of the forms
+  bound to the table, the form named after the table first, instead of the first three, so the
+  two checks can no longer contradict each other ("renders field group" on one side, "No form
+  checked renders it" on the other). Its note says how many of the table's forms were checked.
+- **`add-field-to-field-group` on a base-table group says in one sentence when no checked form
+  renders it**, so the field is not assumed to reach any form by itself.
+- **`add-method` on a form writes data-source and control methods at the indentation Visual
+  Studio uses.** Form methods were all written at 4 spaces; the designer writes form-level
+  methods at 4, data-source and control methods at 8 and data-source-field methods at 12, doc
+  comment, signature and braces on that level (measured over the methods of 11,460 shipped
+  forms). The form-pattern method stubs for data sources get the same depth. A data-source
+  method written before this fix still reads as a `BPIndentationError` until it is re-added.
 - **`get_object_info(objectType="service")` now reports the backing class, operations and
   service group of a service created or edited in this session.** The incremental index
   (`update_symbol_index`, and the index step of create/modify) wrote a bare symbol for an

@@ -12,6 +12,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { upsertFormControlProperty } from '../../src/utils/formControlPropertyXml';
+import { upsertFormExtensionControlProperty } from '../../src/utils/formExtensionControlModifications';
 import { findControlElementOrderViolations } from '../../src/validation/formControlElementOrder';
 
 /** A form with a menu-item button and a plain button, as Visual Studio writes them. */
@@ -232,5 +233,57 @@ describe('upsertFormControlProperty — an extensible control (no i:type)', () =
     const r = upsertFormControlProperty(bare, 'ContosoExpressionBuilder', 'Visible', 'No');
     expect(r?.ok).toBe(false);
     expect(r && !r.ok && r.reason).toMatch(/no i:type and no <FormControlExtension>/);
+  });
+});
+
+describe('enum-typed properties are checked against the platform value set', () => {
+  const STRING_FORM = FORM.replace(
+    `<Text>@MyModel:Plain</Text>
+					</AxFormControl>`,
+    `<Text>@MyModel:Plain</Text>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>Note</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>Note</DataField>
+						<DataSource>MyTable</DataSource>
+					</AxFormControl>`,
+  );
+
+  it('refuses DisplayHeightMode=Exact (and Manual) and lists Auto and Fixed', () => {
+    for (const bad of ['Exact', 'Manual', 'fixed']) {
+      const r = upsertFormControlProperty(STRING_FORM, 'Note', 'DisplayHeightMode', bad);
+      expect(r?.ok).toBe(false);
+      expect(r && !r.ok && r.reason).toContain('Auto, Fixed');
+      expect(r && !r.ok && r.reason).toContain('nothing was written');
+    }
+  });
+
+  it('accepts Fixed and writes it in the element order of shipped forms', () => {
+    const r = upsertFormControlProperty(STRING_FORM, 'Note', 'DisplayHeightMode', 'Fixed');
+    expect(r?.ok).toBe(true);
+    if (!r || !r.ok) return;
+    expect(r.xml).toContain('<DisplayHeightMode>Fixed</DisplayHeightMode>');
+    expect(findControlElementOrderViolations(r.xml)).toEqual([]);
+  });
+
+  it('checks the property case-insensitively and lets an empty value (reset) through', () => {
+    expect(upsertFormControlProperty(STRING_FORM, 'Note', 'displaylengthmode', 'Exact')?.ok).toBe(false);
+    expect(upsertFormControlProperty(STRING_FORM, 'Note', 'DisplayHeightMode', '')?.ok).toBe(true);
+  });
+
+  it('also refuses it when the control is a base-form control modified from an extension', () => {
+    const ext = `<?xml version="1.0" encoding="utf-8"?>
+<AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>CustTable.MyExt</Name>
+	<ControlModifications />
+	<Controls />
+</AxFormExtension>`;
+    const r = upsertFormExtensionControlProperty(ext, 'Note', 'DisplayHeightMode', 'Exact');
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.reason).toContain('Auto, Fixed');
   });
 });

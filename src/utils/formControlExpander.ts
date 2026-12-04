@@ -57,6 +57,12 @@ export interface ExpandFormOptions {
   linesDsTable?: string;
   linesFields?: string[];
   linesFieldTypes?: FieldControlMap;
+  /**
+   * Captions for the first tab page of each Tab control, in design order (a parent/child form has two
+   * Tabs: parent, then child). A label id when the caller has one; the page keeps its placeholder
+   * caption where an entry is missing.
+   */
+  tabCaptions?: string[];
 }
 
 /** Normalized control type → AxForm i:type attribute. */
@@ -174,22 +180,34 @@ function emitNode(
   return lines.join('\n');
 }
 
+/** The data source's field list, one entry per field a control binds to, as the form designer writes it. */
+function fieldsXml(fields: string[] | undefined): string {
+  if (!fields?.length) return `\t\t\t<Fields />\n`;
+  const entries = fields
+    .map(f => `\t\t\t\t<AxFormDataSourceField>\n\t\t\t\t\t<DataField>${f}</DataField>\n\t\t\t\t</AxFormDataSourceField>\n`)
+    .join('');
+  return `\t\t\t<Fields>\n${entries}\t\t\t</Fields>\n`;
+}
+
 /** Build the <DataSources> block (primary + optional lines datasource). */
 function emitDataSources(opt: ExpandFormOptions): string {
-  const ds = (name: string, table: string): string =>
+  const ds = (name: string, table: string, fields: string[] | undefined, joinSource?: string): string =>
     `\t\t<AxFormDataSource xmlns="">\n` +
     `\t\t\t<Name>${name}</Name>\n` +
     `\t\t\t<Table>${table}</Table>\n` +
-    `\t\t\t<Fields />\n` +
+    fieldsXml(fields) +
     `\t\t\t<ReferencedDataSources />\n` +
+    // The child is joined to the parent as shipped TaskParentChild forms do: JoinSource, no LinkType and no
+    // DataSourceLinks; the link itself comes from the table relation.
+    (joinSource ? `\t\t\t<JoinSource>${joinSource}</JoinSource>\n` : '') +
     `\t\t\t<InsertIfEmpty>No</InsertIfEmpty>\n` +
     `\t\t\t<DataSourceLinks />\n` +
     `\t\t\t<DerivedDataSources />\n` +
     `\t\t</AxFormDataSource>`;
 
   const blocks: string[] = [];
-  if (opt.dsName && opt.dsTable) blocks.push(ds(opt.dsName, opt.dsTable));
-  if (opt.linesDsName && opt.linesDsTable) blocks.push(ds(opt.linesDsName, opt.linesDsTable));
+  if (opt.dsName && opt.dsTable) blocks.push(ds(opt.dsName, opt.dsTable, opt.gridFields));
+  if (opt.linesDsName && opt.linesDsTable) blocks.push(ds(opt.linesDsName, opt.linesDsTable, opt.linesFields, opt.dsName));
   if (blocks.length === 0) return `\t<DataSources />`;
   return `\t<DataSources>\n${blocks.join('\n')}\n\t</DataSources>`;
 }
@@ -305,6 +323,11 @@ interface EmitContext {
   usedNames: Set<string>;
   /** Grids emitted so far (the first one's columns keep the Grid_ prefix). */
   gridCount: number;
+  /** Tab controls emitted so far, and the one whose pages are being emitted (1-based). */
+  tabCount: number;
+  activeTab: number;
+  /** Tabs whose first page already took its caption from opt.tabCaptions. */
+  captionedTabs: Set<number>;
 }
 
 /** Placeholder for a QuickFilter's target, resolved once the whole design is emitted. */
@@ -396,6 +419,14 @@ function emitPart(
   const sub = node.subPatterns?.length ? subPatternFor(node, propType) : undefined;
   if (sub) requiredProperties(propType, sub.root.props, fill, props);
 
+  // A parent/child form has two Tab controls; the caller's captions go on the first page of each.
+  if (hostType === 'Tab') ctx.activeTab = ++ctx.tabCount;
+  if (hostType === 'TabPage' && ctx.activeTab > 0 && !ctx.captionedTabs.has(ctx.activeTab)) {
+    const caption = ctx.opt.tabCaptions?.[ctx.activeTab - 1];
+    ctx.captionedTabs.add(ctx.activeTab);
+    if (caption) props.set('Caption', caption);
+  }
+
   const elements = new Map<string, string>();
   elements.set('Name', `${indent}\t<Name>${name}</Name>`);
   if (hostType) elements.set('Type', `${indent}\t<Type>${hostType}</Type>`);
@@ -411,16 +442,21 @@ function emitPart(
   let inner = '';
   if (hostType === 'Grid') {
     const { opt } = ctx;
-    if (opt.dsName) {
-      elements.set('DataSource', `${indent}\t<DataSource>${opt.dsName}</DataSource>`);
+    // With a child (lines) data source the second grid is the child's: bound to it, with its fields.
+    const childGrid = ctx.gridCount >= 1 && !!opt.linesDsName;
+    const gridDs = childGrid ? opt.linesDsName : opt.dsName;
+    const gridFields = childGrid ? opt.linesFields : opt.gridFields;
+    const gridTypes = childGrid ? opt.linesFieldTypes : opt.fieldTypes;
+    if (gridDs) {
+      elements.set('DataSource', `${indent}\t<DataSource>${gridDs}</DataSource>`);
       // Grid parts leave their children unchecked ('*'): the field columns go here.
-      // Control names are unique per form: the first grid's columns keep the
-      // Grid_ prefix the templates use, a further grid's take its own name.
-      if (node.children === '*' && (opt.gridFields?.length ?? 0) > 0) {
+      // The columns sit directly in the grid, as on most shipped forms. They are named after the grid, as
+      // the designer names them: Grid_<Field> for the first grid, <GridName>_<Field> for a further one.
+      if (node.children === '*' && (gridFields?.length ?? 0) > 0) {
         const prefix = ctx.gridCount === 0 ? 'Grid_' : `${name}_`;
-        for (const f of opt.gridFields!) ctx.usedNames.add(`${prefix}${f}`.toLowerCase());
-        inner = opt.gridFields!
-          .map((f) => FormPatternTemplates.fieldControl(f, opt.dsName!, '\t'.repeat(depth + 2), prefix, opt.fieldTypes))
+        for (const f of gridFields!) ctx.usedNames.add(`${prefix}${f}`.toLowerCase());
+        inner = gridFields!
+          .map((f) => FormPatternTemplates.fieldControl(f, gridDs, '\t'.repeat(depth + 2), prefix, gridTypes))
           .join('')
           .replace(/\n$/, '');
       }
@@ -488,7 +524,9 @@ function emitParts(parts: PlatformPatternNode[], ctx: EmitContext, depth: number
 export function expandPatternToXml(spec: FormPatternSpec, opt: ExpandFormOptions): string {
   const version = spec.versions[0] ?? '1.0';
   const def = definitionFor(spec);
-  const ctx: EmitContext = { opt, usedNames: new Set([opt.formName.toLowerCase()]), gridCount: 0 };
+  const ctx: EmitContext = {
+    opt, usedNames: new Set([opt.formName.toLowerCase()]), gridCount: 0, tabCount: 0, activeTab: 0, captionedTabs: new Set(),
+  };
 
   // Design properties: the definition's root rules, then caption and datasource.
   // Never the pattern name as Style: "SimpleDetails-ToolbarFields" is not a Style value.

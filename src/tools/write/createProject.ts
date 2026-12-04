@@ -1,4 +1,4 @@
-/** Handlers for d365fo_file(action="project") operations create and delete. File work is in workspace/projectScaffold.ts. */
+/** Handlers for d365fo_file(action="project") operations create, delete and add-to-solution. File work is in workspace/projectScaffold.ts. */
 
 import * as path from 'path';
 import { z } from 'zod';
@@ -8,7 +8,7 @@ import { isModelInCustomStore } from '../../utils/customModelStore.js';
 import { extractModelNameFromProject } from '../../utils/workspaceDetector.js';
 import { assertProjectPathAllowed } from '../../utils/pathContainment.js';
 import {
-  scaffoldProject, removeProject, validateProjectName, ScaffoldError, inferProjectsRoot, looksLikeProjectsRoot,
+  scaffoldProject, removeProject, registerProjectInSolution, validateProjectName, ScaffoldError, inferProjectsRoot, looksLikeProjectsRoot,
   type SolutionMode,
 } from '../../workspace/projectScaffold.js';
 import { describeProjectTemplate } from '../../workspace/projectTemplate.js';
@@ -199,5 +199,72 @@ export async function handleDeleteProject(args: Record<string, unknown>) {
     }
   } catch { /* advisory */ }
   lines.push('If Visual Studio has the solution open, reload it.');
+  return { content: [{ type: 'text', text: lines.join('\n') }] };
+}
+
+const AddToSolutionArgsSchema = z.object({
+  projectPath: z.string().optional(),
+  projectName: z.string().optional(),
+  modelName: z.string().optional(),
+  projectsRoot: z.string().optional(),
+  solutionMode: z.enum(['auto', 'shared', 'per-project']).optional(),
+  solutionFile: z.string().optional(),
+  displayName: z.string().optional(),
+  dependsOn: z.array(z.string()).optional(),
+}).passthrough();
+
+/** d365fo_file(action="project", operation="add-to-solution") — see the op-spec for the contract. */
+export async function handleAddToSolution(args: Record<string, unknown>) {
+  const label = 'd365fo_file(action="project", operation="add-to-solution")';
+  const bad = (text: string) => ({ content: [{ type: 'text', text: `❌ ${label}: ${text}` }], isError: true });
+  const parsed = AddToSolutionArgsSchema.safeParse(args);
+  if (!parsed.success) return bad(`invalid arguments — ${parsed.error.message}`);
+  const a = parsed.data;
+  const cfg = getConfigManager();
+  await cfg.ensureLoaded();
+
+  let projectPath = a.projectPath?.trim() || '';
+  if (!projectPath) {
+    if (!a.projectName) return bad('pass projectPath (the .rnrproj) or projectName.');
+    const nameError = validateProjectName(a.projectName);
+    if (nameError) return bad(nameError);
+    const locatingModel = a.modelName?.trim() || cfg.getModelName() || '';
+    const root = a.projectsRoot?.trim() || inferProjectsRoot(cfg.getProjectsForModel(locatingModel)) || '';
+    if (!root) return bad('cannot tell where the project lives — pass projectPath or projectsRoot.');
+    projectPath = path.join(root, a.projectName, `${a.projectName}.rnrproj`);
+  }
+  projectPath = path.resolve(projectPath);
+  // The solution this rewrites sits beside the project folder: check that folder, as delete does.
+  const contained = await assertProjectPathAllowed(path.dirname(path.dirname(projectPath)));
+  if (!contained.ok) return bad(contained.reason!);
+  if (!(await looksLikeProjectsRoot(path.dirname(path.dirname(projectPath))))) {
+    return bad(`${projectPath} is not inside a projects folder (no .sln/.rnrproj around it) — refusing.`);
+  }
+
+  let result;
+  try {
+    result = await registerProjectInSolution({
+      projectPath,
+      solutionMode: a.solutionMode ?? 'auto',
+      solutionFile: a.solutionFile,
+      displayName: a.displayName,
+      dependsOn: a.dependsOn,
+    });
+  } catch (e) {
+    if (e instanceof ScaffoldError) return bad(e.message);
+    return bad(`unexpected error — ${(e as Error)?.message ?? e}`);
+  }
+
+  const name = path.basename(projectPath, '.rnrproj');
+  const lines = result.changed
+    ? [
+      `✅ Registered ${name} in ${result.solutionPath} (${result.solutionMode}, GUID ${result.projectGuid}).` +
+        (result.dependsOn.length ? ` Builds after: ${result.dependsOn.join(', ')}.` : ''),
+      'The .rnrproj was not touched. If Visual Studio has the solution open, reload it.',
+    ]
+    : [`ℹ️ ${name} is already listed in ${result.solutionPath} — nothing changed.`];
+  if (a.dependsOn?.length && !result.dependsOn.length) {
+    lines.push('⚠️ dependsOn was not applied: it is written only when the project entry is added. Delete the entry and re-run to change its dependencies.');
+  }
   return { content: [{ type: 'text', text: lines.join('\n') }] };
 }

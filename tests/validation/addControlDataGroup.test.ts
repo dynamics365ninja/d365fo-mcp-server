@@ -12,6 +12,8 @@ import { describe, it, expect } from 'vitest';
 import {
   checkAddControlAgainstDataGroup,
   findDataGroupRenderers,
+  resolveDataGroupForControl,
+  listDataGroupRenderers,
 } from '../../src/tools/analysis/validateFormPattern';
 
 /** The ConCore_TaxTransReportChangeLog shape: Grid > Group[DataGroup=Administration]. */
@@ -170,7 +172,103 @@ describe('findDataGroupRenderers', () => {
         '\n          </AxFormControl>\n        </Controls>');
     const hits = await findDataGroupRenderers(nested, 'Buried');
     expect(hits.map(h => h.controlName)).toEqual(['Inner']);
-    // No DataSource on the inner group — the caller must not require one.
-    expect(hits[0].dataSource).toBeUndefined();
+    // No DataSource on the inner group — it resolves against the nearest ancestor's.
+    expect(hits[0].dataSource).toBe('DemoChangeLog');
+  });
+});
+
+/**
+ * The guard reads the parent's own <DataGroup> element — never its NAME. Forms
+ * name groups after table field groups all the time (Delivery, General) without
+ * binding them, and the guard used to be reported as refusing exactly those.
+ */
+const tabForm = (groupBody: string, tabPageBody = ''): string => `<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+  <Name>DemoOrder</Name>
+  <Design>
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormTabControl">
+        <Name>TabHeader</Name>
+        <Type>Tab</Type>
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormTabPageControl">
+            <Name>TabHeaderDelivery</Name>
+            <Type>TabPage</Type>
+            <Controls>
+              <AxFormControl xmlns="" i:type="AxFormGroupControl">
+                <Name>Delivery</Name>
+                <Type>Group</Type>
+                <Controls />
+                ${groupBody}
+              </AxFormControl>
+            </Controls>
+            ${tabPageBody}
+          </AxFormControl>
+        </Controls>
+      </AxFormControl>
+    </Controls>
+    <DataSource>DemoOrder</DataSource>
+  </Design>
+</AxForm>`;
+
+describe('guard keys on <DataGroup>, not on the control name (group named like a field group)', () => {
+  const UNBOUND = tabForm('');
+  const BOUND = tabForm('<DataGroup>Delivery</DataGroup><DataSource>DemoOrder</DataSource>');
+
+  it('does NOT flag a group whose name equals a field group but that has no <DataGroup>', async () => {
+    expect(await checkAddControlAgainstDataGroup(
+      UNBOUND, 'Delivery', 'DEMO_Field', 'DEMO_Field',
+    )).toBeNull();
+    expect(await resolveDataGroupForControl(UNBOUND, 'Delivery')).toBeNull();
+    // ...and the reverse lookup agrees: nothing renders field group "Delivery".
+    expect(await findDataGroupRenderers(UNBOUND, 'Delivery')).toEqual([]);
+  });
+
+  it('flags the same-named group once it really carries <DataGroup>', async () => {
+    const verdict = await checkAddControlAgainstDataGroup(BOUND, 'Delivery', 'DEMO_Field', 'DEMO_Field');
+    expect(verdict).not.toBeNull();
+    expect(verdict!.dataGroup).toBe('Delivery');
+    expect(verdict!.generatedName).toBe('Delivery_DEMO_Field');
+    expect(verdict!.viaAncestor).toBeUndefined();
+    // The reverse lookup is the same fact, from the same reader.
+    const hits = await findDataGroupRenderers(BOUND, 'Delivery');
+    expect(hits.map(h => h.controlName)).toEqual(['Delivery']);
+  });
+
+  it('does not use the name of a differently named group as its field group', async () => {
+    // Group "Delivery" bound to field group "Shipping": the field group name is what counts.
+    const odd = tabForm('<DataGroup>Shipping</DataGroup>');
+    const verdict = await checkAddControlAgainstDataGroup(odd, 'Delivery', 'DEMO_Field', undefined);
+    expect(verdict!.dataGroup).toBe('Shipping');
+    expect(await findDataGroupRenderers(odd, 'Delivery')).toEqual([]);
+  });
+
+  it('does not flag the tab page that merely CONTAINS the unbound group', async () => {
+    expect(await checkAddControlAgainstDataGroup(UNBOUND, 'TabHeaderDelivery', 'DEMO_Field', 'X')).toBeNull();
+  });
+
+  it('flags a parent that sits inside an ancestor which generates its children', async () => {
+    const nested = tabForm('', '<DataGroup>Delivery</DataGroup>');
+    const verdict = await checkAddControlAgainstDataGroup(nested, 'Delivery', 'DEMO_Field', 'X');
+    expect(verdict).not.toBeNull();
+    expect(verdict!.viaAncestor).toBe('TabHeaderDelivery');
+    expect(verdict!.dataGroup).toBe('Delivery');
+    // The tab page is the one carrying it: no ancestor, own element.
+    expect((await resolveDataGroupForControl(nested, 'TabHeaderDelivery'))!.viaAncestor).toBeUndefined();
+  });
+
+  it('passes a control bound to a different datasource than the field group resolves against', async () => {
+    expect(await checkAddControlAgainstDataGroup(
+      BOUND, 'Delivery', 'DEMO_Field', 'X', 'SomeOtherTable',
+    )).toBeNull();
+    expect(await checkAddControlAgainstDataGroup(
+      BOUND, 'Delivery', 'DEMO_Field', 'X', 'demoorder',
+    )).not.toBeNull();
+  });
+
+  it("gives a <DataGroup> its ancestor's datasource when it declares none", async () => {
+    const inherits = tabForm('<DataGroup>Delivery</DataGroup>');
+    const [hit] = await listDataGroupRenderers(inherits);
+    expect(hit.dataSource).toBe('DemoOrder');
   });
 });

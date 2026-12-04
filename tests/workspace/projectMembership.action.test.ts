@@ -138,7 +138,7 @@ describe('d365fo_file(action="project") operations', () => {
     expect((await call('add-object', { projectPath: a, objectType: 'nope', objectName: 'X' })).isError).toBe(true);
     const r = await call('rename', {});
     expect(r.isError).toBe(true);
-    expect(r.content[0].text).toContain('create | delete | add-object | remove-object');
+    expect(r.content[0].text).toContain('create | delete | add-to-solution | add-object | remove-object');
   });
 });
 
