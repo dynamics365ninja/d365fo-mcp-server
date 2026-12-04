@@ -26,14 +26,14 @@ const HEADER_FIELDS = [
   field('AxTableFieldString', 'Description'),
   field('AxTableFieldDate', 'DueOn'),
   // A root Real EDT: the index cannot type it, the field's own i:type can.
-  field('AxTableFieldReal', 'Total', '<ExtendedDataType>ABCTotal</ExtendedDataType>'),
+  field('AxTableFieldReal', 'Total', '<ExtendedDataType>ContosoTotal</ExtendedDataType>'),
   field('AxTableFieldInt64', 'RecId'),
   field('AxTableFieldInt', 'TableId'),
   field('AxTableFieldString', 'Partition'),
 ];
 const LINE_FIELDS = [
   field('AxTableFieldString', 'HeaderId'),
-  field('AxTableFieldReal', 'LineNum', '<ExtendedDataType>ABCLineNum</ExtendedDataType>'),
+  field('AxTableFieldReal', 'LineNum', '<ExtendedDataType>ContosoLineNum</ExtendedDataType>'),
   field('AxTableFieldString', 'ItemId'),
   field('AxTableFieldReal', 'Qty'),
   field('AxTableFieldInt64', 'RecId'),
@@ -41,10 +41,10 @@ const LINE_FIELDS = [
 const tableXml = (name: string, fields: string[], relation = '') =>
   `<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><Name>${name}</Name><Fields>${fields.join('')}</Fields>${relation}</AxTable>`;
 const RELATION =
-  `<Relations><AxTableRelation><Name>ABCHeader</Name><RelatedTable>ABCHeader</RelatedTable></AxTableRelation></Relations>`;
+  `<Relations><AxTableRelation><Name>ContosoHeader</Name><RelatedTable>ContosoHeader</RelatedTable></AxTableRelation></Relations>`;
 
-/** EDTs behind some fields: ABCNote has no DisplayHeight of its own and extends ABCFreeText (5 lines). */
-const EDT_OF: Record<string, string> = { 'ABCHeader.Description': 'ABCNote', 'ABCLine.ItemId': 'ABCCode' };
+/** EDTs behind some fields: ContosoNote has no DisplayHeight of its own and extends ContosoFreeText (5 lines). */
+const EDT_OF: Record<string, string> = { 'ContosoHeader.Description': 'ContosoNote', 'ContosoLine.ItemId': 'ContosoCode' };
 const edtXml = (name: string, extendsEdt: string | null, height: number | null) =>
   `<AxEdt><Name>${name}</Name>${extendsEdt ? `<Extends>${extendsEdt}</Extends>` : ''}${height !== null ? `<DisplayHeight>${height}</DisplayHeight>` : ''}</AxEdt>`;
 let edtFiles: Record<string, string> = {};
@@ -56,8 +56,8 @@ let lineFile: string;
 /** A fake index that knows the two tables, their field rows and their XML files. */
 function index() {
   const tables = [
-    { name: 'ABCHeader', file: headerFile, fields: ['HeaderId', 'Description', 'DueOn', 'Total', 'RecId', 'TableId', 'Partition'] },
-    { name: 'ABCLine', file: lineFile, fields: ['HeaderId', 'LineNum', 'ItemId', 'Qty', 'RecId'] },
+    { name: 'ContosoHeader', file: headerFile, fields: ['HeaderId', 'Description', 'DueOn', 'Total', 'RecId', 'TableId', 'Partition'] },
+    { name: 'ContosoLine', file: lineFile, fields: ['HeaderId', 'LineNum', 'ItemId', 'Qty', 'RecId'] },
   ];
   const db = {
     prepare: (sql: string) => ({
@@ -112,12 +112,12 @@ beforeEach(() => {
   Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
   vi.stubEnv('EXTENSION_PREFIX', '');
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parentchild-'));
-  headerFile = path.join(dir, 'ABCHeader.xml');
-  lineFile = path.join(dir, 'ABCLine.xml');
-  fs.writeFileSync(headerFile, tableXml('ABCHeader', HEADER_FIELDS));
-  fs.writeFileSync(lineFile, tableXml('ABCLine', LINE_FIELDS, RELATION));
+  headerFile = path.join(dir, 'ContosoHeader.xml');
+  lineFile = path.join(dir, 'ContosoLine.xml');
+  fs.writeFileSync(headerFile, tableXml('ContosoHeader', HEADER_FIELDS));
+  fs.writeFileSync(lineFile, tableXml('ContosoLine', LINE_FIELDS, RELATION));
   edtFiles = {};
-  for (const [name, ext, height] of [['ABCNote', 'ABCFreeText', null], ['ABCFreeText', null, 5], ['ABCCode', null, 1]] as const) {
+  for (const [name, ext, height] of [['ContosoNote', 'ContosoFreeText', null], ['ContosoFreeText', null, 5], ['ContosoCode', null, 1]] as const) {
     edtFiles[name] = path.join(dir, `${name}.xml`);
     fs.writeFileSync(edtFiles[name], edtXml(name, ext, height));
   }
@@ -132,8 +132,8 @@ describe('generate_object(scaffold, form, TaskParentChild) with a child table', 
   const scaffold = async (extra: Record<string, unknown> = {}) => {
     const result = await handleGenerateSmartForm(
       {
-        name: 'ABCHeaderList', modelName: 'MyModel', formPattern: 'TaskParentChild',
-        dataSource: 'ABCHeader', childDataSource: 'ABCLine', ...extra,
+        name: 'ContosoHeaderList', modelName: 'MyModel', formPattern: 'TaskParentChild',
+        dataSource: 'ContosoHeader', childDataSource: 'ContosoLine', ...extra,
       } as any,
       index(),
     );
@@ -155,15 +155,15 @@ describe('generate_object(scaffold, form, TaskParentChild) with a child table', 
   it('creates both data sources, the child joined to the parent as shipped header/lines forms do', async () => {
     const xml = formXml(await scaffold());
     expect(xml.match(/<AxFormDataSource /g)).toHaveLength(2);
-    const line = xml.match(/<AxFormDataSource xmlns="">\s*<Name>ABCLine<\/Name>[\s\S]*?<\/AxFormDataSource>/)![0];
-    expect(line).toContain('<Table>ABCLine</Table>');
-    expect(line).toContain('<JoinSource>ABCHeader</JoinSource>');
+    const line = xml.match(/<AxFormDataSource xmlns="">\s*<Name>ContosoLine<\/Name>[\s\S]*?<\/AxFormDataSource>/)![0];
+    expect(line).toContain('<Table>ContosoLine</Table>');
+    expect(line).toContain('<JoinSource>ContosoHeader</JoinSource>');
     // As on shipped TaskParentChild forms: no LinkType, no explicit link; the table relation links them.
     expect(line).not.toContain('<LinkType>');
     expect(line).toContain('<InsertIfEmpty>No</InsertIfEmpty>');
     expect(line).toContain('<DataSourceLinks />');
-    const header = xml.match(/<AxFormDataSource xmlns="">\s*<Name>ABCHeader<\/Name>[\s\S]*?<\/AxFormDataSource>/)![0];
-    expect(header).toContain('<Table>ABCHeader</Table>');
+    const header = xml.match(/<AxFormDataSource xmlns="">\s*<Name>ContosoHeader<\/Name>[\s\S]*?<\/AxFormDataSource>/)![0];
+    expect(header).toContain('<Table>ContosoHeader</Table>');
     expect(header).not.toContain('<JoinSource>');
   });
 
@@ -172,10 +172,10 @@ describe('generate_object(scaffold, form, TaskParentChild) with a child table', 
     const grids = gridBlocks(xml);
     expect(grids).toHaveLength(2);
     const [parentGrid, childGrid] = grids;
-    expect(parentGrid).toContain('<DataSource>ABCHeader</DataSource>');
-    expect(parentGrid).not.toContain('<DataSource>ABCLine</DataSource>');
-    expect(childGrid).toContain('<DataSource>ABCLine</DataSource>');
-    expect(childGrid).not.toContain('<DataSource>ABCHeader</DataSource>');
+    expect(parentGrid).toContain('<DataSource>ContosoHeader</DataSource>');
+    expect(parentGrid).not.toContain('<DataSource>ContosoLine</DataSource>');
+    expect(childGrid).toContain('<DataSource>ContosoLine</DataSource>');
+    expect(childGrid).not.toContain('<DataSource>ContosoHeader</DataSource>');
     // One column per field, system fields skipped.
     for (const f of ['HeaderId', 'Description', 'DueOn', 'Total']) expect(parentGrid).toContain(`<DataField>${f}</DataField>`);
     for (const f of ['HeaderId', 'LineNum', 'ItemId', 'Qty']) expect(childGrid).toContain(`<DataField>${f}</DataField>`);
@@ -187,7 +187,7 @@ describe('generate_object(scaffold, form, TaskParentChild) with a child table', 
     let bound = 0;
     for (const m of xml.matchAll(/<DataField>([^<]+)<\/DataField>\s*<DataSource>([^<]+)<\/DataSource>/g)) {
       const [, f, ds] = m;
-      const owner = ds === 'ABCHeader' ? HEADER_FIELDS : LINE_FIELDS;
+      const owner = ds === 'ContosoHeader' ? HEADER_FIELDS : LINE_FIELDS;
       expect(owner.join('')).toContain(`<Name>${f}</Name>`);
       bound++;
     }
@@ -244,7 +244,7 @@ describe('generate_object(scaffold, form, TaskParentChild) with a child table', 
     for (const b of blocks) {
       expect(b).toMatch(/<AllowCreate>No<\/AllowCreate>\s*<AllowDelete>No<\/AllowDelete>\s*<AllowEdit>No<\/AllowEdit>\s*<InsertIfEmpty>No/);
     }
-    expect(blocks[1]).toMatch(/<JoinSource>ABCHeader<\/JoinSource>\s*<AllowCreate>/);
+    expect(blocks[1]).toMatch(/<JoinSource>ContosoHeader<\/JoinSource>\s*<AllowCreate>/);
   });
 
   it('leaves the data sources writable without readOnly', async () => {
@@ -265,19 +265,19 @@ describe('generate_object(scaffold, form, TaskParentChild) with a child table', 
     const formMethods = xml.match(/<SourceCode>\s*<Methods xmlns="">([\s\S]*?)<\/Methods>/)![1];
     expect(formMethods.match(/<Name>init<\/Name>/g)).toHaveLength(1);
     expect(formMethods).toContain('element.args().record()');
-    expect(formMethods).toContain('.addRange(fieldNum(ABCHeader, HeaderId))');
+    expect(formMethods).toContain('.addRange(fieldNum(ContosoHeader, HeaderId))');
     expect(formMethods).toContain('.value(queryValue(element.args().record().RecId))');
-    expect(formMethods).toContain('ABCHeader_ds.queryBuildDataSource().addSortField(fieldNum(ABCHeader, Description), SortOrder::Descending);');
+    expect(formMethods).toContain('ContosoHeader_ds.queryBuildDataSource().addSortField(fieldNum(ContosoHeader, Description), SortOrder::Descending);');
     const bad = await scaffold({ sortField: 'Nope' });
-    expect(bad).toContain('sortField "Nope" is not a field of ABCHeader');
+    expect(bad).toContain('sortField "Nope" is not a field of ContosoHeader');
     expect(formXml(bad)).not.toContain('addSortField');
   });
 
   it('accepts a system field (CreatedDateTime) only when the table carries it', async () => {
-    expect(await scaffold({ sortField: 'CreatedDateTime' })).toContain('is not a field of ABCHeader');
-    fs.writeFileSync(headerFile, tableXml('ABCHeader', HEADER_FIELDS).replace('</AxTable>', '<CreatedDateTime>Yes</CreatedDateTime></AxTable>'));
+    expect(await scaffold({ sortField: 'CreatedDateTime' })).toContain('is not a field of ContosoHeader');
+    fs.writeFileSync(headerFile, tableXml('ContosoHeader', HEADER_FIELDS).replace('</AxTable>', '<CreatedDateTime>Yes</CreatedDateTime></AxTable>'));
     const xml = formXml(await scaffold({ sortField: 'CreatedDateTime', sortDescending: true }));
-    expect(xml).toContain('fieldNum(ABCHeader, CreatedDateTime), SortOrder::Descending');
+    expect(xml).toContain('fieldNum(ContosoHeader, CreatedDateTime), SortOrder::Descending');
     expect(systemFieldExists(null, 'RecId')).toBe(true);
     expect(systemFieldExists('<AxTable />', 'Description')).toBeUndefined();
   });
@@ -291,17 +291,17 @@ describe('generate_object(scaffold, form, TaskParentChild) with a child table', 
   });
 
   it('says so when the child table has no relation to the parent', async () => {
-    fs.writeFileSync(lineFile, tableXml('ABCLine', LINE_FIELDS));
-    expect(await scaffold()).toContain('ABCLine has no relation to ABCHeader');
-    fs.writeFileSync(lineFile, tableXml('ABCLine', LINE_FIELDS, RELATION));
+    fs.writeFileSync(lineFile, tableXml('ContosoLine', LINE_FIELDS));
+    expect(await scaffold()).toContain('ContosoLine has no relation to ContosoHeader');
+    fs.writeFileSync(lineFile, tableXml('ContosoLine', LINE_FIELDS, RELATION));
     expect(await scaffold()).not.toContain('has no relation');
   });
 });
 
 describe('parentChildForm helpers', () => {
   it('relationToParent matches the related table case-insensitively', () => {
-    expect(relationToParent(tableXml('ABCLine', [], RELATION), 'abcheader')).toBe('ABCHeader');
-    expect(relationToParent(tableXml('ABCLine', []), 'ABCHeader')).toBeUndefined();
+    expect(relationToParent(tableXml('ContosoLine', [], RELATION), 'contosoheader')).toBe('ContosoHeader');
+    expect(relationToParent(tableXml('ContosoLine', []), 'ContosoHeader')).toBeUndefined();
   });
 
   it('applyReadOnlyDataSources keeps a value a data source already has and only touches data sources', () => {
@@ -320,11 +320,11 @@ describe('the scaffold matches the reference parent/child form', () => {
   // checked in the browser: header grid on top, splitter, line grid below, lines following the selected
   // header. Compared whole, so a change to any control, property or data source shows here.
   it('produces exactly the reference structure and properties', async () => {
-    fs.writeFileSync(headerFile, tableXml('ABCHeader', HEADER_FIELDS).replace('</AxTable>', '<CreatedDateTime>Yes</CreatedDateTime></AxTable>'));
+    fs.writeFileSync(headerFile, tableXml('ContosoHeader', HEADER_FIELDS).replace('</AxTable>', '<CreatedDateTime>Yes</CreatedDateTime></AxTable>'));
     const result = await handleGenerateSmartForm(
       {
-        name: 'ABCHeaderList', modelName: 'MyModel', formPattern: 'TaskParentChild', dataSource: 'ABCHeader',
-        childDataSource: 'ABCLine', readOnly: true, sortField: 'CreatedDateTime', sortDescending: true,
+        name: 'ContosoHeaderList', modelName: 'MyModel', formPattern: 'TaskParentChild', dataSource: 'ContosoHeader',
+        childDataSource: 'ContosoLine', readOnly: true, sortField: 'CreatedDateTime', sortDescending: true,
         callerRangeField: 'HeaderId', parentCaption: '@MyModel:Headers', childCaption: '@MyModel:Lines',
         label: '@MyModel:HeaderList',
       } as any,

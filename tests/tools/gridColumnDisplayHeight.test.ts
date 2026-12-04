@@ -12,7 +12,7 @@ import { fitAddedGridColumn, fieldDisplayHeight, isInsideGrid } from '../../src/
 
 const FORM = (columnInGrid: boolean) => `<?xml version="1.0" encoding="utf-8"?>
 <AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
-	<Name>ABCList</Name>
+	<Name>ContosoList</Name>
 	<Design>
 		<Controls xmlns="">
 			<AxFormControl xmlns="" i:type="AxFormGridControl">
@@ -30,7 +30,7 @@ const FORM = (columnInGrid: boolean) => `<?xml version="1.0" encoding="utf-8"?>
 								<Type>String</Type>
 								<FormControlExtension i:nil="true" />
 								<DataField>Note</DataField>
-								<DataSource>ABCHeader</DataSource>
+								<DataSource>ContosoHeader</DataSource>
 							</AxFormControl>` : ''}
 						</Controls>
 					</AxFormControl>
@@ -46,7 +46,7 @@ const FORM = (columnInGrid: boolean) => `<?xml version="1.0" encoding="utf-8"?>
 						<Type>String</Type>
 						<FormControlExtension i:nil="true" />
 						<DataField>Note</DataField>
-						<DataSource>ABCHeader</DataSource>
+						<DataSource>ContosoHeader</DataSource>
 					</AxFormControl>
 				</Controls>
 			</AxFormControl>
@@ -62,7 +62,7 @@ const index = () => ({
   getReadDb: () => ({
     prepare: (sql: string) => ({
       get: (...params: unknown[]) => {
-        if (sql.includes('signature')) return params[1] === 'Note' ? { signature: 'ABCNote' } : undefined;
+        if (sql.includes('signature')) return params[1] === 'Note' ? { signature: 'ContosoNote' } : undefined;
         if (sql.includes('FROM symbols WHERE type = ? AND name = ?')) {
           return edtFiles[String(params[1])] ? { file_path: edtFiles[String(params[1])] } : undefined;
         }
@@ -74,29 +74,29 @@ const index = () => ({
 }) as any;
 
 const spec = (parentControl: string, controlName: string) =>
-  ({ controlName, parentControl, controlType: 'String', dataSource: 'ABCHeader', dataField: 'Note', baseFormName: 'ABCList' });
+  ({ controlName, parentControl, controlType: 'String', dataSource: 'ContosoHeader', dataField: 'Note', baseFormName: 'ContosoList' });
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gridheight-'));
-  formFile = path.join(dir, 'ABCList.xml');
+  formFile = path.join(dir, 'ContosoList.xml');
   edtFiles = {
-    ABCNote: path.join(dir, 'ABCNote.xml'),
-    ABCFreeText: path.join(dir, 'ABCFreeText.xml'),
+    ContosoNote: path.join(dir, 'ContosoNote.xml'),
+    ContosoFreeText: path.join(dir, 'ContosoFreeText.xml'),
   };
-  fs.writeFileSync(edtFiles.ABCNote, '<AxEdt><Name>ABCNote</Name><Extends>ABCFreeText</Extends></AxEdt>');
-  fs.writeFileSync(edtFiles.ABCFreeText, '<AxEdt><Name>ABCFreeText</Name><DisplayHeight>5</DisplayHeight></AxEdt>');
+  fs.writeFileSync(edtFiles.ContosoNote, '<AxEdt><Name>ContosoNote</Name><Extends>ContosoFreeText</Extends></AxEdt>');
+  fs.writeFileSync(edtFiles.ContosoFreeText, '<AxEdt><Name>ContosoFreeText</Name><DisplayHeight>5</DisplayHeight></AxEdt>');
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('fieldDisplayHeight', () => {
   it('takes the nearest EDT in the Extends chain that states a DisplayHeight', async () => {
-    expect(await fieldDisplayHeight(index(), 'ABCHeader', 'Note')).toBe(5);
-    fs.writeFileSync(edtFiles.ABCNote, '<AxEdt><Name>ABCNote</Name><Extends>ABCFreeText</Extends><DisplayHeight>1</DisplayHeight></AxEdt>');
-    expect(await fieldDisplayHeight(index(), 'ABCHeader', 'Note')).toBe(1);
+    expect(await fieldDisplayHeight(index(), 'ContosoHeader', 'Note')).toBe(5);
+    fs.writeFileSync(edtFiles.ContosoNote, '<AxEdt><Name>ContosoNote</Name><Extends>ContosoFreeText</Extends><DisplayHeight>1</DisplayHeight></AxEdt>');
+    expect(await fieldDisplayHeight(index(), 'ContosoHeader', 'Note')).toBe(1);
   });
 
   it('is undefined for a field with no EDT or no stated height', async () => {
-    expect(await fieldDisplayHeight(index(), 'ABCHeader', 'Other')).toBeUndefined();
+    expect(await fieldDisplayHeight(index(), 'ContosoHeader', 'Other')).toBeUndefined();
   });
 });
 
@@ -122,7 +122,7 @@ describe('fitAddedGridColumn', () => {
     const xml = FORM(false).replace('\t</Design>',
       '\t</Design>\n\t<Controls>\n' +
       envelope('ContosoGrp', 'AxFormGroupControl', 'Grid') +
-      envelope('ContosoNote', 'AxFormStringControl', 'ContosoGrp', '\t\t\t\t<DataField>Note</DataField>\n\t\t\t\t<DataSource>ABCHeader</DataSource>\n') +
+      envelope('ContosoNote', 'AxFormStringControl', 'ContosoGrp', '\t\t\t\t<DataField>Note</DataField>\n\t\t\t\t<DataSource>ContosoHeader</DataSource>\n') +
       '\t</Controls>');
     fs.writeFileSync(formFile, xml);
     const note = await fitAddedGridColumn(formFile, spec('ContosoGrp', 'ContosoNote'), index());
@@ -139,7 +139,7 @@ describe('fitAddedGridColumn', () => {
   it('leaves a non-String control, and an EDT with DisplayHeight 1, alone', async () => {
     fs.writeFileSync(formFile, FORM(true));
     expect(await fitAddedGridColumn(formFile, { ...spec('Overview', 'Overview_Note'), controlType: 'Real' }, index())).toBe('');
-    fs.writeFileSync(edtFiles.ABCFreeText, '<AxEdt><Name>ABCFreeText</Name><DisplayHeight>1</DisplayHeight></AxEdt>');
+    fs.writeFileSync(edtFiles.ContosoFreeText, '<AxEdt><Name>ContosoFreeText</Name><DisplayHeight>1</DisplayHeight></AxEdt>');
     expect(await fitAddedGridColumn(formFile, spec('Overview', 'Overview_Note'), index())).toBe('');
   });
 

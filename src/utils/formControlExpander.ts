@@ -180,7 +180,6 @@ function emitNode(
   return lines.join('\n');
 }
 
-/** Build the <DataSources> block (primary + optional lines datasource). */
 /** The data source's field list, one entry per field a control binds to, as the form designer writes it. */
 function fieldsXml(fields: string[] | undefined): string {
   if (!fields?.length) return `\t\t\t<Fields />\n`;
@@ -190,6 +189,7 @@ function fieldsXml(fields: string[] | undefined): string {
   return `\t\t\t<Fields>\n${entries}\t\t\t</Fields>\n`;
 }
 
+/** Build the <DataSources> block (primary + optional lines datasource). */
 function emitDataSources(opt: ExpandFormOptions): string {
   const ds = (name: string, table: string, fields: string[] | undefined, joinSource?: string): string =>
     `\t\t<AxFormDataSource xmlns="">\n` +

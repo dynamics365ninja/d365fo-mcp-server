@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
-	<Name>MyModelABCHeaderList</Name>
+	<Name>MyModelContosoHeaderList</Name>
 	<SourceCode>
 		<Methods xmlns="">
 			<Method>
 				<Name>classDeclaration</Name>
 				<Source><![CDATA[
 [Form]
-public class MyModelABCHeaderList extends FormRun
+public class MyModelContosoHeaderList extends FormRun
 {
 }
 
@@ -22,12 +22,12 @@ public class MyModelABCHeaderList extends FormRun
 
         if (element.args() && element.args().record())
         {
-            ABCHeader_ds.queryBuildDataSource()
-                .addRange(fieldNum(ABCHeader, HeaderId))
+            ContosoHeader_ds.queryBuildDataSource()
+                .addRange(fieldNum(ContosoHeader, HeaderId))
                 .value(queryValue(element.args().record().RecId));
         }
 
-        ABCHeader_ds.queryBuildDataSource().addSortField(fieldNum(ABCHeader, CreatedDateTime), SortOrder::Descending);
+        ContosoHeader_ds.queryBuildDataSource().addSortField(fieldNum(ContosoHeader, CreatedDateTime), SortOrder::Descending);
     }
 ]]></Source>
 			</Method>
@@ -38,8 +38,8 @@ public class MyModelABCHeaderList extends FormRun
 	</SourceCode>
 	<DataSources>
 		<AxFormDataSource xmlns="">
-			<Name>ABCHeader</Name>
-			<Table>ABCHeader</Table>
+			<Name>ContosoHeader</Name>
+			<Table>ContosoHeader</Table>
 			<Fields>
 				<AxFormDataSourceField>
 					<DataField>Description</DataField>
@@ -63,8 +63,8 @@ public class MyModelABCHeaderList extends FormRun
 			<DerivedDataSources />
 		</AxFormDataSource>
 		<AxFormDataSource xmlns="">
-			<Name>ABCLine</Name>
-			<Table>ABCLine</Table>
+			<Name>ContosoLine</Name>
+			<Table>ContosoLine</Table>
 			<Fields>
 				<AxFormDataSourceField>
 					<DataField>HeaderId</DataField>
@@ -80,7 +80,7 @@ public class MyModelABCHeaderList extends FormRun
 				</AxFormDataSourceField>
 			</Fields>
 			<ReferencedDataSources />
-			<JoinSource>ABCHeader</JoinSource>
+			<JoinSource>ContosoHeader</JoinSource>
 			<AllowCreate>No</AllowCreate>
 			<AllowDelete>No</AllowDelete>
 			<AllowEdit>No</AllowEdit>
@@ -91,10 +91,10 @@ public class MyModelABCHeaderList extends FormRun
 	</DataSources>
 	<Design>
 		<Caption xmlns="">@MyModel:HeaderList</Caption>
-		<DataSource xmlns="">ABCHeader</DataSource>
+		<DataSource xmlns="">ContosoHeader</DataSource>
 		<Pattern xmlns="">TaskParentChild</Pattern>
 		<PatternVersion xmlns="">1.2</PatternVersion>
-		<TitleDataSource xmlns="">ABCHeader</TitleDataSource>
+		<TitleDataSource xmlns="">ContosoHeader</TitleDataSource>
 		<Controls xmlns="">
 			<AxFormControl xmlns="" i:type="AxFormActionPaneControl">
 				<Name>ApplicationBar</Name>
@@ -126,7 +126,7 @@ public class MyModelABCHeaderList extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<DataField>Description</DataField>
-										<DataSource>ABCHeader</DataSource>
+										<DataSource>ContosoHeader</DataSource>
 										<DisplayHeight>1</DisplayHeight>
 										<DisplayHeightMode>Fixed</DisplayHeightMode>
 									</AxFormControl>
@@ -137,7 +137,7 @@ public class MyModelABCHeaderList extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<DataField>DueOn</DataField>
-										<DataSource>ABCHeader</DataSource>
+										<DataSource>ContosoHeader</DataSource>
 									</AxFormControl>
 									<AxFormControl xmlns=""
 											i:type="AxFormStringControl">
@@ -146,7 +146,7 @@ public class MyModelABCHeaderList extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<DataField>HeaderId</DataField>
-										<DataSource>ABCHeader</DataSource>
+										<DataSource>ContosoHeader</DataSource>
 									</AxFormControl>
 									<AxFormControl xmlns=""
 											i:type="AxFormRealControl">
@@ -155,10 +155,10 @@ public class MyModelABCHeaderList extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<DataField>Total</DataField>
-										<DataSource>ABCHeader</DataSource>
+										<DataSource>ContosoHeader</DataSource>
 									</AxFormControl>
 								</Controls>
-								<DataSource>ABCHeader</DataSource>
+								<DataSource>ContosoHeader</DataSource>
 							</AxFormControl>
 						</Controls>
 						<Caption>@MyModel:Headers</Caption>
@@ -196,7 +196,7 @@ public class MyModelABCHeaderList extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<DataField>HeaderId</DataField>
-										<DataSource>ABCLine</DataSource>
+										<DataSource>ContosoLine</DataSource>
 									</AxFormControl>
 									<AxFormControl xmlns=""
 											i:type="AxFormStringControl">
@@ -205,7 +205,7 @@ public class MyModelABCHeaderList extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<DataField>ItemId</DataField>
-										<DataSource>ABCLine</DataSource>
+										<DataSource>ContosoLine</DataSource>
 									</AxFormControl>
 									<AxFormControl xmlns=""
 											i:type="AxFormRealControl">
@@ -214,7 +214,7 @@ public class MyModelABCHeaderList extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<DataField>LineNum</DataField>
-										<DataSource>ABCLine</DataSource>
+										<DataSource>ContosoLine</DataSource>
 									</AxFormControl>
 									<AxFormControl xmlns=""
 											i:type="AxFormRealControl">
@@ -223,10 +223,10 @@ public class MyModelABCHeaderList extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<DataField>Qty</DataField>
-										<DataSource>ABCLine</DataSource>
+										<DataSource>ContosoLine</DataSource>
 									</AxFormControl>
 								</Controls>
-								<DataSource>ABCLine</DataSource>
+								<DataSource>ContosoLine</DataSource>
 							</AxFormControl>
 						</Controls>
 						<Caption>@MyModel:Lines</Caption>
