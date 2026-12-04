@@ -248,10 +248,10 @@ describe('get_workspace_info reports the active formats', () => {
     delete process.env.EXTENSION_LABEL_PREFIX;
     let out = String((await getWorkspaceInfoTool(req('get_workspace_info', {}), buildContext())).content[0].text);
     expect(out).not.toContain('Label prefix:');
-    process.env.EXTENSION_LABEL_PREFIX = 'Acme';
+    process.env.EXTENSION_LABEL_PREFIX = 'Contoso';
     try {
       out = String((await getWorkspaceInfoTool(req('get_workspace_info', {}), buildContext())).content[0].text);
-      expect(out).toContain('Label prefix: "Acme"');
+      expect(out).toContain('Label prefix: "Contoso"');
     } finally {
       delete process.env.EXTENSION_LABEL_PREFIX;
     }

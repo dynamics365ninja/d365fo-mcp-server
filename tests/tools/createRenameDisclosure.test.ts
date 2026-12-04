@@ -151,13 +151,13 @@ describe('create warns when a privilege label lacks the company label prefix', (
   afterEach(() => { delete process.env.EXTENSION_LABEL_PREFIX; });
 
   it('warns, and writes the label as given', async () => {
-    process.env.EXTENSION_LABEL_PREFIX = 'Acme';
+    process.env.EXTENSION_LABEL_PREFIX = 'Contoso';
     expect(await create('@ContosoExt:RentMaintain')).not.toContain('company label prefix');
-    expect(await create('ABC Rental maintain')).toContain('company label prefix "Acme"');
+    expect(await create('CON Rental maintain')).toContain('company label prefix "Contoso"');
   });
 
   it('says nothing when none is configured', async () => {
-    expect(await create('ABC Rental maintain')).not.toContain('company label prefix');
+    expect(await create('CON Rental maintain')).not.toContain('company label prefix');
   });
 });
 

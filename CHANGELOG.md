@@ -30,10 +30,10 @@ those are called out explicitly below.
 
 ### Added
 - **A company word for labels: `naming.labelPrefix` (`EXTENSION_LABEL_PREFIX`).** A new
-  privilege or data entity got a label like "ABC Rental journal maintain" or plain
+  privilege or data entity got a label like "CON Rental journal maintain" or plain
   "Equipment rental": the object-prefix code, or nothing, so users could not tell it from
   a standard one in the security UI or entity list. Set the word your company wants
-  ("Acme") and `get_workspace_info` states it, and `d365fo_file` create of a security
+  ("Contoso") and `get_workspace_info` states it, and `d365fo_file` create of a security
   privilege, duty, role or data entity warns when its label does not start with it. Advisory
   only: no label is ever rewritten, and every other object type is left alone. Empty (the
   default) = no advice, no warning, as before.

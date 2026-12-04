@@ -514,11 +514,11 @@ export const SETTINGS: Setting[] = [
     label: 'Company word for labels',
     description:
       'The word your company puts in front of the labels of new security privileges, duties, roles and data ' +
-      'entities (`Acme Rental journal maintain`), so users can tell them from standard ones. Not the object ' +
+      'entities (`Contoso Rental journal maintain`), so users can tell them from standard ones. Not the object ' +
       'prefix: that is a code, this is a word people read. Advisory only: the server never rewrites a label, it names ' +
       'the word in `get_workspace_info` and warns when a create of one of those types has a label without it. ' +
       'Empty = no advice, no warning.',
-    placeholder: 'Acme',
+    placeholder: 'Contoso',
   },
   {
     path: 'naming.extensionStyle',

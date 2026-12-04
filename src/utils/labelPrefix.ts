@@ -2,8 +2,8 @@
  * The company display word (naming.labelPrefix, env EXTENSION_LABEL_PREFIX).
  *
  * A custom privilege or data entity sits in the same list as the standard ones,
- * and users tell them apart by the label. The object prefix is a code ("ABC"),
- * the label should carry a word people recognise ("Acme").
+ * and users tell them apart by the label. The object prefix is a code ("CON"),
+ * the label should carry a word people recognise ("Contoso").
  *
  * Advisory only: the server never rewrites label text because of this setting.
  * It names the word in the guidance and warns when a create writes a label of
@@ -45,10 +45,14 @@ export function labelPrefixNote(objectType: string, objectName: string, label: u
   if (typeof label === 'string' && label.trim().startsWith('@')) return '';
   if (typeof label === 'string' && startsWithWord(label, word)) return '';
   const given = typeof label === 'string' && label.trim() !== '';
+  // Without a label from the caller nothing was "given": say what to pass, not that it was kept.
+  const finding = given
+    ? `its label "${label}" does not start with the company label prefix "${word}"`
+    : `no label was passed, and its label should start with the company label prefix "${word}"`;
+  const outcome = given ? 'The label text was not changed' : 'No prefix was added for you';
   return (
-    `\n\n⚠️ ${objectType} ${objectName}: ` +
-    (given ? `its label "${label}" does not start with` : `it has no label text, and its label should start with`) +
-    ` the company label prefix "${word}" (naming.labelPrefix), so users can tell it from a standard ${objectType}. ` +
-    `The label was written as given: change it with modify-property Label, or ignore this if it is on purpose.`
+    `\n\n⚠️ ${objectType} ${objectName}: ${finding} (naming.labelPrefix), so users can tell it from a ` +
+    `standard ${objectType}. ${outcome}: set Label (modify-property) to a label id whose text starts with ` +
+    `"${word}" (labels tool), or ignore this if it is on purpose.`
   );
 }

@@ -18,37 +18,37 @@ describe('company label prefix (advisory)', () => {
 
   it('says nothing when unset', () => {
     expect(getLabelPrefix()).toBe('');
-    expect(labelPrefixNote('security-privilege', 'ContosoRentMaintain', 'ABC Receiving maintain')).toBe('');
+    expect(labelPrefixNote('security-privilege', 'ContosoRentMaintain', 'CON Receiving maintain')).toBe('');
   });
 
   describe('with a word configured', () => {
-    beforeEach(() => { process.env.EXTENSION_LABEL_PREFIX = ' Acme '; });
+    beforeEach(() => { process.env.EXTENSION_LABEL_PREFIX = ' Contoso '; });
 
     it('warns for a privilege, duty, role and data entity without the word', () => {
       for (const t of ['security-privilege', 'security-duty', 'security-role', 'data-entity']) {
-        expect(labelPrefixNote(t, 'ContosoX', 'ABC Rental journal maintain')).toContain('"Acme"');
+        expect(labelPrefixNote(t, 'ContosoX', 'CON Rental journal maintain')).toContain('"Contoso"');
       }
     });
 
     it('warns when no label text was given', () => {
-      expect(labelPrefixNote('data-entity', 'ContosoRentEntity', undefined)).toContain('no label text');
+      expect(labelPrefixNote('data-entity', 'ContosoRentEntity', undefined)).toContain('no label was passed');
     });
 
     it('is quiet when the label starts with the word, in any case, once', () => {
-      expect(labelPrefixNote('security-privilege', 'X', 'Acme Rental journal view')).toBe('');
-      expect(labelPrefixNote('data-entity', 'X', 'acme equipment rental')).toBe('');
+      expect(labelPrefixNote('security-privilege', 'X', 'Contoso Rental journal view')).toBe('');
+      expect(labelPrefixNote('data-entity', 'X', 'contoso equipment rental')).toBe('');
     });
 
     it('does not treat a longer word as the prefix', () => {
-      expect(startsWithWord('Acmeville stuff', 'Acme')).toBe(false);
-      expect(labelPrefixNote('data-entity', 'X', 'Acmeville stuff')).not.toBe('');
+      expect(startsWithWord('Contosoville stuff', 'Contoso')).toBe(false);
+      expect(labelPrefixNote('data-entity', 'X', 'Contosoville stuff')).not.toBe('');
     });
 
     it('compares on the original text, so length-changing case folds do not shift the boundary', () => {
       process.env.EXTENSION_LABEL_PREFIX = 'İstanbul';
       expect(startsWithWord('İstanbul Rental maintain', 'İstanbul')).toBe(true);
-      expect(startsWithWord('Acme.Rental', 'Acme')).toBe(true);
-      expect(startsWithWord('Acme', 'Acme')).toBe(true);
+      expect(startsWithWord('Contoso.Rental', 'Contoso')).toBe(true);
+      expect(startsWithWord('Contoso', 'Contoso')).toBe(true);
       expect(startsWithWord('A.me Rental', 'A.me')).toBe(true);
       expect(startsWithWord('Axme Rental', 'A.me')).toBe(false);
     });
