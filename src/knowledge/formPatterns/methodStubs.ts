@@ -31,17 +31,6 @@ const FORM_INIT: MethodStub = {
     }`,
 };
 
-const FORM_EXECUTE_QUERY = (dsName: string): MethodStub => ({
-  name: 'executeQuery',
-  source: `    public void executeQuery()
-    {
-        // TODO: add dynamic ranges before super(), e.g.:
-        // SysQuery::findOrCreateRange(${dsName}_ds.queryBuildDataSource(), fieldNum(${dsName}, RecId));
-
-        super();
-    }`,
-});
-
 const FORM_CLOSE_OK: MethodStub = {
   name: 'closeOk',
   source: `    public void closeOk()
@@ -53,6 +42,18 @@ const FORM_CLOSE_OK: MethodStub = {
 };
 
 // Datasource-level stubs
+
+/** executeQuery is a data source method: FormRun has none, and super() there fails the build. */
+const DS_EXECUTE_QUERY = (dsName: string): MethodStub => ({
+  name: 'executeQuery',
+  source: `        public void executeQuery()
+        {
+            // TODO: add dynamic ranges before super(), e.g.:
+            // SysQuery::findOrCreateRange(this.queryBuildDataSource(), fieldNum(${dsName}, RecId));
+
+            super();
+        }`,
+});
 
 const DS_INIT_VALUE: MethodStub = {
   name: 'initValue',
@@ -132,8 +133,8 @@ export function methodStubsForPattern(
       };
     case 'Lookup':
       return {
-        formMethods: [FORM_INIT, FORM_EXECUTE_QUERY(dsName)],
-        dataSourceMethods: [],
+        formMethods: [FORM_INIT],
+        dataSourceMethods: dsName ? [DS_EXECUTE_QUERY(dsName)] : [],
       };
     case 'DetailsMaster':
     case 'DetailsMasterTabs':

@@ -133,7 +133,7 @@ export const generateSmartFormTool: Tool = {
       includeMethodStubs: {
         type: 'boolean',
         description: 'If true, inject pattern-appropriate lifecycle method stubs ' +
-          '(form init/executeQuery/closeOk, datasource initValue/active/validateWrite) with TODO markers.',
+          '(form init/closeOk, datasource initValue/active/validateWrite/executeQuery) with TODO markers.',
       },
       generateControls: {
         type: 'boolean',

@@ -28,6 +28,18 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **Scaffolded Dialog, ListPage and Lookup forms build with date, number and enum fields.**
+  Their templates wrote every field as a String control, so xppc failed with "Data type
+  mismatch"; each control now follows the field's type. A DetailsTransaction title, which
+  the pattern fixes to a String control, is left unbound when its field is not a string.
+- **The Lookup method stubs compile.** With `includeMethodStubs=true`, `executeQuery` was
+  written as a form method, where `super()` is not allowed; it is now a method of the data
+  source.
+- **Query and view `fields` given as plain strings are written correctly.** A query (also
+  its `ranges`) or view created with `fields: ["AccountNum"]` got `<Name>undefined</Name>`.
+  A string is now read as the field name, and an entry that names no field is refused.
+
 ## [1.27.0] — 2026-12-04
 
 ### Added
