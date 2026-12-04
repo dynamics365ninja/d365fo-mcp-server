@@ -224,3 +224,18 @@ describe('create view — the label is the caller’s or nothing', () => {
     expect(spec).toContain('root data source');
   });
 });
+
+describe('create query / view — an entry that names no field', () => {
+  it.each([
+    ['query', 'ContosoRentQuery', { dataSource: 'CustTable', fields: [{}] }, 'properties.fields[0]'],
+    ['query', 'ContosoRentQuery', { dataSource: 'CustTable', ranges: [{ value: 'All' }] }, 'properties.ranges[0]'],
+    ['view', 'ContosoRentView', { query: 'ContosoRentQuery', fields: [{}] }, 'properties.fields[0]'],
+  ])('refuses the %s create and writes nothing', async (objectType, name, properties, where) => {
+    const r = await createInContoso(objectType, name, properties);
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain(`${where} =`);
+    expect(r.content[0].text).toContain('names no field');
+    expect(files.size).toBe(0);
+  });
+});
+
