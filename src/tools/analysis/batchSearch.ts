@@ -10,7 +10,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { searchTool } from './search.js';
 
 /** Valid D365FO symbol type values (mirrors SearchArgsSchema) */
-const SYMBOL_TYPES = [
+export const SYMBOL_TYPES = [
   'class', 'table', 'form', 'field', 'method', 'enum', 'edt', 'query', 'view', 'map', 'report',
   'security-privilege', 'security-duty', 'security-role',
   'menu-item-display', 'menu-item-action', 'menu-item-output',

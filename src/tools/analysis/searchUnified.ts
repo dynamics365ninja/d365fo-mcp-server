@@ -15,7 +15,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { searchTool } from './search.js';
-import { batchSearchTool } from './batchSearch.js';
+import { batchSearchTool, SYMBOL_TYPES } from './batchSearch.js';
 import { extensionSearchTool } from './extensionSearch.js';
 
 const SearchArgsSchema = z
@@ -44,6 +44,15 @@ export async function searchUnifiedTool(request: CallToolRequest, context: XppSe
   // a word, so the filter was ignored and every type came back.
   const explicit = typeof rest.type === 'string' && rest.type !== 'all' ? [rest.type] : [];
   const wanted = [...new Set([...explicit, ...(types ?? [])])];
+  // Checked here for every mode: batch drops an unknown default filter and extension search
+  // matches nothing, both without a word.
+  const unknown = (types ?? []).filter(t => !(SYMBOL_TYPES as readonly string[]).includes(t));
+  if (unknown.length > 0) {
+    return {
+      content: [{ type: 'text', text: `❌ search: unknown type(s) in \`types\`: ${unknown.join(', ')}. Valid: ${SYMBOL_TYPES.join(', ')}.` }],
+      isError: true,
+    };
+  }
 
   // Batch mode: queries[] forwarded verbatim to batch_search; `types` is its default type filter.
   if (Array.isArray(queries) && queries.length > 0) {

@@ -67,7 +67,7 @@ those are called out explicitly below.
   type came back. One entry now narrows like `type`, several run one search per type, and
   an explicit `type` counts as one of them. In batch mode `types` is the default type
   filter, with `scope="extensions"` it takes one type, and a `types` that is not a list of
-  strings is refused instead of dropped. `menu-extension` (also in a batch query's `type`)
+  known type names is refused, in every mode, instead of dropped. `menu-extension` (also in a batch query's `type`)
   is answered from the index only, never from an unfiltered bridge search.
 
 ### Changed

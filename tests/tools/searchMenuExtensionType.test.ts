@@ -80,6 +80,19 @@ describe('search types[]', () => {
     expect(res.content[0].text).toContain('scope="extensions" takes one type');
   });
 
+  it('refuses an unknown type in every mode instead of dropping the filter', async () => {
+    for (const args of [
+      { query: 'X', types: ['menuitem'] },
+      { queries: [{ query: 'X' }], types: ['class', 'menuitem'] },
+      { query: 'X', scope: 'extensions', types: ['menuitem'] },
+    ]) {
+      const res: any = await searchUnifiedTool(req(args), context);
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toContain('unknown type(s) in `types`: menuitem');
+    }
+    expect(searchSymbols).not.toHaveBeenCalled();
+  });
+
   it('is rejected, not stripped, when it is not a list of strings', async () => {
     const res: any = await searchUnifiedTool(req({ query: 'X', types: [1, 2] }), context);
     expect(res.isError).toBe(true);
