@@ -239,3 +239,19 @@ describe('create query / view — an entry that names no field', () => {
   });
 });
 
+
+describe('create form with no dataSource and no table of that name', () => {
+  it.each([
+    ['the XML writer', undefined],
+    ['the bridge', { bridge: { isReady: true, metadataAvailable: true, createObject: vi.fn() } }],
+  ])('is refused before %s runs', async (_writer, context) => {
+    const r = await handleCreateD365File(req({
+      objectType: 'form', objectName: 'ContosoNothing', modelName: 'Contoso', packageName: 'Contoso',
+      packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, properties: { pattern: 'SimpleList' },
+    }), context as any);
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('needs a table');
+    expect(files.size).toBe(0);
+    if (context) expect(context.bridge.createObject).not.toHaveBeenCalled();
+  });
+});

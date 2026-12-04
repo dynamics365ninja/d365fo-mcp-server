@@ -9,6 +9,7 @@ import { directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWri
 import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
+import { withFormDataSource } from '../xml/formXml.js';
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
@@ -849,6 +850,11 @@ function writtenAfterBridgeCreate(objectType: string, key: string): boolean {
   return false;
 }
 
+/** The reply line for a form whose table nobody named. */
+function tableFromNameNote(table: string | undefined): string {
+  return table ? `\n🔍 dataSource not given — "${table}" was taken from the form name.` : '';
+}
+
 /**
  * Create D365FO file handler function
  */
@@ -1231,6 +1237,25 @@ export async function handleCreateD365File(
     const finalObjectName = naming.finalObjectName;
     if (finalObjectName !== args.objectName) {
       console.error(`[create_d365fo_file] Applied naming: ${args.objectName} → ${finalObjectName}`);
+    }
+    // A form's table is settled here: ahead of the label writes below, and for both writers
+    // (the bridge would otherwise write a form with no data source). The name as given is
+    // searched too, since the model prefix would hide a table the form is named after.
+    let tableFromName: string | undefined;
+    if (args.objectType === 'form' && !args.xmlContent) {
+      try {
+        const source = withFormDataSource(
+          [finalObjectName, args.objectName],
+          args.properties as Record<string, unknown> | undefined,
+        );
+        args.properties = source.properties;
+        tableFromName = source.tableFromName;
+      } catch (refusal) {
+        return {
+          content: [{ type: 'text', text: `❌ ${(refusal as Error).message} Nothing was written.` }],
+          isError: true,
+        };
+      }
     }
     // Published here, before any of the return paths below, so a caller chaining
     // work onto this create targets the name that was WRITTEN rather than the one
@@ -1978,7 +2003,7 @@ export async function handleCreateD365File(
                 // restated this headline and the path below it.
                 text: `✅ Created ${args.objectType} '${finalObjectName}'${crossModelNotice}${renameNote}${targetNote}\n` +
                   `📁 ${bridgeResult.filePath}${projectMsg}` +
-                  `${bridgeMessageNote(bridgeResult.message, bridgeResult.filePath)}${honestyReport}${createTagsNote}${rawLabelWarning}${labelAutoNote}${verifyNote}${indexNote}${bpNote}${xppRuleNote}${readBackNote}${timer.render()}`,
+                  `${tableFromNameNote(tableFromName)}${bridgeMessageNote(bridgeResult.message, bridgeResult.filePath)}${honestyReport}${createTagsNote}${rawLabelWarning}${labelAutoNote}${verifyNote}${indexNote}${bpNote}${xppRuleNote}${readBackNote}${timer.render()}`,
               },
             ],
           };
@@ -2050,18 +2075,8 @@ export async function handleCreateD365File(
           // when no baseClass is given — against THIS model's prefix and token.
           args.objectType === 'class-extension' && !effectiveProperties?.modelName
             ? { ...effectiveProperties, modelName: actualModelName }
-            // A form with no data source finds its table by name, and the model prefix on
-            // the final name would hide a table it was named after.
-            : args.objectType === 'form'
-              ? { ...effectiveProperties, requestedName: args.objectName }
-              : effectiveProperties
+            : effectiveProperties
         );
-
-    // The template took a table from the form's name: say which, since nobody named it.
-    const tableFromName = args.objectType === 'form' && !args.xmlContent &&
-      !effectiveProperties?.dataSource && !effectiveProperties?.dataSourceTable
-      ? xmlContent.match(/<AxFormDataSource[^>]*>\s*<Name>[^<]+<\/Name>\s*<Table>([^<]+)<\/Table>/)?.[1]
-      : undefined;
 
     // Guard against HTML-entity-escaped xmlContent (e.g. "&lt;?xml..." instead of "<?xml...").
     // This writes silently — no XML parse happens on this path — so a caller mistake here
@@ -2513,7 +2528,7 @@ export async function handleCreateD365File(
             bridgeValidation +
             namespaceNote +
             formPatternWarnings +
-            (tableFromName ? `${String.fromCharCode(10)}🔍 dataSource not given — "${tableFromName}" was taken from the form name.` : '') +
+            tableFromNameNote(tableFromName) +
             bridgeFallbackNote +
             tableHonestyReport +
             createTagsNote +

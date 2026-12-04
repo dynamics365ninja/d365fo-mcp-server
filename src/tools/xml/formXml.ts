@@ -48,6 +48,33 @@ function resolveFieldTypes(
 }
 
 /**
+ * The properties of a form create, with `dataSource` filled in. A pattern that needs a
+ * table and got none takes it from the form's name; when no single table fits, this
+ * throws rather than let either writer (C# bridge or XML template) go on without one.
+ */
+export function withFormDataSource(
+  formNames: readonly string[],
+  properties?: Record<string, any>,
+): { properties: Record<string, any> | undefined; tableFromName?: string } {
+  if (properties?.dataSource) return { properties };
+  const named = properties?.dataSourceTable || properties?.table;
+  if (named) return { properties: { ...properties, dataSource: named } };
+  const rawPattern = properties?.pattern || properties?.formTemplate;
+  const pattern = rawPattern ? FormPatternTemplates.normalizePattern(String(rawPattern)) : 'SimpleList';
+  if (!templateNeedsTable(pattern)) return { properties };
+
+  resetTableXmlIndexCache();
+  const found = matchTablesToFormName(formNames, listTableNames());
+  if (found.length !== 1) {
+    throw new Error(
+      `A ${pattern} form needs a table and no dataSource was given. ${noTableReason(formNames[0], found)} ` +
+      'Pass properties.dataSource (a form with no table: properties.pattern "Dialog").',
+    );
+  }
+  return { properties: { ...properties, dataSource: found[0] }, tableFromName: found[0] };
+}
+
+/**
  * Build an AxForm from a design pattern.
  *
  * The pattern comes from `properties.pattern` (the design pattern) or
@@ -61,8 +88,8 @@ export function buildAxFormXml(formName: string, properties?: Record<string, any
     ? FormPatternTemplates.normalizePattern(String(rawPattern))
     : 'SimpleList';
 
-  let dsTable: string | undefined = properties?.dataSourceTable || properties?.dataSource || undefined;
-  let dsName: string | undefined = properties?.dataSource || undefined;
+  const source = withFormDataSource([formName], properties).properties;
+  const dsTable: string | undefined = source?.dataSourceTable || source?.dataSource || undefined;
   const linesDsTable = properties?.linesDataSourceTable || properties?.linesDataSource;
 
   // A table written moments ago in this same call is on disk but in no cached
@@ -75,20 +102,6 @@ export function buildAxFormXml(formName: string, properties?: Record<string, any
   // column plus a `<DataGroup>` that is not dangling — both of which otherwise
   // cost a whole build to discover.
   resetTableXmlIndexCache();
-
-  // No table named, and the pattern's template cannot do without one.
-  if (!dsTable && templateNeedsTable(pattern)) {
-    const names = [formName, String(properties?.requestedName ?? formName)];
-    const found = matchTablesToFormName(names, listTableNames());
-    if (found.length !== 1) {
-      throw new Error(
-        `A ${pattern} form needs a table and no dataSource was given. ${noTableReason(formName, found)} ` +
-        'Pass properties.dataSource.',
-      );
-    }
-    dsTable = found[0];
-    dsName ??= found[0];
-  }
 
   // The grid binds to a field group through <DataGroup>, exactly as shipped
   // forms do (CustGroup and VendGroup both bind Overview). It is a build error
@@ -108,7 +121,7 @@ export function buildAxFormXml(formName: string, properties?: Record<string, any
 
   return FormPatternTemplates.build(pattern, {
     formName,
-    dsName,
+    dsName: properties?.dataSource || (properties?.dataSourceTable ? undefined : source?.dataSource),
     dsTable,
     caption: properties?.caption,
     gridFields: Array.isArray(properties?.gridFields) ? properties.gridFields : undefined,

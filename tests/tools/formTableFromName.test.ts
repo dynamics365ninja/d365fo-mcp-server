@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { handleGenerateSmartForm } from '../../src/tools/smart/generateSmartForm';
-import { buildAxFormXml } from '../../src/tools/xml/formXml';
+import { buildAxFormXml, withFormDataSource } from '../../src/tools/xml/formXml';
 import { listTableNames } from '../../src/utils/fieldControlTypes';
 import { matchTablesToFormName } from '../../src/utils/formTableFromName';
 
@@ -92,8 +92,13 @@ describe('create form without a dataSource', () => {
 
   it('looks for the name as the caller gave it, not only the prefixed one', () => {
     vi.mocked(listTableNames).mockReturnValueOnce(['CustInvoiceJour']);
-    const xml = buildAxFormXml('ContosoCustInvoiceJournal', { pattern: 'SimpleList', requestedName: 'CustInvoiceJournal' });
-    expect(xml).toContain('<Table>CustInvoiceJour</Table>');
+    const { properties, tableFromName } = withFormDataSource(['ContosoCustInvoiceJournal', 'CustInvoiceJournal']);
+    expect(tableFromName).toBe('CustInvoiceJour');
+    expect(properties).toMatchObject({ dataSource: 'CustInvoiceJour' });
+  });
+
+  it.each(['dataSourceTable', 'table'])('hands both writers the table named as %s', key => {
+    expect(withFormDataSource(['ContosoForm'], { [key]: 'CustTable' }).properties?.dataSource).toBe('CustTable');
   });
 
   it.each(['SimpleList', 'Workspace'])('refuses a %s form when no table fits', pattern => {

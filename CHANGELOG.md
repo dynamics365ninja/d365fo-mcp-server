@@ -35,11 +35,15 @@ those are called out explicitly below.
   up by the form's name: the same name, then without a suffix such as `ListPage` or with
   `Table`, then with words abbreviated (`CustInvoiceJournal` finds `CustInvoiceJour`). The
   reply names the table taken. When none or several fit, nothing is written: pass
-  `dataSource`. `Dialog` and `TableOfContents` forms still need none.
+  `dataSource`. This covers form create too, where the C# bridge used to write such a form
+  with no data source at all; `dataSourceTable` or `table` now reaches the bridge as well.
+  `Dialog` and `TableOfContents` forms still need no table, and neither does a scaffold of a
+  pattern the catalog marks as having none. A bare form create counts as SimpleList: for a
+  form with no table pass `pattern: "Dialog"` or `xmlContent`.
 
 ### Fixed
-- **Forms created from the Dialog, ListPage and Lookup patterns build with date, number
-  and enum fields.** Their templates, used by scaffolding and form create, wrote every field as a String control, so xppc failed with "Data type
+- **Forms from the Dialog, ListPage and Lookup patterns build with date, number and enum
+  fields.** Their templates, used by scaffolding and by form create without the bridge, wrote every field as a String control, so xppc failed with "Data type
   mismatch"; each control now follows the field's type. A DetailsTransaction title, which
   the pattern fixes to a String control, is left unbound when its field is not a string.
 - **The Lookup method stubs compile.** With `includeMethodStubs=true`, `executeQuery` was
