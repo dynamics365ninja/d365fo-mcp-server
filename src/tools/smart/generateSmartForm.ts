@@ -24,7 +24,8 @@ import {
   formatElementOrderViolations,
 } from '../../validation/formControlElementOrder.js';
 import { resolvePattern } from '../../knowledge/formPatterns/index.js';
-import { expandPatternToXml, canExpandPattern } from '../../utils/formControlExpander.js';
+import { expandPatternToXml } from '../../utils/formControlExpander.js';
+import { chooseFormPattern, type FormPatternChoice } from '../../knowledge/formPatterns/choice.js';
 import { cloneFormXml } from '../../utils/formCloner.js';
 import { methodStubsForPattern, injectMethodStubs } from '../../knowledge/formPatterns/methodStubs.js';
 import { findBaseFormXml, findBaseObjectXml } from '../../utils/baseObjectXml.js';
@@ -271,24 +272,6 @@ export function checkTableMappingCoverage(
   return { unknownTargets: [...new Set(unknownTargets)], poorOverlap };
 }
 
-/**
- * Patterns FormPatternTemplates has a dedicated, hand-tuned builder for. Anything else
- * previously degraded silently to SimpleList; it is now expanded deterministically from
- * the catalog instead (single source of truth).
- */
-const TEMPLATED_PATTERNS: ReadonlySet<string> = new Set([
-  'SimpleList', 'SimpleListDetails', 'DetailsMaster', 'DetailsTransaction',
-  'Dialog', 'TableOfContents', 'Lookup', 'ListPage', 'Workspace',
-]);
-
-/** A catalog-expanded pattern says itself whether it needs a table; otherwise the template does. */
-function scaffoldNeedsTable(formPattern: string | undefined, template: string): boolean {
-  const spec = formPattern ? resolvePattern(formPattern) : undefined;
-  return spec && !TEMPLATED_PATTERNS.has(spec.xmlName)
-    ? spec.requiresDataSource !== 'none'
-    : templateNeedsTable(template);
-}
-
 /** Tables, or failing them views, that fit a form's name. */
 function findTablesForFormName(db: any, formNames: string[]): string[] {
   const exact = formNames.map(n => lookupSymbolNocase(db, n, DATASOURCE_TYPES)?.name).find(Boolean);
@@ -336,6 +319,16 @@ export async function handleGenerateSmartForm(
     projectPath,
     solutionPath,
   } = args;
+  // A pattern nothing can write is refused here, never swapped for another. A clone takes
+  // its structure from the source form, so there the name only has to exist.
+  let choice: FormPatternChoice | undefined;
+  if (formPattern && !(cloneFrom && resolvePattern(formPattern))) {
+    try {
+      choice = chooseFormPattern(formPattern);
+    } catch (error) {
+      return { content: [{ type: 'text', text: `❌ ${(error as Error).message} Nothing was written.` }], isError: true };
+    }
+  }
   // childDataSource is the parent/child name for the same thing: the table of the child (lines) grid.
   const linesTable = args.linesTable ?? args.childDataSource;
 
@@ -781,8 +774,8 @@ export async function handleGenerateSmartForm(
   // No table named, and the pattern cannot do without one: take it from the form's name,
   // or write nothing.
   const takesTableFromName = !dataSource && !cloneFrom && !(copyFrom && dataSources.length > 0);
-  if (takesTableFromName && scaffoldNeedsTable(formPattern, normalizedPattern)) {
-    const patternName = (formPattern && resolvePattern(formPattern)?.xmlName) || normalizedPattern;
+  if (takesTableFromName && (choice?.needsTable ?? templateNeedsTable(normalizedPattern))) {
+    const patternName = choice?.spec.xmlName ?? normalizedPattern;
     const names = [name, finalName];
     let found: string[] = [];
     try {
@@ -1045,45 +1038,24 @@ export async function handleGenerateSmartForm(
       }
     }
 
-    const intendedSpec = formPattern ? resolvePattern(formPattern) : undefined;
-
-    let expanded: string | undefined;
-    if (intendedSpec && !TEMPLATED_PATTERNS.has(intendedSpec.xmlName) && canExpandPattern(intendedSpec)) {
-      // Deterministic catalog expansion. Self-test it: only adopt the result when
-      // it is structurally error-free — otherwise fall through to the proven
-      // template path so we can never regress.
-      const candidate = expandPatternToXml(intendedSpec, templateOpts);
-      const candidateReport = await validateFormPatternXml(candidate);
-      if (!candidateReport.violations.some(v => v.severity === 'error')) {
-        expanded = candidate;
-        cloneNotes += `\n   ✅ Generated deterministically from the form-pattern catalog (pattern "${intendedSpec.xmlName}", no clone needed).`;
-      } else {
-        console.warn(`[generateSmartForm] Expander output for "${intendedSpec.xmlName}" failed self-test — falling back to template.`);
+    if (choice && !choice.template) {
+      // Deterministic catalog expansion, adopted only when structurally error-free.
+      xml = expandPatternToXml(choice.spec, templateOpts);
+      const errors = (await validateFormPatternXml(xml)).violations.filter(v => v.severity === 'error');
+      if (errors.length > 0) {
+        return {
+          content: [{
+            type: 'text',
+            text:
+              `❌ The generated "${choice.spec.xmlName}" form does not match its own pattern, so nothing was written: ` +
+              `${errors.map(v => v.excerpt).slice(0, 3).join('; ')}\n\nClone a reference form instead (cloneFrom).`,
+          }],
+          isError: true,
+        };
       }
-    }
-
-    if (expanded) {
-      xml = expanded;
+      cloneNotes += `\n   ✅ Generated deterministically from the form-pattern catalog (pattern "${choice.spec.xmlName}", no clone needed).`;
     } else {
-      xml = FormPatternTemplates.build(normalizedPattern, templateOpts);
-
-      // Warn when the requested pattern has no dedicated template and silently
-      // degraded to another base (or to SimpleList). The emitted <Pattern> reflects
-      // the template, not the request, and the self-test validates only the emitted
-      // pattern — so this mismatch would otherwise pass unnoticed.
-      const degradedPattern = xml.match(/<Pattern xmlns="">([^<]+)<\/Pattern>/)?.[1];
-      if (formPattern && degradedPattern) {
-        const intended = resolvePattern(formPattern);
-        if (intended && intended.xmlName.toLowerCase() !== degradedPattern.toLowerCase()) {
-          const ref = intended.referenceForms?.[0];
-          cloneNotes +=
-            `\n   ⚠️ No dedicated template for pattern "${intended.xmlName}" — generated a "${degradedPattern}" form instead.` +
-            (ref
-              ? ` For a true "${intended.xmlName}", clone a reference form: ` +
-                `generate_object(mode="scaffold", objectType="form", name="${name}", cloneFrom="${ref}", tableMapping={...}).`
-              : ` Clone a reference form for that pattern via cloneFrom=.`);
-        }
-      }
+      xml = FormPatternTemplates.build(choice?.template ?? normalizedPattern, templateOpts);
     }
 
     // Align the Design-level PatternVersion with the version this environment uses

@@ -1308,7 +1308,8 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   edt: 'label, extends, edtType, stringSize',
   'edt-extension':
     'label?, helpText?, stringSize?, extends?, formHelp?, propertyModifications?[{name,value}] = the change',
-  form: 'caption, formTemplate, dataSource',
+  form: 'caption, pattern or formTemplate (an unknown name is refused), dataSource (omitted: taken from the form name), ' +
+    'linesDataSource, gridFields[], sections[]',
   'security-privilege':
     'label, targetObject, objectType (MenuItemDisplay|MenuItemAction|MenuItemOutput|ServiceOperation), ' +
     'accessLevel (view|read = Read only, maintain = Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation — nothing else is accepted; "full"/"edit" ' +

@@ -9,7 +9,7 @@ import { directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWri
 import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
-import { withFormDataSource } from '../xml/formXml.js';
+import { describesFormDesign, unappliedFormProperties, withFormDataSource } from '../xml/formXml.js';
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
@@ -850,6 +850,13 @@ function writtenAfterBridgeCreate(objectType: string, key: string): boolean {
   return false;
 }
 
+/** Form properties the template does not read, so the caller is not left believing they took. */
+function formPropertiesNote(objectType: string, properties: unknown, xml: string): string {
+  if (objectType !== 'form' || !describesFormDesign(properties as Record<string, unknown>)) return '';
+  const unapplied = unappliedFormProperties(properties as Record<string, unknown>, xml);
+  return unapplied.length > 0 ? `\n⚠️ Not applied: ${unapplied.join(', ')}.` : '';
+}
+
 /** The reply line for a form whose table nobody named. */
 function tableFromNameNote(table: string | undefined): string {
   return table ? `\n🔍 dataSource not given — "${table}" was taken from the form name.` : '';
@@ -1545,7 +1552,11 @@ export async function handleCreateD365File(
       args.properties = await withEdtTypeFromExtends(args.properties, context?.bridge, context?.symbolIndex?.getReadDb?.());
     }
 
-    if (!args.xmlContent && !skipBridgeForEnum && context?.bridge && actualModelName && canBridgeCreate(args.objectType)) {
+    // The bridge writes a form with no design, dropping the pattern it was asked for.
+    const skipBridgeForForm = args.objectType === 'form' && describesFormDesign(args.properties);
+
+    if (!args.xmlContent && !skipBridgeForEnum && !skipBridgeForForm && context?.bridge && actualModelName &&
+      canBridgeCreate(args.objectType)) {
       try {
         // Settle any rebuild an earlier write in this session scheduled but did not
         // wait for. Everything below reads the provider — the base object of an
@@ -2529,6 +2540,7 @@ export async function handleCreateD365File(
             namespaceNote +
             formPatternWarnings +
             tableFromNameNote(tableFromName) +
+            (args.xmlContent ? '' : formPropertiesNote(args.objectType, args.properties, xmlContent)) +
             bridgeFallbackNote +
             tableHonestyReport +
             createTagsNote +

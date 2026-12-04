@@ -21,7 +21,9 @@ import {
   tableDeclaresFieldGroup,
   type FieldControlMap,
 } from '../../utils/fieldControlTypes.js';
-import { matchTablesToFormName, noTableReason, templateNeedsTable } from '../../utils/formTableFromName.js';
+import { matchTablesToFormName, noTableReason } from '../../utils/formTableFromName.js';
+import { expandPatternToXml } from '../../utils/formControlExpander.js';
+import { chooseFormPattern, type FormPatternChoice } from '../../knowledge/formPatterns/choice.js';
 
 /**
  * Resolve a data source table's field→control types.
@@ -47,27 +49,58 @@ function resolveFieldTypes(
   return map.size > 0 ? map : undefined;
 }
 
+/** Properties that describe a form's design. Only this builder writes one, not the C# bridge. */
+const DESIGN_PROPERTIES = [
+  'pattern', 'formTemplate', 'gridFields', 'sections', 'linesDataSource', 'linesDataSourceTable', 'dataGroup',
+] as const;
+
+export function describesFormDesign(properties?: Record<string, any>): boolean {
+  return DESIGN_PROPERTIES.some(key => properties?.[key] != null && properties[key] !== '');
+}
+
+/** Everything a form create can read; any other property is reported as not applied. */
+const CONSUMED_PROPERTIES: ReadonlySet<string> = new Set([
+  ...DESIGN_PROPERTIES, 'caption', 'label', 'dataSource', 'dataSourceTable', 'table', 'fieldTypes', 'linesFieldTypes',
+]);
+
+/** Not every pattern has a place for these, so `xml` is asked whether they arrived. */
+export function unappliedFormProperties(properties: Record<string, any> | undefined, xml: string): string[] {
+  const absent = (list: unknown, written: (entry: any) => string) =>
+    Array.isArray(list) && list.length > 0 && !list.some(entry => xml.includes(written(entry)));
+  return Object.keys(properties ?? {}).filter(key =>
+    !CONSUMED_PROPERTIES.has(key) ||
+    (key === 'gridFields' && absent(properties![key], f => `<DataField>${f}</DataField>`)) ||
+    (key === 'sections' && absent(properties![key], s => `<Name>${s?.name}`)));
+}
+
+/** The pattern a form create asks for, as `pattern` or the VS template name `formTemplate`. */
+function createPattern(properties?: Record<string, any>): FormPatternChoice {
+  return chooseFormPattern(String(properties?.pattern || properties?.formTemplate || 'SimpleList'));
+}
+
 /**
- * The properties of a form create, with `dataSource` filled in. A pattern that needs a
- * table and got none takes it from the form's name; when no single table fits, this
- * throws rather than let either writer (C# bridge or XML template) go on without one.
+ * The properties of a form create, with `dataSource` filled in. Throws, before either
+ * writer runs, for a pattern nothing can write, a missing lines table, or a pattern that
+ * needs a table when none was given and no single one fits the form's name.
  */
 export function withFormDataSource(
   formNames: readonly string[],
   properties?: Record<string, any>,
 ): { properties: Record<string, any> | undefined; tableFromName?: string } {
+  const { spec, needsTable, needsLines } = createPattern(properties);
+  if (needsLines && !(properties?.linesDataSource || properties?.linesDataSourceTable)) {
+    throw new Error(`A ${spec.xmlName} form needs a lines table. Pass properties.linesDataSource.`);
+  }
   if (properties?.dataSource) return { properties };
   const named = properties?.dataSourceTable || properties?.table;
   if (named) return { properties: { ...properties, dataSource: named } };
-  const rawPattern = properties?.pattern || properties?.formTemplate;
-  const pattern = rawPattern ? FormPatternTemplates.normalizePattern(String(rawPattern)) : 'SimpleList';
-  if (!templateNeedsTable(pattern)) return { properties };
+  if (!needsTable) return { properties };
 
   resetTableXmlIndexCache();
   const found = matchTablesToFormName(formNames, listTableNames());
   if (found.length !== 1) {
     throw new Error(
-      `A ${pattern} form needs a table and no dataSource was given. ${noTableReason(formNames[0], found)} ` +
+      `A ${spec.xmlName} form needs a table and no dataSource was given. ${noTableReason(formNames[0], found)} ` +
       'Pass properties.dataSource (a form with no table: properties.pattern "Dialog").',
     );
   }
@@ -79,18 +112,15 @@ export function withFormDataSource(
  *
  * The pattern comes from `properties.pattern` (the design pattern) or
  * `properties.formTemplate` (the VS template name); both are fuzzy strings
- * normalized to a canonical pattern. When neither is given we default to
+ * resolved against the pattern catalog. When neither is given we default to
  * SimpleList — the most common shape for a new setup table.
  */
 export function buildAxFormXml(formName: string, properties?: Record<string, any>): string {
-  const rawPattern = properties?.pattern || properties?.formTemplate;
-  const pattern = rawPattern
-    ? FormPatternTemplates.normalizePattern(String(rawPattern))
-    : 'SimpleList';
+  const choice = createPattern(properties);
 
   const source = withFormDataSource([formName], properties).properties;
   const dsTable: string | undefined = source?.dataSourceTable || source?.dataSource || undefined;
-  const linesDsTable = properties?.linesDataSourceTable || properties?.linesDataSource;
+  const linesDsTable: string | undefined = properties?.linesDataSourceTable || properties?.linesDataSource;
 
   // A table written moments ago in this same call is on disk but in no cached
   // listing, so the listing is rebuilt once here — before BOTH lookups below
@@ -119,17 +149,20 @@ export function buildAxFormXml(formName: string, properties?: Record<string, any
   const gridDataGroup: string | false | undefined =
     declares === false ? false : (requestedGroup === 'Overview' ? undefined : requestedGroup);
 
-  return FormPatternTemplates.build(pattern, {
+  const options = {
     formName,
     dsName: properties?.dataSource || (properties?.dataSourceTable ? undefined : source?.dataSource),
     dsTable,
-    caption: properties?.caption,
+    caption: properties?.caption || properties?.label,
     gridFields: Array.isArray(properties?.gridFields) ? properties.gridFields : undefined,
-    linesDsName: properties?.linesDataSource,
+    linesDsName: properties?.linesDataSource || linesDsTable,
     linesDsTable,
     sections: Array.isArray(properties?.sections) ? properties.sections : undefined,
     fieldTypes: resolveFieldTypes(dsTable, properties?.fieldTypes),
     linesFieldTypes: resolveFieldTypes(linesDsTable, properties?.linesFieldTypes),
     gridDataGroup,
-  });
+  };
+  if (choice.template) return FormPatternTemplates.build(choice.template, options);
+  // The expander takes the data source name as given; a template defaults it itself.
+  return expandPatternToXml(choice.spec, { ...options, dsName: options.dsName ?? dsTable });
 }

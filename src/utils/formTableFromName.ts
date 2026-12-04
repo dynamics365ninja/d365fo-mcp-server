@@ -27,13 +27,20 @@ function words(name: string): string[] {
   return name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) ?? [];
 }
 
+/** Abbreviations with a fixed meaning in D365FO names: Trans is Transaction(s), never Transfer. */
+const FIXED_ABBREVIATIONS: Record<string, readonly string[]> = {
+  trans: ['transaction', 'transactions'],
+};
+
 /** Same words, each either equal or one an abbreviation (3+ letters) of the other. */
 function abbreviates(a: string, b: string): boolean {
   const x = words(a).map(w => w.toLowerCase());
   const y = words(b).map(w => w.toLowerCase());
   return x.length > 1 && x.length === y.length && x.every((w, i) => {
     const [short, long] = w.length <= y[i].length ? [w, y[i]] : [y[i], w];
-    return short === long || (short.length >= 3 && long.startsWith(short));
+    if (short === long) return true;
+    const meanings = FIXED_ABBREVIATIONS[short];
+    return meanings ? meanings.includes(long) : short.length >= 3 && long.startsWith(short);
   });
 }
 

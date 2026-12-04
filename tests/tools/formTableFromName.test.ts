@@ -3,10 +3,13 @@
  * own name as the table, which only builds when the two happen to match.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { FORM_PATTERN_CATALOG } from '../../src/knowledge/formPatterns/index';
 import { handleGenerateSmartForm } from '../../src/tools/smart/generateSmartForm';
-import { buildAxFormXml, withFormDataSource } from '../../src/tools/xml/formXml';
+import { buildAxFormXml, unappliedFormProperties, withFormDataSource } from '../../src/tools/xml/formXml';
 import { listTableNames } from '../../src/utils/fieldControlTypes';
 import { matchTablesToFormName } from '../../src/utils/formTableFromName';
+
+const FORM_CATALOG = FORM_PATTERN_CATALOG.patterns;
 
 vi.mock('../../src/utils/fieldControlTypes', async orig => ({
   ...(await orig<typeof import('../../src/utils/fieldControlTypes')>()),
@@ -16,7 +19,7 @@ vi.mock('../../src/utils/fieldControlTypes', async orig => ({
 describe('matchTablesToFormName', () => {
   const tables = [
     'CustInvoiceJour', 'CustInvoiceTrans', 'CustInvoiceTable', 'CustGroup', 'CustTable',
-    'ContosoRentTable', 'ContosoRentLine', 'ContosoPayment', 'ContosoPaymSched', 'ContosoPaymentSchedule',
+    'ContosoRentTable', 'ContosoRentLine', 'ContosoPayment', 'ContosoPaymSched', 'ContosoPaymentSchedule', 'ContosoStockTrans',
   ];
   it.each([
     ['CustGroup', ['CustGroup']],
@@ -32,6 +35,9 @@ describe('matchTablesToFormName', () => {
     ['ContosoPaymentSched', ['ContosoPaymSched', 'ContosoPaymentSchedule']],
     ['ContosoUnrelated', []],
     ['Contoso', []],
+    // Trans is Transaction(s), never Transfer.
+    ['ContosoStockTransfer', []],
+    ['ContosoStockTransactions', ['ContosoStockTrans']],
   ])('%s → %j', (form, expected) => {
     expect(matchTablesToFormName([form], tables)).toEqual(expected);
   });
@@ -101,11 +107,46 @@ describe('create form without a dataSource', () => {
     expect(withFormDataSource(['ContosoForm'], { [key]: 'CustTable' }).properties?.dataSource).toBe('CustTable');
   });
 
-  it.each(['SimpleList', 'Workspace'])('refuses a %s form when no table fits', pattern => {
+  it.each(['SimpleList', 'DetailsMasterTabs'])('refuses a %s form when no table fits', pattern => {
     expect(() => buildAxFormXml('ContosoNothing', { pattern })).toThrow('needs a table');
   });
 
-  it.each(['Dialog', 'TableOfContents'])('writes a %s form with no data source', pattern => {
+  it.each(['Dialog', 'TableOfContents', 'DropDialog', 'Wizard', 'Workspace'])('writes a %s form with no data source', pattern => {
     expect(buildAxFormXml('ContosoNothing', { pattern })).not.toContain('<Table>');
+  });
+});
+
+describe('the requested pattern is the pattern written', () => {
+  const patternOf = (xml: string) => xml.match(/<Pattern xmlns="">([^<]+)<\/Pattern>/)?.[1];
+  const written = FORM_CATALOG.filter(p => p.id !== 'Custom' && p.id !== 'HubPartChart');
+
+  it.each(written.map(p => [p.id, p.xmlName]))('%s', (id, xmlName) => {
+    const xml = buildAxFormXml('ContosoForm', { pattern: id, dataSource: 'CustTable', linesDataSource: 'CustTrans' });
+    expect(patternOf(xml)).toBe(xmlName);
+  });
+
+  it.each(['ContosoNonsense', 'Custom', 'HubPartChart'])('refuses %s on create and on scaffold', async pattern => {
+    expect(() => buildAxFormXml('ContosoForm', { pattern, dataSource: 'CustTable' })).toThrow('Form pattern');
+    const r = await handleGenerateSmartForm({ name: 'ContosoForm', formPattern: pattern, modelName: 'MyModel' } as any, index([]));
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('Nothing was written');
+  });
+
+  it.each(['DetailsTransaction', 'TaskParentChild'])('refuses a %s create with no lines table', pattern => {
+    expect(() => buildAxFormXml('ContosoForm', { pattern, dataSource: 'CustTable' })).toThrow('lines table');
+  });
+
+  it('reports the properties the pattern has no place for', () => {
+    const properties = {
+      pattern: 'WorkspaceOperational', dataSource: 'CustTable', sections: [{ name: 'Overdue', caption: '@SYS1' }],
+    };
+    expect(unappliedFormProperties(properties, buildAxFormXml('ContosoForm', properties))).toEqual(['sections']);
+    const list = { pattern: 'SimpleList', dataSource: 'CustTable', gridFields: ['AccountNum'], helpText: 'x' };
+    expect(unappliedFormProperties(list, buildAxFormXml('ContosoForm', list))).toEqual(['helpText']);
+  });
+
+  it('writes label as the caption, as the bridge does', () => {
+    expect(buildAxFormXml('ContosoForm', { dataSource: 'CustTable', label: '@SYS1' }))
+      .toContain('<Caption xmlns="">@SYS1</Caption>');
   });
 });

@@ -255,3 +255,28 @@ describe('create form with no dataSource and no table of that name', () => {
     if (context) expect(context.bridge.createObject).not.toHaveBeenCalled();
   });
 });
+
+describe('create form with a pattern and a connected bridge', () => {
+  const create = (properties: Record<string, unknown>, bridge: unknown) =>
+    handleCreateD365File(req({
+      objectType: 'form', objectName: 'ContosoRentForm', modelName: 'Contoso', packageName: 'Contoso',
+      packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, properties,
+    }), { bridge } as any);
+
+  it('writes the pattern itself instead of handing the create to the bridge', async () => {
+    const bridge = { isReady: true, metadataAvailable: true, createObject: vi.fn() };
+    const r = await create({ pattern: 'DropDialog', helpText: 'x' }, bridge);
+    expect(r.isError).toBeFalsy();
+    expect(bridge.createObject).not.toHaveBeenCalled();
+    expect([...files.values()].join()).toContain('<Pattern xmlns="">DropDialog</Pattern>');
+    expect(r.content[0].text).toContain('Not applied: helpText');
+  });
+
+  it('refuses an unknown pattern', async () => {
+    const bridge = { isReady: true, metadataAvailable: true, createObject: vi.fn() };
+    const r = await create({ pattern: 'ContosoNonsense', dataSource: 'CustTable' }, bridge);
+    expect(r.isError).toBe(true);
+    expect(files.size).toBe(0);
+    expect(bridge.createObject).not.toHaveBeenCalled();
+  });
+});
