@@ -28,6 +28,8 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+## [1.27.0] — 2026-12-04
+
 ### Added
 - **`d365fo_file` `add-relation` / `remove-relation` now work on a data entity.** On
   `objectType="data-entity"` they failed with "Table or table-extension '<Entity>' not found",
@@ -437,11 +439,11 @@ those are called out explicitly below.
   `create`, and data entity method edits. Methods already written flat stay that way
   until you rewrite them. (#1380)
 
+## [1.26.2] — 2026-12-01
+
 ### Security
 - **Upgrading to 1.26.2 or later is recommended for every installation.** 1.26.2 tightens
   which names and file paths the tools accept; see its *Fixed* entries.
-
-## [1.26.2] — 2026-12-01
 
 ### Added
 - **The MCP Registry listing also offers a remote server** (#1346). Beside the local npm

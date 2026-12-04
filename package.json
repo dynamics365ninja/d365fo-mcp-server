@@ -1,7 +1,7 @@
 {
   "name": "d365fo-mcp",
   "mcpName": "io.github.dynamics365ninja/d365fo-mcp-server",
-  "version": "1.26.2",
+  "version": "1.27.0",
   "description": "MCP Server for X++ Code Completion in D365 Finance & Operations",
   "type": "module",
   "main": "dist/index.js",
