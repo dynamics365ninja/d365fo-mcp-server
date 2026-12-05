@@ -28,6 +28,20 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **Team rules per object type reach the agent through the server, for every client.**
+  Clients load scoped rule files (`.claude/rules`, `*.instructions.md`) only when the agent
+  touches a matching file, and an MCP write never does, so a team's table or menu item rules
+  were skipped exactly when one was being written. Copilot in Visual Studio has no hook to
+  work around that. New setting `workspace.rulesPath` (`D365FO_RULES_PATH`): a folder of
+  markdown files, each naming in front matter the `objectType` values it applies to
+  (`objectTypes: [table, table-extension]`). `prepare(mode="create"|"change")` puts the
+  matching rules in front of its reply (change mode also matches `<type>-extension`), and
+  the first successful `d365fo_file` create or modify of a matching type in a server
+  session appends them once. At most 4,000 characters per reply, files re-read when they
+  change, a missing folder logged once and ignored. No tool or schema change. Unset, nothing
+  changes.
+
 ## [1.27.1] — 2026-12-04
 
 ### Changed

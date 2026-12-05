@@ -339,6 +339,23 @@ export const SETTINGS: Setting[] = [
     placeholder: 'ABC-123',
   },
   {
+    path: 'workspace.rulesPath',
+    env: 'D365FO_RULES_PATH',
+    section: 'workspace',
+    tier: 'advanced',
+    type: 'path',
+    label: 'Folder of team rule files per object type',
+    description:
+      'A folder of markdown files with your team\'s rules for particular object types. Each file names the types ' +
+      'it applies to in front matter (`objectTypes: [table, table-extension]`, the `objectType` values of ' +
+      'd365fo_file). `prepare(mode="create"|"change")` includes the matching rules, and the first d365fo_file ' +
+      'create or modify of a matching type in a server session appends them once — for every client, including ' +
+      'those that load scoped rule files only when the agent touches a matching file, which an MCP write never ' +
+      'does. At most 4,000 characters are added to a reply. Files are re-read when they change. A missing folder ' +
+      'is logged once and ignored. Leave empty for no rules.',
+    placeholder: 'K:\\repos\\MySolution\\.d365fo-rules',
+  },
+  {
     path: 'workspace.projectMembership',
     env: 'D365FO_PROJECT_MEMBERSHIP',
     section: 'workspace',
