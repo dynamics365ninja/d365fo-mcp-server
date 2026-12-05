@@ -28,6 +28,19 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`verify_d365fo_project` checks that a change set is wired up, in one call.** Pass
+  `objects: ["git:<ref>"]` (for example `"git:origin/main"`) and every object of the model
+  changed since the ref, committed or not, comes back in one table: the project of the
+  model that lists it (in none is an error, in several a warning), for a menu item the
+  privilege, duty and role that reach it or where that chain stops, and any `@File:Id` label
+  it uses that its model's label file does not have. A line below the table says whether the
+  next deploy needs a database sync (a table, view, data entity, EDT or enum changed).
+  Before, this took a `security_info` call per menu item, a label lookup per id and a
+  project check per object. Security is read from the model's own files and the index, so a
+  privilege written a minute ago counts. It is the same `git:<ref>` entry `run_bp_check`
+  takes. No new parameter.
+
 ## [1.27.1] — 2026-12-04
 
 ### Changed
