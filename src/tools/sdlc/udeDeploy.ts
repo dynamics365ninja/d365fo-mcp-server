@@ -18,7 +18,7 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { appendFile, lstat, mkdtemp, readdir, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdtemp, readFile, readdir, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { getConfigManager } from '../../utils/configManager.js';
@@ -33,6 +33,13 @@ import type { ProgressReporter } from '../../utils/progressReporter.js';
 import { extensionFolders, parseVswhereOutput, visualStudioInstallations } from '../../utils/visualStudio.js';
 import { decideSyncScope, recordDeploy, recordSyncedDeploy } from './udeSyncScope.js';
 import { UDE_DEPLOY_LOADER, UDE_DEPLOY_POWERSHELL } from './udeDeployPowerShell.js';
+import {
+  type DataverseClient,
+  deployOperationSince,
+  downloadOperationLogs,
+  finOpsVersions,
+  readZipEntries,
+} from './udeSysTest.js';
 
 /** A full sync took ~20 min for a tiny model; past this the child is stopped. */
 const DEPLOY_TIMEOUT_MS = 60 * 60_000;
@@ -132,6 +139,151 @@ export async function signInForDeploy(dataverse: DataverseAuthSettings): Promise
         ? ' If your tenant blocks the default client, set `environment.dataverseClientId` to your own public client ' +
           '(redirect URI http://localhost).'
         : '');
+  }
+}
+
+// ── platform version ────────────────────────────────────────────────────────
+
+/** How long the version check may hold up a build before it is skipped. */
+const VERSION_CHECK_TIMEOUT_MS = 15_000;
+
+/**
+ * The file version of a Windows DLL (its VS_FIXEDFILEINFO), or undefined when it has none or
+ * cannot be read. For the platform this is what the deployment program sends as the package's
+ * platform version: the FileVersion of `bin\Microsoft.Dynamics.AX.Metadata.dll`.
+ */
+export async function readFileVersion(file: string): Promise<string | undefined> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(file);
+  } catch {
+    return undefined;
+  }
+  const key = bytes.lastIndexOf(Buffer.from('VS_VERSION_INFO', 'utf16le'));
+  if (key < 0) return undefined;
+  // The fixed info follows the key and its padding, and opens with the signature 0xFEEF04BD.
+  const info = bytes.indexOf(Buffer.from([0xbd, 0x04, 0xef, 0xfe]), key);
+  if (info < 0 || info - key > 64 || info + 16 > bytes.length) return undefined;
+  const ms = bytes.readUInt32LE(info + 8);
+  const ls = bytes.readUInt32LE(info + 12);
+  return [ms >>> 16, ms & 0xffff, ls >>> 16, ls & 0xffff].join('.');
+}
+
+/** a < b: negative, equal: 0, a > b: positive; undefined when either is not a dotted number. */
+export function compareVersions(a: string, b: string): number | undefined {
+  const parse = (v: string) => (/^\d+(\.\d+){1,3}$/.test(v.trim()) ? v.trim().split('.').map(Number) : undefined);
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return undefined;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/**
+ * Why the environment cannot take a package built on this machine, or undefined. The
+ * environment accepts a package only when the package's platform version is not newer than its
+ * own; an older environment refuses it late, after the upload, with "Mismatched to Finance and
+ * Operations Application Host". Checked before the build, so that costs nothing.
+ *
+ * Never refuses on a doubt: a version that cannot be read on either side, a failed or slow
+ * request, all let the deployment go ahead as before.
+ */
+export async function platformVersionRefusal(
+  dataverse: DataverseAuthSettings,
+  microsoftPackagesPath: string,
+  client: DataverseClient = {
+    url: dataverse.url,
+    getToken: () => getDataverseAccessToken(dataverse, undefined, { silentOnly: true }),
+  },
+  timeoutMs: number = VERSION_CHECK_TIMEOUT_MS,
+): Promise<string | undefined> {
+  const local = await readFileVersion(path.join(microsoftPackagesPath, 'bin', 'Microsoft.Dynamics.AX.Metadata.dll'));
+  if (!local) return undefined;
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), timeoutMs); });
+  try {
+    const versions = await Promise.race([finOpsVersions(client).catch(() => undefined), timeout]);
+    const remote = versions?.platform;
+    if (!remote || (compareVersions(remote, local) ?? 0) >= 0) return undefined;
+    return `The environment ${dataverse.url} runs Finance and Operations platform ${remote}, older than the local ` +
+      `platform ${local} this build would be packaged with. The environment accepts a package only when its ` +
+      'platform version is not newer than its own, so the deployment would fail after the upload ("Mismatched to ' +
+      'Finance and Operations Application Host"). Nothing was built.\n\nUpdate the environment\'s Finance and ' +
+      `Operations version in the Power Platform admin center to ${local} or later, then build with deploy: true ` +
+      'again. Or build and deploy from a local platform that is not newer than the environment\'s.';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ── operation logs of a failed deployment ───────────────────────────────────
+
+const LOG_LINES = 20;
+const LOG_LINE_CHARS = 300;
+const LOG_DETAIL_TIMEOUT_MS = 60_000;
+const ERROR_LINE = /\b(error|exception|failed|failure)\b/i;
+
+/**
+ * The error lines of an `operationlogs.zip`, as `<file>: <line>`, at most `max`: every line of a
+ * file whose name says error first, then the lines that say error, exception or failed in the
+ * other text files (the sync and deploy logs). Repeats are dropped and long lines cut.
+ */
+export function operationLogErrorLines(zip: Buffer, max: number = LOG_LINES): string[] {
+  const isErrorFile = (name: string) => /error/i.test(path.basename(name));
+  const files = [...readZipEntries(zip)]
+    .filter(([name]) => /\.(log|txt)$/i.test(name))
+    .sort(([a], [b]) => Number(isErrorFile(b)) - Number(isErrorFile(a)));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const [name, data] of files) {
+    const errorFile = isErrorFile(name);
+    for (const raw of data.toString('utf8').replace(/^﻿/, '').split(/\r?\n/)) {
+      if (out.length >= max) return out;
+      const line = raw.trim();
+      if (!line || (!errorFile && !ERROR_LINE.test(line))) continue;
+      // A leading timestamp makes every repeat unique; compare without it.
+      const key = line.replace(/^\[?\d{4}-\d{2}-\d{2}[ T][\d:.,]+Z?\]?\s*/, '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const cut = line.length > LOG_LINE_CHARS ? `${line.slice(0, LOG_LINE_CHARS)}…` : line;
+      out.push(`${path.basename(name)}: ${cut}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * What the environment's own logs say about a failed deployment started at `started`: the error
+ * lines of the deploy operation's `operationlogs.zip`, which is saved to `saveAs`. Empty when the
+ * environment recorded no such operation (the package never reached it), or on any failure.
+ */
+export async function failedDeployLogDetail(
+  client: DataverseClient,
+  started: number,
+  saveAs: string,
+  timeoutMs: number = LOG_DETAIL_TIMEOUT_MS,
+): Promise<string> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<string>(resolve => { timer = setTimeout(() => resolve(''), timeoutMs); });
+  const work = (async () => {
+    // A minute of margin for the difference between this machine's clock and the environment's.
+    const since = new Date(started - 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const id = await deployOperationSince(client, since);
+    if (!id) return '';
+    const zip = await downloadOperationLogs(client, id);
+    const saved = await writeFile(saveAs, zip).then(() => true, () => false);
+    const lines = operationLogErrorLines(zip);
+    return `\nThe environment's log of this deployment (operation ${id}) says:\n` +
+      (lines.length ? lines.map(l => `  ${l}`).join('\n') : '  (no error line in it)') +
+      (saved ? `\nAll of it: ${saveAs}` : '');
+  })().catch(() => '');
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -343,6 +495,8 @@ export interface DeployOptions {
   onProgress?: ProgressReporter;
   /** Where staging folders are created and swept; the system temp folder by default. */
   tempDir?: string;
+  /** Reads the environment's operation logs after a failure; signed in as `dataverse` by default. */
+  client?: DataverseClient;
 }
 
 export interface DeployResult {
@@ -465,8 +619,14 @@ export async function deployModelToUde(options: DeployOptions): Promise<DeployRe
         if (outcome.succeeded && fullSync) await recordSyncedDeploy(dataverse.url, pkg, started, options.syncStateFile);
         if (!outcome.succeeded) {
           const detail = run.stderr && !lines.some(l => l.type === 'error') ? `\n${run.stderr.slice(0, 2000)}` : '';
-          return failed(`Deploying ${pkg} to ${dataverse.url} (${kind}) failed after ${seconds}s: ${outcome.reason}${detail}\n` +
-            `The environment still runs what was deployed before. Log: ${options.logFile}`);
+          // The library's lines rarely say why; the environment's own log of the operation does.
+          // Nothing reached the environment when the library itself was refused.
+          stage = 'reading the environment\'s log of the deployment';
+          const environmentLog = lines.some(l => l.type === 'contract') ? '' : await failedDeployLogDetail(
+            options.client ?? { url: dataverse.url, getToken: () => getDataverseAccessToken(dataverse, undefined, { silentOnly: true }) },
+            started, `${options.logFile.replace(/\.log$/i, '')}.operationlogs.zip`);
+          return failed(`Deploying ${pkg} to ${dataverse.url} (${kind}) failed after ${seconds}s: ${outcome.reason}${detail}` +
+            `${environmentLog}\nThe environment still runs what was deployed before. Log: ${options.logFile}`);
         }
         return {
           section: `\n\n--- Deployment (deploy) ---\n✅ Deployed ${outcome.modules.join(', ')} to ${dataverse.url} ` +
