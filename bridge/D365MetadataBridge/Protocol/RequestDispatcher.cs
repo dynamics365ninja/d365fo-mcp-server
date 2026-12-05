@@ -281,7 +281,7 @@ namespace D365MetadataBridge.Protocol
                                 "readForm", "readQuery", "readView", "readDataEntity",
                                 "readReport", "getMethodSource", "searchObjects",
                                 "listObjects", "findReferences", "getInfo",
-                                "validateObject", "resolveObjectInfo", "refreshProvider",
+                                "validateObject", "resolveObjectInfo", "refreshProvider", "roundTripXml",
                                 "createObject", "addMethod", "removeMethod", "addField",
                                 "modifyField", "renameField", "removeField", "replaceAllFields",
                                 "addIndex", "removeIndex", "addRelation", "removeRelation",
@@ -313,6 +313,14 @@ namespace D365MetadataBridge.Protocol
                             var objectName = request.GetStringParam("objectName")
                                 ?? throw new ArgumentException("Missing parameter: objectName");
                             return _metadataService!.ResolveObjectInfo(objectType, objectName);
+                        });
+
+                    case "roundtripxml":
+                        return HandleMetadata(request, () =>
+                        {
+                            var documents = request.GetParam<List<string>>("documents")
+                                ?? throw new ArgumentException("Missing parameter: documents");
+                            return MetadataRoundTripService.RoundTrip(documents);
                         });
 
                     case "refreshprovider":
