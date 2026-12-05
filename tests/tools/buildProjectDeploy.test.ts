@@ -5,7 +5,7 @@ import path from 'path';
 const m = vi.hoisted(() => ({
   files: new Map<string, string>(), children: [] as any[],
   spawn: vi.fn(), metadata: vi.fn(), sync: vi.fn(), scan: vi.fn(),
-  check: vi.fn(), signIn: vi.fn(), deploy: vi.fn(), paths: vi.fn(),
+  check: vi.fn(), signIn: vi.fn(), deploy: vi.fn(), paths: vi.fn(), platform: vi.fn(),
   // The model's source tree as hasSourceChangesSince sees it: entries per folder, file mtimes.
   tree: new Map<string, Array<{ name: string; isDirectory: () => boolean }>>(), mtimes: new Map<string, number>(), unreadable: new Set<string>(),
 }));
@@ -36,6 +36,7 @@ vi.mock('../../src/tools/sdlc/odataActionGuard.js', async () => ({
 vi.mock('../../src/tools/sdlc/schemaChangeGuard.js', () => ({ scanSchemaChanges: async () => ({ changed: [], errors: [] }), describeSchemaChanges: () => '' }));
 vi.mock('../../src/tools/sdlc/udeDeploy.js', () => ({
   checkDeployPrerequisites: m.check, signInForDeploy: m.signIn, deployModelToUde: m.deploy, udePackagePaths: m.paths,
+  platformVersionRefusal: m.platform,
 }));
 import { buildProjectTool } from '../../src/tools/sdlc/buildProject.js';
 
@@ -62,6 +63,7 @@ describe('build_d365fo_project deploy', () => {
     m.scan.mockResolvedValue({ recompiled: [], missing: [], runtimeFile: null, errors: [] });
     m.check.mockResolvedValue({ ok: true, dataverse: DATAVERSE });
     m.signIn.mockResolvedValue(undefined);
+    m.platform.mockResolvedValue(undefined);
     m.paths.mockResolvedValue({ customPackagesPath: 'C:\\Packages', microsoftPackagesPath: 'C:\\Microsoft' });
     m.deploy.mockResolvedValue({ section: '\n\n--- Deployment (deploy) ---\n✅ Deployed ContosoExt', failed: false });
   });
@@ -79,6 +81,21 @@ describe('build_d365fo_project deploy', () => {
     const result = await buildProjectTool({ modelName: 'ContosoExt', deploy: true }, {});
     expect(result).toMatchObject({ isError: true });
     expect(m.spawn).not.toHaveBeenCalled();
+  });
+
+  it('refuses before compiling when the environment runs an older platform', async () => {
+    m.platform.mockResolvedValue('The environment https://contoso-dev.crm.dynamics.com runs Finance and Operations platform 7.0.100.1, older than the local platform 7.0.100.2. Nothing was built.');
+    const result = await buildProjectTool({ modelName: 'ContosoExt', deploy: true }, {});
+    expect(result).toMatchObject({ isError: true });
+    expect(result.content[0].text).toContain('older than the local platform');
+    expect(m.platform).toHaveBeenCalledWith(DATAVERSE, 'C:\\Microsoft');
+    expect(m.spawn).not.toHaveBeenCalled();
+  });
+
+  it('does not ask for the platform when the sign-in fails', async () => {
+    m.signIn.mockResolvedValue('Signing in failed. Nothing was built.');
+    await buildProjectTool({ modelName: 'ContosoExt', deploy: true }, {});
+    expect(m.platform).not.toHaveBeenCalled();
   });
 
   it('deploys after a successful build, leaving the sync scope to the deployment by default', async () => {
