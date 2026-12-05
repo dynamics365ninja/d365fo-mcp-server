@@ -14,6 +14,8 @@ import { readProjectIncludes, resolveMembership, projectDisplayName } from '../.
 import { defaultPackagesRoot } from '../../utils/packagesRoot.js';
 import { PackageResolver } from '../../utils/packageResolver.js';
 import { describeBuildFreshness } from '../../utils/buildMarker.js';
+import { splitChangedSince } from './bpChangedSince.js';
+import { checkChangeSetWiring } from './changeSetWiring.js';
 
 const OBJECT_TYPES = [
   'class', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
@@ -98,7 +100,9 @@ export async function verifyD365ProjectTool(
   context: XppServerContext
 ) {
   try {
-    const args = VerifyD365ProjectArgsSchema.parse(request.params.arguments);
+    // `objects: ["git:<ref>"]` = the wiring of everything changed since the ref (changeSetWiring.ts).
+    const { ref: changedRef, rest } = splitChangedSince(request.params.arguments ?? {});
+    const args = VerifyD365ProjectArgsSchema.parse(rest);
 
     const configManager = getConfigManager();
     const configPackagePath = configManager.getPackagePath();
@@ -175,6 +179,28 @@ export async function verifyD365ProjectTool(
       siblingProjectPaths = (configManager.getProjectsForModel?.(actualModelName) ?? [])
         .filter(p => p !== resolvedProjectPath);
     } catch { /* no sibling projects known */ }
+
+    let wiring: { text: string; isError?: boolean } | undefined;
+    if (changedRef !== undefined) {
+      let db: unknown;
+      try { db = context?.symbolIndex?.getReadDb?.(); } catch { /* no index: disk only */ }
+      wiring = await checkChangeSetWiring({
+        ref: changedRef,
+        modelName: actualModelName,
+        gitCandidates: [
+          configManager.getWorkspacePath?.(),
+          resolvedProjectPath ? path.dirname(resolvedProjectPath) : null,
+          process.env.D365FO_WORKSPACE_PATH,
+          path.join(basePath, resolvedPackageName, actualModelName),
+        ],
+        activeProjectPath: projectIncludes ? resolvedProjectPath : undefined,
+        siblingProjectPaths,
+        db,
+        getLabelById: context?.symbolIndex?.getLabelById
+          ? (r: string) => context.symbolIndex.getLabelById(r) : undefined,
+      });
+      if (!args.objects?.length) return { content: [{ type: 'text', text: wiring.text }], isError: wiring.isError };
+    }
 
     // verify-all mode: when no objects are supplied, derive them from the project's
     // Content Includes (e.g. "AxClass\MyClass" → { class, MyClass }).
@@ -368,7 +394,8 @@ export async function verifyD365ProjectTool(
     ];
 
     return {
-      content: [{ type: 'text', text: lines.join('\n') }],
+      content: [{ type: 'text', text: (wiring ? `${wiring.text}\n\n` : '') + lines.join('\n') }],
+      ...(wiring?.isError ? { isError: true } : {}),
     };
   } catch (err: any) {
     return {

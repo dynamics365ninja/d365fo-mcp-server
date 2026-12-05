@@ -46,6 +46,67 @@ function policiesIndexed(db: { prepare(sql: string): { get(...p: unknown[]): unk
   return db.prepare('SELECT 1 FROM security_policies LIMIT 1').get() !== undefined;
 }
 
+type ReadDb = { prepare(sql: string): { all(...p: unknown[]): unknown[] } };
+
+/**
+ * The indexed security chain above a set of entry points (menu items), in three
+ * batch queries: entry point → privileges, privilege → duties, duty → roles.
+ * Lists are complete; callers trim them for display. Shared by the coverage
+ * tool and the change-set wiring check of verify_d365fo_project.
+ */
+export function securityChainFromIndex(
+  db: ReadDb,
+  entryPointNames: string[],
+  /** Privileges and duties to follow as well, e.g. ones found on disk but not indexed yet. */
+  also: { privileges?: string[]; duties?: string[] } = {},
+): {
+  privilegesByEntryPoint: Map<string, any[]>;
+  dutiesByPrivilege: Map<string, string[]>;
+  rolesByDuty: Map<string, string[]>;
+} {
+  const privilegesByEntryPoint = new Map<string, any[]>();
+  const dutiesByPrivilege = new Map<string, string[]>();
+  const rolesByDuty = new Map<string, string[]>();
+
+  const miPH = entryPointNames.map(() => '?').join(',');
+  const allPrivEntries = entryPointNames.length === 0 ? [] : db.prepare(
+    `SELECT DISTINCT entry_point_name, privilege_name, object_type, access_level
+     FROM security_privilege_entries
+     WHERE entry_point_name IN (${miPH})
+     ORDER BY entry_point_name, privilege_name`
+  ).all(...entryPointNames) as any[];
+  for (const pe of allPrivEntries) {
+    if (!privilegesByEntryPoint.has(pe.entry_point_name)) privilegesByEntryPoint.set(pe.entry_point_name, []);
+    privilegesByEntryPoint.get(pe.entry_point_name)!.push(pe);
+  }
+
+  const allPrivNames = [...new Set([...allPrivEntries.map(pe => pe.privilege_name as string), ...(also.privileges ?? [])])];
+  const privPH = allPrivNames.map(() => '?').join(',');
+  const allDutyRows = allPrivNames.length === 0 ? [] : db.prepare(
+    `SELECT privilege_name, duty_name FROM security_duty_privileges
+     WHERE privilege_name IN (${privPH})
+     ORDER BY duty_name`
+  ).all(...allPrivNames) as any[];
+  for (const d of allDutyRows) {
+    if (!dutiesByPrivilege.has(d.privilege_name)) dutiesByPrivilege.set(d.privilege_name, []);
+    dutiesByPrivilege.get(d.privilege_name)!.push(d.duty_name);
+  }
+
+  const allDutyNames = [...new Set([...allDutyRows.map(d => d.duty_name as string), ...(also.duties ?? [])])];
+  if (allDutyNames.length === 0) return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty };
+  const dutyPH = allDutyNames.map(() => '?').join(',');
+  const allRoleRows = db.prepare(
+    `SELECT duty_name, role_name FROM security_role_duties
+     WHERE duty_name IN (${dutyPH})
+     ORDER BY role_name`
+  ).all(...allDutyNames) as any[];
+  for (const r of allRoleRows) {
+    if (!rolesByDuty.has(r.duty_name)) rolesByDuty.set(r.duty_name, []);
+    rolesByDuty.get(r.duty_name)!.push(r.role_name);
+  }
+  return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty };
+}
+
 export async function securityCoverageInfoTool(request: CallToolRequest, context: XppServerContext) {
   try {
     const args = SecurityCoverageInfoArgsSchema.parse(request.params.arguments);
@@ -149,66 +210,19 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
     const allRoles = new Set<string>();
 
     // Batch-fetch entire privilege→duty→role chain in 3 queries (avoids per-privilege/per-duty round-trips).
-
-    // All privileges for all menu items at once
-    const miNames = menuItems.map(mi => mi.menu_item_name);
-    const miPH = miNames.map(() => '?').join(',');
-    const allPrivEntries = db.prepare(
-      `SELECT DISTINCT entry_point_name, privilege_name, object_type, access_level
-       FROM security_privilege_entries
-       WHERE entry_point_name IN (${miPH})
-       ORDER BY entry_point_name, privilege_name`
-    ).all(...miNames) as any[];
-
-    const privilegesByMi = new Map<string, any[]>();
-    for (const pe of allPrivEntries) {
-      if (!privilegesByMi.has(pe.entry_point_name)) privilegesByMi.set(pe.entry_point_name, []);
-      privilegesByMi.get(pe.entry_point_name)!.push(pe);
-    }
-
-    // All duties for all privilege names at once
-    const allPrivNames = [...new Set(allPrivEntries.map(pe => pe.privilege_name))];
+    const chain = securityChainFromIndex(db, menuItems.map(mi => mi.menu_item_name));
+    const privilegesByMi = chain.privilegesByEntryPoint;
     const dutiesByPrivilege = new Map<string, string[]>();
     const dutiesCounts = new Map<string, number>();
     const rolesByDuty = new Map<string, string[]>();
     const rolesCounts = new Map<string, number>();
-
-    if (allPrivNames.length > 0) {
-      const privPH = allPrivNames.map(() => '?').join(',');
-      const allDutyRows = db.prepare(
-        `SELECT privilege_name, duty_name FROM security_duty_privileges
-         WHERE privilege_name IN (${privPH})
-         ORDER BY duty_name`
-      ).all(...allPrivNames) as any[];
-
-      for (const d of allDutyRows) {
-        if (!dutiesByPrivilege.has(d.privilege_name)) dutiesByPrivilege.set(d.privilege_name, []);
-        dutiesByPrivilege.get(d.privilege_name)!.push(d.duty_name);
-      }
-      for (const [k, v] of dutiesByPrivilege) {
-        dutiesCounts.set(k, v.length);
-        dutiesByPrivilege.set(k, v.slice(0, 5));
-      }
-
-      // All roles for all duty names at once
-      const allDutyNames = [...new Set(allDutyRows.map(d => d.duty_name))];
-      if (allDutyNames.length > 0) {
-        const dutyPH = allDutyNames.map(() => '?').join(',');
-        const allRoleRows = db.prepare(
-          `SELECT duty_name, role_name FROM security_role_duties
-           WHERE duty_name IN (${dutyPH})
-           ORDER BY role_name`
-        ).all(...allDutyNames) as any[];
-
-        for (const r of allRoleRows) {
-          if (!rolesByDuty.has(r.duty_name)) rolesByDuty.set(r.duty_name, []);
-          rolesByDuty.get(r.duty_name)!.push(r.role_name);
-        }
-        for (const [k, v] of rolesByDuty) {
-          rolesCounts.set(k, v.length);
-          rolesByDuty.set(k, v.slice(0, 3));
-        }
-      }
+    for (const [k, v] of chain.dutiesByPrivilege) {
+      dutiesCounts.set(k, v.length);
+      dutiesByPrivilege.set(k, v.slice(0, 5));
+    }
+    for (const [k, v] of chain.rolesByDuty) {
+      rolesCounts.set(k, v.length);
+      rolesByDuty.set(k, v.slice(0, 3));
     }
 
     // Build output from pre-fetched data — no DB queries inside these loops

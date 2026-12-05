@@ -15,7 +15,7 @@ export const verifyD365foProjectTool = {
       properties: {
         objects: {
           type: 'array',
-          description: 'List of objects to verify. OPTIONAL — omit to verify every object referenced in the project (.rnrproj).',
+          description: 'Objects to verify. An entry "git:<ref>" (e.g. "git:origin/main") checks the wiring of every object changed since the ref: project, menu item security chain, label ids, sync.',
           items: {
             type: 'object',
             properties: {
@@ -26,9 +26,8 @@ export const verifyD365foProjectTool = {
                   'enum-extension', 'menu-item-display', 'menu-item-action', 'menu-item-output',
                   'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
                   'menu', 'menu-extension', 'security-privilege', 'security-duty', 'security-role'],
-                description: 'Type of D365FO object',
               },
-              objectName: { type: 'string', description: 'Name of the object' },
+              objectName: { type: 'string' },
             },
             required: ['objectType', 'objectName'],
           },
