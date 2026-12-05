@@ -10,7 +10,7 @@ import * as path from 'path';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
-import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
+import { findOnDiskInWorkspace } from './diskFallback.js';
 import { tryBridgeTable } from '../../bridge/bridgeAdapter.js';
 import { bridgeUnavailableNote, indexedPathIsMissing } from '../../utils/indexedXmlLookup.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
@@ -89,7 +89,7 @@ export async function tableInfoTool(request: CallToolRequest, context: XppServer
 
     // 3. Disk fallback — slowest, only when bridge AND DB have no record
     //    (e.g. a brand-new table not yet indexed).
-    const diskPath = await findD365FileOnDisk('table', args.tableName);
+    const diskPath = await findOnDiskInWorkspace('table', args.tableName);
     if (diskPath) {
       const model = path.basename(path.dirname(path.dirname(diskPath)));
       const diskInfo = await context.parser.parseTableFile(diskPath, model);
