@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoTable</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+public class ContosoTable extends common
+{
+}
+]]></Declaration>
+		<Methods />
+	</SourceCode>
+	<Label>@SYS1</Label>
+	<ReplacementKey>ContosoIdx</ReplacementKey>
+	<OperationalDomain>Company</OperationalDomain>
+	<SubscriberAccessLevel>
+		<Read>Allow</Read>
+	</SubscriberAccessLevel>
+	<TableGroup>Main</TableGroup>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups />
+	<Fields>
+		<AxTableField xmlns="" i:type="AxTableFieldString">
+			<Name>ContosoId</Name>
+			<Mandatory>Yes</Mandatory>
+			<ExtendedDataType>Name</ExtendedDataType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes />
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>
