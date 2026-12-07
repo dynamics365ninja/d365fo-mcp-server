@@ -7,15 +7,14 @@
 export const labelsTool = {
     name: 'labels',
     description:
-      'Unified label operations — read and write. Writing an object? d365fo_file create/modify already turn a raw-text label/fieldLabel into a real @Ref by themselves; no call here is needed. Choose an `action`:\n' +
+      'Label operations. Writing an object? d365fo_file create/modify already turn a raw-text label/fieldLabel into a real @Ref by themselves; no call here is needed. Choose an `action`:\n' +
       '• search → full-text query across indexed label files. Never needed before a create.\n' +
       '• info → all translations for a labelId; without labelId lists label files (with labelFileId: physical .label.txt path per language).\n' +
       '• list → page one label file\'s labels; idPrefix/comment/missingLanguage/offset go in params.\n' +
       '• create → add a label to an AxLabelFile across every language .label.txt (write). ALWAYS pass createIfMissing=true: it creates when absent and reuses when present, so this ONE call replaces search-then-create. Bulk: labels:[{labelId, translations}, …] with shared labelFileId/model at top level does a whole object in one call. Label IDs describe MEANING — never a model prefix; target the model\'s ORIGINAL label file, never an …_Extension… one.\n' +
       '• update → overwrite the text of an EXISTING label; same args as create with corrected translations[] (write).\n' +
       '• rename → rename a label ID across .label.txt + X++ + XML + index. Use dryRun=true first (write).\n' +
-      '• delete-file → delete an entire AxLabelFile (all XML descriptors + .label.txt files + project entries). ' +
-      'Refused if any labels remain — delete them first, or pass force=true. Use dryRun=true first (write).\n' +
+      '• delete-file → delete a whole label file; refused while it has labels (write).\n' +
       'Write plumbing (paths, languages, sortLabels…) is auto-resolved; ' +
       'overrides and list filters: get_knowledge(kind="op-spec", topic="labels").',
     inputSchema: {
@@ -35,11 +34,11 @@ export const labelsTool = {
         // shared filters
         model: {
           type: 'string',
-          description: '[search|info|list|create|update|rename] Model owning the label file.',
+          description: 'Model owning the label file.',
         },
         labelFileId: {
           type: 'string',
-          description: '[search|info|list|create|update|rename] AxLabelFile ID (e.g. ContosoExt, SYS). New file: ID = MODEL name, never EXTENSION_PREFIX.',
+          description: 'AxLabelFile ID (e.g. ContosoExt, SYS). New file: ID = MODEL name, never EXTENSION_PREFIX.',
         },
         language: {
           type: 'string',

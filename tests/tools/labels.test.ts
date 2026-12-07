@@ -2138,6 +2138,8 @@ describe('labels(action="delete-file")', () => {
 
   beforeEach(async () => {
     ctx = buildContext();
+    // Without this the test model counts as a standard one, which delete-file refuses.
+    vi.stubEnv('D365FO_MODEL_NAME', 'MyModel');
     const fsMock = await import('fs');
     // Default: AxLabelFile dir with one XML descriptor and one language folder
     (fsMock.promises.readdir as any).mockImplementation(async (p: string, _opts?: any) => {
@@ -2158,6 +2160,7 @@ describe('labels(action="delete-file")', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     const fsMock = await import('fs');
     (fsMock.promises.readFile as any).mockImplementation(async () => '; Label file\nMyExistingLabel=Existing label text\n');
     (fsMock.promises.writeFile as any).mockImplementation(async () => {});
@@ -2342,5 +2345,52 @@ describe('labels(action="delete-file")', () => {
     expect(mockRemoveLabelFromProject).toHaveBeenCalledWith('K:\\proj\\C-001-FeatureA\\C-001-FeatureA.rnrproj', 'MyModel');
     expect(mockRemoveLabelFromProject).toHaveBeenCalledWith('K:\\proj\\C-002-FeatureB\\C-002-FeatureB.rnrproj', 'MyModel');
     expect(r.content[0].text).toContain('Removed from VS project');
+  });
+
+  const call = (args: Record<string, unknown>) => labelsTool(
+    { method: 'tools/call', params: { name: 'labels', arguments: {
+      action: 'delete-file', labelFileId: 'MyModel', model: 'MyModel', updateIndex: false, removeFromProject: false, ...args,
+    } } } as CallToolRequest,
+    ctx,
+  );
+
+  it('leaves the descriptors of a sibling label file whose id starts with this one', async () => {
+    const fsMock = await import('fs');
+    const previous = (fsMock.promises.readdir as any).getMockImplementation();
+    (fsMock.promises.readdir as any).mockImplementation(async (p: string, opts?: any) =>
+      p.endsWith('AxLabelFile')
+        ? ['MyModel_en-US.xml', 'MyModel_Other_en-US.xml'].map(name => ({ isFile: () => true, name }))
+        : previous(p, opts));
+    const deleted: string[] = [];
+    (fsMock.promises.rm as any).mockImplementation(async (p: string) => { deleted.push(p); });
+
+    const r = await call({});
+
+    expect(r.isError).toBeFalsy();
+    expect(deleted.some(p => p.endsWith('MyModel_en-US.xml'))).toBe(true);
+    expect(deleted.some(p => p.includes('MyModel_Other'))).toBe(false);
+  });
+
+  it.each([
+    ['a standard Microsoft model', { model: 'ApplicationSuite', force: true }],
+    ['a model name that climbs out of the package root', { model: '..', force: true }],
+    ['a label file id with a path in it', { labelFileId: '..\\..\\x', force: true }],
+  ])('refuses %s and deletes nothing', async (_name, args) => {
+    const fsMock = await import('fs');
+    (fsMock.promises.rm as any).mockClear();
+
+    const r = await call(args);
+
+    expect(r.isError).toBe(true);
+    expect(fsMock.promises.rm as any).not.toHaveBeenCalled();
+  });
+
+  it('cleans the projects of the model even when projectPath names one of them', async () => {
+    mockRemoveLabelFromProject.mockClear();
+    mockConfigMgr.getProjectsForModel.mockReturnValueOnce(['K:\\proj\\B.rnrproj']);
+
+    await call({ removeFromProject: true, projectPath: 'K:\\proj\\A.rnrproj' });
+
+    expect(mockRemoveLabelFromProject).toHaveBeenCalledTimes(2);
   });
 });

@@ -28,25 +28,18 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
-### Changed
-- **`labels(action="delete-file")` now removes the label file from every VS project that builds
-  the model**, not only the first one found. Models with per-project solutions (one `.rnrproj` per
-  feature ticket) had all but the first project left with dangling label file entries after a
-  delete. The fix uses `configManager.getProjectsForModel()` to collect all projects discovered
-  by the `D365FO_SOLUTIONS_PATH` scan and removes the entries from each one.
-
 ### Added
-- **`labels(action="delete-file")` — delete an entire AxLabelFile in one call.** Previously,
-  removing all individual labels from a label file left orphaned shell files (the AxLabelFile XML
-  descriptor and empty `.label.txt` resources) that had to be cleaned up with `git clean` outside
-  MCP. The new `delete-file` action removes all XML descriptor files
-  (`AxLabelFile/{id}_{lang}.xml`), all `.label.txt` resource files
-  (`AxLabelFile/LabelResources/{lang}/{id}.{lang}.label.txt`), and their entries in the VS project
-  (`.rnrproj`), then prunes the MCP label index. Safety guard: the operation is refused if any
-  `.label.txt` still contains label entries — delete them first with `labels(action="delete")`, or
-  pass `force=true` to discard the remaining entries and delete the file in one shot. Use
-  `dryRun=true` to preview what would be deleted. Aliases: `delete-label-file`,
-  `remove-label-file`, `remove-file`.
+- **`labels(action="delete-file")` deletes a whole label file in one call.** Removing every
+  label left the `AxLabelFile` descriptors and empty `.label.txt` files behind, to be cleaned
+  up outside the server. The action removes both for every language, takes their entries out
+  of each project of the model and prunes the label index. It is refused while a `.label.txt`
+  still holds labels (`force=true` discards them), refused in a standard Microsoft model, and
+  `dryRun=true` previews it.
+
+### Fixed
+- **Adding a label file to a project no longer picks up the languages of a sibling file.**
+  `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
+  descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.
 
 ## [1.27.1] — 2026-12-04
 

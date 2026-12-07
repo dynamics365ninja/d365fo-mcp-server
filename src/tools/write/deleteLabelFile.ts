@@ -10,6 +10,13 @@ import { PackageResolver } from '../../utils/packageResolver.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
 import { resolveAnchorModel } from './writeAnchorGuard.js';
 import { ProjectFileManager, ProjectFileFinder } from '../../workspace/projectFile.js';
+import { isStandardModel } from '../../utils/modelClassifier.js';
+import { assertWritePathAllowed } from '../../utils/pathContainment.js';
+import { extractModelNameFromProject } from '../../utils/workspaceDetector.js';
+import { forgetCreatedArtifact } from '../../workspace/createdArtifactLedger.js';
+import { labelDescriptorLanguage } from '../../workspace/projectMembership.js';
+import { removeCompilerMetadataFor } from '../sdlc/compilerMetadataPrune.js';
+import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { resolveProjectForModel } from '../../workspace/workspaceModels.js';
 
 const DeleteLabelFileArgsSchema = z.object({
@@ -50,6 +57,24 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     const raw = { ...(request.params.arguments ?? {}) } as Record<string, unknown>;
     const args = DeleteLabelFileArgsSchema.parse(raw);
     const { labelFileId, model, dryRun, force, updateIndex, removeFromProject } = args;
+
+    // These three are joined into the paths that get deleted.
+    const unsafe = [labelFileId, model, args.packageName ?? ''].find(v => /[\\/]|\.\./.test(v));
+    if (unsafe !== undefined) {
+      return {
+        content: [{ type: 'text', text: `❌ "${unsafe}" is not a label file, model or package name — nothing was deleted.` }],
+        isError: true,
+      };
+    }
+    if (isStandardModel(model)) {
+      return {
+        content: [{
+          type: 'text',
+          text: `⛔ Refusing to delete label file "${labelFileId}" — "${model}" is a standard Microsoft model.`,
+        }],
+        isError: true,
+      };
+    }
 
     const configManager = getConfigManager();
     const envType = await configManager.getDevEnvironmentType();
@@ -95,27 +120,36 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     const axLabelFileDir = path.join(modelDir, 'AxLabelFile');
     const labelResourcesDir = path.join(axLabelFileDir, 'LabelResources');
 
+    // Every deletion below stays inside this folder, so one check on it covers them all.
+    const containment = await assertWritePathAllowed(
+      path.join(axLabelFileDir, `${labelFileId}_en-US.xml`),
+      model,
+      { extraRoots: args.packagePath ? [args.packagePath] : undefined },
+    );
+    if (!containment.ok) {
+      return {
+        content: [{ type: 'text', text: `❌ Refusing to delete label file "${labelFileId}": ${containment.reason}` }],
+        isError: true,
+      };
+    }
+
     // --- Discover XML descriptors ---
-    // Named {labelFileId}_{lang}.xml (case-insensitive match on the prefix)
-    let xmlFiles: { lang: string; filePath: string }[] = [];
+    // Named {labelFileId}_{lang}.xml. A prefix match is not enough: `Foo` is a prefix of the
+    // descriptors of a separate label file `Foo_Bar`, whose labels the guard below never counts.
+    const xmlFiles: { lang: string; filePath: string }[] = [];
     try {
       const entries = await fs.readdir(axLabelFileDir, { withFileTypes: true });
-      const prefix = `${labelFileId}_`.toLowerCase();
-      const suffix = '.xml';
       for (const e of entries) {
         if (!e.isFile()) continue;
-        const lower = e.name.toLowerCase();
-        if (lower.startsWith(prefix) && lower.endsWith(suffix)) {
-          const lang = e.name.slice(labelFileId.length + 1, -suffix.length);
-          xmlFiles.push({ lang, filePath: path.join(axLabelFileDir, e.name) });
-        }
+        const lang = labelDescriptorLanguage(e.name, labelFileId);
+        if (lang) xmlFiles.push({ lang, filePath: path.join(axLabelFileDir, e.name) });
       }
     } catch {
       // AxLabelFile dir missing — treat as not found below
     }
 
     // --- Discover .label.txt resource files ---
-    let txtFiles: { lang: string; filePath: string; labelCount: number }[] = [];
+    const txtFiles: { lang: string; filePath: string; labelCount: number }[] = [];
     try {
       const langDirs = await fs.readdir(labelResourcesDir);
       for (const lang of langDirs) {
@@ -189,21 +223,25 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     }
 
     // --- Collect all VS project paths to clean (every project that builds the model) ---
+    // An explicit projectPath is added to the set, not a replacement for it: a project left
+    // out keeps includes of files that no longer exist, and then it does not load.
     let projectPaths: string[] = [];
-    if (args.projectPath) {
-      projectPaths = [args.projectPath];
-    } else {
-      const pinned = await configManager.getProjectPath() ?? null; // also triggers the D365FO_SOLUTIONS_PATH scan
-      projectPaths = configManager.getProjectsForModel(model);
+    if (removeFromProject) {
+      const pinned = (await configManager.getProjectPath()) ?? null; // also triggers the D365FO_SOLUTIONS_PATH scan
+      projectPaths = [...configManager.getProjectsForModel(model)];
+      // The pinned project may lie outside the solutions tree, or build another model.
+      if (pinned) {
+        const pinnedModel = await extractModelNameFromProject(pinned).catch(() => null);
+        if (!pinnedModel || pinnedModel.toLowerCase() === model.toLowerCase()) projectPaths.unshift(pinned);
+      }
+      if (args.projectPath) projectPaths.unshift(args.projectPath);
+      projectPaths = [...new Map(projectPaths.map(p => [path.resolve(p).toLowerCase(), p])).values()];
 
-      // Merge pinned path in case it lies outside the solutions tree.
-      if (pinned && !projectPaths.includes(pinned)) projectPaths = [pinned, ...projectPaths];
-
-      // Fallback chain if neither the scan nor the pinned path produced anything.
+      // Fallback chain if neither the scan nor a given path produced anything.
       if (projectPaths.length === 0) {
         const slnPath = args.solutionPath ?? (await configManager.getSolutionPath()) ?? null;
         if (slnPath) {
-          const found = await ProjectFileFinder.findProjectInSolution(slnPath, model) ?? null;
+          const found = (await ProjectFileFinder.findProjectInSolution(slnPath, model)) ?? null;
           if (found) projectPaths = [found];
         }
         if (projectPaths.length === 0) {
@@ -270,9 +308,9 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
       try {
         await fs.rm(f.filePath, { force: true });
         deletedXml.push(f.filePath);
-        if (updateIndex) {
-          try { context.symbolIndex.removeLabelsByFile(f.filePath); } catch { /* read-only index */ }
-        }
+        forgetCreatedArtifact(f.filePath);
+        // The compiler-metadata copy would keep the label file in the package manifests.
+        await removeCompilerMetadataFor(f.filePath);
       } catch (err: any) {
         failedXml.push(`${f.filePath}: ${err.message}`);
       }
@@ -284,6 +322,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
       try {
         await fs.rm(f.filePath, { force: true });
         deletedTxt.push(f.filePath);
+        forgetCreatedArtifact(f.filePath);
         if (updateIndex) {
           try { context.symbolIndex.removeLabelsByFile(f.filePath); } catch { /* read-only index */ }
         }
@@ -291,6 +330,8 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
         failedTxt.push(`${f.filePath}: ${err.message}`);
       }
     }
+
+    try { await bridgeRefreshProvider(context.bridge); } catch { /* bridge not available */ }
 
     const anyFailed = failedXml.length > 0 || failedTxt.length > 0;
 

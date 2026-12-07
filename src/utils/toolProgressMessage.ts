@@ -149,6 +149,8 @@ export function buildProgressMessage(toolName: string, args: Record<string, any>
           return `🏷️ Renaming label ${a.oldLabelId ?? ''} → ${a.newLabelId ?? ''}`;
         case 'delete':
           return `🏷️ Deleting label ${a.labelId ?? ''}`;
+        case 'delete-file':
+          return `🏷️ Deleting label file ${a.labelFileId ?? ''}`;
         default:
           return `🏷️ Label operation${action ? ` (${action})` : ''}`;
       }

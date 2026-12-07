@@ -126,6 +126,20 @@ export function includeKey(axFolder: string, objectName: string): string {
  * languages; raw includes give them as spelled. A language tag has no `_`, so
  * the descriptors of a label file `Foo_Bar` never count as languages of `Foo`.
  */
+/**
+ * The language of a descriptor file `<labelFileId>_<lang>.xml`, or undefined when the file
+ * belongs to another label file. A language tag has no `_`, which is what keeps the
+ * descriptors of `Foo_Bar` out of `Foo`.
+ */
+export function labelDescriptorLanguage(fileName: string, labelFileId: string): string | undefined {
+  const prefix = `${labelFileId}_`.toLowerCase();
+  const lower = fileName.toLowerCase();
+  if (!lower.startsWith(prefix) || !lower.endsWith('.xml')) return undefined;
+  const lang = fileName.slice(prefix.length, -'.xml'.length);
+  return lang && !lang.includes('_') ? lang : undefined;
+}
+
+/** Same rule as labelDescriptorLanguage, over `AxLabelFile\\<id>_<lang>` project includes. */
 export function labelLanguagesInIncludes(includes: Iterable<string>, labelFileId: string): string[] {
   const prefix = normalizeInclude(`AxLabelFile\\${labelFileId}_`);
   const langs: string[] = [];
