@@ -18,6 +18,7 @@ import { prepareChangeTool } from './prepareChange.js';
 import { prepareCreateTool } from './prepareCreate.js';
 import { prepareTestTool } from './prepareTest.js';
 import { getConfigManager } from '../../utils/configManager.js';
+import { projectRulesNote } from '../../workspace/projectRules.js';
 
 export const PREPARE_MODES = ['change', 'create', 'test'] as const;
 export type PrepareMode = (typeof PREPARE_MODES)[number];
@@ -158,6 +159,35 @@ function withWorkspaceHeader(result: unknown): unknown {
   return { ...r, content: [{ ...first, text: header + first.text }, ...r.content!.slice(1)] };
 }
 
+/**
+ * Put the team rules (D365FO_RULES_PATH) for the object type in front of a
+ * successful create/change reply. Every prepare carries them: it is the planning
+ * call, and repeats are already suppressed above. A change to an existing object
+ * is usually written as its extension, so change mode also matches `<type>-extension`.
+ */
+function withProjectRules(result: unknown, mode: PrepareMode, args: Record<string, unknown>): unknown {
+  const r = result as { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
+  if (r?.isError || mode === 'test') return result;
+  const first = r?.content?.[0];
+  if (!first || first.type !== 'text' || typeof first.text !== 'string') return result;
+  const type = typeof args['objectType'] === 'string'
+    ? args['objectType']
+    : /\*\*Object type \(resolved\):\*\*\s*(\S+)/.exec(first.text)?.[1];
+  if (!type) return result;
+  try {
+    const types = mode === 'change' && !type.endsWith('-extension') ? [type, `${type}-extension`] : [type];
+    const note = projectRulesNote(types, false);
+    if (!note) return result;
+    return { ...r, content: [{ ...first, text: `${note}
+
+---
+
+${first.text}` }, ...r.content!.slice(1)] };
+  } catch {
+    return result;
+  }
+}
+
 export async function prepareTool(request: CallToolRequest, context: XppServerContext) {
   const parsed = PrepareArgsSchema.safeParse(request.params.arguments ?? {});
   if (!parsed.success) {
@@ -218,7 +248,7 @@ export async function prepareTool(request: CallToolRequest, context: XppServerCo
       goal: typeof rest['goal'] === 'string' ? rest['goal'] : '',
     });
   }
-  return withWorkspaceHeader(result);
+  return withWorkspaceHeader(withProjectRules(result, mode, rest));
 }
 
 // Tool registration (name, description, inputSchema) lives in

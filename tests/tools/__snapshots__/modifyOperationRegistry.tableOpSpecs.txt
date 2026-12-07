@@ -1,0 +1,260 @@
+## operation order
+add-method
+remove-method
+replace-code
+add-field
+modify-field
+rename-field
+remove-field
+replace-all-fields
+add-display-method
+add-table-method
+add-index
+remove-index
+add-full-text-index
+remove-full-text-index
+add-table-mapping
+remove-table-mapping
+add-relation
+remove-relation
+add-delete-action
+remove-delete-action
+add-field-group
+remove-field-group
+remove-field-from-field-group
+add-field-to-field-group
+add-field-modification
+add-data-source
+report-design
+add-query-range
+remove-query-range
+add-control
+rename-control
+remove-control
+add-entry-point
+remove-entry-point
+add-duty
+remove-duty
+add-privilege
+remove-privilege
+remove-diagnostic-suppression
+add-diagnostic-suppression
+add-module-reference
+remove-module-reference
+add-enum-value
+modify-enum-value
+remove-enum-value
+add-menu-item-to-menu
+add-submenu
+move-control
+wrap-controls
+modify-property
+
+## op-spec index
+Op-spec lookup — get_knowledge(kind="op-spec", topic="<one of these>"):
+
+d365fo_file(action="modify") operations:
+  add-method, remove-method, replace-code, add-field, modify-field, rename-field, remove-field, replace-all-fields, add-display-method, add-table-method, add-index, remove-index, add-full-text-index, remove-full-text-index, add-table-mapping, remove-table-mapping, add-relation, remove-relation, add-delete-action, remove-delete-action, add-field-group, remove-field-group, remove-field-from-field-group, add-field-to-field-group, add-field-modification, add-data-source, report-design, add-query-range, remove-query-range, add-control, rename-control, remove-control, add-entry-point, remove-entry-point, add-duty, remove-duty, add-privilege, remove-privilege, remove-diagnostic-suppression, add-diagnostic-suppression, add-module-reference, remove-module-reference, add-enum-value, modify-enum-value, remove-enum-value, add-menu-item-to-menu, add-submenu, move-control, wrap-controls, modify-property
+
+d365fo_file(action="create") objectTypes (the `properties` contract):
+  class, table, enum, form, query, view, data-entity, report, edt, table-extension, class-extension, form-extension, enum-extension, edt-extension, data-entity-extension, menu-item-display-extension, menu-item-action-extension, menu-item-output-extension, menu-extension, menu-item-display, menu-item-action, menu-item-output, menu, security-privilege, security-duty, security-role, security-duty-extension, security-role-extension, ignore-diagnostic-list, model-descriptor, business-event, tile, kpi, map, service, service-group, macro, configuration-key, security-policy, aggregate-measurement, license-code
+
+generate_object modes:
+  pattern, scaffold, scaffold:table, scaffold:form, scaffold:report, find-methods, relation-xpp, fields, table-relation
+
+d365fo_file(action="delete") — the contract for removing an object (topic="delete").
+d365fo_file(action="project") — VS project ops: create, delete, add-to-solution, add-object, remove-object (topic="project").
+Models — create, edit, delete, list (objectType="model-descriptor"; topic="model").
+
+d365fo_file resolution overrides (any action, nested in `params`):
+  packageName: Package name — auto-resolved from modelName; pass only if they differ.
+  packagePath: Base package path (default: auto-detected PackagesLocalDirectory).
+  solutionPath: VS solution directory — used to find the .rnrproj when projectPath is unset.
+  workspacePath: [modify] Workspace path used to locate the object file.
+  bpCheck: [create|modify] true = run the best-practice check on the object in THIS call, instead of spending a round trip on run_bp_check afterwards. Off by default: xppbp needs the compiler and takes seconds, which is the wrong trade for the common case. The write result already carries an on-disk + .rnrproj verification without it.
+
+build / verify / run_bp_check resolution overrides (topic="sdlc-overrides", passed flat):
+  packagePath, packageName, projectPath, targetFilter, targetElementType
+
+labels write plumbing and exact search (topic="labels", nested in `params`):
+  packageName, packagePath, projectPath, solutionPath, addToProject, createIfMissing, createLabelFileIfMissing, sortLabels, languages, defaultComment, description, force, searchPaths, updateIndex, allowExtensionLabelFile, idPrefix, comment, missingLanguage, offset, exact, maxMatches, texts
+
+## add-field
+Parameter spec for operation 'add-field' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-field").
+  REQUIRED fieldName (string): Field name.
+  optional fieldType (string) (alias: edt): EDT name for the field (e.g. "InventQty", "WHSZoneId", "TransDate"). For modify-field: new EDT to set.
+  optional fieldBaseType (string (String | Integer | Real | Date | DateTime | Int64 | GUID | Enum | Container)) (alias: type): Base type selecting the XML element for add-field (e.g. edt "InventQty" + "Real" → AxTableFieldReal). Auto-resolved from the symbol index when omitted — pass explicitly when the EDT is not indexed yet.
+  optional fieldEnumType (string): Enum name for an enum-typed field. On add-field this is all an enum field needs — it writes AxTableFieldEnum + EnumType, no EDT.
+  optional fieldEnumValues (array of string | {name,label?}): add-field: the values of the enum created when fieldEnumType does not exist yet. Each gets a label.
+  optional fieldStringSize (string): String size to set on a string-typed field (on add-field: of the EDT created for it).
+  optional fieldMandatory (boolean): Mark the field Mandatory=Yes.
+  optional fieldLabel (string): Field label. On an ENUM field it must be a different label ID than the enum's own label — BPErrorFieldLabelIsCopyOfEnumLabel rejects the copy. Same visible text is fine, so create both IDs in the one labels(action="create", labels=[…]) batch that creates the enum labels.
+  optional fieldHelpText (string): Field help text.
+  optional dataField (string): add-field on a data-entity(-extension) or a view: source table field name for the mapped/bound field (e.g. "MyField"). Entities: required alongside dataSource. Views: defaults to fieldName. Used instead of fieldType/fieldBaseType — neither a mapped field nor a view field has an EDT of its own.
+  optional dataSource (string): add-field on a data-entity(-extension) or a view: the data source the field reads from — a data source NAME of the entity or view, not necessarily its table (e.g. "MyTable"). Required.
+  optional fieldGroupName (string): Field group name.
+  optional autoCorrect (boolean (default true)): Apply a correction the server has already fully determined — one valid reading only — and report it as a "Note:" line in the result, instead of failing the call. false = strict: every such case errors again (deterministic callers, eval harness).
+  optional unmapped (boolean): add-field on a data-entity(-extension): add an UNMAPPED field (AxDataEntityViewUnmappedField<Type>; own type via fieldType / fieldBaseType / fieldEnumType, no dataField/dataSource, filled in code). Required: a bare fieldType does not select it. The staging table needs the same field.
+  optional computedFieldMethod (string): modify-field on a data-entity: static method name; the mapped field becomes a computed field using it.
+  optional sourceCode (string) (alias: methodCode): Full X++ method source incl. modifiers/attributes (top-level core param; alias: methodCode). add-method may carry several methods — they are split and added one <Method> at a time.
+  optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
+  optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
+Note: Table/table-extension: a fieldType EDT or fieldEnumType enum that does not exist is created first (fieldBaseType, fieldStringSize, fieldLabel and fieldEnumValues shape it), and fieldBaseType alone gets an EDT named after the field (reused when one of that name and base type exists). Enum field: pass fieldEnumType="<enum name>" and NO fieldType — an enum-typed table field is an AxTableFieldEnum with an EnumType and needs no EDT. (fieldType is the EDT name here, never an XML element name like "AxTableFieldEnum" — that one is read as fieldEnumType when the enum is unambiguous, unless autoCorrect=false.) Container field: prefer a container EDT — fieldType="Bitmap" for an image, "Blobdata" for a binary payload; the base type resolves itself. Pass fieldBaseType="Container" and NO fieldType only for a bare container (52 of 332 shipped container fields), which draws BPErrorTableFieldNotDefinedUsingType. "Container" is never an EDT name. Table/table-extension: otherwise fieldType (EDT) is REQUIRED. data-entity-extension: pass dataField AND dataSource instead — BOTH, or nothing is written; a mapped field has no EDT of its own, it points at dataField on the entity data source dataSource. fieldGroupName is optional and only applies to a data-entity-extension: it appends the field to that BASE-entity field group (shipped extensions use AutoReport). It is not defaulted — a group the base entity does not have is a compile error. data-entity: same dataField + dataSource contract — adds an AxDataEntityViewMappedField to the entity itself; dataSource must be a datasource of the entity's own query (add it first with add-data-source, e.g. a DisplayValue field from an outer-joined DimensionSetEntity). view: pass dataSource (a data source of the view, not necessarily its table name) and dataField (defaults to fieldName) — writes an AxViewFieldBound, which has no EDT; fieldType does not apply. fieldLabel is optional. UNMAPPED FIELD (data-entity AND data-entity-extension): a field with its own type that is filled in code (a virtual Base64/content column set in postLoad, a derived value) instead of reading a datasource field. Pass unmapped=true, NO dataField/dataSource and a type: fieldType (EDT) and/or fieldBaseType (String|Integer|Int64|Real|Date|Time|UtcDateTime|Enum|Container|Guid) or fieldEnumType (a bare fieldType without unmapped=true is NOT enough). Writes AxDataEntityViewUnmappedField<Type> with <ExtendedDataType>/<EnumType> and <IsComputedField>No</IsComputedField> at the end of <Fields>; no datasource is needed, the query, keys, public names and staging reference are untouched. A String needs an EDT or fieldStringSize; the base type of an EDT comes from the index when fieldBaseType is not given (else the call asks for it); fieldStringSize is a positive integer; fieldGroupName does not apply. fieldLabel/fieldHelpText/fieldMandatory apply. COMPUTED (data-entity only): computedFieldMethod=<static method> makes it a SQL computed column; pass sourceCode (the method, returning SysComputedColumn SQL) or have the method already on the entity; to compute an existing MAPPED field use modify-field computedFieldMethod. ⚠ DMF staging: an unmapped field is NOT copied to the entity staging table automatically by add-field (create with dataManagementEnabled does include them) — add the same field (name, EDT/type) to the <Entity>Staging table with add-field on that table, or import/export of the column fails. Example: d365fo_file(action="modify", objectType="data-entity", objectName="ContosoMyEntity", operation="add-field", fieldName="ContentBase64", fieldType="Notes", unmapped=true).
+mutationOneOf: ["fieldType","fieldEnumType","dataField","dataSource","fieldBaseType","unmapped"]
+
+## modify-field
+Parameter spec for operation 'modify-field' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="modify-field").
+  REQUIRED fieldName (string): Field name.
+  optional fieldType (string) (alias: edt): EDT name for the field (e.g. "InventQty", "WHSZoneId", "TransDate"). For modify-field: new EDT to set.
+  optional fieldMandatory (boolean): Mark the field Mandatory=Yes.
+  optional fieldLabel (string): Field label. On an ENUM field it must be a different label ID than the enum's own label — BPErrorFieldLabelIsCopyOfEnumLabel rejects the copy. Same visible text is fine, so create both IDs in the one labels(action="create", labels=[…]) batch that creates the enum labels.
+  optional fieldHelpText (string): Field help text.
+  optional fieldEnumType (string): Enum name for an enum-typed field. On add-field this is all an enum field needs — it writes AxTableFieldEnum + EnumType, no EDT.
+  optional fieldStringSize (string): String size to set on a string-typed field (on add-field: of the EDT created for it).
+  optional fieldAllowEdit (boolean): modify-field: false writes <AllowEdit>No</AllowEdit> (e.g. staging key fields).
+  optional fieldIgnoreEdtRelation (boolean): modify-field: true writes <IgnoreEDTRelation>Yes</IgnoreEDTRelation> (EDT with a relation).
+  optional computedFieldMethod (string): modify-field on a data-entity: static method name; the mapped field becomes a computed field using it.
+  optional sourceCode (string) (alias: methodCode): Full X++ method source incl. modifiers/attributes (top-level core param; alias: methodCode). add-method may carry several methods — they are split and added one <Method> at a time.
+  optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
+  optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
+Note: DATA-ENTITY: computedFieldMethod turns the entity's own mapped field into a computed (unmapped) field of the source field's type and EDT (fieldType overrides the EDT), in one write with its static method: sourceCode when given, else an existing method of that name, else a generated SysComputedColumn::returnField over the field it was mapped to. A key field is refused. fieldType (an EDT name) works on an ENUM field too — it re-types the field to that EDT; fieldLabel takes a label id or raw text. fieldAllowEdit=false writes <AllowEdit>No</AllowEdit> (staging key fields, BPErrorTablePrimaryKeyEditable); fieldIgnoreEdtRelation=true writes <IgnoreEDTRelation>Yes</IgnoreEDTRelation> (a field whose EDT has a relation, BPErrorEDTNotMigrated / BPUpgradeMetadataEDTRelation). Both are written by this server in canonical element order (also without the bridge); create accepts the same as fields[].allowEdit / fields[].ignoreEdtRelation.
+mutationOneOf: ["fieldType","fieldMandatory","fieldLabel","fieldHelpText","fieldEnumType","fieldStringSize","fieldAllowEdit","fieldIgnoreEdtRelation","computedFieldMethod","tags"]
+
+## rename-field
+Parameter spec for operation 'rename-field' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="rename-field").
+  REQUIRED fieldName (string): Field name.
+  REQUIRED fieldNewName (string): New field name (index DataField refs and TitleField1/2 are fixed automatically).
+Note: Also fixes index DataField refs and TitleField1/2.
+mutationOneOf: null
+
+## remove-field
+Parameter spec for operation 'remove-field' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-field").
+  REQUIRED fieldName (string): Field name.
+  optional dataSourceName (string): Data source reference name (e.g. "MyTable_1").
+Note: data-entity: also removes the field entry it reads in the view data-source field list (only in dataSourceName, if given).
+mutationOneOf: null
+
+## replace-all-fields
+Parameter spec for operation 'replace-all-fields' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="replace-all-fields").
+  REQUIRED fields (array of { name, edt?, type?, mandatory?, label? }): Full replacement field list (atomic — replaces ALL fields; for corrupted field names). Always pass type = the base type (String/Real/Integer/Date/DateTime/Int64/GUID/Enum) alongside edt so the correct XML element is used, e.g. { name: "TransQty", edt: "InventQty", type: "Real" }.
+Note: Atomic rewrite of ALL fields (corrupted field names).
+mutationOneOf: null
+
+## add-index
+Parameter spec for operation 'add-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-index").
+  REQUIRED indexName (string): Index name.
+  REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc") }): Fields that make up the index.
+  optional indexAllowDuplicates (boolean): Allow duplicates (default: false = unique).
+  optional indexAlternateKey (boolean): Mark the index as an alternate key.
+  optional indexEnabled (boolean): Whether the index is enabled (default: true).
+  optional indexValidTimeStateKey (boolean): Date-effective tables only: mark this index as the ValidTimeStateKey (ValidTimeStateFieldType = Date/UtcDateTime requires a unique AlternateKey index over the business key + ValidFrom + ValidTo carrying this flag — xppc rejects the table without it).
+  optional indexValidTimeStateMode (string): "Gap" or "NoGap" — the valid-time-state mode of that key index.
+  optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
+  optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
+mutationOneOf: null
+
+## remove-index
+Parameter spec for operation 'remove-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-index").
+  REQUIRED indexName (string): Index name.
+mutationOneOf: null
+
+## add-full-text-index
+Parameter spec for operation 'add-full-text-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-full-text-index").
+  REQUIRED indexName (string): Index name.
+  REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc") }): Fields that make up the index.
+Note: <FullTextIndexes> is a separate collection from <Indexes> with its own element type — add-index cannot reach it. Table and table-extension.
+mutationOneOf: null
+
+## remove-full-text-index
+Parameter spec for operation 'remove-full-text-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-full-text-index").
+  REQUIRED indexName (string): Index name.
+mutationOneOf: null
+
+## add-table-mapping
+Parameter spec for operation 'add-table-mapping' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-table-mapping").
+  REQUIRED mapName (string): Name of the AxMap the table takes part in.
+  optional mappingTable (string): Mapped table name (defaults to mapName).
+  optional mappingConnections (array of {mapField, mapFieldTo}): Field pairings: mapField is on the MAP, mapFieldTo on this table. Both required.
+Note: Records that the table takes part in an AxMap. mapName is the MAP; each connection pairs mapField (on the map) with mapFieldTo (on this table). Table and table-extension.
+mutationOneOf: null
+
+## remove-table-mapping
+Parameter spec for operation 'remove-table-mapping' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-table-mapping").
+  REQUIRED mapName (string): Name of the AxMap the table takes part in.
+mutationOneOf: null
+
+## add-relation
+Parameter spec for operation 'add-relation' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-relation").
+  REQUIRED relationName (string): Relation name.
+  REQUIRED relatedTable (string): Related (foreign key) table name. On a data-entity: the related ENTITY name.
+  optional relationConstraints (array of { fieldName, relatedFieldName }): Field constraints (local field = related field pairs).
+  optional relationCardinality (string): Local-side cardinality: ZeroOne | ExactlyOne | ZeroMore | OneMore | NotSpecified (default: ZeroMore).
+  optional relatedTableCardinality (string): Related-side cardinality: ZeroOne | ExactlyOne | NotSpecified (default: ExactlyOne).
+  optional relationshipType (string): Association | Composition | Aggregation | Link | Specialization | NotSpecified (default: Association).
+  optional relationOnDelete (string): None | Restricted | Cascade | CascadeRestricted. On a relation that already exists it sets only OnDelete.
+  optional role (string): add-relation on a data-entity: <Role>, the name of the navigation property the relation adds to the RELATED entity. For OData $expand from a parent to its lines: Composition on the CHILD entity, role = the collection navigation property name on the parent.
+  optional relatedEntityRole (string): add-relation on a data-entity: <RelatedDataEntityRole>, the navigation property name added to THIS entity (default: relationName when role is set).
+  optional useDefaultRoleNames (boolean): add-relation on a data-entity: <UseDefaultRoleNames>. Default false (No) when role / relatedEntityRole is given, else not written.
+  optional validate (boolean): add-relation on a data-entity: <Validate>Yes|No</Validate>. Not written when omitted (platform default).
+  optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
+  optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
+Note: DATA ENTITY (objectType="data-entity"): writes an AxDataEntityViewRelation into <Relations>. relatedTable is the related ENTITY, relationConstraints [{fieldName, relatedFieldName}] are REQUIRED (fieldName is a field of this entity, relatedFieldName of the related entity; both are checked, as is that the related entity exists), relationshipType is Association (default) | Composition | Aggregation | Link | Specialization | ForeignKey (ForeignKey writes i:type AxDataEntityViewRelationForeignKey with RelationshipType Association), cardinalities relationCardinality ZeroMore | ZeroOne | ExactlyOne | OneMore, relatedTableCardinality ZeroOne | ExactlyOne (defaults ZeroMore / ExactlyOne). role / relatedEntityRole / useDefaultRoleNames / validate are entity-only. A relation of the same name with the same definition (tags ignored) is a no-op and its tags are left alone, with a different definition it is refused. tags / tagsMode write <Tags> on the relation and on each constraint it creates, like on a table; relationOnDelete does not apply to an entity relation. ODATA $expand: to expose child lines under a parent entity, put a Composition relation on the CHILD entity (relatedTable = the parent, relatedTableCardinality=ExactlyOne, constraints = the key fields linking child to parent) and set role to the name of the collection navigation property that appears on the PARENT (e.g. "SalesOrderHeaderCharges"); relatedEntityRole names the single-valued property on the child. The parent entity needs no change. TABLE / TABLE-EXTENSION: relationOnDelete (None | Restricted | Cascade | CascadeRestricted) writes <OnDelete> on the relation, the fix for BPCheckMissingDeleteActions. When the table or table-extension ALREADY has a relation named relationName, only its OnDelete is set (relatedTable not needed, nothing else changes), in the element order shipped metadata uses (after Cardinality, before RelatedTable). An existing value is replaced.
+mutationOneOf: null
+
+## remove-relation
+Parameter spec for operation 'remove-relation' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-relation").
+  REQUIRED relationName (string): Relation name.
+Note: Table, table-extension and data-entity (the entity relation is removed with its constraints).
+mutationOneOf: null
+
+## add-delete-action
+Parameter spec for operation 'add-delete-action' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-delete-action").
+  REQUIRED deleteActionName (string): Delete action name — conventionally the related table name.
+  optional deleteActionTable (string): Related table the delete action applies to (defaults to deleteActionName).
+  optional deleteActionType (string (None | Restricted | Cascade | CascadeRestricted)): Delete action to take on the related table. Defaults to Restricted.
+  optional deleteActionRelation (string): The RELATION linking the two tables, by name. Do not assume which side declares it: in shipped metadata it is usually the relation on the RELATED table pointing back at this one (DMFDataSource’s delete action on DMFPublishedEntity names the relation declared on DMFPublishedEntity), but the reverse ships too (AxKPITable names a relation on itself). Read the related table with get_object_info(options:{relations:true}) and use the name you find. Optional — without it xppbp reports BPUpgradeMetadataDeleteAction ("has no explicit relation set"). A relation named here must NOT carry its own OnDelete: xppc fails the table ("The delete action is specified in both the DeleAction node, and the OnDelete property of the relation") for Restricted, Cascade and CascadeRestricted alike, and the create default is Restricted. The call is refused with the fix when it finds one; a relation created with onDelete:"None" (or cleared with add-relation relationOnDelete:"None") is accepted.
+Note: objectType="table" only. deleteActionTable defaults to deleteActionName; deleteActionType defaults to Restricted. Re-sending the same deleteActionName with a DIFFERENT deleteActionType rewrites the entry in place — it is a repair path, not a no-op. The delete action and a relation's OnDelete are two spellings of one rule: name a relation only when its OnDelete is None (see deleteActionRelation); OnDelete on the relation alone needs no delete action.
+mutationOneOf: null
+
+## remove-delete-action
+Parameter spec for operation 'remove-delete-action' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-delete-action").
+  REQUIRED deleteActionName (string): Delete action name — conventionally the related table name.
+mutationOneOf: null
+
+## add-field-group
+Parameter spec for operation 'add-field-group' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-field-group").
+  REQUIRED fieldGroupName (string): Field group name.
+  optional fieldGroupFields (array of string): Initial field names (may be empty — add later with add-field-to-field-group).
+  optional fieldGroupLabel (string): Field group label (optional).
+  optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
+  optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
+mutationOneOf: null
+
+## remove-field-group
+Parameter spec for operation 'remove-field-group' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-field-group").
+  REQUIRED fieldGroupName (string): Field group name.
+mutationOneOf: null
+
+## remove-field-from-field-group
+Parameter spec for operation 'remove-field-from-field-group' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-field-from-field-group").
+  REQUIRED fieldGroupName (string): Field group name.
+  REQUIRED fieldName (string): Field name.
+Note: objectType="table-extension" (or "table"). The undo of add-field-to-field-group for ONE field: works on a group the extension owns (<FieldGroups>) and on a <FieldGroupExtensions> entry that extends a BASE-table group (remove-field-group refuses those, correctly: the group belongs to the base table). When the removed field was the last in a <FieldGroupExtensions> entry the whole entry is deleted, and an emptied <FieldGroupExtensions> collapses to <FieldGroupExtensions />; an extension-owned group that becomes empty stays (remove-field-group deletes it). A field that is not in the group is reported and nothing is written. fieldName is the name as written in the group, prefix included.
+mutationOneOf: null
+
+## add-field-to-field-group
+Parameter spec for operation 'add-field-to-field-group' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-field-to-field-group").
+  REQUIRED fieldGroupName (string): Field group name.
+  REQUIRED fieldName (string): Field name.
+  optional extendBaseFieldGroup (boolean): table-extension only: true = extend an existing base-table group (<FieldGroupExtensions>); false = add to a group defined in the extension.
+  optional autoCorrect (boolean (default true)): Apply a correction the server has already fully determined — one valid reading only — and report it as a "Note:" line in the result, instead of failing the call. false = strict: every such case errors again (deterministic callers, eval harness).
+Note: table-extension: a group owned by the BASE table is detected and extended through <FieldGroupExtensions> on its own (reported as a Note) — pass extendBaseFieldGroup=true to state it up front, or autoCorrect=false to have the mismatch error instead. fieldName follows the prefix add-field applied: send both in one operations[] and the bare name is retargeted at the prefixed field (reported as a Note), unless the base table declares a field of that name too — then it is taken as naming the base-table field.
+mutationOneOf: null
+
+## add-field-modification
+Parameter spec for operation 'add-field-modification' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-field-modification").
+  REQUIRED fieldName (string): Field name.
+  optional fieldLabel (string): Field label. On an ENUM field it must be a different label ID than the enum's own label — BPErrorFieldLabelIsCopyOfEnumLabel rejects the copy. Same visible text is fine, so create both IDs in the one labels(action="create", labels=[…]) batch that creates the enum labels.
+  optional fieldMandatory (boolean): Mark the field Mandatory=Yes.
+Note: table-extension only: override a base-table field's label/mandatory.
+mutationOneOf: null

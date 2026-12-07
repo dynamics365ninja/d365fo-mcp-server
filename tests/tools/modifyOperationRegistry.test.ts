@@ -1,0 +1,71 @@
+/**
+ * The modify operation registry (src/tools/write/ops/).
+ *
+ * The table operations moved out of modifyD365File.ts's switch into
+ * write/ops/table/, each as `{ name, spec, run }`, and their parameter specs moved
+ * with them. Nothing a caller sees was meant to change, so this pins it:
+ *
+ *   - the published op-spec text of every moved operation (the error-path
+ *     renderOpSpec and get_knowledge(kind="op-spec")) and the op-spec index, in a
+ *     file snapshot taken BEFORE the move. A deliberate change to one of these
+ *     specs updates the snapshot with `vitest -u`, the same as any other snapshot.
+ *   - the order of the published operation list, which the moved specs are
+ *     spliced back into in place.
+ *   - that the registry and the spec table agree on names and spec objects.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'fs';
+import { D365FO_FILE_OP_SPECS, renderOpSpec } from '../../src/tools/specs/d365foFileOpSpecs';
+import { lookupOpSpec, renderOpSpecIndex } from '../../src/tools/specs/opSpecs';
+import { MODIFY_OPERATIONS } from '../../src/tools/write/ops/registry';
+
+const TABLE_OPERATION_NAMES = [
+  'add-field', 'modify-field', 'rename-field', 'remove-field', 'replace-all-fields',
+  'add-index', 'remove-index', 'add-full-text-index', 'remove-full-text-index',
+  'add-table-mapping', 'remove-table-mapping',
+  'add-relation', 'remove-relation', 'add-delete-action', 'remove-delete-action',
+  'add-field-group', 'remove-field-group', 'remove-field-from-field-group', 'add-field-to-field-group',
+  'add-field-modification',
+];
+
+describe('modify operation registry: table operations', () => {
+  it('publishes the same op-spec text for every table operation', async () => {
+    const parts: string[] = [
+      '## operation order',
+      Object.keys(D365FO_FILE_OP_SPECS).join('\n'),
+      '',
+      '## op-spec index',
+      renderOpSpecIndex(),
+      '',
+    ];
+    for (const op of TABLE_OPERATION_NAMES) {
+      // renderOpSpec renders everything in the spec except mutationOneOf, so that
+      // one is added; get_knowledge(kind="op-spec") returns renderOpSpec verbatim.
+      expect(lookupOpSpec(op)).toBe(renderOpSpec(op));
+      parts.push(
+        `## ${op}`,
+        renderOpSpec(op),
+        `mutationOneOf: ${JSON.stringify(D365FO_FILE_OP_SPECS[op].mutationOneOf ?? null)}`,
+        '',
+      );
+    }
+    await expect(parts.join('\n')).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.tableOpSpecs.txt');
+  });
+
+  it('registers exactly the table operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual(TABLE_OPERATION_NAMES);
+    for (const [name, op] of MODIFY_OPERATIONS) {
+      expect(op.name).toBe(name);
+      expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);
+    }
+  });
+
+  it('leaves no switch arm for a registered operation', () => {
+    // The registry is reached from the switch's default arm, so an arm left behind
+    // (or added back) for the same name would silently win over the module.
+    const src = readFileSync('src/tools/write/modifyD365File.ts', 'utf8');
+    const shadowed = [...MODIFY_OPERATIONS.keys()].filter(name => src.includes(`case '${name}':`));
+    expect(shadowed).toEqual([]);
+  });
+});

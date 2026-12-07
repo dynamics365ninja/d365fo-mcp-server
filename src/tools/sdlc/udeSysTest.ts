@@ -500,6 +500,64 @@ export async function recentOperations(client: DataverseClient, top = 15): Promi
     }));
 }
 
+/** The Finance and Operations versions an environment runs, as it reports them. */
+export interface FinOpsVersions {
+  /** e.g. "7.0.7778.29"; what a deployed package's platform version is checked against. */
+  platform?: string;
+  /** e.g. "10.0.2345.100". */
+  application?: string;
+}
+
+const APPLICATION_DETAILS = 'msprov_getfinopsapplicationdetails';
+
+/**
+ * The versions the environment runs, from the Package Manager's custom API
+ * `msprov_getfinopsapplicationdetails` — what Power Platform Tools for Visual Studio itself
+ * reads on connecting (response properties `platformversion` and `applicationversion`).
+ * Undocumented: asked as a function, then as an action when the environment says it is not one.
+ * Read-only, asked once without retries.
+ */
+export async function finOpsVersions(client: DataverseClient): Promise<FinOpsVersions> {
+  let response: Response;
+  try {
+    response = await call(client, 'GET', `${APPLICATION_DETAILS}()`);
+  } catch (error) {
+    if (!(error instanceof DataverseError) || ![400, 404, 405].includes(error.status ?? 0)) throw error;
+    response = await call(client, 'POST', APPLICATION_DETAILS, { body: '{}', headers: { 'Content-Type': 'application/json' } });
+  }
+  const json = (await response.json()) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  return { platform: text(json?.platformversion), application: text(json?.applicationversion) };
+}
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The id of the newest deploy operation the environment started at or after `sinceIso`, or
+ * undefined when there is none. Read-only, asked once without retries.
+ */
+export async function deployOperationSince(client: DataverseClient, sinceIso: string): Promise<string | undefined> {
+  const response = await call(client, 'GET',
+    'msprov_operationhistories?$select=msprov_operationhistoryid,msprov_name,createdon' +
+    `&$filter=createdon ge ${sinceIso}&$orderby=createdon desc&$top=5`);
+  const rows = ((await response.json()) as { value?: Record<string, unknown>[] })?.value ?? [];
+  const row = rows.find(r => typeof r.msprov_name === 'string' && /deploy/i.test(r.msprov_name)
+    && typeof r.msprov_operationhistoryid === 'string' && GUID.test(r.msprov_operationhistoryid));
+  return row?.msprov_operationhistoryid as string | undefined;
+}
+
+/**
+ * The operation's logs, `operationlogs.zip`: the file column `msprov_logs`, what "Download logs"
+ * in the Package Manager's Operation History gives.
+ */
+export async function downloadOperationLogs(client: DataverseClient, operationId: string): Promise<Buffer> {
+  if (!GUID.test(operationId)) throw new DataverseError(`Not an operation id: ${operationId}`);
+  const response = await call(client, 'GET', `msprov_operationhistories(${operationId})/msprov_logs/$value`, {
+    headers: { Accept: 'application/octet-stream' },
+  });
+  return Buffer.from(await response.arrayBuffer());
+}
+
 /** Keep the .trx where the user can open it; best-effort. */
 export async function saveTrx(className: string, trx: string): Promise<string | undefined> {
   const file = path.join(os.tmpdir(), `systest-${className}-${Date.now()}.trx`);
