@@ -14,6 +14,8 @@ export const labelsTool = {
       '• create → add a label to an AxLabelFile across every language .label.txt (write). ALWAYS pass createIfMissing=true: it creates when absent and reuses when present, so this ONE call replaces search-then-create. Bulk: labels:[{labelId, translations}, …] with shared labelFileId/model at top level does a whole object in one call. Label IDs describe MEANING — never a model prefix; target the model\'s ORIGINAL label file, never an …_Extension… one.\n' +
       '• update → overwrite the text of an EXISTING label; same args as create with corrected translations[] (write).\n' +
       '• rename → rename a label ID across .label.txt + X++ + XML + index. Use dryRun=true first (write).\n' +
+      '• delete-file → delete an entire AxLabelFile (all XML descriptors + .label.txt files + project entries). ' +
+      'Refused if any labels remain — delete them first, or pass force=true. Use dryRun=true first (write).\n' +
       'Write plumbing (paths, languages, sortLabels…) is auto-resolved; ' +
       'overrides and list filters: get_knowledge(kind="op-spec", topic="labels").',
     inputSchema: {
@@ -28,7 +30,7 @@ export const labelsTool = {
         // and restating it here was ~45 chars of the payload per session.
         action: {
           type: 'string',
-          enum: ['search', 'info', 'list', 'create', 'update', 'rename', 'delete'],
+          enum: ['search', 'info', 'list', 'create', 'update', 'rename', 'delete', 'delete-file'],
         },
         // shared filters
         model: {

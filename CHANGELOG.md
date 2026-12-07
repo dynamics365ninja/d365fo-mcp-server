@@ -28,6 +28,19 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`labels(action="delete-file")` — delete an entire AxLabelFile in one call.** Previously,
+  removing all individual labels from a label file left orphaned shell files (the AxLabelFile XML
+  descriptor and empty `.label.txt` resources) that had to be cleaned up with `git clean` outside
+  MCP. The new `delete-file` action removes all XML descriptor files
+  (`AxLabelFile/{id}_{lang}.xml`), all `.label.txt` resource files
+  (`AxLabelFile/LabelResources/{lang}/{id}.{lang}.label.txt`), and their entries in the VS project
+  (`.rnrproj`), then prunes the MCP label index. Safety guard: the operation is refused if any
+  `.label.txt` still contains label entries — delete them first with `labels(action="delete")`, or
+  pass `force=true` to discard the remaining entries and delete the file in one shot. Use
+  `dryRun=true` to preview what would be deleted. Aliases: `delete-label-file`,
+  `remove-label-file`, `remove-file`.
+
 ## [1.27.1] — 2026-12-04
 
 ### Changed

@@ -27,11 +27,12 @@ import { getLabelInfoTool } from './readers/getLabelInfo.js';
 import { createLabelTool } from './write/createLabel.js';
 import { renameLabelTool } from './write/renameLabel.js';
 import { deleteLabelTool } from './write/deleteLabel.js';
+import { deleteLabelFileTool } from './write/deleteLabelFile.js';
 import { listLabelsTool } from './analysis/listLabels.js';
 
 export type LabelsTool = (request: CallToolRequest, context: XppServerContext) => Promise<any>;
 
-export const LABEL_ACTIONS = ['search', 'info', 'list', 'create', 'update', 'rename', 'delete'] as const;
+export const LABEL_ACTIONS = ['search', 'info', 'list', 'create', 'update', 'rename', 'delete', 'delete-file'] as const;
 export type LabelAction = (typeof LABEL_ACTIONS)[number];
 
 interface LabelDispatch {
@@ -40,14 +41,15 @@ interface LabelDispatch {
 }
 
 export const LABEL_DISPATCH: Record<LabelAction, LabelDispatch> = {
-  search: { tool: searchLabelsTool, toolName: 'search_labels' },
-  info:   { tool: getLabelInfoTool, toolName: 'get_label_info' },
-  list:   { tool: listLabelsTool,   toolName: 'list_labels' },
-  create: { tool: createLabelTool,  toolName: 'create_label' },
+  search:        { tool: searchLabelsTool,     toolName: 'search_labels' },
+  info:          { tool: getLabelInfoTool,     toolName: 'get_label_info' },
+  list:          { tool: listLabelsTool,       toolName: 'list_labels' },
+  create:        { tool: createLabelTool,      toolName: 'create_label' },
   // update reuses create with overwriteExisting forced true (see below); same args as create.
-  update: { tool: createLabelTool,  toolName: 'create_label' },
-  rename: { tool: renameLabelTool,  toolName: 'rename_label' },
-  delete: { tool: deleteLabelTool,  toolName: 'delete_label' },
+  update:        { tool: createLabelTool,      toolName: 'create_label' },
+  rename:        { tool: renameLabelTool,      toolName: 'rename_label' },
+  delete:        { tool: deleteLabelTool,      toolName: 'delete_label' },
+  'delete-file': { tool: deleteLabelFileTool,  toolName: 'delete_label_file' },
 };
 
 const LabelsArgsSchema = z
@@ -57,7 +59,7 @@ const LabelsArgsSchema = z
       'search (full-text query, read), info (translations for a label ID or list of label files, read), ' +
       'list (page the labels of one label file; filters id prefix / comment / missing language, read), ' +
       'create (add a NEW label to an AxLabelFile, write), update (overwrite the text of an EXISTING label, ' +
-      'e.g. fix a wrong translation; languages without a supplied translation keep their text, write), rename (rename a label ID across .label.txt + X++ + XML, write), delete (remove a label from every language; refused while referenced unless force, write).',
+      'e.g. fix a wrong translation; languages without a supplied translation keep their text, write), rename (rename a label ID across .label.txt + X++ + XML, write), delete (remove a label from every language; refused while referenced unless force, write), delete-file (delete the entire AxLabelFile — all XML descriptors and .label.txt files; refused while any labels remain unless force, write).',
     ),
   })
   .passthrough();
@@ -71,6 +73,8 @@ const ACTION_ALIASES: Record<string, LabelAction> = {
   edit: 'update', 'update-label': 'update', 'set': 'update', 'overwrite': 'update',
   'rename-label': 'rename',
   remove: 'delete', 'delete-label': 'delete', 'remove-label': 'delete',
+  'delete-labelfile': 'delete-file', 'deletelabelfile': 'delete-file', 'remove-file': 'delete-file',
+  'remove-label-file': 'delete-file', 'delete-label-file': 'delete-file',
 };
 
 /** There is no dedicated "create label file" action — action=create auto-creates a missing AxLabelFile as a side effect. */

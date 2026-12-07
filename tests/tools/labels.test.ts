@@ -39,6 +39,7 @@ const fsStubs = vi.hoisted(() => ({
   // filesystem, and the assertions are about writeFile being reached at all.
   rename: vi.fn(async () => {}),
   rm: vi.fn(async () => {}),
+  unlink: vi.fn(async () => {}),
 }));
 
 vi.mock('fs', async (orig) => {
@@ -2124,5 +2125,172 @@ describe('labels dispatcher: action aliases + errors', () => {
     expect(text).not.toMatch(/expected string, received undefined/i);
     expect(text).not.toContain('invalid arguments');
     expect(text).not.toMatch(/\bquery\b[^\n]*\bis required\b/i);
+  });
+});
+
+// ─── labels(action="delete-file") ────────────────────────────────────────────
+
+describe('labels(action="delete-file")', () => {
+  let ctx: XppServerContext;
+
+  beforeEach(async () => {
+    ctx = buildContext();
+    const fsMock = await import('fs');
+    // Default: AxLabelFile dir with one XML descriptor and one language folder
+    (fsMock.promises.readdir as any).mockImplementation(async (p: string, _opts?: any) => {
+      if (typeof p === 'string' && p.endsWith('AxLabelFile')) {
+        return [{ isFile: () => true, name: 'MyModel_en-US.xml' }];
+      }
+      if (typeof p === 'string' && p.endsWith('LabelResources')) {
+        return ['en-US'];
+      }
+      if (typeof p === 'string' && /LabelResources[/\\]en-US$/.test(p)) {
+        return ['MyModel.en-US.label.txt'];
+      }
+      return [];
+    });
+    // Default: label file is EMPTY (no label entries) → delete is safe by default
+    (fsMock.promises.readFile as any).mockImplementation(async () => '﻿');
+    (fsMock.promises.rm as any).mockImplementation(async () => {});
+  });
+
+  afterEach(async () => {
+    const fsMock = await import('fs');
+    (fsMock.promises.readFile as any).mockImplementation(async () => '; Label file\nMyExistingLabel=Existing label text\n');
+    (fsMock.promises.writeFile as any).mockImplementation(async () => {});
+    (fsMock.promises.mkdir as any).mockImplementation(async () => {});
+    (fsMock.promises.access as any).mockImplementation(async () => {});
+    (fsMock.promises.readdir as any).mockImplementation(async () => []);
+    (fsMock.promises.rm as any).mockImplementation(async () => {});
+  });
+
+  it('deletes XML descriptor and .label.txt when file is empty', async () => {
+    const fsMock = await import('fs');
+    const deleted: string[] = [];
+    (fsMock.promises.rm as any).mockImplementation(async (p: string) => { deleted.push(p); });
+
+    const r = await labelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: {
+        action: 'delete-file',
+        labelFileId: 'MyModel',
+        model: 'MyModel',
+        updateIndex: false,
+        removeFromProject: false,
+      } } } as CallToolRequest,
+      ctx,
+    );
+
+    expect(r.isError).toBeFalsy();
+    expect(r.content[0].text).toContain('✅ Label file "MyModel" deleted');
+    expect(deleted.some(p => p.endsWith('MyModel_en-US.xml'))).toBe(true);
+    expect(deleted.some(p => p.endsWith('MyModel.en-US.label.txt'))).toBe(true);
+  });
+
+  it('refuses to delete when labels remain and force is not set', async () => {
+    const fsMock = await import('fs');
+    // Label file with one entry
+    (fsMock.promises.readFile as any).mockImplementation(async () => '﻿EquipmentName=Equipment name\n');
+
+    const r = await labelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: {
+        action: 'delete-file',
+        labelFileId: 'MyModel',
+        model: 'MyModel',
+        updateIndex: false,
+        removeFromProject: false,
+      } } } as CallToolRequest,
+      ctx,
+    );
+
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('⛔ Refusing');
+    expect(r.content[0].text).toContain('1 label(s)');
+    expect(r.content[0].text).toContain('force=true');
+    // Must not have deleted anything
+    expect((fsMock.promises.rm as any)).not.toHaveBeenCalled();
+  });
+
+  it('deletes with force=true even when labels remain', async () => {
+    const fsMock = await import('fs');
+    (fsMock.promises.readFile as any).mockImplementation(async () => '﻿EquipmentName=Equipment name\n');
+    const deleted: string[] = [];
+    (fsMock.promises.rm as any).mockImplementation(async (p: string) => { deleted.push(p); });
+
+    const r = await labelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: {
+        action: 'delete-file',
+        labelFileId: 'MyModel',
+        model: 'MyModel',
+        updateIndex: false,
+        removeFromProject: false,
+        force: true,
+      } } } as CallToolRequest,
+      ctx,
+    );
+
+    expect(r.isError).toBeFalsy();
+    expect(r.content[0].text).toContain('✅ Label file "MyModel" deleted');
+    expect(r.content[0].text).toContain('1 label(s) discarded');
+    expect(deleted.length).toBeGreaterThan(0);
+  });
+
+  it('reports not-found when label file does not exist', async () => {
+    const fsMock = await import('fs');
+    // No XML descriptors and no .label.txt files
+    (fsMock.promises.readdir as any).mockImplementation(async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); });
+
+    const r = await labelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: {
+        action: 'delete-file',
+        labelFileId: 'MyModel',
+        model: 'MyModel',
+        updateIndex: false,
+        removeFromProject: false,
+      } } } as CallToolRequest,
+      ctx,
+    );
+
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('not found');
+  });
+
+  it('dry-run reports files that would be deleted without touching disk', async () => {
+    const fsMock = await import('fs');
+    const r = await labelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: {
+        action: 'delete-file',
+        labelFileId: 'MyModel',
+        model: 'MyModel',
+        updateIndex: false,
+        removeFromProject: false,
+        dryRun: true,
+      } } } as CallToolRequest,
+      ctx,
+    );
+
+    expect(r.isError).toBeFalsy();
+    expect(r.content[0].text).toContain('DRY RUN');
+    expect(r.content[0].text).toContain('MyModel_en-US.xml');
+    expect(r.content[0].text).toContain('MyModel.en-US.label.txt');
+    expect((fsMock.promises.rm as any)).not.toHaveBeenCalled();
+  });
+
+  it('accepts action alias "delete-label-file"', async () => {
+    const fsMock = await import('fs');
+    (fsMock.promises.rm as any).mockImplementation(async () => {});
+
+    const r = await labelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: {
+        action: 'delete-label-file',
+        labelFileId: 'MyModel',
+        model: 'MyModel',
+        updateIndex: false,
+        removeFromProject: false,
+      } } } as CallToolRequest,
+      ctx,
+    );
+
+    expect(r.isError).toBeFalsy();
+    expect(r.content[0].text).toContain('✅');
   });
 });

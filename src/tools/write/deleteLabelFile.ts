@@ -1,0 +1,325 @@
+/**
+ * Delete Label File Tool
+ *
+ * Removes an AxLabelFile from a model:
+ *  1. Discovers every language's XML descriptor (AxLabelFile/{id}_{lang}.xml)
+ *     and .label.txt resource file (AxLabelFile/LabelResources/{lang}/{id}.{lang}.label.txt)
+ *  2. Safety-checks that all .label.txt files are empty (no label entries) unless force=true
+ *  3. Removes the entries from the VS project (.rnrproj)
+ *  4. Deletes the XML descriptor and .label.txt files from disk
+ *  5. Removes all label rows for those files from the MCP SQLite index
+ *
+ * force=true deletes the label file even when .label.txt files still contain entries.
+ * dryRun=true reports what would happen without writing anything.
+ */
+
+import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+import { promises as fs } from 'fs';
+import * as path from 'path';
+import type { XppServerContext } from '../../types/context.js';
+import { getConfigManager } from '../../utils/configManager.js';
+import { defaultPackagesRoot } from '../../utils/packagesRoot.js';
+import { PackageResolver } from '../../utils/packageResolver.js';
+import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
+import { resolveAnchorModel } from './writeAnchorGuard.js';
+import { ProjectFileManager, ProjectFileFinder } from '../../workspace/projectFile.js';
+import { resolveProjectForModel } from '../../workspace/workspaceModels.js';
+
+const DeleteLabelFileArgsSchema = z.object({
+  labelFileId: z.string().min(1).describe('Label file ID to delete (e.g. ContosoExt).'),
+  model: z.string().min(1).describe('Model name that owns the label file.'),
+  packageName: z.string().optional(),
+  packagePath: z.string().optional(),
+  projectPath: z.string().optional().describe('Path to the .rnrproj file. Auto-detected if omitted.'),
+  solutionPath: z.string().optional().describe('Path to the .sln directory. Used as fallback for projectPath.'),
+  removeFromProject: z.boolean().optional().default(true).describe('Remove entries from VS project (default: true).'),
+  updateIndex: z.boolean().optional().default(true).describe('Remove labels from MCP index (default: true).'),
+  dryRun: z.boolean().optional().default(false).describe('Preview what would be deleted without writing anything.'),
+  force: z.boolean().optional().default(false).describe(
+    'Delete the label file even when .label.txt files still contain label entries. ' +
+    'Without force, the operation is refused if any labels remain — delete them first with labels(action="delete").',
+  ),
+});
+
+const UTF8_BOM = '﻿';
+
+/** Count label entries in .label.txt content (lines of the form LabelId=text). */
+function countLabelsInTxt(content: string): number {
+  const stripped = content.startsWith(UTF8_BOM) ? content.slice(1) : content;
+  let count = 0;
+  for (const line of stripped.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')) {
+    if (!line || line.startsWith(' ;') || line.startsWith('\t;')) continue;
+    const eq = line.indexOf('=');
+    if (eq > 0) {
+      const id = line.substring(0, eq).trim();
+      if (id && !/\s/.test(id)) count++;
+    }
+  }
+  return count;
+}
+
+export async function deleteLabelFileTool(request: CallToolRequest, context: XppServerContext) {
+  try {
+    const raw = { ...(request.params.arguments ?? {}) } as Record<string, unknown>;
+    const args = DeleteLabelFileArgsSchema.parse(raw);
+    const { labelFileId, model, dryRun, force, updateIndex, removeFromProject } = args;
+
+    const configManager = getConfigManager();
+    const envType = await configManager.getDevEnvironmentType();
+
+    let resolvedPackagePath: string;
+    let resolvedPackageName: string;
+    if (args.packageName) {
+      resolvedPackageName = args.packageName;
+      if (envType === 'ude') {
+        const customPath = await configManager.getCustomPackagesPath();
+        resolvedPackagePath = args.packagePath || customPath || configManager.getPackagePath() || defaultPackagesRoot();
+      } else {
+        resolvedPackagePath = args.packagePath || configManager.getPackagePath() || defaultPackagesRoot();
+      }
+    } else if (envType === 'ude') {
+      const customPath = await configManager.getCustomPackagesPath();
+      const msPath = await configManager.getMicrosoftPackagesPath();
+      const roots = [customPath, msPath].filter(Boolean) as string[];
+      resolvedPackagePath = args.packagePath || customPath || defaultPackagesRoot();
+      const resolved = await new PackageResolver(roots).resolve(model);
+      resolvedPackageName = resolved?.packageName || model;
+      if (resolved?.rootPath) resolvedPackagePath = resolved.rootPath;
+    } else {
+      resolvedPackagePath = args.packagePath || configManager.getPackagePath() || defaultPackagesRoot();
+      resolvedPackageName = model;
+    }
+
+    const crossModelCheck = {
+      objectName: labelFileId,
+      objectType: 'label-file',
+      owningModel: model,
+      owningPackage: resolvedPackageName,
+      activeModel: await resolveAnchorModel(configManager),
+      toolSwitchedModel: configManager.getToolProjectSwitch()?.forcedModel ?? null,
+      action: 'modify' as const,
+      dryRun,
+    };
+    const crossModelRefusal = crossModelWriteRefusal(crossModelCheck);
+    if (crossModelRefusal) return { content: [{ type: 'text', text: crossModelRefusal }], isError: true };
+    const crossModelNotice = standDownNotice(crossModelCheck);
+
+    const modelDir = path.join(resolvedPackagePath, resolvedPackageName, model);
+    const axLabelFileDir = path.join(modelDir, 'AxLabelFile');
+    const labelResourcesDir = path.join(axLabelFileDir, 'LabelResources');
+
+    // --- Discover XML descriptors ---
+    // Named {labelFileId}_{lang}.xml (case-insensitive match on the prefix)
+    let xmlFiles: { lang: string; filePath: string }[] = [];
+    try {
+      const entries = await fs.readdir(axLabelFileDir, { withFileTypes: true });
+      const prefix = `${labelFileId}_`.toLowerCase();
+      const suffix = '.xml';
+      for (const e of entries) {
+        if (!e.isFile()) continue;
+        const lower = e.name.toLowerCase();
+        if (lower.startsWith(prefix) && lower.endsWith(suffix)) {
+          const lang = e.name.slice(labelFileId.length + 1, -suffix.length);
+          xmlFiles.push({ lang, filePath: path.join(axLabelFileDir, e.name) });
+        }
+      }
+    } catch {
+      // AxLabelFile dir missing — treat as not found below
+    }
+
+    // --- Discover .label.txt resource files ---
+    let txtFiles: { lang: string; filePath: string; labelCount: number }[] = [];
+    try {
+      const langDirs = await fs.readdir(labelResourcesDir);
+      for (const lang of langDirs) {
+        const suffix = `.${lang}.label.txt`;
+        const fileName = `${labelFileId}${suffix}`;
+        const filePath = path.join(labelResourcesDir, lang, fileName);
+        // Try case-insensitive match on-disk
+        let resolvedPath = filePath;
+        try {
+          const names = await fs.readdir(path.join(labelResourcesDir, lang));
+          const hit = names.find(n => n.toLowerCase() === fileName.toLowerCase());
+          if (hit) resolvedPath = path.join(labelResourcesDir, lang, hit);
+          else continue; // This language has no .label.txt for this labelFileId
+        } catch { continue; }
+
+        let content = '';
+        try { content = await fs.readFile(resolvedPath, 'utf-8'); } catch { continue; }
+        txtFiles.push({ lang, filePath: resolvedPath, labelCount: countLabelsInTxt(content) });
+      }
+    } catch {
+      // LabelResources dir missing
+    }
+
+    if (xmlFiles.length === 0 && txtFiles.length === 0) {
+      return {
+        content: [{
+          type: 'text',
+          text:
+            `❌ Label file "${labelFileId}" not found in model "${model}".\n` +
+            `Expected descriptors at: ${axLabelFileDir}\\${labelFileId}_*.xml\n` +
+            `Check that labelFileId and model are correct.`,
+        }],
+        isError: true,
+      };
+    }
+
+    // --- Safety check: refuse if any labels remain and force is not set ---
+    const totalLabels = txtFiles.reduce((s, f) => s + f.labelCount, 0);
+    if (totalLabels > 0 && !force) {
+      const breakdown = txtFiles
+        .filter(f => f.labelCount > 0)
+        .map(f => `  • [${f.lang}] ${path.basename(f.filePath)} — ${f.labelCount} label(s)`)
+        .join('\n');
+      return {
+        content: [{
+          type: 'text',
+          text:
+            `⛔ Refusing to delete label file "${labelFileId}" — it still contains ${totalLabels} label(s):\n\n` +
+            `${breakdown}\n\n` +
+            `Delete all entries first with labels(action="delete", ...) for each label, ` +
+            `or pass force=true to delete the file and discard all remaining entries.`,
+        }],
+        isError: true,
+      };
+    }
+
+    // --- Resolve VS project path ---
+    let resolvedProjectPath: string | null = args.projectPath ?? null;
+    if (!resolvedProjectPath) {
+      resolvedProjectPath = await configManager.getProjectPath() ?? null;
+    }
+    if (!resolvedProjectPath) {
+      const slnPath = args.solutionPath ?? (await configManager.getSolutionPath()) ?? null;
+      if (slnPath) {
+        resolvedProjectPath = await ProjectFileFinder.findProjectInSolution(slnPath, model) ?? null;
+      }
+    }
+    if (!resolvedProjectPath) {
+      const resolved = await resolveProjectForModel(model, configManager);
+      resolvedProjectPath = resolved?.projectPath ?? null;
+    }
+
+    if (dryRun) {
+      const lines: string[] = [];
+      lines.push(`🔍 DRY RUN — no files will be modified`);
+      lines.push('');
+      lines.push(`📄 XML descriptor(s) to delete (${xmlFiles.length}):`);
+      for (const f of xmlFiles) lines.push(`   ○ ${f.filePath}`);
+      if (xmlFiles.length === 0) lines.push('   (none found)');
+      lines.push('');
+      lines.push(`📄 .label.txt resource file(s) to delete (${txtFiles.length}):`);
+      for (const f of txtFiles) lines.push(`   ○ ${f.filePath}${f.labelCount > 0 ? ` — ⚠️ ${f.labelCount} label(s) will be lost` : ''}`);
+      if (txtFiles.length === 0) lines.push('   (none found)');
+      if (resolvedProjectPath) {
+        lines.push('');
+        lines.push(`📂 VS project entries would be removed from: ${resolvedProjectPath}`);
+      } else if (removeFromProject) {
+        lines.push('');
+        lines.push(`⚠️  VS project path not resolved — project entries would not be removed.`);
+      }
+      lines.push('');
+      lines.push(`💡 Remove dryRun=true to apply the delete.`);
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    }
+
+    // --- Remove from VS project ---
+    const projectNote: string[] = [];
+    if (removeFromProject) {
+      if (resolvedProjectPath) {
+        try {
+          const mgr = new ProjectFileManager([resolvedProjectPath]);
+          const removed = await mgr.removeLabelFromProject(resolvedProjectPath, labelFileId);
+          if (removed.length > 0) {
+            projectNote.push(`✔ Removed from VS project: ${path.basename(resolvedProjectPath)} (${removed.join(', ')})`);
+          } else {
+            projectNote.push(`ℹ️  Label file was not in VS project: ${path.basename(resolvedProjectPath)}`);
+          }
+        } catch (err: any) {
+          projectNote.push(`⚠️  Could not update VS project: ${err.message}`);
+        }
+      } else {
+        projectNote.push(`⚠️  VS project path not resolved — project entries not removed (pass projectPath to fix this).`);
+      }
+    }
+
+    // --- Delete files from disk ---
+    const deletedXml: string[] = [];
+    const failedXml: string[] = [];
+    for (const f of xmlFiles) {
+      try {
+        await fs.rm(f.filePath);
+        deletedXml.push(f.filePath);
+        if (updateIndex) {
+          try { context.symbolIndex.removeLabelsByFile(f.filePath); } catch { /* read-only index */ }
+        }
+      } catch (err: any) {
+        failedXml.push(`${f.filePath}: ${err.message}`);
+      }
+    }
+
+    const deletedTxt: string[] = [];
+    const failedTxt: string[] = [];
+    for (const f of txtFiles) {
+      try {
+        await fs.rm(f.filePath);
+        deletedTxt.push(f.filePath);
+        if (updateIndex) {
+          try { context.symbolIndex.removeLabelsByFile(f.filePath); } catch { /* read-only index */ }
+        }
+      } catch (err: any) {
+        failedTxt.push(`${f.filePath}: ${err.message}`);
+      }
+    }
+
+    const anyFailed = failedXml.length > 0 || failedTxt.length > 0;
+
+    const lines: string[] = [];
+    lines.push(anyFailed
+      ? `⚠️  Label file "${labelFileId}" partially deleted — some files could not be removed.`
+      : `✅ Label file "${labelFileId}" deleted from model "${model}".`);
+    lines.push('');
+
+    lines.push(`📄 XML descriptor(s) deleted (${deletedXml.length}/${xmlFiles.length}):`);
+    for (const p of deletedXml) lines.push(`   ✔ ${p}`);
+    if (failedXml.length > 0) {
+      lines.push('   ❌ Failed:');
+      for (const e of failedXml) lines.push(`      ${e}`);
+    }
+    if (xmlFiles.length === 0) lines.push('   (none found)');
+
+    lines.push('');
+    lines.push(`📄 .label.txt resource file(s) deleted (${deletedTxt.length}/${txtFiles.length}):`);
+    for (const f of txtFiles.filter(f => deletedTxt.includes(f.filePath))) {
+      lines.push(`   ✔ ${f.filePath}${f.labelCount > 0 ? ` (${f.labelCount} label(s) discarded)` : ''}`);
+    }
+    if (failedTxt.length > 0) {
+      lines.push('   ❌ Failed:');
+      for (const e of failedTxt) lines.push(`      ${e}`);
+    }
+    if (txtFiles.length === 0) lines.push('   (none found)');
+
+    if (projectNote.length > 0) {
+      lines.push('');
+      for (const n of projectNote) lines.push(n);
+    }
+
+    if (!anyFailed) {
+      lines.push('');
+      lines.push(`💡 Rebuild your D365FO project to verify no compile errors.`);
+    } else {
+      lines.push('');
+      lines.push(`💡 Fix the errors above and retry — the delete is safe to repeat on partially deleted files.`);
+    }
+    if (crossModelNotice) lines.push(crossModelNotice.trim());
+
+    return { content: [{ type: 'text', text: lines.join('\n') }], ...(anyFailed ? { isError: true } : {}) };
+  } catch (err: any) {
+    return {
+      content: [{ type: 'text', text: `Error deleting label file: ${err.message}` }],
+      isError: true,
+    };
+  }
+}

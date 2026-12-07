@@ -239,7 +239,13 @@ const CHARS_PER_TOKEN = 4;
 // round-trip sentence and waitTimeoutMs's "still running" snapshot said their part in
 // fewer words, and `force` lost "any … processes". Measured payload after: 45_098. The
 // ceiling holds.
-const TOTAL_BUDGET = 45_100;
+//
+// Raised DELIBERATELY by ~220 chars for the `delete-file` action on `labels`: deleting
+// an entire AxLabelFile (XML descriptors + .label.txt files + project entries) in one call
+// closes the gap where callers had to fall back to `git clean` after removing all individual
+// labels. The action name and its description bullet are ~220 serialized chars; the
+// parameters stay behind get_knowledge(kind="op-spec"), as #825 requires.
+const TOTAL_BUDGET = 45_400;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
 // install does: measured 324 chars for the tool (its schema, description and
