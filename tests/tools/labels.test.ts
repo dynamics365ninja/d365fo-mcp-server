@@ -92,6 +92,7 @@ const mockConfigMgr = {
   getPackageNameFromWorkspacePath: vi.fn(() => 'MyPackage'),
   getProjectPath: vi.fn(async () => null as string | null),
   getSolutionPath: vi.fn(async () => null as string | null),
+  getProjectsForModel: vi.fn((_model: string) => [] as string[]),
   getDevEnvironmentType: vi.fn(async () => 'traditional'),
   getCustomPackagesPath: vi.fn(async () => null),
   getMicrosoftPackagesPath: vi.fn(async () => null),
@@ -2295,12 +2296,11 @@ describe('labels(action="delete-file")', () => {
     expect(r.isError).toBeFalsy();
     expect(r.content[0].text).toContain('✅');
   });
-  it('calls removeLabelFromProject when removeFromProject is true (default)', async () => {
+  it('removes from single project when getProjectsForModel returns one path', async () => {
     const fsMock = await import('fs');
     (fsMock.promises.rm as any).mockImplementation(async () => {});
     mockRemoveLabelFromProject.mockClear();
-    // Supply a project path so the auto-detection path is bypassed
-    (mockConfigMgr.getProjectPath as any).mockResolvedValueOnce('K:\\proj\\MyModel.rnrproj');
+    (mockConfigMgr.getProjectsForModel as any).mockReturnValueOnce(['K:\\proj\\MyModel.rnrproj']);
 
     const r = await labelsTool(
       { method: 'tools/call', params: { name: 'labels', arguments: {
@@ -2308,16 +2308,39 @@ describe('labels(action="delete-file")', () => {
         labelFileId: 'MyModel',
         model: 'MyModel',
         updateIndex: false,
-        // removeFromProject intentionally omitted — default is true
       } } } as CallToolRequest,
       ctx,
     );
 
     expect(r.isError).toBeFalsy();
-    expect(mockRemoveLabelFromProject).toHaveBeenCalledWith(
-      'K:\\proj\\MyModel.rnrproj',
-      'MyModel',
+    expect(mockRemoveLabelFromProject).toHaveBeenCalledTimes(1);
+    expect(mockRemoveLabelFromProject).toHaveBeenCalledWith('K:\\proj\\MyModel.rnrproj', 'MyModel');
+    expect(r.content[0].text).toContain('Removed from VS project');
+  });
+
+  it('removes from all projects when getProjectsForModel returns multiple paths', async () => {
+    const fsMock = await import('fs');
+    (fsMock.promises.rm as any).mockImplementation(async () => {});
+    mockRemoveLabelFromProject.mockClear();
+    (mockConfigMgr.getProjectsForModel as any).mockReturnValueOnce([
+      'K:\\proj\\C-001-FeatureA\\C-001-FeatureA.rnrproj',
+      'K:\\proj\\C-002-FeatureB\\C-002-FeatureB.rnrproj',
+    ]);
+
+    const r = await labelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: {
+        action: 'delete-file',
+        labelFileId: 'MyModel',
+        model: 'MyModel',
+        updateIndex: false,
+      } } } as CallToolRequest,
+      ctx,
     );
+
+    expect(r.isError).toBeFalsy();
+    expect(mockRemoveLabelFromProject).toHaveBeenCalledTimes(2);
+    expect(mockRemoveLabelFromProject).toHaveBeenCalledWith('K:\\proj\\C-001-FeatureA\\C-001-FeatureA.rnrproj', 'MyModel');
+    expect(mockRemoveLabelFromProject).toHaveBeenCalledWith('K:\\proj\\C-002-FeatureB\\C-002-FeatureB.rnrproj', 'MyModel');
     expect(r.content[0].text).toContain('Removed from VS project');
   });
 });
