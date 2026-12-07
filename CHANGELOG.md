@@ -28,6 +28,13 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Changed
+- **`labels(action="delete-file")` now removes the label file from every VS project that builds
+  the model**, not only the first one found. Models with per-project solutions (one `.rnrproj` per
+  feature ticket) had all but the first project left with dangling label file entries after a
+  delete. The fix uses `configManager.getProjectsForModel()` to collect all projects discovered
+  by the `D365FO_SOLUTIONS_PATH` scan and removes the entries from each one.
+
 ### Added
 - **`labels(action="delete-file")` — delete an entire AxLabelFile in one call.** Previously,
   removing all individual labels from a label file left orphaned shell files (the AxLabelFile XML
