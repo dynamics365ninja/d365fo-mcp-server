@@ -103,7 +103,7 @@ export const labelsTool = {
         },
         dryRun: {
           type: 'boolean',
-          description: '[rename] Preview changes without writing anything.',
+          description: '[rename|delete-file] Preview changes without writing anything.',
         },
       },
       required: ['action'],

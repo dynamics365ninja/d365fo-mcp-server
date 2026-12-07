@@ -1,18 +1,4 @@
-/**
- * Delete Label File Tool
- *
- * Removes an AxLabelFile from a model:
- *  1. Discovers every language's XML descriptor (AxLabelFile/{id}_{lang}.xml)
- *     and .label.txt resource file (AxLabelFile/LabelResources/{lang}/{id}.{lang}.label.txt)
- *  2. Safety-checks that all .label.txt files are empty (no label entries) unless force=true
- *  3. Removes the entries from the VS project (.rnrproj)
- *  4. Deletes the XML descriptor and .label.txt files from disk
- *  5. Removes all label rows for those files from the MCP SQLite index
- *
- * force=true deletes the label file even when .label.txt files still contain entries.
- * dryRun=true reports what would happen without writing anything.
- */
-
+// Deletes an AxLabelFile: XML descriptors + .label.txt resources + .rnrproj entries + index rows.
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { promises as fs } from 'fs';
@@ -145,9 +131,17 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
           else continue; // This language has no .label.txt for this labelFileId
         } catch { continue; }
 
-        let content = '';
-        try { content = await fs.readFile(resolvedPath, 'utf-8'); } catch { continue; }
-        txtFiles.push({ lang, filePath: resolvedPath, labelCount: countLabelsInTxt(content) });
+        let labelCount: number;
+        try {
+          const content = await fs.readFile(resolvedPath, 'utf-8');
+          labelCount = countLabelsInTxt(content);
+        } catch (err: any) {
+          if (err.code === 'ENOENT') continue;
+          // Unreadable file (EACCES, etc.) — treat as non-empty so the safety guard fires
+          // rather than silently skipping and leaving an orphaned .label.txt after the XML is deleted.
+          labelCount = Infinity;
+        }
+        txtFiles.push({ lang, filePath: resolvedPath, labelCount });
       }
     } catch {
       // LabelResources dir missing
@@ -171,13 +165,13 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     if (totalLabels > 0 && !force) {
       const breakdown = txtFiles
         .filter(f => f.labelCount > 0)
-        .map(f => `  • [${f.lang}] ${path.basename(f.filePath)} — ${f.labelCount} label(s)`)
+        .map(f => `  • [${f.lang}] ${path.basename(f.filePath)} — ${f.labelCount === Infinity ? 'unreadable (could not check)' : `${f.labelCount} label(s)`}`)
         .join('\n');
       return {
         content: [{
           type: 'text',
           text:
-            `⛔ Refusing to delete label file "${labelFileId}" — it still contains ${totalLabels} label(s):\n\n` +
+            `⛔ Refusing to delete label file "${labelFileId}" — ${totalLabels === Infinity ? 'a resource file is unreadable' : `it still contains ${totalLabels} label(s)`}:\n\n` +
             `${breakdown}\n\n` +
             `Delete all entries first with labels(action="delete", ...) for each label, ` +
             `or pass force=true to delete the file and discard all remaining entries.`,
@@ -211,7 +205,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
       if (xmlFiles.length === 0) lines.push('   (none found)');
       lines.push('');
       lines.push(`📄 .label.txt resource file(s) to delete (${txtFiles.length}):`);
-      for (const f of txtFiles) lines.push(`   ○ ${f.filePath}${f.labelCount > 0 ? ` — ⚠️ ${f.labelCount} label(s) will be lost` : ''}`);
+      for (const f of txtFiles) lines.push(`   ○ ${f.filePath}${f.labelCount > 0 ? ` — ⚠️ ${f.labelCount === Infinity ? 'unreadable' : `${f.labelCount} label(s) will be lost`}` : ''}`);
       if (txtFiles.length === 0) lines.push('   (none found)');
       if (resolvedProjectPath) {
         lines.push('');
@@ -250,7 +244,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     const failedXml: string[] = [];
     for (const f of xmlFiles) {
       try {
-        await fs.rm(f.filePath);
+        await fs.rm(f.filePath, { force: true });
         deletedXml.push(f.filePath);
         if (updateIndex) {
           try { context.symbolIndex.removeLabelsByFile(f.filePath); } catch { /* read-only index */ }
@@ -264,7 +258,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     const failedTxt: string[] = [];
     for (const f of txtFiles) {
       try {
-        await fs.rm(f.filePath);
+        await fs.rm(f.filePath, { force: true });
         deletedTxt.push(f.filePath);
         if (updateIndex) {
           try { context.symbolIndex.removeLabelsByFile(f.filePath); } catch { /* read-only index */ }
@@ -293,7 +287,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     lines.push('');
     lines.push(`📄 .label.txt resource file(s) deleted (${deletedTxt.length}/${txtFiles.length}):`);
     for (const f of txtFiles.filter(f => deletedTxt.includes(f.filePath))) {
-      lines.push(`   ✔ ${f.filePath}${f.labelCount > 0 ? ` (${f.labelCount} label(s) discarded)` : ''}`);
+      lines.push(`   ✔ ${f.filePath}${f.labelCount > 0 ? ` (${f.labelCount === Infinity ? 'contents discarded' : `${f.labelCount} label(s) discarded`})` : ''}`);
     }
     if (failedTxt.length > 0) {
       lines.push('   ❌ Failed:');

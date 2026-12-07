@@ -67,6 +67,7 @@ function writeTargets(writePath: string, name: string): boolean {
 }
 
 const mockAddToProject = vi.fn(async () => true);
+const mockRemoveLabelFromProject = vi.fn(async (_proj: string, _id: string): Promise<string[]> => ['en-US']);
 const mockAddLabelToProject = vi.fn(async (_proj: string, _id: string, langs: string[]): Promise<string[]> =>
   langs.map(l => `${_id}_${l}`));
 const mockFindProjectInSolution = vi.fn(async (_sol: string, _model: string): Promise<string | null> => null);
@@ -74,6 +75,7 @@ vi.mock('../../src/workspace/projectFile', () => ({
   ProjectFileManager: vi.fn().mockImplementation(function(this: any) {
     this.addToProject = mockAddToProject;
     this.addLabelToProject = mockAddLabelToProject;
+    this.removeLabelFromProject = mockRemoveLabelFromProject;
   }),
   ProjectFileFinder: {
     findProjectInSolution: (solutionPath: string, modelName: string) => mockFindProjectInSolution(solutionPath, modelName),
@@ -2292,5 +2294,30 @@ describe('labels(action="delete-file")', () => {
 
     expect(r.isError).toBeFalsy();
     expect(r.content[0].text).toContain('✅');
+  });
+  it('calls removeLabelFromProject when removeFromProject is true (default)', async () => {
+    const fsMock = await import('fs');
+    (fsMock.promises.rm as any).mockImplementation(async () => {});
+    mockRemoveLabelFromProject.mockClear();
+    // Supply a project path so the auto-detection path is bypassed
+    (mockConfigMgr.getProjectPath as any).mockResolvedValueOnce('K:\\proj\\MyModel.rnrproj');
+
+    const r = await labelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: {
+        action: 'delete-file',
+        labelFileId: 'MyModel',
+        model: 'MyModel',
+        updateIndex: false,
+        // removeFromProject intentionally omitted — default is true
+      } } } as CallToolRequest,
+      ctx,
+    );
+
+    expect(r.isError).toBeFalsy();
+    expect(mockRemoveLabelFromProject).toHaveBeenCalledWith(
+      'K:\\proj\\MyModel.rnrproj',
+      'MyModel',
+    );
+    expect(r.content[0].text).toContain('Removed from VS project');
   });
 });
