@@ -41,6 +41,26 @@ those are called out explicitly below.
   (`<IsObsolete>No</IsObsolete>`) are not reported. Advisory only: the file is written as
   given. Without the bridge, or with a bridge binary built before this change, the check is
   skipped silently. Rebuild the bridge to get it.
+- **`build_d365fo_project(deploy: true)` refuses before the build when the UDE environment
+  runs an older platform than this machine.** The environment accepts a package only when
+  its platform version is not newer than its own, so a deploy from a newer local platform
+  failed late, after the build and the upload, with "Mismatched to Finance and Operations
+  Application Host". Before building, the server now reads the environment's platform
+  version (the Package Manager's `msprov_getfinopsapplicationdetails`, which Visual Studio
+  also reads) and compares it with the local one (`bin\Microsoft.Dynamics.AX.Metadata.dll`
+  under the XPP config's FrameworkDirectory, which the package is stamped with). When the
+  environment is older, nothing is built and the reply names both versions and the fix:
+  update the environment in the Power Platform admin center, or deploy from a matching
+  local platform. A version that cannot be read on either side, an environment that does
+  not answer within 15 seconds, or a difference in the revision number only (the fourth
+  part), lets the deploy go ahead as before.
+- **A failed UDE deploy quotes the environment's own log of it.** The library's status lines
+  rarely say why a deploy failed. The reason was in `operationlogs.zip` of the operation in
+  the Package Manager's Operation History, which had to be downloaded by hand. After a
+  failure the server now finds the deploy operation (`msprov_operationhistory`), saves its
+  logs next to the deploy log (`*.deploy.operationlogs.zip`) and quotes up to 20 error lines
+  of its sync and deploy logs in the reply. Best-effort: nothing is added when the package
+  never reached the environment or the logs cannot be read within a minute.
 
 ### Fixed
 - **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of

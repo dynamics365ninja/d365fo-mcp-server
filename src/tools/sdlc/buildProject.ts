@@ -2642,16 +2642,22 @@ export const buildProjectTool = async (params: any, context: any, reportProgress
   return { ...response, content: [{ ...response.content[0], text: released + response.content[0].text }, ...response.content.slice(1)] };
 };
 
-/** Why `deploy` cannot run, or undefined once the prerequisites hold and the user is signed in. */
+/**
+ * Why `deploy` cannot run, or undefined once the prerequisites hold, the user is signed in and
+ * the environment's platform is not older than the local one.
+ */
 async function deployRefusal(params: any, onProgress?: ProgressReporter): Promise<string | undefined> {
   try {
     const configManager = getConfigManager();
     await configManager.ensureLoaded();
-    const { checkDeployPrerequisites, signInForDeploy } = await import('./udeDeploy.js');
+    const { checkDeployPrerequisites, platformVersionRefusal, signInForDeploy, udePackagePaths } = await import('./udeDeploy.js');
     const check = await checkDeployPrerequisites(configManager, params);
     if (!check.ok) return check.message;
-    return await withHeartbeat(onProgress, '🔑 Signing in to the Dataverse environment for the deployment',
+    const signIn = await withHeartbeat(onProgress, '🔑 Signing in to the Dataverse environment for the deployment',
       () => signInForDeploy(check.dataverse));
+    if (signIn) return signIn;
+    const paths = await udePackagePaths();
+    return paths ? await platformVersionRefusal(check.dataverse, paths.microsoftPackagesPath) : undefined;
   } catch (error: any) {
     return `deploy could not be prepared: ${error?.message ?? error}. Nothing was built.`;
   }

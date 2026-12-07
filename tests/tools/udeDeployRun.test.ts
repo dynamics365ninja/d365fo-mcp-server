@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -131,6 +131,37 @@ describe('deployModelToUde', () => {
       expect(m.events).toEqual([]);
       expect(m.spawn).not.toHaveBeenCalled();
     });
+
+  it('quotes the environment\'s own log of a deployment that failed', async () => {
+    m.spawn.mockImplementation(() => fakeChild([
+      { type: 'module', message: 'ContosoExt' },
+      { type: 'status', message: `${UPLOAD} - Failed` },
+      { type: 'done', message: '' },
+    ]));
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const logs = readFileSync(path.join(__dirname, '..', 'fixtures', 'ude', 'operationlogs.zip'));
+    const requests: string[] = [];
+    const client = {
+      url: DATAVERSE.url,
+      getToken: async () => 'token-value',
+      fetch: (async (u: string) => {
+        requests.push(String(u));
+        return String(u).includes('/msprov_logs/')
+          ? new Response(new Uint8Array(logs))
+          : new Response(JSON.stringify({ value: [{ msprov_operationhistoryid: id, msprov_name: 'Deploy', createdon: new Date().toISOString() }] }));
+      }) as unknown as typeof fetch,
+    };
+    const result = await deployModelToUde({
+      modelName: 'ContosoExt', customPackagesPath: packages, microsoftPackagesPath: path.join(root, 'microsoft'),
+      dataverse: DATAVERSE, fullSync: false, logFile: path.join(root, 'build.deploy.log'), tempDir: root, client,
+    });
+    expect(result.failed).toBe(true);
+    expect(result.section).toContain(`${UPLOAD} - Failed`);
+    expect(result.section).toContain(`The environment's log of this deployment (operation ${id}) says:`);
+    expect(result.section).toContain('Host Platform Version: 7.0.100.1');
+    expect(result.section).toContain(path.join(root, 'build.deploy.operationlogs.zip'));
+    expect(requests).toHaveLength(2);
+  });
 
   it('removes the junction and its folder, leaving the package', async () => {
     await deploy();
