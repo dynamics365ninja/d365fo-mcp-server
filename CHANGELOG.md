@@ -39,8 +39,9 @@ those are called out explicitly below.
   under the XPP config's FrameworkDirectory, which the package is stamped with). When the
   environment is older, nothing is built and the reply names both versions and the fix:
   update the environment in the Power Platform admin center, or deploy from a matching
-  local platform. A version that cannot be read on either side, or an environment that
-  does not answer within 15 seconds, lets the deploy go ahead as before.
+  local platform. A version that cannot be read on either side, an environment that does
+  not answer within 15 seconds, or a difference in the revision number only (the fourth
+  part), lets the deploy go ahead as before.
 - **A failed UDE deploy quotes the environment's own log of it.** The library's status lines
   rarely say why a deploy failed. The reason was in `operationlogs.zip` of the operation in
   the Package Manager's Operation History, which had to be downloaded by hand. After a

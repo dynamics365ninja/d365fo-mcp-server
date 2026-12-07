@@ -189,7 +189,10 @@ export function compareVersions(a: string, b: string): number | undefined {
  * Operations Application Host". Checked before the build, so that costs nothing.
  *
  * Never refuses on a doubt: a version that cannot be read on either side, a failed or slow
- * request, all let the deployment go ahead as before.
+ * request, all let the deployment go ahead as before. So does a difference in the revision
+ * (the fourth part) only: whether the environment refuses that has not been observed, and a
+ * wrong refusal here would block every deploy with no way around it. If it does refuse, the
+ * quoted environment log says so.
  */
 export async function platformVersionRefusal(
   dataverse: DataverseAuthSettings,
@@ -207,7 +210,10 @@ export async function platformVersionRefusal(
   try {
     const versions = await Promise.race([finOpsVersions(client).catch(() => undefined), timeout]);
     const remote = versions?.platform;
-    if (!remote || (compareVersions(remote, local) ?? 0) >= 0) return undefined;
+    const build = (v: string) => v.split('.').slice(0, 3).join('.');
+    if (!remote || (compareVersions(remote, local) ?? 0) >= 0 || compareVersions(build(remote), build(local)) === 0) {
+      return undefined;
+    }
     return `The environment ${dataverse.url} runs Finance and Operations platform ${remote}, older than the local ` +
       `platform ${local} this build would be packaged with. The environment accepts a package only when its ` +
       'platform version is not newer than its own, so the deployment would fail after the upload ("Mismatched to ' +

@@ -91,12 +91,16 @@ describe('platformVersionRefusal', () => {
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   it('refuses when the environment runs an older platform, with the fix', async () => {
-    const client = platformIs('7.0.100.1');
+    const client = platformIs('7.0.99.9');
     const refusal = await platformVersionRefusal(DATAVERSE, microsoft, client);
-    expect(refusal).toContain('runs Finance and Operations platform 7.0.100.1, older than the local platform 7.0.100.2');
+    expect(refusal).toContain('runs Finance and Operations platform 7.0.99.9, older than the local platform 7.0.100.2');
     expect(refusal).toContain('Power Platform admin center');
     expect(refusal).toContain('Nothing was built.');
     expect(client.requests).toEqual(['GET msprov_getfinopsapplicationdetails()']);
+  });
+
+  it('goes ahead when only the revision differs', async () => {
+    expect(await platformVersionRefusal(DATAVERSE, microsoft, platformIs('7.0.100.1'))).toBeUndefined();
   });
 
   it.each([['the same', '7.0.100.2'], ['a newer', '7.0.101.0']])('lets %s platform through', async (_what, version) => {
