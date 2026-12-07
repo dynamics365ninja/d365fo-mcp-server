@@ -75,7 +75,7 @@ vi.mock('fs/promises', () => {
   return { ...m, default: m };
 });
 
-import { compileModelLabels } from '../../src/tools/write/compileLabels';
+import { compileModelLabels, labelcReportFailure } from '../../src/tools/write/compileLabels';
 
 describe('compileModelLabels — labelc invocation', () => {
   beforeEach(() => { execFileMock.mockClear(); });
@@ -113,5 +113,43 @@ describe('compileModelLabels — labelc invocation', () => {
     expect(result.success).toBe(false);
     expect(result.skipped).toBe(false);
     expect(result.message).toMatch(/did not report a compilation result: Usage: labelc\.exe/);
+  });
+
+  it('accepts the error summary of labelc 10.0.2919, which writes no "Completed label compilation" line', async () => {
+    execFileMock.mockImplementationOnce((_file, _args, _opts, cb) => {
+      cb(null, { stdout: LABELC_10_0_2919, stderr: '' });
+    });
+
+    const result = await compileModelLabels('K:\\AosService\\PackagesLocalDirectory', METADATA, MODEL);
+
+    expect(result.success).toBe(true);
+    expect(result.skipped).toBe(false);
+  });
+});
+
+// What labelc.exe of platform 10.0.2919.42 writes on a clean run (standard output and -OutLog).
+const LABELC_10_0_2919 = [
+  'Generating primary resource assembly for MyLabels',
+  'Generating satellite resource assembly for label file K:\\Repo\\Metadata\\MyModel\\MyModel\\AxLabelFile\\MyLabels_en-US.xml',
+  'Completed with 0 error(s) and 0 warning(s).',
+  'Total time: 00:00:01.2010453. Exit code: 0.',
+].join('\r\n');
+
+describe('labelcReportFailure', () => {
+  it.each([
+    ['labelc 7.0', 'Starting label compilation...\r\nCompleted label compilation in 2 seconds with exit code 0.'],
+    ['labelc 10.0.2919', LABELC_10_0_2919],
+  ])('accepts the success report of %s', (_name, output) => {
+    expect(labelcReportFailure(output)).toBeNull();
+  });
+
+  it.each([
+    ['no output', ''],
+    ['the usage text', 'Usage: labelc.exe -metadata=<path> -output=<path> -modelmodule=<name>'],
+    ['a non-zero result of labelc 7.0', 'Completed label compilation in 1 seconds with exit code 5.'],
+    ['errors in the summary', 'Completed with 2 error(s) and 0 warning(s).\r\nTotal time: 00:00:01.2. Exit code: 0.'],
+    ['a non-zero exit code after the summary', 'Completed with 0 error(s) and 0 warning(s).\r\nTotal time: 00:00:01.2. Exit code: 3.'],
+  ])('fails %s', (_name, output) => {
+    expect(labelcReportFailure(output)).not.toBeNull();
   });
 });
