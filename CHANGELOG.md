@@ -29,6 +29,11 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+- **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
+  that platform never writes `Completed label compilation in … with exit code 0`. It ends with
+  `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
+  counts. A labelc that prints only its usage text still fails, and so does a summary with
+  errors or a non-zero exit code.
 - **`get_object_info` finds a not-yet-indexed object in any custom model of the workspace,
   not only the configured one.** On an index miss the class, form, EDT, table, enum, view,
   query and map readers look for the file on disk, but only in one model (the `modelName`
