@@ -140,4 +140,16 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
     expect(bad.isError).toBe(true);
     expect(bad.text).toContain('no-such-ref');
   });
+
+  it('finds a label id that exists only in a language the index does not keep', async () => {
+    vi.stubEnv('LABEL_LANGUAGES', 'en-US');
+    model('AxLabelFile/LabelResources/fi/ContosoExt.fi.label.txt', 'ContosoFiOnly=Vain suomeksi\n');
+    model('AxTable/ContosoTable.xml', '<AxTable><Name>ContosoTable</Name><Label>@ContosoExt:ContosoFiOnly</Label></AxTable>');
+    project('ContosoA', ['AxClass\\ContosoOld', 'AxTable\\ContosoTable']);
+
+    const { text } = await run(['git:HEAD']);
+
+    expect(row(text, 'ContosoTable')).not.toContain('missing');
+    vi.unstubAllEnvs();
+  });
 });

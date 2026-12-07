@@ -108,7 +108,8 @@ async function readDiskSecurity(modelDir: string): Promise<DiskSecurity> {
 /** Label ids per label file of the model, read from its .label.txt files. */
 async function readModelLabels(modelDir: string): Promise<Map<string, Set<string>>> {
   const byFile = new Map<string, Set<string>>();
-  for (const lf of await discoverLabelFiles(modelDir)) {
+  // Every language: an id that exists only in one the index skips is not missing.
+  for (const lf of await discoverLabelFiles(modelDir, { allLanguages: true })) {
     const ids = byFile.get(lf.labelFileId.toLowerCase()) ?? new Set<string>();
     byFile.set(lf.labelFileId.toLowerCase(), ids);
     try {
