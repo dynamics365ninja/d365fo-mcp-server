@@ -140,6 +140,8 @@ export function parseLabelFile(
  */
 export async function discoverLabelFiles(
   modelDir: string,  // e.g. K:\AosService\PackagesLocalDirectory\MyPackage\MyModel
+  /** Ignore LABEL_LANGUAGES, for a question about what exists on disk rather than what to index. */
+  options: { allLanguages?: boolean } = {},
 ): Promise<Array<{ labelFileId: string; language: string; filePath: string }>> {
   const results: Array<{ labelFileId: string; language: string; filePath: string }> = [];
 
@@ -153,7 +155,9 @@ export async function discoverLabelFiles(
   }
 
   // Restrict indexing to configured languages to keep the label table small; LABEL_LANGUAGES=all indexes everything.
-  const SUPPORTED_LANGUAGES = parseLabelLanguages(process.env.LABEL_LANGUAGES || DEFAULT_LABEL_LANGUAGES);
+  const SUPPORTED_LANGUAGES = options.allLanguages
+    ? null
+    : parseLabelLanguages(process.env.LABEL_LANGUAGES || DEFAULT_LABEL_LANGUAGES);
 
   let locales: string[];
   try {

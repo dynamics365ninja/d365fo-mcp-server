@@ -13,7 +13,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promi
 import os from 'node:os';
 import path from 'node:path';
 
-const SCHEMA_TYPES = [
+export const SCHEMA_TYPES = [
   'AxTable', 'AxTableExtension', 'AxView', 'AxViewExtension', 'AxDataEntityView',
   'AxDataEntityViewExtension', 'AxEdt', 'AxEdtExtension', 'AxEnum', 'AxEnumExtension',
 ];
