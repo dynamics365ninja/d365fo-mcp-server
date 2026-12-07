@@ -192,7 +192,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
       }
     }
     if (!resolvedProjectPath) {
-      const resolved = await resolveProjectForModel(model, configManager);
+      const resolved = await resolveProjectForModel(model, null, configManager);
       resolvedProjectPath = resolved?.projectPath ?? null;
     }
 
@@ -224,7 +224,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     if (removeFromProject) {
       if (resolvedProjectPath) {
         try {
-          const mgr = new ProjectFileManager([resolvedProjectPath]);
+          const mgr = new ProjectFileManager();
           const removed = await mgr.removeLabelFromProject(resolvedProjectPath, labelFileId);
           if (removed.length > 0) {
             projectNote.push(`✔ Removed from VS project: ${path.basename(resolvedProjectPath)} (${removed.join(', ')})`);
