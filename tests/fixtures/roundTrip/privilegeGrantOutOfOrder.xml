@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityPrivilege xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoPriv</Name>
+	<EntryPoints>
+		<AxSecurityEntryPointReference>
+			<Name>CustTable</Name>
+			<Grant>
+				<Read>Allow</Read>
+				<Update>Allow</Update>
+				<Create>Allow</Create>
+				<Delete>Allow</Delete>
+			</Grant>
+			<ObjectName>CustTable</ObjectName>
+			<ObjectType>MenuItemDisplay</ObjectType>
+		</AxSecurityEntryPointReference>
+	</EntryPoints>
+	<IsObsolete>No</IsObsolete>
+</AxSecurityPrivilege>

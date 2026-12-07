@@ -240,6 +240,13 @@ const CHARS_PER_TOKEN = 4;
 // fewer words, and `force` lost "any … processes". Measured payload after: 45_098. The
 // ceiling holds.
 //
+// verify_d365fo_project's `objects` takes an entry "git:<ref>": the wiring of every object
+// changed since the ref (project, menu item security chain, label ids, sync), no new
+// parameter, the same magic entry run_bp_check takes. Paid for in the same schema: `objects`
+// no longer restates the tool description's "omit to verify the entire project", and
+// objectType/objectName lost "Type of D365FO object" and "Name of the object", which say
+// what the enum and the key already do. Measured payload after: 45_065. The ceiling holds.
+//
 // `labels` gained the `delete-file` action, paid for inside the same tool: a one-line
 // bullet, and `model`/`labelFileId` lost an action tag that listed nearly every action.
 // The ceiling holds.

@@ -29,6 +29,62 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
+  reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
+  element in a fixed order and drops one placed after a later sibling without an error. A
+  privilege grant written `Read, Update, Create, Delete` loads with Read and Update only, and a
+  table property written after `ReplacementKey` is not there for Visual Studio, the build or
+  the runtime, while the file and the build look clean. After a raw-XML write, `d365fo_file`
+  now asks the C# bridge (new method `roundTripXml`) to read the file with the metamodel and
+  serialize it again, and lists every element that was in the file with a non-default value
+  and is missing after the read (`⚠️ Round-trip: ...`). Defaults the serializer leaves out
+  (`<IsObsolete>No</IsObsolete>`) are not reported. Advisory only: the file is written as
+  given. Without the bridge, or with a bridge binary built before this change, the check is
+  skipped silently. Rebuild the bridge to get it.
+- **`build_d365fo_project(deploy: true)` refuses before the build when the UDE environment
+  runs an older platform than this machine.** The environment accepts a package only when
+  its platform version is not newer than its own, so a deploy from a newer local platform
+  failed late, after the build and the upload, with "Mismatched to Finance and Operations
+  Application Host". Before building, the server now reads the environment's platform
+  version (the Package Manager's `msprov_getfinopsapplicationdetails`, which Visual Studio
+  also reads) and compares it with the local one (`bin\Microsoft.Dynamics.AX.Metadata.dll`
+  under the XPP config's FrameworkDirectory, which the package is stamped with). When the
+  environment is older, nothing is built and the reply names both versions and the fix:
+  update the environment in the Power Platform admin center, or deploy from a matching
+  local platform. A version that cannot be read on either side, an environment that does
+  not answer within 15 seconds, or a difference in the revision number only (the fourth
+  part), lets the deploy go ahead as before.
+- **A failed UDE deploy quotes the environment's own log of it.** The library's status lines
+  rarely say why a deploy failed. The reason was in `operationlogs.zip` of the operation in
+  the Package Manager's Operation History, which had to be downloaded by hand. After a
+  failure the server now finds the deploy operation (`msprov_operationhistory`), saves its
+  logs next to the deploy log (`*.deploy.operationlogs.zip`) and quotes up to 20 error lines
+  of its sync and deploy logs in the reply. Best-effort: nothing is added when the package
+  never reached the environment or the logs cannot be read within a minute.
+- **Team rules per object type reach the agent through the server, for every client.**
+  Clients load scoped rule files (`.claude/rules`, `*.instructions.md`) only when the agent
+  touches a matching file, and an MCP write never does, so a team's table or menu item rules
+  were skipped exactly when one was being written. Copilot in Visual Studio has no hook to
+  work around that. New setting `workspace.rulesPath` (`D365FO_RULES_PATH`): a folder of
+  markdown files, each naming in front matter the `objectType` values it applies to
+  (`objectTypes: [table, table-extension]`). `prepare(mode="create"|"change")` puts the
+  matching rules in front of its reply (change mode also matches `<type>-extension`), and
+  the first successful `d365fo_file` create or modify (or `generate_object` scaffold) of a
+  matching type in a server
+  session appends them once. At most 4,000 characters per reply, files re-read when they
+  change, a missing folder logged once and ignored. No tool or schema change. Unset, nothing
+  changes.
+- **`verify_d365fo_project` checks that a change set is wired up, in one call.** Pass
+  `objects: ["git:<ref>"]` (for example `"git:origin/main"`) and every object of the model
+  changed since the ref, committed or not, comes back in one table: the project of the
+  model that lists it (in none is an error, in several a warning), for a menu item the
+  privilege, duty and role that reach it or where that chain stops, and any `@File:Id` label
+  it uses that its model's label file does not have. A line below the table says whether the
+  next deploy needs a database sync (a table, view, data entity, EDT or enum changed).
+  Before, this took a `security_info` call per menu item, a label lookup per id and a
+  project check per object. Security is read from the model's own files and the index, so a
+  privilege written a minute ago counts. It is the same `git:<ref>` entry `run_bp_check`
+  takes. No new parameter.
 - **`labels(action="delete-file")` deletes a whole label file in one call.** Removing every
   label left the `AxLabelFile` descriptors and empty `.label.txt` files behind, to be cleaned
   up outside the server. The action removes both for every language, takes their entries out
@@ -37,6 +93,19 @@ those are called out explicitly below.
   `dryRun=true` previews it.
 
 ### Fixed
+- **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
+  that platform never writes `Completed label compilation in … with exit code 0`. It ends with
+  `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
+  counts. A labelc that prints only its usage text still fails, and so does a summary with
+  errors or a non-zero exit code.
+- **`get_object_info` finds a not-yet-indexed object in any custom model of the workspace,
+  not only the configured one.** On an index miss the class, form, EDT, table, enum, view,
+  query and map readers look for the file on disk, but only in one model (the `modelName`
+  you pass, else the configured model). In a workspace that develops two models, an object
+  written outside the server into the second one answered "not found" until
+  `update_symbol_index` ran. Without `modelName` the readers now also try each other custom
+  model of the workspace (the models registered as custom and the `CUSTOM_MODELS` names),
+  configured model first. A `modelName` you pass is still the only model looked in.
 - **Adding a label file to a project no longer picks up the languages of a sibling file.**
   `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
   descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.

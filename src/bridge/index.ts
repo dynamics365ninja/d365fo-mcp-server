@@ -43,6 +43,7 @@ export {
   tryBridgeReport,
   bridgeRefreshProvider,
   bridgeValidateAfterWrite,
+  bridgeRoundTripXml,
   bridgeResolveObject,
   canBridgeCreate,
   canBridgeModify,

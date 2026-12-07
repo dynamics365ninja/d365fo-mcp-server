@@ -25,7 +25,7 @@ import {
   type IndexedObjectRef,
 } from '../../utils/indexedXmlLookup.js';
 import { binaryIsvNotice, isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
-import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
+import { findOnDiskInWorkspace } from './diskFallback.js';
 
 const GetEnumInfoArgsSchema = z.object({
   enumName: z.string().describe('Name of the enum'),
@@ -81,7 +81,7 @@ export async function getEnumInfoTool(request: CallToolRequest, context: XppServ
     }
 
     // 3. Disk scan — an enum created this session and not yet indexed
-    const diskPath = await findD365FileOnDisk('enum', args.enumName, args.modelName);
+    const diskPath = await findOnDiskInWorkspace('enum', args.enumName, args.modelName);
     if (diskPath) {
       const xml = await readXmlFile(diskPath);
       const formatted = xml && await formatEnumXml(

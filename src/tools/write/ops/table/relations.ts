@@ -1,0 +1,143 @@
+/**
+ * Table relation and delete-action operations of d365fo_file modify: add-relation,
+ * remove-relation, add-delete-action and remove-delete-action.
+ *
+ * Moved unchanged from the operation switch in modifyD365File.ts, which still runs
+ * the shared steps before and after every operation (see ../operation.ts).
+ */
+
+import { bridgeAddRelation, bridgeRemoveRelation } from '../../../../bridge/index.js';
+import { checkDeleteActionRelation } from '../../deleteActionRelation.js';
+import { directXmlDeleteAction, directXmlEnsureRelationProperties, directXmlSetRelationOnDelete, viaXmlFallback } from '../../directXmlWriters.js';
+import { entityAddRelation, entityRemoveRelation } from '../../dataEntityOps.js';
+import { ignoreEdtRelationOnConstrainedFields } from '../../relationEdtIgnore.js';
+import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
+import { TABLE_OP_SPECS } from './specs.js';
+
+export const addRelation: ModifyOperation = {
+  name: 'add-relation',
+  spec: TABLE_OP_SPECS['add-relation'],
+  async run({ objectType, objectName, actualFilePath, args, bridge, symbolIndex }) {
+    let bridgeResult: ModifyBridgeResult | null = null;
+    if (objectType === 'data-entity') { bridgeResult = await entityAddRelation(actualFilePath, objectName, args as any, symbolIndex); return { bridgeResult }; }
+    const onDel = (args as any).relationOnDelete && (args as any).relationName ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
+    if (onDel) { if (!onDel.success) return { content: [{ type: 'text', text: onDel.message }], isError: true }; bridgeResult = viaXmlFallback(onDel); return { bridgeResult }; }
+    if ((args as any).relationName && (args as any).relatedTable) {
+      // relationConstraints is documented as [{ fieldName, relatedFieldName }], but the
+      // bridge/C# WriteRelationConstraint deserializes the JSON keys { field, relatedField }.
+      // Without this remap the keys don't match: C# sees no `field`/`relatedField`, leaves
+      // both null, and silently writes a relation with EMPTY constraints (no hard error —
+      // the corruption only surfaces at compile time). Map the field names explicitly.
+      const constraints: Array<{ field?: string; relatedField?: string }> | undefined =
+        Array.isArray((args as any).relationConstraints)
+          ? (args as any).relationConstraints.map((c: any) => ({
+              field: c?.field ?? c?.fieldName,
+              relatedField: c?.relatedField ?? c?.relatedFieldName,
+            }))
+          : undefined;
+      const relationProperties = {
+        relationCardinality: (args as any).relationCardinality ?? 'ZeroMore',
+        relatedTableCardinality: (args as any).relatedTableCardinality ?? 'ExactlyOne',
+        relationshipType: (args as any).relationshipType ?? 'Association',
+      };
+      bridgeResult = await bridgeAddRelation(
+        bridge,
+        objectName,
+        (args as any).relationName,
+        (args as any).relatedTable,
+        constraints,
+        relationProperties,
+      );
+      // The bridge now sets Cardinality/RelatedTableCardinality/RelationshipType
+      // through the provider (verified on the VM: they serialise in the SDK's own
+      // element order). Dropping them is what raised
+      // BPErrorTableRelationshipPropertiesCompleteness on a relation reported as
+      // added, with no repair path — modify-property rejects
+      // Relations/<name>/RelationshipType (findings #5 / #35).
+      //
+      // The on-disk writer stays as the fallback for an OLD bridge binary, which
+      // ignores the new params without complaint; it no-ops when the properties are
+      // already present, so the bridge path costs one file read.
+      if (bridgeResult?.success && !bridgeResult.skipped && !(bridgeResult as any).propertiesWritten) {
+        const relProps = await directXmlEnsureRelationProperties(
+          actualFilePath,
+          (args as any).relationName,
+          relationProperties.relationCardinality,
+          relationProperties.relatedTableCardinality,
+          relationProperties.relationshipType,
+        );
+        if (relProps && relProps.applied.length > 0) {
+          bridgeResult = {
+            success: true,
+            message: `${bridgeResult.message} (+ ${relProps.applied.join(', ')} written directly to the XML)`,
+          };
+        }
+      }
+      const newOnDel = bridgeResult?.success && (args as any).relationOnDelete ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
+      if (newOnDel && bridgeResult) bridgeResult = { ...bridgeResult, success: newOnDel.success, message: `${bridgeResult.message}\n${newOnDel.message}` };
+      if (bridgeResult?.success && !bridgeResult.skipped && objectType === 'table' && constraints?.length) {
+        const edtNote = await ignoreEdtRelationOnConstrainedFields(
+          actualFilePath,
+          constraints.map(c => c.field).filter((f): f is string => !!f),
+          (() => { try { return symbolIndex?.getReadDb?.(); } catch { return undefined; } })(),
+        );
+        if (edtNote) bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}${edtNote}` };
+      }
+    }
+    return { bridgeResult };
+  },
+};
+
+export const removeRelation: ModifyOperation = {
+  name: 'remove-relation',
+  spec: TABLE_OP_SPECS['remove-relation'],
+  async run({ objectType, objectName, actualFilePath, args, bridge }) {
+    let bridgeResult: ModifyBridgeResult | null = null;
+    if (objectType === 'data-entity') { bridgeResult = await entityRemoveRelation(actualFilePath, args as any); return { bridgeResult }; }
+    if ((args as any).relationName) {
+      bridgeResult = await bridgeRemoveRelation(
+        bridge,
+        objectName,
+        (args as any).relationName,
+      );
+    }
+    return { bridgeResult };
+  },
+};
+
+/** Both delete-action operations share one implementation, branching on the operation name. */
+export const addDeleteAction: ModifyOperation = {
+  name: 'add-delete-action',
+  spec: TABLE_OP_SPECS['add-delete-action'],
+  async run({ operation, objectName, actualFilePath, args, symbolIndex }) {
+    let bridgeResult: ModifyBridgeResult | null = null;
+    // No bridge op exists for DeleteActions (#36) — this is the only path.
+    const daName = (args as any).deleteActionName ?? (args as any).deleteActionTable;
+    let relationNote = '';
+    if (daName && operation === 'add-delete-action' && (args as any).deleteActionRelation) {
+      // A relation that carries OnDelete cannot also be named by a delete action: xppc fails the table.
+      const check = await checkDeleteActionRelation(
+        symbolIndex,
+        objectName,
+        (args as any).deleteActionTable ?? daName,
+        (args as any).deleteActionRelation,
+      );
+      if (check.kind === 'conflict') return { content: [{ type: 'text', text: check.message }], isError: true };
+      if (check.kind === 'unchecked') relationNote = check.note;
+    }
+    if (daName) {
+      bridgeResult = viaXmlFallback(await directXmlDeleteAction(
+        actualFilePath,
+        operation === 'add-delete-action' ? 'add' : 'remove',
+        daName,
+        (args as any).deleteActionTable,
+        (args as any).deleteActionType,
+        (args as any).deleteActionRelation,
+      ));
+      if (relationNote && bridgeResult?.success) bridgeResult = { ...bridgeResult, message: bridgeResult.message + relationNote };
+    }
+    return { bridgeResult };
+  },
+};
+
+export const removeDeleteAction: ModifyOperation = { name: 'remove-delete-action', spec: TABLE_OP_SPECS['remove-delete-action'], run: addDeleteAction.run };

@@ -33,6 +33,7 @@ import {
 import { getConfigManager } from '../utils/configManager.js';
 import { resetRecentPrepares } from './prepare/prepare.js';
 import { testCoverageNote } from './prepare/testFirst.js';
+import { projectRulesNote } from '../workspace/projectRules.js';
 import * as debouncedRefresh from '../bridge/debouncedRefresh.js';
 import { truncateOnBlockBoundary } from '../utils/payloadBudget.js';
 import {
@@ -159,6 +160,25 @@ function withTestCoverageNote(result: any, args: Record<string, unknown>, contex
         : (typeof args.operation === 'string' ? args.operation : undefined),
     });
     return note ? appendToResult(result, note) : result;
+  } catch {
+    return result;
+  }
+}
+
+/**
+ * Append the team rules for this object type (D365FO_RULES_PATH) to a successful
+ * write, the first time this process writes that type. See workspace/projectRules.ts.
+ * Never allowed to fail the write it is annotating.
+ */
+function withProjectRules(result: any, objectType: unknown): any {
+  if (result?.isError || typeof objectType !== 'string') return result;
+  try {
+    const note = projectRulesNote([objectType], true);
+    return note ? appendToResult(result, `
+
+---
+
+${note}`) : result;
   } catch {
     return result;
   }
@@ -614,7 +634,7 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
       renderProvisionNotes(types),
     );
 
-    if (!Array.isArray(operations) || operations.length === 0) return created;
+    if (!Array.isArray(operations) || operations.length === 0) return withProjectRules(created, createArgs.objectType);
     // Never run edits against an object that was not created.
     if (created?.isError) {
       return appendToResult(created,
@@ -661,13 +681,13 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
       objectName: outcome.finalObjectName,
       operations,
     }, context, 'create');
-    return {
+    return withProjectRules({
       content: [{
         type: 'text',
         text: `${resultText(created)}\n\n---\n\n${resultText(batch)}`,
       }],
       ...((batch as { isError?: boolean }).isError ? { isError: true } : {}),
-    };
+    }, createArgs.objectType);
   }
   if (action === 'modify') {
     const types = await provisionFieldTypesFor(rest, rest.operations, context);
@@ -675,7 +695,10 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     const modified = Array.isArray(rest.operations)
       ? await runModifyBatch(rest, context)
       : await modifyWithExtensionAutoCreate(rest, context, {});
-    return withTestCoverageNote(appendToResult(modified, renderProvisionNotes(types)), rest, context);
+    return withProjectRules(
+      withTestCoverageNote(appendToResult(modified, renderProvisionNotes(types)), rest, context),
+      rest.objectType,
+    );
   }
   if (action === 'delete') {
     return handleDeleteD365File(subRequest('delete_d365fo_file', rest), context);

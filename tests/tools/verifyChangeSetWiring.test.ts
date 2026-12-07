@@ -1,0 +1,155 @@
+/**
+ * verify_d365fo_project objects: ["git:<ref>"] — the wiring of a change set:
+ * one project per object, the security chain of new menu items, label ids, and the sync.
+ * A real git repo in a temp folder holds a ContosoExt model and two projects.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import nodePath from 'path';
+import { execFileSync } from 'child_process';
+
+const ws = vi.hoisted(() => ({ repo: '' }));
+vi.mock('../../src/utils/configManager.js', () => ({
+  getConfigManager: () => ({
+    getPackagePath: () => ws.repo,
+    getDevEnvironmentType: async () => 'traditional',
+    getModelName: () => 'ContosoExt',
+    getProjectPath: async () => nodePath.join(ws.repo, 'Projects', 'ContosoA', 'ContosoA.rnrproj'),
+    getProjectsForModel: () => [
+      nodePath.join(ws.repo, 'Projects', 'ContosoA', 'ContosoA.rnrproj'),
+      nodePath.join(ws.repo, 'Projects', 'ContosoB', 'ContosoB.rnrproj'),
+    ],
+    getWorkspacePath: () => ws.repo,
+  }),
+}));
+
+import { verifyD365ProjectTool } from '../../src/tools/sdlc/verifyD365Project';
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' }).toString();
+
+const write = (rel: string, content: string) => {
+  const p = nodePath.join(ws.repo, rel);
+  fs.mkdirSync(nodePath.dirname(p), { recursive: true });
+  fs.writeFileSync(p, content);
+};
+const model = (rel: string, content: string) => write(nodePath.join('ContosoExt', 'ContosoExt', rel), content);
+const project = (name: string, includes: string[]) => write(
+  nodePath.join('Projects', name, `${name}.rnrproj`),
+  `<Project><ItemGroup>${includes.map(i => `<Content Include="${i}" />`).join('')}</ItemGroup></Project>`,
+);
+
+const run = async (objects: unknown[], context: any = {}) => {
+  const r: any = await verifyD365ProjectTool(
+    { method: 'tools/call', params: { name: 'verify_d365fo_project', arguments: { objects } } } as any,
+    context,
+  );
+  return { text: r.content[0].text as string, isError: r.isError };
+};
+const row = (text: string, name: string) => text.split('\n').find(l => l.startsWith(`| ${name} |`)) ?? '';
+
+describe('verify_d365fo_project — git:<ref> wiring', () => {
+  beforeEach(() => {
+    ws.repo = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'wiring-'));
+    model('AxLabelFile/LabelResources/en-US/ContosoExt.en-US.label.txt', 'ContosoTableLabel=Contoso table\n');
+    model('AxClass/ContosoOld.xml', '<AxClass><Name>ContosoOld</Name></AxClass>');
+    project('ContosoA', ['AxClass\\ContosoOld']);
+    project('ContosoB', []);
+    git(ws.repo, 'init', '-q', '-b', 'main');
+    git(ws.repo, 'add', '.');
+    git(ws.repo, 'commit', '-q', '-m', 'base');
+  });
+  afterEach(() => fs.rmSync(ws.repo, { recursive: true, force: true }));
+
+  it('flags a menu item in no privilege and passes one with a full chain', async () => {
+    model('AxMenuItemDisplay/ContosoOrphanItem.xml', '<AxMenuItemDisplay><Name>ContosoOrphanItem</Name></AxMenuItemDisplay>');
+    model('AxMenuItemDisplay/ContosoWiredItem.xml', '<AxMenuItemDisplay><Name>ContosoWiredItem</Name></AxMenuItemDisplay>');
+    model('AxSecurityPrivilege/ContosoWiredItemView.xml',
+      '<AxSecurityPrivilege><Name>ContosoWiredItemView</Name><EntryPoints><AxSecurityEntryPointReference>' +
+      '<Name>ContosoWiredItem</Name><ObjectName>ContosoWiredItem</ObjectName><ObjectType>MenuItemDisplay</ObjectType>' +
+      '</AxSecurityEntryPointReference></EntryPoints></AxSecurityPrivilege>');
+    model('AxSecurityDuty/ContosoDuty.xml',
+      '<AxSecurityDuty><Name>ContosoDuty</Name><Privileges><AxSecurityPrivilegeReference><Name>ContosoWiredItemView</Name>' +
+      '</AxSecurityPrivilegeReference></Privileges></AxSecurityDuty>');
+    model('AxSecurityRole/ContosoRole.xml',
+      '<AxSecurityRole><Name>ContosoRole</Name><Duties><AxSecurityDutyReference><Name>ContosoDuty</Name>' +
+      '</AxSecurityDutyReference></Duties></AxSecurityRole>');
+    project('ContosoA', ['AxClass\\ContosoOld', 'AxMenuItemDisplay\\ContosoOrphanItem', 'AxMenuItemDisplay\\ContosoWiredItem',
+      'AxSecurityPrivilege\\ContosoWiredItemView', 'AxSecurityDuty\\ContosoDuty', 'AxSecurityRole\\ContosoRole']);
+
+    const { text } = await run(['git:main']);
+    expect(row(text, 'ContosoOrphanItem')).toContain('❌ in no privilege');
+    expect(row(text, 'ContosoWiredItem')).toContain('✅ ContosoWiredItemView → ContosoDuty → ContosoRole');
+    expect(text).not.toContain('ContosoOld');
+    expect(text).toContain('❌ 1 problem(s)');
+  });
+
+  it('follows a privilege added to a standard duty through the index to its role', async () => {
+    model('AxMenuItemAction/ContosoPostItem.xml', '<AxMenuItemAction><Name>ContosoPostItem</Name></AxMenuItemAction>');
+    model('AxSecurityPrivilege/ContosoPostItemMaintain.xml',
+      '<AxSecurityPrivilege><Name>ContosoPostItemMaintain</Name><EntryPoints><AxSecurityEntryPointReference>' +
+      '<Name>ContosoPostItem</Name><ObjectName>ContosoPostItem</ObjectName></AxSecurityEntryPointReference>' +
+      '</EntryPoints></AxSecurityPrivilege>');
+    model('AxSecurityDutyExtension/CustTableMaintain.ContosoExt.xml',
+      '<AxSecurityDutyExtension><Name>CustTableMaintain.ContosoExt</Name><Privileges><AxSecurityPrivilegeReference>' +
+      '<Name>ContosoPostItemMaintain</Name></AxSecurityPrivilegeReference></Privileges></AxSecurityDutyExtension>');
+    const db = {
+      prepare: (sql: string) => ({
+        all: (...p: unknown[]) => sql.includes('security_role_duties') && p.includes('CustTableMaintain')
+          ? [{ duty_name: 'CustTableMaintain', role_name: 'AccountsReceivableManager' }] : [],
+      }),
+    };
+    const { text } = await run(['git:main'], { symbolIndex: { getReadDb: () => db } });
+    expect(row(text, 'ContosoPostItem')).toContain('✅ ContosoPostItemMaintain → CustTableMaintain → AccountsReceivableManager');
+  });
+
+  it('flags a label id the model label file does not have', async () => {
+    model('AxTable/ContosoTable.xml',
+      '<AxTable><Name>ContosoTable</Name><Label>@ContosoExt:ContosoTableLabel</Label><Fields><AxTableField>' +
+      '<Label>@ContosoExt:ContosoNoSuchLabel</Label></AxTableField></Fields></AxTable>');
+    project('ContosoA', ['AxClass\\ContosoOld', 'AxTable\\ContosoTable']);
+
+    const { text } = await run(['git:main']);
+    expect(row(text, 'ContosoTable')).toContain('❌ missing @ContosoExt:ContosoNoSuchLabel');
+    expect(row(text, 'ContosoTable')).not.toContain('ContosoTableLabel');
+  });
+
+  it('flags an object listed in two projects and one listed in none', async () => {
+    model('AxClass/ContosoHelper.xml', '<AxClass><Name>ContosoHelper</Name></AxClass>');
+    model('AxClass/ContosoStray.xml', '<AxClass><Name>ContosoStray</Name></AxClass>');
+    project('ContosoA', ['AxClass\\ContosoOld', 'AxClass\\ContosoHelper']);
+    project('ContosoB', ['AxClass\\ContosoHelper.xml']);
+
+    const { text } = await run(['git:main']);
+    expect(row(text, 'ContosoHelper')).toContain('⚠️ in 2: ContosoA, ContosoB');
+    expect(row(text, 'ContosoStray')).toContain('❌ in no project');
+  });
+
+  it('says a table change needs a sync and a class-only change does not', async () => {
+    model('AxClass/ContosoHelper.xml', '<AxClass><Name>ContosoHelper</Name></AxClass>');
+    expect((await run(['git:main'])).text).toContain('Database sync: not needed');
+
+    model('AxTable/ContosoTable.xml', '<AxTable><Name>ContosoTable</Name></AxTable>');
+    expect((await run(['git:main'])).text).toContain('Database sync: needed on the next deploy (schema changed: ContosoTable)');
+  });
+
+  it('takes the entry with an objectType too, and reports a bad ref as an error', async () => {
+    expect((await run([{ objectType: 'class', objectName: 'git:main' }])).text).toContain('Nothing to check');
+    const bad = await run(['git:no-such-ref']);
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain('no-such-ref');
+  });
+
+  it('finds a label id that exists only in a language the index does not keep', async () => {
+    vi.stubEnv('LABEL_LANGUAGES', 'en-US');
+    model('AxLabelFile/LabelResources/fi/ContosoExt.fi.label.txt', 'ContosoFiOnly=Vain suomeksi\n');
+    model('AxTable/ContosoTable.xml', '<AxTable><Name>ContosoTable</Name><Label>@ContosoExt:ContosoFiOnly</Label></AxTable>');
+    project('ContosoA', ['AxClass\\ContosoOld', 'AxTable\\ContosoTable']);
+
+    const { text } = await run(['git:HEAD']);
+
+    expect(row(text, 'ContosoTable')).not.toContain('missing');
+    vi.unstubAllEnvs();
+  });
+});

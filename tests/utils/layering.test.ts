@@ -178,7 +178,33 @@ describe('layer direction', () => {
     // Raised 4,835 -> 4,850: Tags (+10: schema entries, the modify-property intercept and ONE hook;
     // the work is in write/tagsApply.ts) and the unmapped-entity-field route (+5: ONE switch line; the
     // work is in write/dataEntityOps.ts and xml/entityUnmappedField.ts).
-    expect(src.split('\n').length).toBeLessThan(4850);
+    // Lowered 4,850 -> 4,110 when the table operations moved to the operation registry in
+    // write/ops/table/ (4,822 -> 4,103 lines). The next family that moves lowers it again.
+    expect(src.split('\n').length).toBeLessThan(4110);
+  });
+
+  it('keeps each module of the modify operation registry small', () => {
+    // write/ops/ exists so that no file grows into another modifyD365File. A family
+    // that outgrows this splits into more modules rather than raising it.
+    const large = globSync('src/tools/write/ops/**/*.ts')
+      .map(file => ({ file: file.replace(/\\/g, '/'), lines: readFileSync(file, 'utf8').split('\n').length }))
+      .filter(({ lines }) => lines >= 500);
+    expect(large, 'a module under src/tools/write/ops/ is 500 lines or more').toEqual([]);
+  });
+
+  it('keeps the registry specs free of runtime imports', () => {
+    // d365foFileOpSpecs.ts splices every ops/<family>/specs.ts into the published
+    // spec table, which get_knowledge and prepare read. A runtime import there
+    // would load the write path into those read-only tools.
+    const specFiles = globSync('src/tools/write/ops/*/specs.ts');
+    expect(specFiles.length).toBeGreaterThan(0);
+    const offenders: string[] = [];
+    for (const file of specFiles) {
+      for (const m of readFileSync(file, 'utf8').matchAll(/^import\s+(?!type\b)[^;]*;/gm)) {
+        offenders.push(`${file.replace(/\\/g, '/')}: ${m[0]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 
   it('the dispatcher routes rather than implementing', () => {

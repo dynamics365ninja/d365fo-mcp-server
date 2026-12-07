@@ -43,8 +43,10 @@ export function splitChangedSince(params: any): { ref?: string; rest: any } {
   const kept: unknown[] = [];
   for (const entry of list) {
     const text = typeof entry === 'string' ? entry
+      // objectType is ignored: an AOT name has no colon, and verify_d365fo_project's
+      // schema asks for an objectType on every entry.
       : entry && typeof entry === 'object' && typeof (entry as any).objectName === 'string'
-        && !(entry as any).objectType ? (entry as any).objectName : undefined;
+        ? (entry as any).objectName : undefined;
     if (text !== undefined && text.trim().toLowerCase().startsWith(CHANGED_SINCE_PREFIX)) {
       ref = text.trim().slice(CHANGED_SINCE_PREFIX.length).trim();
     } else {
@@ -60,6 +62,24 @@ export function isSafeRef(ref: string): boolean {
   return ref.length > 0 && !ref.startsWith('-') && !/\s/.test(ref) && ![...ref].some(c => c.charCodeAt(0) < 0x20);
 }
 
+/** Changed files that are objects of `modelName`: `<model>/<AxFolder>/<Name>.xml`, folder as spelled. */
+export function modelObjectFiles(
+  files: string[],
+  modelName: string,
+): Array<{ axFolder: string; name: string; file: string }> {
+  const out: Array<{ axFolder: string; name: string; file: string }> = [];
+  for (const file of files) {
+    const parts = file.split(/[\\/]+/).filter(Boolean);
+    const base = parts.at(-1) ?? '';
+    const folder = parts.at(-2);
+    const parent = parts.at(-3);
+    if (!base.toLowerCase().endsWith('.xml') || !folder?.toLowerCase().startsWith('ax')) continue;
+    if (!parent || parent.toLowerCase() !== modelName.toLowerCase()) continue;
+    out.push({ axFolder: folder, name: base.slice(0, -'.xml'.length), file });
+  }
+  return out;
+}
+
 /** Objects of `modelName` named by changed file paths; other files are counted, not dropped silently. */
 export function objectsFromChangedFiles(
   files: string[],
@@ -68,16 +88,9 @@ export function objectsFromChangedFiles(
   const seen = new Set<string>();
   const objects: Array<{ name: string; elementType: string }> = [];
   let skipped = 0;
-  for (const file of files) {
-    const parts = file.split(/[\\/]+/).filter(Boolean);
-    const base = parts.at(-1) ?? '';
-    const folder = parts.at(-2)?.toLowerCase();
-    const parent = parts.at(-3);
-    if (!base.toLowerCase().endsWith('.xml') || !folder?.startsWith('ax')) continue;
-    if (!parent || parent.toLowerCase() !== modelName.toLowerCase()) continue;
-    const elementType = FOLDER_TO_ELEMENT_TYPE[folder];
+  for (const { axFolder, name } of modelObjectFiles(files, modelName)) {
+    const elementType = FOLDER_TO_ELEMENT_TYPE[axFolder.toLowerCase()];
     if (!elementType) { skipped++; continue; }
-    const name = base.slice(0, -'.xml'.length);
     const key = `${elementType}:${name.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
