@@ -110,7 +110,7 @@ export const LABELS_OVERRIDE_PARAMS: Record<string, string> = {
 /** The contract rendered for get_knowledge(kind="op-spec", topic="labels"). */
 export function renderLabelsOpSpec(): string {
   return [
-    'labels — list filters (action=list), write plumbing (create / rename / delete) and exact search (action=search, exact=true)',
+    'labels — list filters (action=list), write plumbing (create / rename / delete / delete-file) and exact search (action=search, exact=true)',
     '',
     'Exact lookup — "which label\'s text is exactly X?", one call per label is fine:',
     '  labels(action="search", exact=true, query="Posting")',
@@ -148,6 +148,13 @@ export function renderLabelsOpSpec(): string {
     '  model (+ searchPaths) are scanned for "@File:Id" first; any reference refuses the delete and is',
     '  listed, unless force=true. dryRun=true shows what would be removed and writes nothing. A label',
     '  file EXTENSION is refused unless allowExtensionLabelFile=true.',
+    '',
+    'Delete a whole label file — labels(action="delete-file", labelFileId, model):',
+    '  removes every <labelFileId>_<lang>.xml descriptor, every .label.txt and their entries in each',
+    '  project of the model (projectPath adds one more). Refused while any .label.txt still holds a',
+    '  label: action="delete" those first (it checks references), or force=true to discard them',
+    '  unchecked. dryRun=true lists the files. Standard Microsoft models are refused.',
+    'removeFromProject=false / updateIndex=false skip the project and index steps.',
     '',
     'These are accepted flat or nested in `params`; all are optional and',
     'auto-resolved when omitted, which is why they are not in the wire schema.',

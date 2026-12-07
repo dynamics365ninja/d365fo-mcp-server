@@ -14,7 +14,7 @@ import { assertProjectPathAllowed } from '../../utils/pathContainment.js';
 import { ProjectFileManager } from '../../workspace/projectFile.js';
 import { solutionsListingProject, solutionMateProjects } from '../../workspace/projectScaffold.js';
 import {
-  axFolderForObjectType, hasAxFolder, labelLanguagesInIncludes, readProjectIncludes, resolveMembership,
+  axFolderForObjectType, hasAxFolder, labelDescriptorLanguage, labelLanguagesInIncludes, readProjectIncludes, resolveMembership,
 } from '../../workspace/projectMembership.js';
 import { isValidAssemblyReference } from '../../workspace/projectFile.js';
 import { handleCreateProject, handleDeleteProject, handleAddToSolution } from './createProject.js';
@@ -219,9 +219,8 @@ async function labelLanguages(
   const dir = resolved
     ? path.join(resolved.rootPath, resolved.packageName, modelName, 'AxLabelFile')
     : path.join(roots[0] ?? '', modelName, modelName, 'AxLabelFile');
-  const prefix = `${labelFileId}_`.toLowerCase();
   const files = await fs.readdir(dir).catch(() => [] as string[]);
   return files
-    .filter(f => f.toLowerCase().startsWith(prefix) && f.toLowerCase().endsWith('.xml'))
-    .map(f => f.slice(prefix.length, -'.xml'.length));
+    .map(f => labelDescriptorLanguage(f, labelFileId))
+    .filter((lang): lang is string => !!lang);
 }

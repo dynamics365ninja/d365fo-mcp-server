@@ -246,6 +246,10 @@ const CHARS_PER_TOKEN = 4;
 // no longer restates the tool description's "omit to verify the entire project", and
 // objectType/objectName lost "Type of D365FO object" and "Name of the object", which say
 // what the enum and the key already do. Measured payload after: 45_065. The ceiling holds.
+//
+// `labels` gained the `delete-file` action, paid for inside the same tool: a one-line
+// bullet, and `model`/`labelFileId` lost an action tag that listed nearly every action.
+// The ceiling holds.
 const TOTAL_BUDGET = 45_100;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

@@ -85,6 +85,12 @@ those are called out explicitly below.
   project check per object. Security is read from the model's own files and the index, so a
   privilege written a minute ago counts. It is the same `git:<ref>` entry `run_bp_check`
   takes. No new parameter.
+- **`labels(action="delete-file")` deletes a whole label file in one call.** Removing every
+  label left the `AxLabelFile` descriptors and empty `.label.txt` files behind, to be cleaned
+  up outside the server. The action removes both for every language, takes their entries out
+  of each project of the model and prunes the label index. It is refused while a `.label.txt`
+  still holds labels (`force=true` discards them), refused in a standard Microsoft model, and
+  `dryRun=true` previews it.
 
 ### Fixed
 - **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
@@ -100,6 +106,9 @@ those are called out explicitly below.
   `update_symbol_index` ran. Without `modelName` the readers now also try each other custom
   model of the workspace (the models registered as custom and the `CUSTOM_MODELS` names),
   configured model first. A `modelName` you pass is still the only model looked in.
+- **Adding a label file to a project no longer picks up the languages of a sibling file.**
+  `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
+  descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.
 
 ## [1.27.1] — 2026-12-04
 
