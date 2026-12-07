@@ -30,6 +30,7 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { XppServerContext } from '../types/context.js';
 import { codeGenTool } from './smart/codeGen.js';
+import { projectRulesNote } from '../workspace/projectRules.js';
 import { generateSmartTool } from './smart/generateSmart.js';
 import { provisionFieldTypes, renderProvisionNotes, slotsFromFieldSpecs } from './write/fieldTypeProvisioning.js';
 import { generateFindMethodsTool } from './smart/generateFindMethods.js';
@@ -58,6 +59,17 @@ async function scaffoldWithFieldTypes(request: CallToolRequest, context: XppServ
   const first = result?.content?.[0];
   if (!notes || first?.type !== 'text') return result;
   return { ...result, content: [{ ...first, text: first.text + notes }, ...result.content.slice(1)] };
+}
+
+/** A scaffold writes a whole table, form or report, so it carries the team rules like a d365fo_file write. */
+async function scaffoldWithProjectRules(request: CallToolRequest, context: XppServerContext) {
+  const result: any = await scaffoldWithFieldTypes(request, context);
+  const objectType = (request.params.arguments as Record<string, unknown> | undefined)?.objectType;
+  const first = result?.content?.[0];
+  if (result?.isError || typeof objectType !== 'string' || first?.type !== 'text') return result;
+  const note = projectRulesNote([objectType], true);
+  if (!note) return result;
+  return { ...result, content: [{ ...first, text: `${first.text}\n\n---\n\n${note}` }, ...result.content.slice(1)] };
 }
 
 function err(text: string) {
@@ -103,7 +115,7 @@ export async function generateObjectTool(request: CallToolRequest, context: XppS
     case 'pattern':
       return codeGenTool(request);
     case 'scaffold':
-      return scaffoldWithFieldTypes(request, context);
+      return scaffoldWithProjectRules(request, context);
     case 'find-methods':
       return generateFindMethodsTool(request, context);
     case 'relation-xpp':
