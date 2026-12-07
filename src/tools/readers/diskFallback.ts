@@ -10,15 +10,53 @@
  * These readers now look in the model folder on a miss and index that one file (the same
  * step update_symbol_index(filePath) runs), so the answer and every later read come from
  * the index as usual.
+ *
+ * "The model folder" is the configured model's first, then the folder of each other custom
+ * model the workspace develops (findOnDiskInWorkspace), for every reader that looks on disk.
  */
 
 import type { XppServerContext } from '../../types/context.js';
+import { getConfigManager } from '../../utils/configManager.js';
 import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
+import { workspaceCustomModels } from '../sdlc/modelReindex.js';
 import { indexOneFile } from '../sdlc/updateSymbolIndex.js';
 
 /**
- * The path of `name` in the model folder after indexing it, or null when there is no such
+ * The file of `name` in the given model, or, with no model given, in the configured model
+ * and then in each other custom model of the workspace (workspaceCustomModels).
+ *
+ * findD365FileOnDisk looks in one model only, so in a workspace that develops two models an
+ * object of the second one, not yet indexed, was "not found". An explicit model is still the
+ * only one looked in. Each further model costs the same probes as the first: a few file
+ * existence checks, and the package lookup, whose sweep of the roots is shared by the
+ * process and already done for the configured model.
+ */
+export async function findOnDiskInWorkspace(
+  objectType: string,
+  name: string,
+  modelName?: string,
+): Promise<string | null> {
+  const first = await findD365FileOnDisk(objectType, name, modelName);
+  if (first || (modelName && modelName !== 'any')) return first;
+  let configured: string | null = null;
+  try {
+    const configManager = getConfigManager();
+    configured = configManager.getModelName() ??
+      (await configManager.getAutoDetectedModelName()) ?? process.env.D365FO_MODEL_NAME ?? null;
+  } catch { /* no configuration — every workspace model is a further one */ }
+  for (const model of workspaceCustomModels(configured)) {
+    if (configured && model.toLowerCase() === configured.toLowerCase()) continue;
+    try {
+      const found = await findD365FileOnDisk(objectType, name, model);
+      if (found) return found;
+    } catch { /* this model's folder cannot be read — try the next */ }
+  }
+  return null;
+}
+
+/**
+ * The path of `name` in the model folder (see findOnDiskInWorkspace) after indexing it, or null when there is no such
  * file. An indexing failure is logged and still returns the path: the file is there, and
  * the caller can read it directly.
  */
@@ -36,7 +74,7 @@ export async function indexFromDisk(
   } catch { /* no usable index — look on disk */ }
   let diskPath: string | null;
   try {
-    diskPath = await findD365FileOnDisk(objectType, name, modelName);
+    diskPath = await findOnDiskInWorkspace(objectType, name, modelName);
   } catch {
     return null;
   }

@@ -34,6 +34,14 @@ those are called out explicitly below.
   `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
   counts. A labelc that prints only its usage text still fails, and so does a summary with
   errors or a non-zero exit code.
+- **`get_object_info` finds a not-yet-indexed object in any custom model of the workspace,
+  not only the configured one.** On an index miss the class, form, EDT, table, enum, view,
+  query and map readers look for the file on disk, but only in one model (the `modelName`
+  you pass, else the configured model). In a workspace that develops two models, an object
+  written outside the server into the second one answered "not found" until
+  `update_symbol_index` ran. Without `modelName` the readers now also try each other custom
+  model of the workspace (the models registered as custom and the `CUSTOM_MODELS` names),
+  configured model first. A `modelName` you pass is still the only model looked in.
 
 ## [1.27.1] — 2026-12-04
 
