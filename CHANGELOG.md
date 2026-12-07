@@ -28,6 +28,20 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
+  reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
+  element in a fixed order and drops one placed after a later sibling without an error. A
+  privilege grant written `Read, Update, Create, Delete` loads with Read and Update only, and a
+  table property written after `ReplacementKey` is not there for Visual Studio, the build or
+  the runtime, while the file and the build look clean. After a raw-XML write, `d365fo_file`
+  now asks the C# bridge (new method `roundTripXml`) to read the file with the metamodel and
+  serialize it again, and lists every element that was in the file with a non-default value
+  and is missing after the read (`⚠️ Round-trip: ...`). Defaults the serializer leaves out
+  (`<IsObsolete>No</IsObsolete>`) are not reported. Advisory only: the file is written as
+  given. Without the bridge, or with a bridge binary built before this change, the check is
+  skipped silently. Rebuild the bridge to get it.
+
 ### Fixed
 - **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
   that platform never writes `Completed label compilation in … with exit code 0`. It ends with
