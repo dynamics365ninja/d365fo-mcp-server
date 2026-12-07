@@ -681,13 +681,13 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
       objectName: outcome.finalObjectName,
       operations,
     }, context, 'create');
-    return {
+    return withProjectRules({
       content: [{
         type: 'text',
         text: `${resultText(created)}\n\n---\n\n${resultText(batch)}`,
       }],
       ...((batch as { isError?: boolean }).isError ? { isError: true } : {}),
-    };
+    }, createArgs.objectType);
   }
   if (action === 'modify') {
     const types = await provisionFieldTypesFor(rest, rest.operations, context);

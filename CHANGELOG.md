@@ -37,7 +37,8 @@ those are called out explicitly below.
   markdown files, each naming in front matter the `objectType` values it applies to
   (`objectTypes: [table, table-extension]`). `prepare(mode="create"|"change")` puts the
   matching rules in front of its reply (change mode also matches `<type>-extension`), and
-  the first successful `d365fo_file` create or modify of a matching type in a server
+  the first successful `d365fo_file` create or modify (or `generate_object` scaffold) of a
+  matching type in a server
   session appends them once. At most 4,000 characters per reply, files re-read when they
   change, a missing folder logged once and ignored. No tool or schema change. Unset, nothing
   changes.

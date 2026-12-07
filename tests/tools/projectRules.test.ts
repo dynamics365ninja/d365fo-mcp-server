@@ -22,8 +22,12 @@ vi.mock('../../src/tools/write/deleteD365File', () => ({ handleDeleteD365File: v
 vi.mock('../../src/tools/xml/generateD365Xml', () => ({ handleGenerateD365Xml: vi.fn() }));
 vi.mock('../../src/tools/prepare/prepareCreate.js', () => ({ prepareCreateTool: mockPrepareCreate }));
 vi.mock('../../src/tools/prepare/prepareChange.js', () => ({ prepareChangeTool: mockPrepareChange }));
+vi.mock('../../src/tools/smart/generateSmart.js', () => ({
+  generateSmartTool: async () => ({ content: [{ type: 'text', text: 'scaffolded' }] }),
+}));
 
 import { d365foFileTool } from '../../src/tools/d365foFile';
+import { generateObjectTool } from '../../src/tools/generateObject';
 import { prepareTool, resetRecentPrepares } from '../../src/tools/prepare/prepare';
 import {
   resetProjectRulesSession, rulesForObjectTypes, MAX_RULES_CHARS,
@@ -137,6 +141,30 @@ describe('d365fo_file writes', () => {
     delete process.env.D365FO_RULES_PATH;
     const out = text(await d365foFileTool(file({ action: 'create', objectType: 'table', objectName: 'ContosoT' }), ctx));
     expect(out).toBe('created');
+  });
+});
+
+describe('other write paths', () => {
+  it('a create with operations[] carries the rules', async () => {
+    mockCreate.mockImplementation(async (_request: unknown, _context: unknown, outcome: any) => {
+      outcome.finalObjectName = 'ContosoT';
+      return { content: [{ type: 'text', text: 'created' }] };
+    });
+    const out = text(await d365foFileTool(file({
+      action: 'create', objectType: 'table', objectName: 'ContosoT',
+      operations: [{ operation: 'add-index', indexName: 'ContosoIdx', indexFields: [{ fieldName: 'ContosoF' }] }],
+    }), ctx));
+    expect(out).toContain('modified');
+    expect(out).toContain(TABLE_RULE);
+  });
+
+  it('a generate_object scaffold carries the rules', async () => {
+    const out = text(await generateObjectTool({
+      method: 'tools/call',
+      params: { name: 'generate_object', arguments: { mode: 'scaffold', objectType: 'table', name: 'ContosoT', autoCorrect: false } },
+    }, ctx));
+    expect(out).toContain('scaffolded');
+    expect(out).toContain(TABLE_RULE);
   });
 });
 
