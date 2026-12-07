@@ -163,6 +163,14 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     // --- Safety check: refuse if any labels remain and force is not set ---
     const totalLabels = txtFiles.reduce((s, f) => s + f.labelCount, 0);
     if (totalLabels > 0 && !force) {
+      const readableCount = txtFiles.reduce((s, f) => s + (f.labelCount === Infinity ? 0 : f.labelCount), 0);
+      const unreadableCount = txtFiles.filter(f => f.labelCount === Infinity).length;
+      const headline =
+        readableCount > 0 && unreadableCount > 0
+          ? `it still contains ${readableCount} label(s) and ${unreadableCount} resource file(s) are unreadable`
+          : unreadableCount > 0
+            ? `${unreadableCount} resource file(s) are unreadable (could not verify they are empty)`
+            : `it still contains ${readableCount} label(s)`;
       const breakdown = txtFiles
         .filter(f => f.labelCount > 0)
         .map(f => `  • [${f.lang}] ${path.basename(f.filePath)} — ${f.labelCount === Infinity ? 'unreadable (could not check)' : `${f.labelCount} label(s)`}`)
@@ -171,7 +179,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
         content: [{
           type: 'text',
           text:
-            `⛔ Refusing to delete label file "${labelFileId}" — ${totalLabels === Infinity ? 'a resource file is unreadable' : `it still contains ${totalLabels} label(s)`}:\n\n` +
+            `⛔ Refusing to delete label file "${labelFileId}" — ${headline}:\n\n` +
             `${breakdown}\n\n` +
             `Delete all entries first with labels(action="delete", ...) for each label, ` +
             `or pass force=true to delete the file and discard all remaining entries.`,
@@ -180,30 +188,23 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
       };
     }
 
-    // --- Collect all VS project paths to clean ---
-    // A label file may be referenced by every project that builds the model, so
-    // we scan all of them rather than stopping at the first one found.
+    // --- Collect all VS project paths to clean (every project that builds the model) ---
     let projectPaths: string[] = [];
     if (args.projectPath) {
       projectPaths = [args.projectPath];
     } else {
-      // Trigger the D365FO_SOLUTIONS_PATH scan (if not done yet) by calling
-      // getProjectPath(), which awaits ensureProjectDetection internally.
-      await configManager.getProjectPath();
-      // All projects for this model from the scan.
+      const pinned = await configManager.getProjectPath() ?? null; // also triggers the D365FO_SOLUTIONS_PATH scan
       projectPaths = configManager.getProjectsForModel(model);
 
-      // Fallback chain if the scan found nothing.
+      // Merge pinned path in case it lies outside the solutions tree.
+      if (pinned && !projectPaths.includes(pinned)) projectPaths = [pinned, ...projectPaths];
+
+      // Fallback chain if neither the scan nor the pinned path produced anything.
       if (projectPaths.length === 0) {
-        const pinned = await configManager.getProjectPath() ?? null;
-        if (pinned) {
-          projectPaths = [pinned];
-        } else {
-          const slnPath = args.solutionPath ?? (await configManager.getSolutionPath()) ?? null;
-          if (slnPath) {
-            const found = await ProjectFileFinder.findProjectInSolution(slnPath, model) ?? null;
-            if (found) projectPaths = [found];
-          }
+        const slnPath = args.solutionPath ?? (await configManager.getSolutionPath()) ?? null;
+        if (slnPath) {
+          const found = await ProjectFileFinder.findProjectInSolution(slnPath, model) ?? null;
+          if (found) projectPaths = [found];
         }
         if (projectPaths.length === 0) {
           const resolved = await resolveProjectForModel(model, null, configManager);
@@ -241,17 +242,21 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     if (removeFromProject) {
       if (projectPaths.length > 0) {
         const mgr = new ProjectFileManager();
+        let notFoundCount = 0;
         for (const proj of projectPaths) {
           try {
             const removed = await mgr.removeLabelFromProject(proj, labelFileId);
             if (removed.length > 0) {
               projectNote.push(`✔ Removed from VS project: ${path.basename(proj)} (${removed.join(', ')})`);
             } else {
-              projectNote.push(`ℹ️  Label file was not in VS project: ${path.basename(proj)}`);
+              notFoundCount++;
             }
           } catch (err: any) {
             projectNote.push(`⚠️  Could not update VS project ${path.basename(proj)}: ${err.message}`);
           }
+        }
+        if (notFoundCount > 0) {
+          projectNote.push(`ℹ️  Not referenced in ${notFoundCount} other project(s).`);
         }
       } else {
         projectNote.push(`⚠️  No VS projects resolved — project entries not removed (pass projectPath to fix this).`);
