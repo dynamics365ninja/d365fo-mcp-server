@@ -29,6 +29,18 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
+  reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
+  element in a fixed order and drops one placed after a later sibling without an error. A
+  privilege grant written `Read, Update, Create, Delete` loads with Read and Update only, and a
+  table property written after `ReplacementKey` is not there for Visual Studio, the build or
+  the runtime, while the file and the build look clean. After a raw-XML write, `d365fo_file`
+  now asks the C# bridge (new method `roundTripXml`) to read the file with the metamodel and
+  serialize it again, and lists every element that was in the file with a non-default value
+  and is missing after the read (`⚠️ Round-trip: ...`). Defaults the serializer leaves out
+  (`<IsObsolete>No</IsObsolete>`) are not reported. Advisory only: the file is written as
+  given. Without the bridge, or with a bridge binary built before this change, the check is
+  skipped silently. Rebuild the bridge to get it.
 - **`build_d365fo_project(deploy: true)` refuses before the build when the UDE environment
   runs an older platform than this machine.** The environment accepts a package only when
   its platform version is not newer than its own, so a deploy from a newer local platform
@@ -49,6 +61,21 @@ those are called out explicitly below.
   logs next to the deploy log (`*.deploy.operationlogs.zip`) and quotes up to 20 error lines
   of its sync and deploy logs in the reply. Best-effort: nothing is added when the package
   never reached the environment or the logs cannot be read within a minute.
+
+### Fixed
+- **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
+  that platform never writes `Completed label compilation in … with exit code 0`. It ends with
+  `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
+  counts. A labelc that prints only its usage text still fails, and so does a summary with
+  errors or a non-zero exit code.
+- **`get_object_info` finds a not-yet-indexed object in any custom model of the workspace,
+  not only the configured one.** On an index miss the class, form, EDT, table, enum, view,
+  query and map readers look for the file on disk, but only in one model (the `modelName`
+  you pass, else the configured model). In a workspace that develops two models, an object
+  written outside the server into the second one answered "not found" until
+  `update_symbol_index` ran. Without `modelName` the readers now also try each other custom
+  model of the workspace (the models registered as custom and the `CUSTOM_MODELS` names),
+  configured model first. A `modelName` you pass is still the only model looked in.
 
 ## [1.27.1] — 2026-12-04
 

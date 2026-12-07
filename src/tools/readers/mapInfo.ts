@@ -11,7 +11,7 @@ import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { renderMethodSignature } from '../../metadata/xppDeclaration.js';
-import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
+import { findOnDiskInWorkspace } from './diskFallback.js';
 import { resolveIndexedObject, readXmlFile, storedCopyFor, indexedXmlSourceLabel } from '../../utils/indexedXmlLookup.js';
 
 const GetMapInfoArgsSchema = z.object({
@@ -64,7 +64,7 @@ export async function getMapInfoTool(request: CallToolRequest, context: XppServe
       const model = symbol.model ?? undefined;
       const ref = await resolveIndexedObject(db, symbol.name, ['map'], model);
       const fileXml = ref?.localPath ? await readXmlFile(ref.localPath) : null;
-      const mapPath = fileXml ? null : await findD365FileOnDisk('map', symbol.name, model);
+      const mapPath = fileXml ? null : await findOnDiskInWorkspace('map', symbol.name, model);
       const stored = ref && !fileXml && !mapPath ? storedCopyFor(db, ref) : null;
       const xml = fileXml ?? stored?.xml;
       const result = xml

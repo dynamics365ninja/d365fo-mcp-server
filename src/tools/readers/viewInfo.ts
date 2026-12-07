@@ -27,7 +27,7 @@ import {
   bridgeUnavailableNote,
   type IndexedObjectRef,
 } from '../../utils/indexedXmlLookup.js';
-import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
+import { findOnDiskInWorkspace } from './diskFallback.js';
 
 const GetViewInfoArgsSchema = z.object({
   viewName: z.string().describe('Name of the view or data entity'),
@@ -176,7 +176,7 @@ async function buildViewResponseFromDisk(
   modelName?: string,
 ): Promise<{ content: { type: 'text'; text: string }[] } | null> {
   for (const objectType of ['view', 'data-entity'] as const) {
-    const diskPath = await findD365FileOnDisk(objectType, viewName, modelName);
+    const diskPath = await findOnDiskInWorkspace(objectType, viewName, modelName);
     if (!diskPath) continue;
     const model = modelName || path.basename(path.dirname(path.dirname(diskPath)));
     const parsed = await context.parser.parseViewFile(diskPath, model);

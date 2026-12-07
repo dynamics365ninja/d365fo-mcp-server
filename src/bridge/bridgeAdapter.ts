@@ -62,6 +62,7 @@ import type {
   BridgeEventSubscriberResult,
   BridgeSmartTableResult,
   BridgeApiUsageCallersResult,
+  BridgeRoundTripDocument,
   BridgeReferenceInfo,
 } from './bridgeTypes.js';
 import { xrefSourceLabel, isSqliteXref, type XrefSource } from '../xref/xrefSource.js';
@@ -1434,6 +1435,26 @@ export async function bridgeRefreshProvider(
     return await bridge.refreshProvider();
   } catch (e) {
     recordBridgeFailure(`refreshProvider`, e);
+    return null;
+  }
+}
+
+/**
+ * Reads AOT XML documents with the platform's metamodel and serializes them again
+ * (see roundTripDrops.ts). Null when the bridge is not running, has no metadata, or
+ * is an older binary without the method: the caller then skips its check quietly,
+ * because the check is advisory and the write has already succeeded.
+ */
+export async function bridgeRoundTripXml(
+  bridge: BridgeClient | undefined,
+  documents: string[],
+): Promise<BridgeRoundTripDocument[] | null> {
+  if (!bridge?.isReady || !bridge.metadataAvailable || documents.length === 0) return null;
+  try {
+    const result = await bridge.roundTripXml(documents);
+    return Array.isArray(result?.results) && result.results.length === documents.length ? result.results : null;
+  } catch (e) {
+    debugLog(`[BridgeAdapter] roundTripXml skipped: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }

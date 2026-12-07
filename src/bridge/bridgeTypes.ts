@@ -443,6 +443,20 @@ export interface BridgeResolveResult {
   model?: string;
 }
 
+/** One document of a roundTripXml call: what the metamodel read, serialized again. */
+export interface BridgeRoundTripDocument {
+  ok: boolean;
+  /** Root element of the document (AxTable, AxSecurityPrivilege, ...). */
+  root?: string | null;
+  /** The document as the platform's serializer writes it after reading it. */
+  xml?: string;
+  error?: string;
+}
+
+export interface BridgeRoundTripResult {
+  results: BridgeRoundTripDocument[];
+}
+
 export interface BridgeRefreshResult {
   refreshed: boolean;
   elapsedMs: number;

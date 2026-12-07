@@ -34,6 +34,36 @@ const execFileAsync = util.promisify(execFile);
 /** labelc spawns csc/al/resgen per label file; a big model takes a few seconds. */
 const LABELC_TIMEOUT_MS = 5 * 60 * 1000;
 
+/**
+ * Why a labelc run that exited 0 did not compile the labels, or null when it did.
+ *
+ * labelc can report a non-zero compilation result while exiting 0, so its
+ * trailing status line is authoritative rather than the process exit code. No
+ * status line means labelc compiled nothing: given arguments it does not
+ * parse, it prints its usage text and exits 0. Reporting that as success is
+ * how unrebuilt label assemblies went unnoticed behind a green build.
+ *
+ * The status line depends on the platform version. labelc 7.0 writes
+ * `Completed label compilation in 2 seconds with exit code 0.`; labelc of
+ * 10.0.2919 never writes that and ends with
+ * `Completed with 0 error(s) and 0 warning(s).` and
+ * `Total time: 00:00:01.26. Exit code: 0.` Either counts.
+ */
+export function labelcReportFailure(output: string): string | null {
+  const reported = /Completed label compilation in .* with exit code (-?\d+)/i.exec(output);
+  if (reported) {
+    return reported[1] === '0' ? null : `labelc.exe reported exit code ${reported[1]}: ${summarise(output)}`;
+  }
+  const summary = /Completed with (\d+) error\(s\) and \d+ warning\(s\)/i.exec(output);
+  if (summary) {
+    if (summary[1] !== '0') return `labelc.exe reported ${summary[1]} error(s): ${summarise(output)}`;
+    const code = /Exit code:\s*(-?\d+)/i.exec(output.slice(summary.index));
+    return !code || code[1] === '0' ? null : `labelc.exe reported exit code ${code[1]}: ${summarise(output)}`;
+  }
+  const excerpt = output.replace(/\s+/g, ' ').trim().slice(0, 300) || 'no output';
+  return `labelc.exe did not report a compilation result: ${excerpt}`;
+}
+
 export interface CompileLabelsResult {
   /** True when labelc was not run at all (nothing to do, or it could not be found). */
   skipped: boolean;
@@ -291,19 +321,8 @@ export async function compileModelLabels(
       env: labelcEnv(process.env, await findCscDir(), await findSdkToolsDir()),
     });
     const output = [stdout, stderr].filter(Boolean).join('\n');
-    // labelc can report a non-zero compilation result while exiting 0, so the
-    // trailing status line is authoritative rather than the process exit code.
-    const reported = /Completed label compilation in .* with exit code (\d+)/i.exec(output);
-    // No status line means labelc compiled nothing — given arguments it does not
-    // parse, it prints its usage text and exits 0. Reporting that as success is
-    // how unrebuilt label assemblies went unnoticed behind a green build.
-    if (!reported) {
-      const excerpt = output.replace(/\s+/g, ' ').trim().slice(0, 300) || 'no output';
-      return { skipped: false, success: false, message: `labelc.exe did not report a compilation result: ${excerpt}` };
-    }
-    if (reported[1] !== '0') {
-      return { skipped: false, success: false, message: `labelc.exe reported exit code ${reported[1]}: ${summarise(output)}` };
-    }
+    const failure = labelcReportFailure(output);
+    if (failure) return { skipped: false, success: false, message: failure };
     return { skipped: false, success: true, message: summarise(output) };
   } catch (err: any) {
     const output = [err?.stdout, err?.stderr, err?.message].filter(Boolean).join('\n').trim();
