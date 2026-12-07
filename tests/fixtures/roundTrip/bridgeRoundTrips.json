@@ -1,0 +1,85 @@
+{
+ "_comment": "Real answers of the bridge method roundTripXml (platform metamodel 7.0.8358.21) for the two documents in this folder and the probes roundTripDrops.ts derived from them. Regenerate by running the bridge, not by hand.",
+ "roundTrips": [
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxSecurityPrivilege xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\n\t<Name>ContosoPriv</Name>\n\t<EntryPoints>\n\t\t<AxSecurityEntryPointReference>\n\t\t\t<Name>CustTable</Name>\n\t\t\t<Grant>\n\t\t\t\t<Read>Allow</Read>\n\t\t\t\t<Update>Allow</Update>\n\t\t\t\t<Create>Allow</Create>\n\t\t\t\t<Delete>Allow</Delete>\n\t\t\t</Grant>\n\t\t\t<ObjectName>CustTable</ObjectName>\n\t\t\t<ObjectType>MenuItemDisplay</ObjectType>\n\t\t</AxSecurityEntryPointReference>\n\t</EntryPoints>\n\t<IsObsolete>No</IsObsolete>\n</AxSecurityPrivilege>\n",
+   "output": {
+    "ok": true,
+    "root": "AxSecurityPrivilege",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxSecurityPrivilege xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<Name>ContosoPriv</Name>\r\n\t<DataEntityPermissions />\r\n\t<DirectAccessPermissions />\r\n\t<EntryPoints>\r\n\t\t<AxSecurityEntryPointReference>\r\n\t\t\t<Name>CustTable</Name>\r\n\t\t\t<Grant>\r\n\t\t\t\t<Read>Allow</Read>\r\n\t\t\t\t<Update>Allow</Update>\r\n\t\t\t</Grant>\r\n\t\t\t<ObjectName>CustTable</ObjectName>\r\n\t\t\t<ObjectType>MenuItemDisplay</ObjectType>\r\n\t\t\t<Forms />\r\n\t\t</AxSecurityEntryPointReference>\r\n\t</EntryPoints>\r\n\t<FormControlOverrides />\r\n</AxSecurityPrivilege>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxSecurityPrivilege xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><EntryPoints><AxSecurityEntryPointReference><Name>CustTable</Name><Grant><Create>Allow</Create></Grant></AxSecurityEntryPointReference></EntryPoints></AxSecurityPrivilege>",
+   "output": {
+    "ok": true,
+    "root": "AxSecurityPrivilege",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxSecurityPrivilege xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<DataEntityPermissions />\r\n\t<DirectAccessPermissions />\r\n\t<EntryPoints>\r\n\t\t<AxSecurityEntryPointReference>\r\n\t\t\t<Name>CustTable</Name>\r\n\t\t\t<Grant>\r\n\t\t\t\t<Create>Allow</Create>\r\n\t\t\t</Grant>\r\n\t\t\t<Forms />\r\n\t\t</AxSecurityEntryPointReference>\r\n\t</EntryPoints>\r\n\t<FormControlOverrides />\r\n</AxSecurityPrivilege>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxSecurityPrivilege xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><EntryPoints><AxSecurityEntryPointReference><Name>CustTable</Name><Grant><Delete>Allow</Delete></Grant></AxSecurityEntryPointReference></EntryPoints></AxSecurityPrivilege>",
+   "output": {
+    "ok": true,
+    "root": "AxSecurityPrivilege",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxSecurityPrivilege xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<DataEntityPermissions />\r\n\t<DirectAccessPermissions />\r\n\t<EntryPoints>\r\n\t\t<AxSecurityEntryPointReference>\r\n\t\t\t<Name>CustTable</Name>\r\n\t\t\t<Grant>\r\n\t\t\t\t<Delete>Allow</Delete>\r\n\t\t\t</Grant>\r\n\t\t\t<Forms />\r\n\t\t</AxSecurityEntryPointReference>\r\n\t</EntryPoints>\r\n\t<FormControlOverrides />\r\n</AxSecurityPrivilege>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxSecurityPrivilege xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><IsObsolete>No</IsObsolete></AxSecurityPrivilege>",
+   "output": {
+    "ok": true,
+    "root": "AxSecurityPrivilege",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxSecurityPrivilege xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<DataEntityPermissions />\r\n\t<DirectAccessPermissions />\r\n\t<EntryPoints />\r\n\t<FormControlOverrides />\r\n</AxSecurityPrivilege>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\n\t<Name>ContosoTable</Name>\n\t<SourceCode>\n\t\t<Declaration><![CDATA[\npublic class ContosoTable extends common\n{\n}\n]]></Declaration>\n\t\t<Methods />\n\t</SourceCode>\n\t<Label>@SYS1</Label>\n\t<ReplacementKey>ContosoIdx</ReplacementKey>\n\t<OperationalDomain>Company</OperationalDomain>\n\t<SubscriberAccessLevel>\n\t\t<Read>Allow</Read>\n\t</SubscriberAccessLevel>\n\t<TableGroup>Main</TableGroup>\n\t<SaveDataPerCompany>Yes</SaveDataPerCompany>\n\t<DeleteActions />\n\t<FieldGroups />\n\t<Fields>\n\t\t<AxTableField xmlns=\"\" i:type=\"AxTableFieldString\">\n\t\t\t<Name>ContosoId</Name>\n\t\t\t<Mandatory>Yes</Mandatory>\n\t\t\t<ExtendedDataType>Name</ExtendedDataType>\n\t\t</AxTableField>\n\t</Fields>\n\t<FullTextIndexes />\n\t<Indexes />\n\t<Mappings />\n\t<Relations />\n\t<StateMachines />\n</AxTable>\n",
+   "output": {
+    "ok": true,
+    "root": "AxTable",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<Name>ContosoTable</Name>\r\n\t<SourceCode>\r\n\t\t<Declaration><![CDATA[\r\npublic class ContosoTable extends common\r\n{\r\n}\r\n]]></Declaration>\r\n\t\t<Methods />\r\n\t</SourceCode>\r\n\t<Label>@SYS1</Label>\r\n\t<ReplacementKey>ContosoIdx</ReplacementKey>\r\n\t<DeleteActions />\r\n\t<FieldGroups />\r\n\t<Fields>\r\n\t\t<AxTableField xmlns=\"\"\r\n\t\t\ti:type=\"AxTableFieldString\">\r\n\t\t\t<Name>ContosoId</Name>\r\n\t\t\t<Mandatory>Yes</Mandatory>\r\n\t\t</AxTableField>\r\n\t</Fields>\r\n\t<FullTextIndexes />\r\n\t<Indexes />\r\n\t<Mappings />\r\n\t<Relations />\r\n\t<StateMachines />\r\n</AxTable>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><OperationalDomain>Company</OperationalDomain></AxTable>",
+   "output": {
+    "ok": true,
+    "root": "AxTable",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<SourceCode>\r\n\t\t<Methods />\r\n\t</SourceCode>\r\n\t<OperationalDomain>Company</OperationalDomain>\r\n\t<DeleteActions />\r\n\t<FieldGroups />\r\n\t<Fields />\r\n\t<FullTextIndexes />\r\n\t<Indexes />\r\n\t<Mappings />\r\n\t<Relations />\r\n\t<StateMachines />\r\n</AxTable>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SubscriberAccessLevel><Read>Allow</Read></SubscriberAccessLevel></AxTable>",
+   "output": {
+    "ok": true,
+    "root": "AxTable",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<SourceCode>\r\n\t\t<Methods />\r\n\t</SourceCode>\r\n\t<SubscriberAccessLevel>\r\n\t\t<Read>Allow</Read>\r\n\t</SubscriberAccessLevel>\r\n\t<DeleteActions />\r\n\t<FieldGroups />\r\n\t<Fields />\r\n\t<FullTextIndexes />\r\n\t<Indexes />\r\n\t<Mappings />\r\n\t<Relations />\r\n\t<StateMachines />\r\n</AxTable>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><TableGroup>Main</TableGroup></AxTable>",
+   "output": {
+    "ok": true,
+    "root": "AxTable",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<SourceCode>\r\n\t\t<Methods />\r\n\t</SourceCode>\r\n\t<TableGroup>Main</TableGroup>\r\n\t<DeleteActions />\r\n\t<FieldGroups />\r\n\t<Fields />\r\n\t<FullTextIndexes />\r\n\t<Indexes />\r\n\t<Mappings />\r\n\t<Relations />\r\n\t<StateMachines />\r\n</AxTable>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SaveDataPerCompany>Yes</SaveDataPerCompany></AxTable>",
+   "output": {
+    "ok": true,
+    "root": "AxTable",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<SourceCode>\r\n\t\t<Methods />\r\n\t</SourceCode>\r\n\t<DeleteActions />\r\n\t<FieldGroups />\r\n\t<Fields />\r\n\t<FullTextIndexes />\r\n\t<Indexes />\r\n\t<Mappings />\r\n\t<Relations />\r\n\t<StateMachines />\r\n</AxTable>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Fields><AxTableField xmlns=\"\" i:type=\"AxTableFieldString\"><Name>ContosoId</Name><ExtendedDataType>Name</ExtendedDataType></AxTableField></Fields></AxTable>",
+   "output": {
+    "ok": true,
+    "root": "AxTable",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n\t<SourceCode>\r\n\t\t<Methods />\r\n\t</SourceCode>\r\n\t<DeleteActions />\r\n\t<FieldGroups />\r\n\t<Fields>\r\n\t\t<AxTableField xmlns=\"\"\r\n\t\t\ti:type=\"AxTableFieldString\">\r\n\t\t\t<Name>ContosoId</Name>\r\n\t\t\t<ExtendedDataType>Name</ExtendedDataType>\r\n\t\t</AxTableField>\r\n\t</Fields>\r\n\t<FullTextIndexes />\r\n\t<Indexes />\r\n\t<Mappings />\r\n\t<Relations />\r\n\t<StateMachines />\r\n</AxTable>"
+   }
+  }
+ ]
+}

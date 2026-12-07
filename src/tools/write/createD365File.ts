@@ -23,6 +23,7 @@ import { describePackagesRootScan } from '../../utils/packagesRoot.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
+import { roundTripNote } from './roundTripDrops.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
 import { createPhaseTimer } from '../../utils/phaseTimer.js';
 import { registerCustomModel, resolveObjectPrefix } from '../../utils/modelClassifier.js';
@@ -2522,6 +2523,11 @@ export async function handleCreateD365File(
           ? findIgnoredEntityProperties(args.properties as Record<string, any> | undefined)
           : [],
       )));
+    // Raw XML is written as given: elements the metadata reader skips (out of order)
+    // are only visible by reading the file back through the metamodel (roundTripDrops.ts).
+    const roundTripWarning = args.xmlContent
+      ? await timer.time('round-trip check', () => roundTripNote(context?.bridge, diskPath))
+      : '';
     // An entity with data management enabled names a staging table: create it now,
     // through this same handler, so the next build finds it (stagingTableProvisioning.ts).
     const stagingNote = args.objectType === 'data-entity'
@@ -2569,6 +2575,7 @@ export async function handleCreateD365File(
             bpNote +
             xppRuleNote +
             readBackNote +
+            roundTripWarning +
             timer.render() +
             `\n\n${nextSteps}`,
         },

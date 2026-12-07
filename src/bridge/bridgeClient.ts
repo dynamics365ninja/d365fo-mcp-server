@@ -38,6 +38,7 @@ import type {
   BridgeValidateResult,
   BridgeResolveResult,
   BridgeRefreshResult,
+  BridgeRoundTripResult,
   BridgeWriteResult,
   BridgeSmartTableResult,
   BridgeBatchOperationRequest,
@@ -135,6 +136,7 @@ const RETRYABLE_METHODS = new Set([
   'getMethodSource', 'searchObjects', 'listObjects', 'findReferences',
   'getCompletionMembers', 'findExtensionClasses', 'findEventSubscribers',
   'findApiUsageCallers', 'resolveObjectInfo', 'validateObject', 'discoverFormPatterns',
+  'roundTripXml',
 ]);
 
 /**
@@ -944,6 +946,14 @@ export class BridgeClient extends EventEmitter {
   /** Ask IMetadataProvider to read back an object — validates the XML is consumable. */
   async validateObject(objectType: string, objectName: string): Promise<BridgeValidateResult> {
     return this.call<BridgeValidateResult>('validateObject', { objectType, objectName });
+  }
+
+  /**
+   * Read each AOT XML document with the metamodel's data contracts and serialize it
+   * again. Elements the reader skipped are missing from the result (roundTripDrops.ts).
+   */
+  async roundTripXml(documents: string[]): Promise<BridgeRoundTripResult> {
+    return this.call<BridgeRoundTripResult>('roundTripXml', { documents });
   }
 
   /** Check if an object exists in IMetadataProvider and return its model. */

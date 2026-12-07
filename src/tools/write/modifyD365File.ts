@@ -27,15 +27,10 @@ import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { recheckWrittenForm } from './formDataMethodGate.js';
 import {
   bridgeValidateAfterWrite, canBridgeModify,
-  bridgeAddField, bridgeSetProperty, bridgeReplaceCode,
-  bridgeModifyField, bridgeRenameField, bridgeRemoveField, bridgeReplaceAllFields,
-  bridgeAddIndex, bridgeRemoveIndex, bridgeAddRelation, bridgeRemoveRelation,
-  bridgeAddFullTextIndex, bridgeRemoveFullTextIndex,
-  bridgeAddTableMapping, bridgeRemoveTableMapping,
-  bridgeAddFieldGroup, bridgeRemoveFieldGroup, bridgeAddFieldToFieldGroup,
+  bridgeSetProperty, bridgeReplaceCode,
   bridgeAddEnumValue, bridgeModifyEnumValue, bridgeRemoveEnumValue,
   bridgeAddDataSource,
-  bridgeAddFieldModification, bridgeAddMenuItemToMenu,
+  bridgeAddMenuItemToMenu,
   bridgeRefreshProvider,
 } from '../../bridge/index.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
@@ -46,11 +41,11 @@ import {
   renderPreservationNote,
 } from './preserveMetadataElements.js';
 import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
-import { heuristicEdtBaseType, resolveEdtBaseType, isEnumName, resolveEdtEnumType, bridgeEdtBaseType } from '../smart/generateSmartTable.js';
+import { heuristicEdtBaseType, resolveEdtBaseType, isEnumName, resolveEdtEnumType } from '../smart/generateSmartTable.js';
 import { getFieldControlMap } from '../../utils/fieldControlTypes.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
-  entityAddDataSource, entityRemoveField, entityAddFieldBindingError, entityAddField, isUnmappedEntityField, entityAddUnmappedField, entityAddRelation, entityRemoveRelation, modifyFieldOp, ENTITY_AND_FIELD_ZOD_PARAMS,
+  entityAddDataSource, ENTITY_AND_FIELD_ZOD_PARAMS,
 } from './dataEntityOps.js';
 import { formStructureOp, FORM_STRUCTURE_ZOD_PARAMS } from './formStructureOps.js';
 import { bridgeAddFormControl, pickAddControlType } from './referenceGroupControl.js';
@@ -97,33 +92,24 @@ import {
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
 import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js';
 import { isRawLabelText } from '../../utils/labelReference.js';
-import { ignoreEdtRelationOnConstrainedFields } from './relationEdtIgnore.js';
 import { readFileEol, withEol } from '../../utils/eolUtils.js';
 import { methodScopedLines } from '../../utils/methodSourceSpans.js';
 import { nextEnumValue } from '../../utils/axEnumProperties.js';
-import { checkDeleteActionRelation } from './deleteActionRelation.js';
 // The direct-XML writers moved to their own module; this file dispatches to them.
 import {
   directXmlReplaceCode,
-  directXmlModifyProperty, directXmlSetBpAccessProperty, directXmlSetEdtTableReference,directXmlSetRelationOnDelete,
+  directXmlModifyProperty, directXmlSetBpAccessProperty, directXmlSetEdtTableReference,
   directXmlAddMenuItemToMenu,
   directXmlAddMenuItemToMenuExtension,
   directXmlAddSubmenu,
   viaXmlFallback,
   directXmlAddControl,
-  coerceNoYesFlag,
-  directXmlAddIndex,
-  directXmlSetIndexValidTimeState, withRemovedFieldCleanup,
   directXmlClearEmptyProperty,
-  directXmlClearRemovedIndexRoles,
   directXmlAddQueryRange,
   directXmlRemoveQueryRange,
-  directXmlAddDataEntityExtensionField,
   DELETE_ACTION_TYPES,
-  directXmlDeleteAction,
   directXmlRemoveControl,
   directXmlRenameControl,
-  directXmlRemoveFieldFromFieldGroup,
   addBaseFormControl,
   addControlMovesExisting,
   directXmlAddEntryPoint,
@@ -132,9 +118,11 @@ import {
   directXmlAddDiagnosticSuppression,
   directXmlAddModuleReference, directXmlInternalsVisibleTo,
   directXmlRemoveModuleReference,
-  directXmlEnsureRelationProperties, directXmlModifyControlProperty, directXmlAddViewField, directXmlSetFormDataSourceInsertIfEmpty, directXmlModifyFormDataSourceProperty,
+  directXmlModifyControlProperty, directXmlSetFormDataSourceInsertIfEmpty, directXmlModifyFormDataSourceProperty,
 } from './directXmlWriters.js';
 import { addMethodWithXmlFallback, removeMethodWithXmlFallback } from './methodXmlFallback.js';
+import { MODIFY_OPERATIONS } from './ops/registry.js';
+import { noteAutoCorrection } from './ops/operation.js';
 import { addReportParameter, refreshReportDataset } from './reportDesignXml.js';
 import { addReportColumn, fixReportLabelIds } from './reportRdlXml.js';
 
@@ -1060,6 +1048,7 @@ export const ModifyD365FileArgsSchema = z.object({
     fieldGroupNoteFields: z.array(z.string()).optional(),
   }).optional().describe('Internal: batch-level rendering decisions.'),
 });
+export type ModifyD365FileArgs = z.infer<typeof ModifyD365FileArgsSchema>;
 
 // ── Argument normalisation (pre-validation) ───────────────────────────
 //
@@ -2109,641 +2098,6 @@ async function runModify(
         }
         break;
       }
-      case 'add-field': {
-        // A data-entity-extension field is an AxDataEntityViewMappedField
-        // (Name/DataField/DataSource/Label/Mandatory) — it has no EDT and no base type,
-        // so none of the fieldType/fieldBaseType resolution below applies. It goes
-        // through the same bridge op with the mapped-field binding attached; the bridge
-        // routes on that binding, not on the object name.
-        if ((objectType === 'data-entity' || objectType === 'data-entity-extension') && args.fieldName && isUnmappedEntityField(args as any)) { bridgeResult = await entityAddUnmappedField(actualFilePath, args as any, symbolIndex); break; } // unmapped field
-        if (objectType === 'data-entity-extension' && args.fieldName) {
-          const dataField = (args as any).dataField as string | undefined;
-          const dataSource = (args as any).dataSource as string | undefined;
-          if (!dataField || !dataSource) {
-            return {
-              content: [{
-                type: 'text',
-                text:
-                  `❌ add-field on a data-entity-extension needs BOTH dataField and dataSource — ` +
-                  `nothing was written.\n` +
-                  `A mapped field has no EDT of its own: it names an entity-side field (fieldName) that ` +
-                  `points at dataField on the entity data source dataSource.\n` +
-                  `Half of the binding serialises fine and then fails to compile, so it is refused here.\n` +
-                  `\n${renderOpSpec('add-field')}`,
-              }],
-              isError: true,
-            };
-          }
-          bridgeResult = await bridgeAddField(
-            context.bridge,
-            objectName,
-            args.fieldName,
-            '',              // no base type — the mapped-field path ignores it
-            undefined,       // no EDT
-            args.fieldMandatory,
-            args.fieldLabel,
-            { dataField, dataSource, fieldGroupName: (args as any).fieldGroupName },
-          );
-          // Same-session fallback, same shape as add-index/add-control: the bridge
-          // provider resolves against metadata roots fixed at startup, so an extension
-          // CREATED THIS SESSION reports "not found" no matter what (ec07ca3).
-          if (!bridgeResult || !bridgeResult.success) {
-            const xmlFallbackResult = await directXmlAddDataEntityExtensionField(
-              actualFilePath,
-              args.fieldName,
-              dataField,
-              dataSource,
-              args.fieldLabel,
-              (args as any).fieldGroupName,
-            );
-            if (xmlFallbackResult) bridgeResult = viaXmlFallback(xmlFallbackResult);
-          }
-          break;
-        }
-        // A data-entity's own mapped field (the bridge only maps fields on an EXTENSION).
-        if (objectType === 'data-entity' && args.fieldName) {
-          const bindingError = entityAddFieldBindingError(args as any);
-          if (bindingError) return { content: [{ type: 'text', text: bindingError }], isError: true };
-          bridgeResult = await entityAddField(actualFilePath, args as any);
-          break;
-        }
-        // A view field is an AxViewFieldBound: a field of one of the view's data
-        // sources, with no EDT of its own. Views used to fall through to the table
-        // path below — dataField/dataSource were refused as "data-entity only", and
-        // fieldType reached the bridge, whose AddField resolves tables only.
-        if (objectType === 'view' && args.fieldName) {
-          const dataSource = ((args as any).dataSource as string | undefined)?.trim();
-          const dataField = ((args as any).dataField as string | undefined)?.trim() || args.fieldName;
-          if (!dataSource) {
-            return {
-              content: [{
-                type: 'text',
-                text:
-                  `❌ add-field on a view needs dataSource — nothing was written.\n` +
-                  `A view field has no EDT of its own: it binds fieldName to dataField (default: fieldName) ` +
-                  `on dataSource, one of the view's data sources.` +
-                  (args.fieldType || (args as any).fieldEnumType
-                    ? ` fieldType/fieldEnumType do not apply to a view field.` : '') +
-                  `\n\n${renderOpSpec('add-field')}`,
-              }],
-              isError: true,
-            };
-          }
-          const bad = [args.fieldName, dataField, dataSource].find(v => !/^[A-Za-z_]\w*$/.test(v));
-          if (bad) {
-            return {
-              content: [{ type: 'text', text: `❌ "${bad}" is not a valid AOT name — nothing was written.` }],
-              isError: true,
-            };
-          }
-          bridgeResult = viaXmlFallback(
-            await directXmlAddViewField(actualFilePath, args.fieldName, dataField, dataSource, args.fieldLabel),
-          );
-          break;
-        }
-
-        // Everything else is an AxTableField. `required` on add-field is only fieldName
-        // (the mapped-field path above has no fieldType at all), so the type-specific half
-        // of the contract is enforced here instead of silently falling through to a null
-        // bridge result and a generic "required parameters may be missing".
-        let enumTypeArg = ((args as any).fieldEnumType as string | undefined)?.trim() || undefined;
-
-        // fieldType is an EDT NAME here. In `create` the sibling key fields[].fieldType is
-        // the XML element name ("AxTableFieldEnum"), and that collision gets carried over
-        // into add-field, where it used to be accepted and produce a bare AxTableFieldString
-        // referencing a non-existent EDT — a wrong field, discovered only at build time.
-        // Anchored on the metamodel's own container names, not on "starts with Ax
-        // and contains Field": that broader shape also rejected any legitimate EDT
-        // whose name happens to read that way, and refusing a valid EDT is the
-        // same class of wrong answer this check exists to prevent.
-        if (args.fieldType && /^Ax(Table|View|Query|Map|DataEntityView)[A-Za-z]*Field[A-Za-z0-9]*$/i.test(args.fieldType)) {
-          // ── AUTO-CORRECT ──────────────────────────────────────────────────
-          // The *Enum element is the one member of that family that names its own
-          // fix: it says "this is an enum field", and the enum itself is either in
-          // the same payload (fieldEnumType) or is the field's own name confirmed
-          // as an enum in the symbol index. Both leave exactly ONE valid reading,
-          // so apply it. Every other element name (AxTableFieldString, …) carries
-          // no EDT to derive and still errors.
-          const derivedEnum = autoCorrect
-            ? resolveEnumForFieldElement(args.fieldType, enumTypeArg, [args.fieldName, preprefixFieldName], symbolIndex)
-            : undefined;
-          if (derivedEnum) {
-            noteAutoCorrection(
-              autoCorrectNotes,
-              `fieldType="${args.fieldType}" is an XML element name; treated as fieldEnumType="${derivedEnum}". ` +
-              `Pass fieldEnumType (and no fieldType) for an enum field.`,
-            );
-            enumTypeArg = derivedEnum;
-            args.fieldType = undefined;   // an enum field takes no EDT
-          } else {
-            return {
-              content: [{
-                type: 'text',
-                text:
-                  `❌ fieldType="${args.fieldType}" is an XML element name, not an EDT — nothing was written.\n` +
-                  `On add-field, fieldType is the EDT NAME (e.g. "TransDate", "ItemId"); the XML element is ` +
-                  `chosen from fieldBaseType.\n` +
-                  `For an enum field pass fieldEnumType="<enum name>" instead — no EDT is needed:\n` +
-                  `  d365fo_file(action="modify", objectType="${objectType}", objectName="…", ` +
-                  `operation="add-field", fieldName="${args.fieldName ?? 'MyField'}", fieldEnumType="MyEnum")\n` +
-                  `\n${renderOpSpec('add-field')}`,
-              }],
-              isError: true,
-            };
-          }
-        }
-
-        // Container field with NO EDT — the minority spelling (52 of 332 shipped
-        // container fields; the other 280 name a container EDT and never reach here,
-        // the ladder below resolves AxEdtContainer on its own). `container` is a
-        // primitive, never an EDT name, so it used to be refused with "extended data
-        // type 'Container' does not exist — create the EDT first". The bridge has
-        // handled it all along; only this side never routed to it. See
-        // tests/tools/addFieldContainer.test.ts for the census and the BP cost.
-        const containerRequested =
-          /^container$/i.test((((args as Record<string, unknown>).fieldBaseType as string | undefined) ?? '').trim())
-          || /^container$/i.test((args.fieldType ?? '').trim());
-        if (args.fieldName && containerRequested && !enumTypeArg) {
-          bridgeResult = await bridgeAddField(
-            context.bridge,
-            objectName,
-            args.fieldName,
-            'Container',
-            undefined,           // a container field takes no EDT
-            args.fieldMandatory,
-            args.fieldLabel,
-          );
-          break;
-        }
-
-        if (args.fieldName && !args.fieldType && !enumTypeArg) {
-          const mappedOnly = (args as any).dataField || (args as any).dataSource;
-          return {
-            content: [{
-              type: 'text',
-              text:
-                (mappedOnly
-                  ? `❌ dataField/dataSource describe a data-entity mapped field and do not apply to ` +
-                    `objectType="${objectType}" — nothing was written.\n` +
-                    `On a table or table-extension a field needs fieldType (its EDT), or ` +
-                    `fieldEnumType for an enum field.\n`
-                  : `❌ add-field on objectType="${objectType}" requires fieldType (the EDT), ` +
-                    `fieldEnumType for an enum field, or fieldBaseType="Container" for a container field — nothing was written.\n`) +
-                `\n${renderOpSpec('add-field')}`,
-            }],
-            isError: true,
-          };
-        }
-
-        // Enum field: AxTableFieldEnum + <EnumType>, and NO EDT — an enum-typed table
-        // field does not need one. Requiring an EDT here is what used to send callers off
-        // building an AxEdtEnum wrapper, guessing at <Extends>, and failing the build twice
-        // before getting there. fieldType stays accepted for the rarer "enum EDT" case.
-        if (args.fieldName && enumTypeArg) {
-          bridgeResult = await bridgeAddField(
-            context.bridge,
-            objectName,
-            args.fieldName,
-            'Enum',
-            args.fieldType,      // usually undefined; an enum EDT when the caller has one
-            args.fieldMandatory,
-            args.fieldLabel,
-          );
-          // EnumType is set in a second call on purpose: the bridge's AddField RPC has no
-          // enumType parameter, while ModifyField does. Doing it here keeps this a
-          // single tool call for the caller AND works with the bridge already deployed —
-          // no rebuild, which is the part that silently keeps the old binary.
-          // Never after a skip: the rollback below would delete the EXISTING field.
-          if (bridgeResult?.success && !bridgeResult.skipped) {
-            const enumSet = await bridgeModifyField(
-              context.bridge,
-              objectName,
-              args.fieldName,
-              { enumType: enumTypeArg },
-            );
-            if (enumSet && !enumSet.success) {
-              // Undo the half-written field. Two calls are not atomic, and what
-              // they can leave behind — an AxTableFieldEnum with no enum — is a
-              // field the caller did not ask for. (AddField now skips a field that
-              // exists, so a repeat no longer adds it twice, and the skip guard
-              // above keeps this rollback off an existing field.) Rolling back
-              // restores the pre-call state, which is the
-              // only state a failed operation may leave.
-              const undone = await bridgeRemoveField(context.bridge, objectName, args.fieldName);
-              bridgeResult = {
-                success: false,
-                message: undone?.success
-                  ? `EnumType could not be set (${enumSet.message}) — the field was rolled back and ` +
-                    `nothing was written. Check that enum "${enumTypeArg}" exists ` +
-                    `(get_object_info objectType="enum"), then retry add-field.`
-                  : `Field '${args.fieldName}' was created but EnumType could not be set ` +
-                    `(${enumSet.message}), and rolling the field back failed too. The field is an ` +
-                    `AxTableFieldEnum with no enum — do NOT repeat add-field, it would add a SECOND ` +
-                    `field of the same name. Fix it with operation="modify-field", ` +
-                    `fieldEnumType="${enumTypeArg}", or remove it with operation="remove-field".`,
-              };
-            }
-          }
-          break;
-        }
-
-        if (args.fieldName && args.fieldType) {
-          // fieldType is the EDT name; fieldBaseType is the primitive base type.
-          // When fieldBaseType is omitted, auto-resolve it from the symbol index so the
-          // correct AxTableField XML element is emitted. Always pass fieldType as edtName
-          // so the <ExtendedDataType> reference is always written — previously, omitting
-          // fieldBaseType left edtName undefined and produced fields with no EDT reference.
-          const edtName = args.fieldType;
-          let baseType: string = (args as any).fieldBaseType ?? '';
-          if (!baseType) {
-            // Same resolution ladder as create's fields[] (createD365File.ts): the live
-            // metadata first, then the edt_metadata chain, then the name heuristic.
-            // The old chain walk alone handed the bridge the ROOT EDT NAME for any EDT
-            // whose root is not a primitive in the index (FromDate → TransDate), and
-            // the bridge then wrote an AxTableFieldString — "Data type mismatch" at
-            // build (Phase F, L2-date-effective-table: ValidFrom/ValidTo).
-            let rdb: any;
-            try { rdb = symbolIndex.getReadDb(); } catch { rdb = undefined; }
-            baseType =
-              (await bridgeEdtBaseType(context.bridge, edtName))
-              ?? (rdb ? resolveEdtBaseType(edtName, rdb) : undefined)
-              ?? heuristicEdtBaseType(edtName)
-              ?? (rdb ? resolveEdtBaseTypeForField(edtName, rdb) : edtName);
-          }
-          bridgeResult = await bridgeAddField(
-            context.bridge,
-            objectName,
-            args.fieldName,
-            baseType,
-            edtName,
-            args.fieldMandatory,
-            args.fieldLabel,
-          );
-        }
-        break;
-      }
-      case 'modify-field': {
-        if (args.fieldName) bridgeResult = (await tagsOnlyResult(actualFilePath, operation, args as any)) ?? await modifyFieldOp(context.bridge, objectName, actualFilePath, args as any, symbolIndex);
-        break;
-      }
-      case 'rename-field': {
-        if (args.fieldName && (args as any).fieldNewName) {
-          bridgeResult = await bridgeRenameField(
-            context.bridge,
-            objectName,
-            args.fieldName,
-            (args as any).fieldNewName,
-          );
-        }
-        break;
-      }
-      case 'remove-field': {
-        if (objectType === 'data-entity') { bridgeResult = await entityRemoveField(actualFilePath, args as any); break; }
-        if (args.fieldName) {
-          bridgeResult = await withRemovedFieldCleanup(await bridgeRemoveField(
-            context.bridge,
-            objectName,
-            args.fieldName,
-          ), actualFilePath, args.fieldName);
-        }
-        break;
-      }
-      case 'replace-all-fields': {
-        if ((args as any).fields) {
-          const rawFields: any[] = (args as any).fields;
-          const resolvedFields = rawFields.map((f: any) => {
-            if (!f.type && f.edt) {
-              try {
-                const rdb = symbolIndex.getReadDb();
-                return { ...f, type: resolveEdtBaseTypeForField(f.edt, rdb) };
-              } catch {
-                return f;
-              }
-            }
-            return f;
-          });
-          bridgeResult = await bridgeReplaceAllFields(
-            context.bridge,
-            objectName,
-            resolvedFields,
-          );
-        }
-        break;
-      }
-      case 'add-index': {
-        if ((args as any).indexName) {
-          // indexFields is documented (Zod + MCP schema) as [{ fieldName, direction? }],
-          // but the bridge's addIndex expects a flat string[] of field names. Map the
-          // objects to their fieldName here — passing the objects straight through makes
-          // the C# side deserialize [{fieldName:…}] into List<string>, which throws and
-          // surfaces as a null bridge result (misreported as "could not resolve table").
-          const indexFieldNames: string[] | undefined = Array.isArray((args as any).indexFields)
-            ? (args as any).indexFields.map((f: any) => (typeof f === 'string' ? f : f?.fieldName)).filter(Boolean)
-            : undefined;
-          // indexAllowDuplicates / indexAlternateKey are booleans on the wire, but
-          // the AxTable XML value is No/Yes — callers naturally pass the STRING and
-          // used to get a bare "expected boolean" rejection (#27). Accept both.
-          const allowDuplicates = coerceNoYesFlag((args as any).indexAllowDuplicates);
-          const alternateKey = coerceNoYesFlag((args as any).indexAlternateKey);
-          bridgeResult = await bridgeAddIndex(
-            context.bridge,
-            objectName,
-            (args as any).indexName,
-            indexFieldNames,
-            allowDuplicates,
-            alternateKey,
-          );
-          // Fallback: the bridge's AddIndex resolves the table via
-          // _provider.Tables.Read, whose metadata roots are fixed at startup, so a
-          // table CREATED THIS SESSION reports "Table '<name>' not found" — even
-          // after update_symbol_index and even when an explicit filePath was
-          // supplied (see corpus L2-error-handling-infolog / L3-workflow-document-
-          // submit). Rather than push the agent into the forbidden whole-file
-          // overwrite (which also drops allowDuplicates/alternateKey — #35), write
-          // the index straight into the on-disk XML.
-          if (!bridgeResult || !bridgeResult.success) {
-            const xmlFallbackResult = await directXmlAddIndex(
-              actualFilePath,
-              (args as any).indexName,
-              indexFieldNames,
-              allowDuplicates,
-              alternateKey,
-            );
-            if (xmlFallbackResult) bridgeResult = viaXmlFallback(xmlFallbackResult);
-          }
-          // Valid-time-state key/mode live outside what the bridge's AddIndex knows —
-          // stamp them into the on-disk XML once the index exists (either path, not a skip).
-          if (bridgeResult?.success && !bridgeResult.skipped) {
-            const vtsResult = await directXmlSetIndexValidTimeState(
-              actualFilePath,
-              (args as any).indexName,
-              coerceNoYesFlag((args as any).indexValidTimeStateKey),
-              (args as any).indexValidTimeStateMode,
-            );
-            if (vtsResult) {
-              bridgeResult = vtsResult.success
-                ? { ...bridgeResult, message: `${bridgeResult.message}\n${vtsResult.message}` }
-                : { success: false, message: `${bridgeResult.message}\n❌ ${vtsResult.message}` };
-            }
-          }
-        }
-        break;
-      }
-      case 'remove-index': {
-        if ((args as any).indexName) {
-          bridgeResult = await bridgeRemoveIndex(
-            context.bridge,
-            objectName,
-            (args as any).indexName,
-          );
-          if (bridgeResult?.success && !bridgeResult.skipped) {
-            const roles = await directXmlClearRemovedIndexRoles(actualFilePath, (args as any).indexName);
-            if (roles) bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}
-${roles.message}` };
-          }
-        }
-        break;
-      }
-      case 'add-full-text-index': {
-        if ((args as any).indexName) {
-          // indexFields carries the same [{fieldName}] shape add-index documents.
-          const fullTextFields: string[] | undefined = Array.isArray((args as any).indexFields)
-            ? (args as any).indexFields.map((f: any) => (typeof f === 'string' ? f : f?.fieldName)).filter(Boolean)
-            : undefined;
-          bridgeResult = await bridgeAddFullTextIndex(
-            context.bridge,
-            objectName,
-            (args as any).indexName,
-            fullTextFields,
-          );
-        }
-        break;
-      }
-      case 'remove-full-text-index': {
-        if ((args as any).indexName) {
-          bridgeResult = await bridgeRemoveFullTextIndex(
-            context.bridge,
-            objectName,
-            (args as any).indexName,
-          );
-        }
-        break;
-      }
-      case 'add-table-mapping': {
-        if ((args as any).mapName) {
-          bridgeResult = await bridgeAddTableMapping(
-            context.bridge,
-            objectName,
-            (args as any).mapName,
-            (args as any).mappingTable,
-            (args as any).mappingConnections,
-          );
-        }
-        break;
-      }
-      case 'remove-table-mapping': {
-        if ((args as any).mapName) {
-          bridgeResult = await bridgeRemoveTableMapping(
-            context.bridge,
-            objectName,
-            (args as any).mapName,
-          );
-        }
-        break;
-      }
-      case 'add-relation': {
-        if (objectType === 'data-entity') { bridgeResult = await entityAddRelation(actualFilePath, objectName, args as any, symbolIndex); break; }
-        const onDel = (args as any).relationOnDelete && (args as any).relationName ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
-        if (onDel) { if (!onDel.success) return { content: [{ type: 'text', text: onDel.message }], isError: true }; bridgeResult = viaXmlFallback(onDel); break; }
-        if ((args as any).relationName && (args as any).relatedTable) {
-          // relationConstraints is documented as [{ fieldName, relatedFieldName }], but the
-          // bridge/C# WriteRelationConstraint deserializes the JSON keys { field, relatedField }.
-          // Without this remap the keys don't match: C# sees no `field`/`relatedField`, leaves
-          // both null, and silently writes a relation with EMPTY constraints (no hard error —
-          // the corruption only surfaces at compile time). Map the field names explicitly.
-          const constraints: Array<{ field?: string; relatedField?: string }> | undefined =
-            Array.isArray((args as any).relationConstraints)
-              ? (args as any).relationConstraints.map((c: any) => ({
-                  field: c?.field ?? c?.fieldName,
-                  relatedField: c?.relatedField ?? c?.relatedFieldName,
-                }))
-              : undefined;
-          const relationProperties = {
-            relationCardinality: (args as any).relationCardinality ?? 'ZeroMore',
-            relatedTableCardinality: (args as any).relatedTableCardinality ?? 'ExactlyOne',
-            relationshipType: (args as any).relationshipType ?? 'Association',
-          };
-          bridgeResult = await bridgeAddRelation(
-            context.bridge,
-            objectName,
-            (args as any).relationName,
-            (args as any).relatedTable,
-            constraints,
-            relationProperties,
-          );
-          // The bridge now sets Cardinality/RelatedTableCardinality/RelationshipType
-          // through the provider (verified on the VM: they serialise in the SDK's own
-          // element order). Dropping them is what raised
-          // BPErrorTableRelationshipPropertiesCompleteness on a relation reported as
-          // added, with no repair path — modify-property rejects
-          // Relations/<name>/RelationshipType (findings #5 / #35).
-          //
-          // The on-disk writer stays as the fallback for an OLD bridge binary, which
-          // ignores the new params without complaint; it no-ops when the properties are
-          // already present, so the bridge path costs one file read.
-          if (bridgeResult?.success && !bridgeResult.skipped && !(bridgeResult as any).propertiesWritten) {
-            const relProps = await directXmlEnsureRelationProperties(
-              actualFilePath,
-              (args as any).relationName,
-              relationProperties.relationCardinality,
-              relationProperties.relatedTableCardinality,
-              relationProperties.relationshipType,
-            );
-            if (relProps && relProps.applied.length > 0) {
-              bridgeResult = {
-                success: true,
-                message: `${bridgeResult.message} (+ ${relProps.applied.join(', ')} written directly to the XML)`,
-              };
-            }
-          }
-          const newOnDel = bridgeResult?.success && (args as any).relationOnDelete ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
-          if (newOnDel && bridgeResult) bridgeResult = { ...bridgeResult, success: newOnDel.success, message: `${bridgeResult.message}\n${newOnDel.message}` };
-          if (bridgeResult?.success && !bridgeResult.skipped && objectType === 'table' && constraints?.length) {
-            const edtNote = await ignoreEdtRelationOnConstrainedFields(
-              actualFilePath,
-              constraints.map(c => c.field).filter((f): f is string => !!f),
-              (() => { try { return symbolIndex?.getReadDb?.(); } catch { return undefined; } })(),
-            );
-            if (edtNote) bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}${edtNote}` };
-          }
-        }
-        break;
-      }
-      case 'remove-relation': {
-        if (objectType === 'data-entity') { bridgeResult = await entityRemoveRelation(actualFilePath, args as any); break; }
-        if ((args as any).relationName) {
-          bridgeResult = await bridgeRemoveRelation(
-            context.bridge,
-            objectName,
-            (args as any).relationName,
-          );
-        }
-        break;
-      }
-      case 'add-delete-action':
-      case 'remove-delete-action': {
-        // No bridge op exists for DeleteActions (#36) — this is the only path.
-        const daName = (args as any).deleteActionName ?? (args as any).deleteActionTable;
-        let relationNote = '';
-        if (daName && operation === 'add-delete-action' && (args as any).deleteActionRelation) {
-          // A relation that carries OnDelete cannot also be named by a delete action: xppc fails the table.
-          const check = await checkDeleteActionRelation(
-            context.symbolIndex,
-            objectName,
-            (args as any).deleteActionTable ?? daName,
-            (args as any).deleteActionRelation,
-          );
-          if (check.kind === 'conflict') return { content: [{ type: 'text', text: check.message }], isError: true };
-          if (check.kind === 'unchecked') relationNote = check.note;
-        }
-        if (daName) {
-          bridgeResult = viaXmlFallback(await directXmlDeleteAction(
-            actualFilePath,
-            operation === 'add-delete-action' ? 'add' : 'remove',
-            daName,
-            (args as any).deleteActionTable,
-            (args as any).deleteActionType,
-            (args as any).deleteActionRelation,
-          ));
-          if (relationNote && bridgeResult?.success) bridgeResult = { ...bridgeResult, message: bridgeResult.message + relationNote };
-        }
-        break;
-      }
-      case 'add-field-group': {
-        if ((args as any).fieldGroupName) {
-          bridgeResult = await bridgeAddFieldGroup(
-            context.bridge,
-            objectName,
-            (args as any).fieldGroupName,
-            (args as any).fieldGroupLabel,
-            (args as any).fieldGroupFields,
-          );
-        }
-        break;
-      }
-      case 'remove-field-group': {
-        if ((args as any).fieldGroupName) {
-          bridgeResult = await bridgeRemoveFieldGroup(
-            context.bridge,
-            objectName,
-            (args as any).fieldGroupName,
-          );
-        }
-        break;
-      }
-      case 'add-field-to-field-group': {
-        if ((args as any).fieldGroupName && args.fieldName) {
-          const groupName = (args as any).fieldGroupName as string;
-          const extendFlag = (args as any).extendBaseFieldGroup as boolean | undefined;
-          bridgeResult = await bridgeAddFieldToFieldGroup(
-            context.bridge,
-            objectName,
-            groupName,
-            args.fieldName,
-            extendFlag,
-          );
-
-          // ── AUTO-CORRECT ────────────────────────────────────────────────────
-          // The bridge refuses with a message that states its own fix: the group is
-          // absent from the extension's own <FieldGroups>, so if the BASE table
-          // defines it, <FieldGroupExtensions> is the only place the field can go.
-          // Confirm that against the base table's XML before acting — the bridge
-          // does not check it, and creating a FieldGroupExtension for a group that
-          // exists nowhere would write metadata no form ever reads.
-          // Only when the caller left extendBaseFieldGroup unset: an explicit
-          // false is a decision, not an omission.
-          if (
-            autoCorrect &&
-            extendFlag === undefined &&
-            objectType === 'table-extension' &&
-            bridgeResult && !bridgeResult.success &&
-            isBaseFieldGroupMissError(bridgeResult.message)
-          ) {
-            const baseTable = objectName.split('.')[0];
-            if (await baseObjectDefinesFieldGroup(baseTable, groupName, symbolIndex)) {
-              const retried = await bridgeAddFieldToFieldGroup(
-                context.bridge,
-                objectName,
-                groupName,
-                args.fieldName,
-                true,
-              );
-              if (retried?.success) {
-                bridgeResult = retried;
-                noteAutoCorrection(
-                  autoCorrectNotes,
-                  `'${groupName}' is defined by the base table "${baseTable}"; extended it through ` +
-                  `<FieldGroupExtensions> instead of creating a new group. ` +
-                  `Pass extendBaseFieldGroup=true for a base-table group.`,
-                );
-              }
-            }
-          }
-        }
-        break;
-      }
-      case 'remove-field-from-field-group': {
-        // The bridge removes a whole group, never one entry — XML only. Works on a group the extension
-        // owns and on a <FieldGroupExtensions> entry of a base-table group.
-        if ((args as any).fieldGroupName && args.fieldName) {
-          bridgeResult = viaXmlFallback(await directXmlRemoveFieldFromFieldGroup(
-            actualFilePath,
-            (args as any).fieldGroupName,
-            args.fieldName,
-          ));
-        }
-        break;
-      }
       case 'modify-property': {
         if (args.propertyPath && args.propertyValue !== undefined) {
           const tagsWrite = await modifyObjectTagsProperty(actualFilePath, args as any);
@@ -3293,18 +2647,6 @@ ${roles.message}` };
         }
         break;
       }
-      case 'add-field-modification': {
-        if (args.fieldName) {
-          bridgeResult = await bridgeAddFieldModification(
-            context.bridge,
-            objectName,
-            args.fieldName,
-            (args as any).fieldLabel,
-            (args as any).fieldMandatory,
-          );
-        }
-        break;
-      }
       case 'add-menu-item-to-menu': {
         // No bridge path for a menu extension, and the AxMenu fallback below writes the wrong shape into one.
         if ((args as any).menuItemToAdd && objectType === 'menu-extension') {
@@ -3340,8 +2682,14 @@ ${roles.message}` };
         if ((args as any).submenuName) bridgeResult = viaXmlFallback(await directXmlAddSubmenu(actualFilePath, args as any, symbolIndex));
         break;
       }
-      default:
-        throw new Error(`Unsupported operation: ${operation}`);
+      default: {
+        // Operations that moved to the registry (write/ops/) run here; the steps before and after are shared.
+        const registered = MODIFY_OPERATIONS.get(operation);
+        if (!registered) throw new Error(`Unsupported operation: ${operation}`);
+        const ran = await registered.run({ operation, objectType, objectName, actualFilePath, args, bridge: context.bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName });
+        if ('content' in ran) return ran;
+        bridgeResult = ran.bridgeResult;
+      }
     }
 
     if (!bridgeResult) {
@@ -4355,11 +3703,6 @@ function allControlsFromFormXmlObj(xmlObj: any): ResolvedControl[] {
 // that the server can derive from state it already holds. Everything else keeps
 // erroring — a wrong write costs far more than the retry round trip this saves.
 
-/** Record a correction, ignoring a repeat from the bridge auto-refresh retry. */
-function noteAutoCorrection(notes: string[], note: string): void {
-  if (!notes.includes(note)) notes.push(note);
-}
-
 /**
  * The operation parameters that end up as a `<Label>` element, and what the
  * label belongs to (for the note the caller reads back).
@@ -4417,42 +3760,6 @@ async function autoResolveOperationLabels(
 }
 
 /**
- * add-field was given an XML element name as fieldType. For the *Enum element
- * — and only that one — the intent is unambiguous ("this field is enum-typed"),
- * so the enum name is all that is missing. It comes from the payload itself
- * (fieldEnumType), or from the field name when the symbol index confirms an enum
- * of exactly that name. Anything else returns undefined and the call still fails.
- */
-function resolveEnumForFieldElement(
-  fieldTypeElement: string,
-  explicitEnumType: string | undefined,
-  fieldNameCandidates: readonly (string | undefined)[],
-  symbolIndex: any,
-): string | undefined {
-  if (!/Enum$/i.test(fieldTypeElement)) return undefined;
-  if (explicitEnumType) return explicitEnumType;
-
-  for (const candidate of fieldNameCandidates) {
-    if (!candidate) continue;
-    try {
-      const row = symbolIndex.getReadDb().prepare(
-        `SELECT name FROM symbols WHERE type = 'enum' AND name = ? COLLATE NOCASE LIMIT 1`
-      ).get(candidate) as { name?: string } | undefined;
-      // Use the INDEXED spelling — the caller's casing may differ from the AOT name.
-      if (row?.name) return row.name;
-    } catch { /* index unavailable — no derivation, keep erroring */ }
-  }
-  return undefined;
-}
-
-/** The bridge's add-field-to-field-group refusal that names extendBaseFieldGroup as its fix. */
-function isBaseFieldGroupMissError(message: string | undefined): boolean {
-  if (!message) return false;
-  return /field group .* not found on table-extension/i.test(message)
-    && /extendBaseFieldGroup=true/i.test(message);
-}
-
-/**
  * Resolve a possibly-fuzzy `parentControl` value to the exact control name in the base form.
  *
  * Returns:
@@ -4495,33 +3802,6 @@ async function resolveParentControl(
 // src/server/toolSchemas/, one file per published tool, aggregated by
 // toolSchemas/index.ts. It is NOT in mcpServer.ts; that file only spreads
 // the aggregated array into the ListTools response.
-
-/**
- * Resolve the primitive base type for an EDT by walking the edt_metadata chain.
- * Used by add-field to auto-fill fieldBaseType when the caller omits it.
- * A newly-created EDT not yet in the index returns the EDT name so the bridge
- * can still apply its own name-based heuristics.
- */
-function resolveEdtBaseTypeForField(edtName: string, db: any, depth = 0): string {
-  const PRIMITIVES = new Set([
-    'String', 'Integer', 'Int64', 'Real', 'Date', 'UtcDateTime', 'DateTime',
-    'Enum', 'Container', 'Guid', 'GUID',
-  ]);
-  if (depth > 8) return edtName;
-  if (PRIMITIVES.has(edtName)) return edtName;
-  try {
-    const row = db.prepare(
-      `SELECT extends, enum_type FROM edt_metadata WHERE edt_name = ? LIMIT 1`
-    ).get(edtName) as { extends: string | null; enum_type: string | null } | undefined;
-    if (!row) return edtName; // not yet indexed — let bridge use name heuristics
-    if (row.enum_type && !row.extends) return 'Enum';
-    if (!row.extends) return edtName;
-    if (PRIMITIVES.has(row.extends)) return row.extends;
-    return resolveEdtBaseTypeForField(row.extends, db, depth + 1);
-  } catch {
-    return edtName;
-  }
-}
 
 /** Lower-case the first character — D365FO convention for a table buffer variable. */
 function bufferVarName(tableName: string): string {
