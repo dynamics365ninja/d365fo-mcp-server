@@ -109,7 +109,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
       owningPackage: resolvedPackageName,
       activeModel: await resolveAnchorModel(configManager),
       toolSwitchedModel: configManager.getToolProjectSwitch()?.forcedModel ?? null,
-      action: 'modify' as const,
+      action: 'delete' as const,
       dryRun,
     };
     const crossModelRefusal = crossModelWriteRefusal(crossModelCheck);
