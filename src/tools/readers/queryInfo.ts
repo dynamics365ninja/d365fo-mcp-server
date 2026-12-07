@@ -22,7 +22,7 @@ import {
   indexedSourceNote,
   bridgeUnavailableNote,
 } from '../../utils/indexedXmlLookup.js';
-import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
+import { findOnDiskInWorkspace } from './diskFallback.js';
 
 const GetQueryInfoArgsSchema = z.object({
   queryName: z.string().describe('Name of the query'),
@@ -69,7 +69,7 @@ export async function getQueryInfoTool(request: CallToolRequest, context: XppSer
     }
 
     // 3. Disk scan — a query created this session and not yet indexed
-    const diskPath = await findD365FileOnDisk('query', args.queryName, args.modelName);
+    const diskPath = await findOnDiskInWorkspace('query', args.queryName, args.modelName);
     if (diskPath) {
       const xml = await readXmlFile(diskPath);
       const formatted = xml && await formatQueryXml(
