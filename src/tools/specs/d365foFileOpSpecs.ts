@@ -1079,7 +1079,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     optional: ['controlName', 'dataSourceName', 'tagsMode'],
     note:
       'On security-privilege, security-duty and security-role, propertyPath="Label" or "Description" is also served (element written in serializer order Name, Description, Label, Tags; empty propertyValue removes it; idempotent; plain text is turned into a label id unless autoCorrect=false). ' +
-      'propertyPath="Tags" (any object type, including security-privilege, security-duty, security-role and their extensions, where Tags is the only property modify-property accepts on the extensions) sets the <Tags> of the object in canonical position: replaces by default, tagsMode=add|remove combines with the existing ones, an empty propertyValue removes the element. ' +
+      'propertyPath="Tags" (every object type that has a Tags property, but NOT classes or class extensions: AxClass has no Tags, so it is refused with no file change and an empty propertyValue only removes a stray element; includes security-privilege, security-duty, security-role and their extensions, where Tags is the only property modify-property accepts on the extensions) sets the <Tags> of the object in canonical position: replaces by default, tagsMode=add|remove combines with the existing ones, an empty propertyValue removes the element. ' +
       'dataSourceName targets a DATA SOURCE the form or form extension defines: propertyPath is ' +
       'JoinSource (must name another data source of the form), LinkType (InnerJoin | OuterJoin | ' +
       'ExistJoin | NotExistJoin | Delayed | Active | Passive), a Yes/No property (AllowCreate, ' +
@@ -1264,13 +1264,18 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
  * of renderOpSpec(), used by the op-spec lookup and by create-path errors.
  */
 export const CREATE_TAGS_NOTE =
-  'All types: properties.tags ("INVENTORY" or a list) writes <Tags>; omitted = D365FO_DEFAULT_TAG; "" = none.';
+  'All types except classes: properties.tags ("INVENTORY" or a list) writes <Tags>; omitted = D365FO_DEFAULT_TAG; "" = none.';
+
+/** Class-rooted types (AxClass): no Tags property exists, so create never writes or offers one. */
+const NO_TAGS_CREATE_TYPES: ReadonlySet<string> = new Set(['class', 'class-extension', 'business-event']);
+const NO_TAGS_NOTE = 'Tags: not supported on classes (AxClass has no Tags property); an explicit properties.tags is reported as not written, the default tag is skipped silently, and the file is never changed.';
 
 export function renderCreatePropertySpec(objectType: string): string {
+  const tagsNote = NO_TAGS_CREATE_TYPES.has(objectType) ? NO_TAGS_NOTE : CREATE_TAGS_NOTE;
   const spec = D365FO_FILE_CREATE_PROPERTY_SPECS[objectType];
   if (!spec) {
     return (
-      `${CREATE_TAGS_NOTE}\n` +
+      `${tagsNote}\n` +
       `objectType '${objectType}' takes no extra \`properties\` beyond objectName/sourceCode ` +
       `(or is not a d365fo_file objectType). Types that do: ` +
       `${Object.keys(D365FO_FILE_CREATE_PROPERTY_SPECS).join(', ')}.`
@@ -1278,7 +1283,7 @@ export function renderCreatePropertySpec(objectType: string): string {
   }
   return (
     `d365fo_file(action="create", objectType="${objectType}") \`properties\` contract — ` +
-    `pass these NESTED inside \`properties\`:\n  ${spec}\n  ${CREATE_TAGS_NOTE}`
+    `pass these NESTED inside \`properties\`:\n  ${spec}\n  ${tagsNote}`
   );
 }
 

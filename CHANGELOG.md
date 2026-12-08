@@ -28,6 +28,14 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **Tags are no longer written on classes.** `modify-property propertyPath="Tags"` and `create` with
+  `properties.tags` / `D365FO_DEFAULT_TAG` put a `<Tags>` element into AxClass XML (classes, class
+  extensions, business events), although AxClass has no Tags property in Visual Studio and none of the
+  ~30,000 shipped class files carries one. The call is now refused ("Tags are not supported on
+  classes") with no file change; an empty value still removes a stray element. The op-specs no longer
+  say Tags works on "any object type".
+
 ### Added
 - **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
   reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each

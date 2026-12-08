@@ -172,10 +172,35 @@ describe('object-level position', () => {
     expect(setObjectTags(r.xml, null).xml).toBe(xml);
   });
 
-  it('AxClass: after SourceCode', () => {
+  it('AxClass: Tags are refused and the XML is untouched', () => {
     const xml = root('AxClass', '<SourceCode>', `${T}<Declaration><![CDATA[class ContosoX { }]]></Declaration>`, `${T}<Methods />`, '</SourceCode>');
     const r = setObjectTags(xml, 'ABC-1');
-    expect(r.xml).toContain(`${T}</SourceCode>\r\n${T}<Tags>ABC-1</Tags>\r\n</AxClass>`);
+    expect(r.ok).toBe(false);
+    expect(r.changed).toBe(false);
+    expect(r.xml).toBe(xml);
+    expect(r.message).toMatch(/not supported on classes/);
+  });
+
+  it('AxClass cleanup is structural: CDATA lookalikes stay; other indents, self-closing and remove mode work', () => {
+    const cdata = lines('<AxClass>', '  <Name>X</Name>', '  <SourceCode>', '\t<Tags>inCdata</Tags>', '  </SourceCode>', '  <Tags>ROOT</Tags>', '</AxClass>');
+    const a = setObjectTags(cdata, null);
+    expect(a.xml).toContain('inCdata');
+    expect(a.xml).not.toContain('ROOT');
+    const four = lines('<AxClass>', '    <Name>X</Name>', '    <Tags>ROOT</Tags>', '</AxClass>');
+    expect(setObjectTags(four, '').xml).not.toContain('Tags');
+    expect(setObjectTags(four, 'ROOT', 'remove').xml).not.toContain('Tags');
+    const selfClosing = lines('<AxClass>', '  <Name>X</Name>', '  <Tags />', '</AxClass>');
+    expect(setObjectTags(selfClosing, null).xml).not.toContain('Tags');
+    expect(setObjectTags(lines('<AxClass>', '  <Name>X</Name>', '</AxClass>'), null).changed).toBe(false);
+  });
+
+  it('AxClass: an empty value removes a stray root Tags element', () => {
+    const base = root('AxClass', '<SourceCode>', `${T}<Methods />`, '</SourceCode>');
+    const withTags = base.replace(/\r?\n<\/AxClass>/, `\r\n${T}<Tags>ABC-1</Tags>\r\n</AxClass>`);
+    const r = setObjectTags(withTags, null);
+    expect(r.ok).toBe(true);
+    expect(r.changed).toBe(true);
+    expect(r.xml).not.toContain('<Tags>');
   });
 
   it('AxForm and AxMap: after SourceCode, before the collections', () => {
