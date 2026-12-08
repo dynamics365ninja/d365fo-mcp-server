@@ -37,7 +37,7 @@ import { upsertAxTableProperty, upsertAxTableSubscriberAccessLevel, AX_TABLE_NON
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
 import { bpAccessPropertyOf, isBpAccessObjectType, setBpAccessProperty } from '../xml/bpAccessPropertyModify.js';
-import { setRelationOnDelete } from '../xml/tableBpDefaults.js';
+import { readRelationOnDelete, setRelationOnDelete, setRelationValidate } from '../xml/tableBpDefaults.js';
 import { isEdtReferenceFieldProperty, setEdtTableReference } from '../xml/edtTableReferenceEdit.js';
 import { upsertMenuProperty } from '../xml/menuPropertyUpsert.js';
 import { upsertFormControlProperty } from '../../utils/formControlPropertyXml.js';
@@ -197,6 +197,49 @@ export const directXmlSetRelationOnDelete = serializedOnFile(async (
       ? `✅ Relation '${relationName}' on ${objectName}: OnDelete=${outcome.value}` +
         `${outcome.previous ? ` (was ${outcome.previous})` : ''}, written via direct XML in canonical element order. File: ${filePath}`
       : `ℹ️ Relation '${relationName}' on ${objectName} already has OnDelete=${outcome.value}, nothing written. File: ${filePath}`,
+  };
+});
+
+/**
+ * add-relation on a relation the table or table extension ALREADY has, with relationOnDelete,
+ * validate and/or tags: sets only those properties in place (everything else in the relation is
+ * kept) instead of adding a second relation. The tags themselves are written afterwards by
+ * applyOperationTags; this step only reports that the relation exists. Null when there is no
+ * relation of that name, so the dispatcher adds it. A failure result means nothing was written.
+ */
+export const directXmlEditExistingRelation = serializedOnFile(async (
+  filePath: string,
+  objectName: string,
+  relationName: string,
+  edit: { onDelete?: string; validate?: unknown },
+): Promise<{ success: boolean; message: string; tagsOnly?: boolean } | null> => {
+  const before = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '');
+  let xml = before;
+  const lines: string[] = [];
+  if (edit.onDelete) {
+    const o = setRelationOnDelete(xml, relationName, edit.onDelete);
+    if (!o) return null;
+    if (!o.ok) return { success: false, message: `❌ Could not set OnDelete on relation '${relationName}' of ${objectName}: ${o.error} Nothing was written.` };
+    xml = o.xml;
+    lines.push(o.changed ? `OnDelete=${o.value}${o.previous ? ` (was ${o.previous})` : ''}` : `OnDelete already ${o.value}`);
+  }
+  if (edit.validate !== undefined) {
+    const v = setRelationValidate(xml, relationName, edit.validate);
+    if (!v) return null;
+    if (!v.ok) return { success: false, message: `❌ Could not set Validate on relation '${relationName}' of ${objectName}: ${v.error} Nothing was written.` };
+    xml = v.xml;
+    lines.push(v.changed ? `Validate=${v.value}${v.previous ? ` (was ${v.previous})` : ''}` : `Validate already ${v.value}`);
+  }
+  if (lines.length === 0) {
+    // Tags only: the caller applies them; just prove the relation is there.
+    if (readRelationOnDelete(xml, relationName) === undefined) return null;
+    return { success: true, tagsOnly: true, message: `ℹ️ Relation '${relationName}' on ${objectName} already exists; only its tags are updated, nothing else changes. File: ${filePath}` };
+  }
+  if (xml !== before) await writeFileAtomic(filePath, normalizeD365Xml(xml));
+  return {
+    success: true,
+    message: `${xml !== before ? '✅' : 'ℹ️'} Relation '${relationName}' on ${objectName}: ${lines.join(', ')}; nothing else changed ` +
+      `(direct XML, canonical element order). File: ${filePath}`,
   };
 });
 

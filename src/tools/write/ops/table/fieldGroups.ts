@@ -8,6 +8,7 @@
 
 import { baseObjectDefinesFieldGroup } from '../../fieldGroupRenderProbe.js';
 import { bridgeAddFieldGroup, bridgeAddFieldToFieldGroup, bridgeRemoveFieldGroup } from '../../../../bridge/index.js';
+import { existingElementTagsOnlyResult } from '../../tagsApply.js';
 import { directXmlRemoveFieldFromFieldGroup, viaXmlFallback } from '../../directXmlWriters.js';
 import { noteAutoCorrection, type ModifyBridgeResult, type ModifyOperation } from '../operation.js';
 import { TABLE_OP_SPECS } from './specs.js';
@@ -15,8 +16,11 @@ import { TABLE_OP_SPECS } from './specs.js';
 export const addFieldGroup: ModifyOperation = {
   name: 'add-field-group',
   spec: TABLE_OP_SPECS['add-field-group'],
-  async run({ objectName, args, bridge }) {
+  async run({ objectName, actualFilePath, args, bridge }) {
     let bridgeResult: ModifyBridgeResult | null = null;
+    // A group the table already has, re-sent with only `tags`: retag it in place (the add would be skipped).
+    const tagsOnly = await existingElementTagsOnlyResult(actualFilePath, 'field-group', (args as any).fieldGroupName, args as any, ['fieldGroupFields', 'fieldGroupLabel']);
+    if (tagsOnly) return { bridgeResult: viaXmlFallback(tagsOnly) };
     if ((args as any).fieldGroupName) {
       bridgeResult = await bridgeAddFieldGroup(
         bridge,

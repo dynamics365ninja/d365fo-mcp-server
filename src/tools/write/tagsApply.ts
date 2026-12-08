@@ -134,6 +134,28 @@ export async function tagsOnlyResult(filePath: string, operation: string, a: Tag
   return { success: true, message: 'Tags only; no other property changed' };
 }
 
+/**
+ * add-field-group (or another add-* that names an existing element) with an explicit `tags` and
+ * nothing else to write: the element exists, so the add would be skipped and the tags never
+ * applied. Returns the result to use instead of the bridge call (applyOperationTags then writes
+ * the tags), or undefined when the element is missing, the call carries other properties, or
+ * `tags` was not given.
+ */
+export async function existingElementTagsOnlyResult(
+  filePath: string,
+  kind: TagsElementKind,
+  name: unknown,
+  a: TagArgs,
+  otherParams: string[],
+): Promise<{ success: boolean; message: string } | undefined> {
+  const n = str(name);
+  if (!n || a.tags === undefined || a.tags === null) return undefined;
+  if (otherParams.some(k => a[k] !== undefined && !(Array.isArray(a[k]) && (a[k] as unknown[]).length === 0))) return undefined;
+  const xml = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '');
+  if (!setElementTags(xml, kind, n, null).ok) return undefined;
+  return { success: true, message: `${kind} '${n}' already exists; only its tags are updated, nothing else changes.` };
+}
+
 async function editFile(
   filePath: string,
   edit: (xml: string) => TagsEditResult,

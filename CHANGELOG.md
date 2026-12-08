@@ -29,6 +29,15 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **A table relation or field group can be edited in place with `d365fo_file` `modify`, so a retag no longer
+  means remove and re-add.** `add-relation` now accepts `validate` (true / false, written as
+  `<Validate>Yes|No</Validate>`) on tables and table extensions, not only on data entities; it is
+  written in the order shipped metadata uses (after `Tags`, before `Constraints`). On a relation the
+  table already has, `relationOnDelete`, `validate` and `tags` (with `tagsMode`) each change only
+  that property and keep the rest, including the constraints; `tags` also retags the relation's
+  constraints. Before, re-creating a relation to change its tags silently dropped its `Validate`
+  line. `add-field-group` on an existing group with only `tags` retags it, where the add used to be
+  skipped without writing the tags. The operation specs (`get_knowledge`) describe both.
 - **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
   reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
   element in a fixed order and drops one placed after a later sibling without an error. A

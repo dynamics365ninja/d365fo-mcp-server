@@ -329,7 +329,7 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   },
   validate: {
     type: 'boolean',
-    description: 'add-relation on a data-entity: <Validate>Yes|No</Validate>. Not written when omitted (platform default).',
+    description: 'add-relation: <Validate>Yes|No</Validate> on a data-entity, table or table-extension relation. Not written when omitted (platform default). On a table / table-extension relation that already exists it sets only Validate.',
   },
   relationOnDelete: {
     type: 'string',
