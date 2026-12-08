@@ -208,6 +208,7 @@ export async function applyOperationTags(
   filePath: string,
   operation: string,
   args: TagArgs,
+  out?: { changed: boolean },
 ): Promise<string> {
   const target = targetsOf(operation, args);
   if (!target) return '';
@@ -220,6 +221,7 @@ export async function applyOperationTags(
     const notes: string[] = [];
     for (const name of target.names) {
       const r = await editFile(filePath, xml => setElementTags(xml, target.kind, name, null));
+      if (r.ok && r.changed && out) out.changed = true;
       if (!r.ok) notes.push(`Tags not removed for ${target.kind} ${name}: ${r.message}`);
     }
     return banner(notes.length ? notes : [`Tags removed from ${target.kind} ${target.names.join(', ')}`]);
@@ -240,6 +242,7 @@ export async function applyOperationTags(
         return setElementTags(xml, target.kind, name, tags, mode);
       });
       if (r.ok) wrote = true;
+      if (r.ok && r.changed && out) out.changed = true;
       // The default is silent where this object type cannot carry the element's tag (view / map fields, …).
       if (!r.ok && !(source === 'default' && r.message.includes('not supported'))) {
         notes.push(`Tags not written for ${target.kind} ${name}: ${r.message}`);
@@ -255,6 +258,7 @@ export async function applyOperationTags(
           }
           return setElementTags(xml, 'constraint', c, tags, mode, target.names[0]);
         });
+        if (cr.ok && cr.changed && out) out.changed = true;
         if (!cr.ok && !(source === 'default' && cr.message.includes('not supported'))) notes.push(`Tags not written for constraint ${c}: ${cr.message}`);
       }
     }
@@ -268,6 +272,17 @@ export async function applyOperationTags(
     );
   }
   return banner(notes);
+}
+
+/**
+ * An add-* skipped because the element already exists, re-sent with explicit `tags`: the tags are the
+ * change. Returns the tag note when they changed the file, null when nothing was written.
+ */
+export async function retagSkippedExisting(filePath: string, operation: string, args: TagArgs): Promise<string | null> {
+  if (args.tags === undefined || args.tags === null || !targetsOf(operation, args)?.adds) return null;
+  const out = { changed: false };
+  const note = await applyOperationTags(filePath, operation, args, out);
+  return out.changed ? note : null;
 }
 
 /**

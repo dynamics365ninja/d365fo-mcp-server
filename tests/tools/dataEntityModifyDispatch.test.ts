@@ -34,7 +34,8 @@ const { fixture, mockWriteFile } = vi.hoisted(() => ({
   mockWriteFile: vi.fn(async () => {}),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('fs/promises', () => {
+  const api = {
   readFile: vi.fn(async (p: string) => {
     if (typeof p === 'string' && p.endsWith('.xml')) return fixture.xml;
     if (typeof p === 'string' && p.endsWith('.rnrproj')) return '<Project><ItemGroup></ItemGroup></Project>';
@@ -48,7 +49,9 @@ vi.mock('fs/promises', () => ({
   copyFile: vi.fn(async () => {}),
   rename: vi.fn(async () => {}),
   rm: vi.fn(async () => {}),
-}));
+  };
+  return { ...api, default: api };
+});
 
 vi.mock('../../src/utils/configManager', () => ({
   getConfigManager: vi.fn(() => ({
@@ -222,6 +225,26 @@ describe('add-relation / remove-relation on a data-entity', () => {
     const rm: any = await modifyD365FileTool(req({ ...base, operation: 'remove-relation', relationName: 'ContosoParent' }), buildContext());
     expect(rm.isError, text(rm)).toBeFalsy();
     expect(written()).toContain('<Relations />');
+  });
+
+  it('retags an existing relation of the same definition, and writes nothing without tags', async () => {
+    const add: any = await modifyD365FileTool(req({ ...base, ...rel, tags: 'C-1' }), buildContext());
+    expect(add.isError, text(add)).toBeFalsy();
+    fixture.xml = written();
+    mockWriteFile.mockClear();
+
+    const same: any = await modifyD365FileTool(req({ ...base, ...rel }), buildContext());
+    expect(text(same)).toContain('SKIPPED');
+    expect(written()).toBe('');
+
+    const retag: any = await modifyD365FileTool(req({ ...base, ...rel, tags: 'C-9' }), buildContext());
+    expect(retag.isError, text(retag)).toBeFalsy();
+    expect(text(retag)).not.toContain('SKIPPED');
+    const xml = written();
+    expect(xml).toContain('<Tags>C-9</Tags>');
+    expect(xml).not.toContain('C-1<');
+    expect(xml).toContain('<Role>ContosoLines</Role>');
+    expect((xml.match(/<AxDataEntityViewRelation[\s>]/g) ?? []).length).toBe(1);
   });
 
   it('refuses a constraint field the entity does not have', async () => {

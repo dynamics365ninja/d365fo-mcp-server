@@ -37,7 +37,10 @@ those are called out explicitly below.
   that property and keep the rest, including the constraints; `tags` also retags the relation's
   constraints. Before, re-creating a relation to change its tags silently dropped its `Validate`
   line. `add-field-group` on an existing group with only `tags` retags it, where the add used to be
-  skipped without writing the tags. The operation specs (`get_knowledge`) describe both.
+  skipped without writing the tags. The same holds for any `add-*` that is skipped because the
+  element already exists with the same definition (`add-index`, a data-entity `add-relation`,
+  `add-field`, `add-enum-value`): re-sent with `tags` (and `tagsMode`), it now updates only the tags
+  instead of ignoring them. The operation specs (`get_knowledge`) describe all of this.
 - **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
   reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
   element in a fixed order and drops one placed after a later sibling without an error. A

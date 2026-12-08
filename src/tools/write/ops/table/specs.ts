@@ -85,6 +85,7 @@ export const TABLE_OP_SPECS = {
   'add-index': {
     required: ['indexName', 'indexFields'],
     optional: ['indexAllowDuplicates', 'indexAlternateKey', 'indexEnabled', 'indexValidTimeStateKey', 'indexValidTimeStateMode', 'tags', 'tagsMode'],
+    note: 'RETAG IN PLACE: re-sending an index that already exists with the same definition and tags (+ tagsMode) updates only its <Tags>.',
   },
   'remove-index': { required: ['indexName'], optional: [] },
   'add-full-text-index': {
@@ -110,8 +111,8 @@ export const TABLE_OP_SPECS = {
       '(ForeignKey writes i:type AxDataEntityViewRelationForeignKey with RelationshipType Association), cardinalities ' +
       'relationCardinality ZeroMore | ZeroOne | ExactlyOne | OneMore, relatedTableCardinality ZeroOne | ExactlyOne ' +
       '(defaults ZeroMore / ExactlyOne). role / relatedEntityRole / ' +
-      'useDefaultRoleNames is entity-only (validate also works on tables, see below). A relation of the same name with the same definition (tags ignored) is a no-op ' +
-      'and its tags are left alone, with a different definition it is refused. tags / tagsMode write <Tags> on the ' +
+      'useDefaultRoleNames are entity-only (validate also works on tables, see below). A relation of the same name with the same definition (tags ignored) is a no-op ' +
+      'and nothing is written, unless tags is given: then the existing relation and its constraints are retagged and nothing else changes. With a different definition it is refused. tags / tagsMode write <Tags> on the ' +
       'relation and on each constraint it creates, like on a table; relationOnDelete does not apply to an entity relation. ' +
       'ODATA $expand: to expose child lines under a parent entity, put a Composition relation on the CHILD entity ' +
       '(relatedTable = the parent, relatedTableCardinality=ExactlyOne, constraints = the key fields linking child to ' +

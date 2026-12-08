@@ -79,7 +79,7 @@ import {
   paramCorrectionCandidates, canonicalParamForAlias, D365FO_FILE_OP_SPECS,
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
-import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
+import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, retagSkippedExisting, tagsOnlyResult } from './tagsApply.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
 import { decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
@@ -2808,7 +2808,10 @@ async function runModify(
     }
 
     // Tags on the element this operation added or edited (explicit `tags`, else D365FO_DEFAULT_TAG for an add).
-    const tagsNote = bridgeResult.skipped === true ? '' : await timer.time('tags', () => applyOperationTags(actualFilePath, operation, args as any));
+    let tagsNote = bridgeResult.skipped === true ? '' : await timer.time('tags', () => applyOperationTags(actualFilePath, operation, args as any));
+    // A skipped add-* of an existing element, re-sent with tags, is a retag (no remove + re-add).
+    const retag = bridgeResult.skipped === true ? await timer.time('tags', () => retagSkippedExisting(actualFilePath, operation, args as any)) : null;
+    if (retag) { tagsNote = retag; bridgeResult = { ...bridgeResult, skipped: false, message: 'The element already existed with this definition; only its tags were updated.' }; }
 
     const bridgeValidation = '';
     // Schedule the provider rebuild so the NEXT read sees this write — toolHandler's
