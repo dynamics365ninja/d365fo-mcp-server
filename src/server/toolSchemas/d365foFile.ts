@@ -104,7 +104,7 @@ Model + prefix auto-applied.`,
             'add-enum-value', 'modify-enum-value', 'remove-enum-value',
             'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
             'modify-property',
-            'add-query-range', 'remove-query-range',
+            'add-query-range', 'remove-query-range', 'add-query-field',
             'report-design',
           ],
           description:

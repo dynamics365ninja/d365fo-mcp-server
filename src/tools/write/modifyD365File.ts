@@ -79,6 +79,7 @@ import {
   paramCorrectionCandidates, canonicalParamForAlias, D365FO_FILE_OP_SPECS,
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
+import { runAddQueryField } from './queryFieldOp.js';
 import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
@@ -532,7 +533,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
     'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
-    'add-query-range', 'remove-query-range',
+    'add-query-range', 'remove-query-range', 'add-query-field',
     'report-design',
   ]).describe(
     'Operation to perform. ' +
@@ -938,6 +939,8 @@ export const ModifyD365FileArgsSchema = z.object({
   linkType: z.string().optional().describe(
     'Optional join/link type when joinSource is set (add-data-source): InnerJoin | OuterJoin | ExistJoin | NotExistJoin | Delayed | Active | Passive.'
   ),
+  dataSources: z.array(z.string()).optional().describe('add-query-field: several data sources of ONE query, all-or-nothing (e.g. every union branch).'),
+  fieldAlias: z.string().optional().describe('add-query-field: <Name> of the new field entry; defaults to fieldName.'),
   insertIfEmpty: z.boolean().optional().describe(
     'add-data-source on a form/form-extension: false writes <InsertIfEmpty>No</InsertIfEmpty> (no empty record is created when the data source has none). Omitted = platform default (Yes).'
   ),
@@ -2636,6 +2639,7 @@ async function runModify(
         }
         break;
       }
+      case 'add-query-field': bridgeResult = viaXmlFallback(await runAddQueryField(actualFilePath, args as any, symbolIndex)); break;
       case 'remove-query-range': {
         // No bridge API exists for this — direct XML is the only path.
         if ((args as any).dataSourceName && (args as any).rangeName) {

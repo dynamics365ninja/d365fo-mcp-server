@@ -27,6 +27,7 @@ add-field-modification
 add-data-source
 report-design
 add-query-range
+add-query-field
 remove-query-range
 add-control
 rename-control
@@ -54,7 +55,7 @@ modify-property
 Op-spec lookup — get_knowledge(kind="op-spec", topic="<one of these>"):
 
 d365fo_file(action="modify") operations:
-  add-method, remove-method, replace-code, add-field, modify-field, rename-field, remove-field, replace-all-fields, add-display-method, add-table-method, add-index, remove-index, add-full-text-index, remove-full-text-index, add-table-mapping, remove-table-mapping, add-relation, remove-relation, add-delete-action, remove-delete-action, add-field-group, remove-field-group, remove-field-from-field-group, add-field-to-field-group, add-field-modification, add-data-source, report-design, add-query-range, remove-query-range, add-control, rename-control, remove-control, add-entry-point, remove-entry-point, add-duty, remove-duty, add-privilege, remove-privilege, remove-diagnostic-suppression, add-diagnostic-suppression, add-module-reference, remove-module-reference, add-enum-value, modify-enum-value, remove-enum-value, add-menu-item-to-menu, add-submenu, move-control, wrap-controls, modify-property
+  add-method, remove-method, replace-code, add-field, modify-field, rename-field, remove-field, replace-all-fields, add-display-method, add-table-method, add-index, remove-index, add-full-text-index, remove-full-text-index, add-table-mapping, remove-table-mapping, add-relation, remove-relation, add-delete-action, remove-delete-action, add-field-group, remove-field-group, remove-field-from-field-group, add-field-to-field-group, add-field-modification, add-data-source, report-design, add-query-range, add-query-field, remove-query-range, add-control, rename-control, remove-control, add-entry-point, remove-entry-point, add-duty, remove-duty, add-privilege, remove-privilege, remove-diagnostic-suppression, add-diagnostic-suppression, add-module-reference, remove-module-reference, add-enum-value, modify-enum-value, remove-enum-value, add-menu-item-to-menu, add-submenu, move-control, wrap-controls, modify-property
 
 d365fo_file(action="create") objectTypes (the `properties` contract):
   class, table, enum, form, query, view, data-entity, report, edt, table-extension, class-extension, form-extension, enum-extension, edt-extension, data-entity-extension, menu-item-display-extension, menu-item-action-extension, menu-item-output-extension, menu-extension, menu-item-display, menu-item-action, menu-item-output, menu, security-privilege, security-duty, security-role, security-duty-extension, security-role-extension, ignore-diagnostic-list, model-descriptor, business-event, tile, kpi, map, service, service-group, macro, configuration-key, security-policy, aggregate-measurement, license-code

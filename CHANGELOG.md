@@ -29,6 +29,15 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`d365fo_file(action="modify", operation="add-query-field")` appends a field to a query data
+  source.** Queries select fields through an explicit `<Fields>` list per data source, and the
+  only way to extend one was rewriting the whole query with `xmlContent`. The new operation
+  (`objectType="query"`) takes `dataSource` (root or embedded, any depth) or `dataSources[]` for
+  several data sources of one query in one all-or-nothing call (a union query's branches keep
+  identical field lists), `fieldName`, and an optional `fieldAlias`. The entry is spliced in as
+  the last element of the list, so the BOM, indentation, line endings and every other byte of
+  the file are preserved. It is idempotent, reports `DynamicFields=Yes` data sources as already
+  selecting the field, and lists the available data sources when one is unknown or ambiguous.
 - **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
   reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
   element in a fixed order and drops one placed after a later sibling without an error. A

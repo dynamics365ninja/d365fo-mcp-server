@@ -1695,6 +1695,222 @@ export const directXmlRemoveQueryRange = serializedOnFile(async (
   }
 });
 
+/** One field to append to one query data source. */
+export interface QueryFieldRequest {
+  dataSource: string;
+  fieldName: string;
+  /** <Name> of the new entry; defaults to fieldName. */
+  fieldAlias?: string;
+}
+
+/**
+ * Optional table-field probe. Returns false only when the table is known AND the
+ * field is not one of its columns; true when it is, or when nothing can be said.
+ */
+export type QueryFieldProbe = (table: string, field: string) => boolean;
+
+/** Direct child text of a data source block (`<Table>`, `<DynamicFields>`), '' when absent. */
+function dataSourceChildText(content: string, maskedContent: string, ds: QueryDataSourceBlock, child: string): string {
+  const c = findDirectChild(maskedContent.slice(ds.start, ds.end), child);
+  if (!c || c.selfClosing) return '';
+  return content.slice(ds.start + c.innerStart, ds.start + c.innerEnd).trim();
+}
+
+/** Every <AxQuerySimpleDataSourceField> in a <Fields> body, with its start/end, <Name> and <Field>. */
+function queryFieldEntries(fieldsInner: string): Array<{ start: number; end: number; name: string; field: string }> {
+  const re = /<AxQuerySimpleDataSourceField\b[^>]*>[\s\S]*?<\/AxQuerySimpleDataSourceField>/g;
+  const out: Array<{ start: number; end: number; name: string; field: string }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(fieldsInner)) !== null) {
+    const name = /<Name>([\s\S]*?)<\/Name>/.exec(m[0]);
+    const field = /<Field>([\s\S]*?)<\/Field>/.exec(m[0]);
+    out.push({
+      start: m.index,
+      end: m.index + m[0].length,
+      name: name ? name[1] : '',
+      field: field ? field[1] : '',
+    });
+  }
+  return out;
+}
+
+/**
+ * Pure insertion of one <AxQuerySimpleDataSourceField> as the LAST entry of the named
+ * data source's own <Fields>. Nothing else in `content` is touched: BOM, indentation,
+ * line endings and every other byte survive, because the new text is spliced in, not
+ * re-serialized. A nested data source's <Fields> is never mistaken for the parent's.
+ */
+export function insertQueryDataSourceField(
+  content: string,
+  req: QueryFieldRequest,
+  probe?: QueryFieldProbe,
+): { ok: true; content: string; changed: boolean; message: string } | { ok: false; message: string } {
+  const { dataSource, fieldName } = req;
+  const alias = req.fieldAlias || fieldName;
+  const bad = [['dataSource', dataSource], ['fieldName', fieldName], ['fieldAlias', alias]]
+    .find(([, v]) => nonIdentifierName(v));
+  if (bad) {
+    return {
+      ok: false,
+      message: `${bad[0]} '${bad[1]}' is not a valid AOT name — letters, digits and underscore only, not starting with a digit.`,
+    };
+  }
+
+  const masked = maskXmlNonMarkup(content);
+  const blocks = findQueryDataSourceBlocks(content, masked);
+  const names = blocks.map(b => b.name).filter(Boolean);
+  const matches = blocks.filter(b => b.name === dataSource);
+  if (matches.length === 0) {
+    return {
+      ok: false,
+      message: `data source '${dataSource}' not found. Data sources in this query: ${names.length ? names.join(', ') : '(none)'}.`,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      message:
+        `'${dataSource}' names more than one data source (${matches.length}) — refusing to guess which one to write. ` +
+        `Data sources in this query: ${names.join(', ')}. Rename one of them, or edit this query in Visual Studio.`,
+    };
+  }
+
+  const ds = matches[0];
+  if (/^yes$/i.test(dataSourceChildText(content, masked, ds, 'DynamicFields'))) {
+    return {
+      ok: true,
+      content,
+      changed: false,
+      message: `data source '${dataSource}' has DynamicFields=Yes — '${fieldName}' is selected dynamically, nothing written.`,
+    };
+  }
+
+  const fields = findDirectChild(masked.slice(ds.start, ds.end), 'Fields');
+  if (!fields) {
+    return {
+      ok: false,
+      message: `data source '${dataSource}' has no <Fields> collection of its own — the query structure is not the expected layout.`,
+    };
+  }
+
+  const table = dataSourceChildText(content, masked, ds, 'Table');
+  if (probe && table && !probe(table, fieldName)) {
+    return {
+      ok: false,
+      message:
+        `'${fieldName}' is not a field of '${table}' (data source '${dataSource}') according to the index — ` +
+        `check the spelling, and update the index if the field was only just added.`,
+    };
+  }
+
+  const fieldsStart = ds.start + fields.start;
+  const fieldsEnd = ds.start + fields.end;
+  const innerStart = fields.selfClosing ? 0 : ds.start + fields.innerStart;
+  const inner = fields.selfClosing ? '' : content.slice(innerStart, ds.start + fields.innerEnd);
+  const entries = queryFieldEntries(inner);
+
+  if (entries.some(e => e.name === alias && e.field === fieldName)) {
+    return {
+      ok: true,
+      content,
+      changed: false,
+      message: `'${fieldName}' is already selected in data source '${dataSource}' — skipped (idempotent).`,
+    };
+  }
+  const clash = entries.find(e => e.name === alias);
+  if (clash) {
+    return {
+      ok: false,
+      message:
+        `data source '${dataSource}' already has an entry named '${alias}' selecting '${clash.field}'. ` +
+        `Pass fieldAlias to give the new entry another name.`,
+    };
+  }
+
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const fieldsIndent = lineIndentAt(content, fieldsStart);
+  const found = entries.length ? lineIndentAt(content, innerStart + entries[0].start) : '';
+  const unit = fieldsIndent.includes(' ') && !fieldsIndent.includes('\t') ? '    ' : '\t';
+  const entryIndent = found || fieldsIndent + unit;
+  const sub = found.startsWith(fieldsIndent) && found.length > fieldsIndent.length
+    ? found.slice(fieldsIndent.length)
+    : unit;
+  const entry =
+    `${entryIndent}<AxQuerySimpleDataSourceField>${eol}` +
+    `${entryIndent}${sub}<Name>${escapeXml(alias)}</Name>${eol}` +
+    `${entryIndent}${sub}<Field>${escapeXml(fieldName)}</Field>${eol}` +
+    `${entryIndent}</AxQuerySimpleDataSourceField>`;
+
+  let updated: string;
+  if (fields.selfClosing) {
+    updated =
+      content.slice(0, fieldsStart) +
+      `<Fields>${eol}${entry}${eol}${fieldsIndent}</Fields>` +
+      content.slice(fieldsEnd);
+  } else if (entries.length === 0) {
+    updated =
+      content.slice(0, innerStart) + eol + entry + (inner.includes('\n') ? '' : eol + fieldsIndent) +
+      content.slice(innerStart);
+  } else {
+    const at = innerStart + entries[entries.length - 1].end;
+    updated = content.slice(0, at) + eol + entry + content.slice(at);
+  }
+  return {
+    ok: true,
+    content: updated,
+    changed: true,
+    message: `'${fieldName}' appended to data source '${dataSource}'${alias !== fieldName ? ` as '${alias}'` : ''}.`,
+  };
+}
+
+/**
+ * Direct XML writer for add-query-field on an AxQuery: appends fields to the explicit
+ * <Fields> list of one or more data sources (root or embedded, any depth). All requests
+ * are applied to one in-memory copy and written once, or not at all if any fails — a
+ * union query's branches must never end up with different field lists.
+ */
+export const directXmlAddQueryField = serializedOnFile(async (
+  filePath: string,
+  requests: QueryFieldRequest[],
+  probe?: QueryFieldProbe,
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    // Raw read, no BOM/EOL normalization: the file is only ever spliced.
+    const raw = await fs.readFile(filePath, 'utf-8');
+    if (!/<AxQuery\b/.test(raw)) {
+      return {
+        success: false,
+        message: `❌ add-query-field: '${filePath}' is not an AxQuery — nothing was written. Use objectType="query".`,
+      };
+    }
+    let current = raw;
+    const lines: string[] = [];
+    let changed = 0;
+    for (const req of requests) {
+      const r = insertQueryDataSourceField(current, req, probe);
+      if (!r.ok) {
+        return {
+          success: false,
+          message:
+            `❌ add-query-field: ${r.message} Nothing was written` +
+            `${requests.length > 1 ? ' (all-or-nothing across data sources)' : ''}.`,
+        };
+      }
+      current = r.content;
+      if (r.changed) changed++;
+      lines.push(`${r.changed ? '✅' : '⏭️'} ${r.message}`);
+    }
+    if (changed > 0) {
+      await writeFileAtomic(filePath, current);
+      console.error(`[modify_d365fo_file] ✅ directXmlAddQueryField: ${changed} field(s) added in ${filePath}`);
+    }
+    return { success: true, message: `${lines.join('\n')}${changed > 0 ? `\nFile: ${filePath}` : ''}` };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlAddQueryField failed: ${err}`);
+    return null;
+  }
+});
+
 /**
  * Locates ONE top-level collection element inside a root element's body, e.g.
  * `<Fields>` directly under `<AxDataEntityViewExtension>`.
