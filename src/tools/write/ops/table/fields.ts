@@ -97,7 +97,7 @@ export const addField: ModifyOperation = {
         }
         let db: any;
         try { db = (symbolIndex as any)?.getReadDb?.(); } catch { db = undefined; }
-        const sourceCode = (args as any).sourceCode as string | undefined;
+        const sourceCode = ((args as any).sourceCode ?? (args as any).methodCode) as string | undefined;
         bridgeResult = viaXmlFallback(await directXmlAddViewComputedField(actualFilePath, {
           name: args.fieldName,
           method: computedMethod,
@@ -106,6 +106,7 @@ export const addField: ModifyOperation = {
           enumType: (args as any).fieldEnumType,
           label: args.fieldLabel,
           helpText: (args as any).fieldHelpText,
+          stringSize: (args as any).fieldStringSize,
         }, {
           methodSource: sourceCode ? xppMethodSourceForXml(ensureXppDocComment(String(sourceCode))) : null,
           resolveEdtBase: (edt: string) => { try { return normalizeFieldBaseType(resolveEdtBaseType(edt, db)); } catch { return undefined; } },

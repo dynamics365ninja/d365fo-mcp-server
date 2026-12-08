@@ -412,6 +412,54 @@ describe('add-field on a view: computed field', () => {
     expect(textOf(bad)).toContain('needs fieldEnumType');
   });
 
+  it('refuses sourceCode that does not declare the named static method', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    const other = await modifyD365FileTool(
+      computed({ sourceCode: 'private static str somethingElse()\n{\n    return "";\n}' }), buildContext());
+    expect(other.isError).toBe(true);
+    expect(textOf(other)).toContain("static method named 'getDefaultStringValue'");
+
+    const nonStatic = await modifyD365FileTool(
+      computed({ sourceCode: 'private str getDefaultStringValue()\n{\n    return "";\n}' }), buildContext());
+    expect(nonStatic.isError).toBe(true);
+    expect(writtenXml()).toBeUndefined();
+  });
+
+  it('says when sourceCode replaced an existing method', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    const r = await modifyD365FileTool(
+      computed({ sourceCode: 'private static str getDefaultStringValue()\n{\n    return "x";\n}' }), buildContext());
+    expect(r.isError, textOf(r)).toBeFalsy();
+    expect(textOf(r)).toContain('was replaced by sourceCode');
+  });
+
+  it('writes StringSize after ViewMethod for a String field without an EDT, and refuses it elsewhere', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    await modifyD365FileTool(addField({
+      fieldName: 'Code', fieldBaseType: 'String', fieldStringSize: '10', computedFieldMethod: 'getDefaultStringValue',
+    }), buildContext());
+    expect(computedField(writtenXml()!, 'Code'))
+      .toMatch(/<ViewMethod>getDefaultStringValue<\/ViewMethod>\s*<StringSize>10<\/StringSize>/);
+    mockWriteFile.mockClear();
+
+    const bad = await modifyD365FileTool(addField({
+      fieldName: 'Qty', fieldBaseType: 'Integer', fieldStringSize: '10', computedFieldMethod: 'getDefaultStringValue',
+    }), buildContext());
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toContain('applies to String fields only');
+  });
+
+  it('does not skip a re-run whose EDT differs', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    await modifyD365FileTool(computed(), buildContext());
+    fixture.xml = writtenXml()!;
+    mockWriteFile.mockClear();
+
+    const r = await modifyD365FileTool(computed({ fieldType: 'ItemId' }), buildContext());
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain('differs from this computed field');
+  });
+
   it.each(['Time', 'Guid', 'Container'])('refuses %s: a view has no such computed field', async (t) => {
     fixture.xml = VIEW_WITH_METHOD_XML;
     const r = await modifyD365FileTool(

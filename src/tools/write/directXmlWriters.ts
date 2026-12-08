@@ -1984,7 +1984,7 @@ export const directXmlAddViewComputedField = serializedOnFile(async (
   filePath: string,
   spec: {
     name: string; method: string; edt?: string; baseType?: string; enumType?: string;
-    label?: string; helpText?: string;
+    label?: string; helpText?: string; stringSize?: string | number;
   },
   opts: { methodSource?: string | null; resolveEdtBase?: (edt: string) => AxFieldBaseType | undefined } = {},
 ): Promise<{ success: boolean; message: string; skipped?: boolean }> => {
@@ -2017,27 +2017,41 @@ export const directXmlAddViewComputedField = serializedOnFile(async (
   if (!suffix) return fail(`a view has no computed ${base} field`);
   if (base === 'Enum' && !spec.enumType) return fail('an Enum computed field needs fieldEnumType (an EDT alone does not name the enum)');
   if (base !== 'Enum' && spec.enumType) return fail(`fieldEnumType given but the field type is ${base}`);
+  const sizeGiven = spec.stringSize !== undefined && String(spec.stringSize) !== '';
+  if (sizeGiven && (base !== 'String' || !/^(-1|[1-9]\d*)$/.test(String(spec.stringSize)))) {
+    return fail(`fieldStringSize '${spec.stringSize}' must be a positive integer (or -1) and applies to String fields only`);
+  }
 
   // Idempotent: same name + same method is a no-op; same name otherwise is a clash.
-  const fieldsBlock = /^\t<Fields>[\s\S]*?^\t<\/Fields>/m.exec(content)?.[0] ?? '';
+  const fieldsBlock = /^[ \t]*<Fields>[\s\S]*?^[ \t]*<\/Fields>/m.exec(content)?.[0] ?? '';
   const escapedName = spec.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const existing = new RegExp(
     `<AxViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxViewField>`, 'i',
   ).exec(fieldsBlock);
   if (existing) {
+    const has = (tag: string, value: string | undefined) =>
+      value === undefined || existing[0].toLowerCase().includes(`<${tag}>${escapeXml(value)}</${tag}>`.toLowerCase());
     return existing[0].includes(`i:type="AxViewFieldComputed${suffix}"`) &&
-      existing[0].toLowerCase().includes(`<ViewMethod>${spec.method}</ViewMethod>`.toLowerCase())
+      has('ViewMethod', spec.method) && has('ExtendedDataType', edt) &&
+      has('EnumType', base === 'Enum' ? spec.enumType : undefined) &&
+      has('StringSize', sizeGiven ? String(spec.stringSize) : undefined)
       ? { success: true, skipped: true, message: `View field '${spec.name}' (computed by ${spec.method}) is already there — skipped (idempotent).` }
-      : fail(`view '${filePath}' already has a field '${spec.name}' that is not this computed field. Pick another fieldName`);
+      : fail(`view '${filePath}' already has a field '${spec.name}' that differs from this computed field (method, EDT, enum or size). Pick another fieldName`);
   }
 
   let xml = content;
+  let replacedMethod = false;
   const hasMethod = locateSourceCodeMethods(xml)?.methodSpans
     .some(m => m.name.toLowerCase() === spec.method.toLowerCase());
   if (opts.methodSource == null && !hasMethod) {
     return fail(`the view has no method '${spec.method}' and no sourceCode was given (a static method on the view returning the field's type)`);
   }
   if (opts.methodSource != null) {
+    // The stored method must be the one <ViewMethod> names, and static.
+    const decl = new RegExp(`\\bstatic\\b[^(){};]*\\b${spec.method}\\s*\\(`);
+    if (!decl.test(opts.methodSource)) {
+      return fail(`sourceCode must declare a static method named '${spec.method}' (computedFieldMethod)`);
+    }
     // A view created without methods has no <SourceCode> yet; the serializer puts it right after <Name>.
     if (!/^\t<SourceCode\b/m.test(xml)) {
       xml = xml.replace(/^(\t<Name>[^<]*<\/Name>\n)/m, '$1\t<SourceCode>\n\t\t<Methods xmlns="" />\n\t</SourceCode>\n');
@@ -2045,6 +2059,7 @@ export const directXmlAddViewComputedField = serializedOnFile(async (
     const m = upsertSourceCodeMethod(xml, spec.method, opts.methodSource.replace(/\r\n/g, '\n'));
     if (!m.ok) return fail(m.message);
     xml = m.xml;
+    replacedMethod = m.replaced;
   }
 
   const member = (tag: string, value?: string) => value ? `\t\t\t<${tag}>${escapeXml(value)}</${tag}>\n` : '';
@@ -2053,6 +2068,7 @@ export const directXmlAddViewComputedField = serializedOnFile(async (
     member('Name', spec.name) + member('HelpText', spec.helpText) + member('Label', spec.label) +
     member('ExtendedDataType', edt) +
     member('ViewMethod', spec.method) + member('EnumType', base === 'Enum' ? spec.enumType : undefined) +
+    member('StringSize', sizeGiven ? String(spec.stringSize) : undefined) +
     `\t\t</AxViewField>`;
 
   const target = findTopLevelCollection(xml, 'AxView', 'Fields');
@@ -2063,7 +2079,8 @@ export const directXmlAddViewComputedField = serializedOnFile(async (
   await writeFileAtomic(filePath, normalizeD365Xml(updated));
   return {
     success: true,
-    message: `✅ View field '${spec.name}' added (AxViewFieldComputed${suffix}, computed by static method '${spec.method}').`,
+    message: `✅ View field '${spec.name}' added (AxViewFieldComputed${suffix}, computed by static method '${spec.method}').` +
+      (replacedMethod ? ` ⚠ An existing method '${spec.method}' on the view was replaced by sourceCode.` : ''),
   };
 });
 
