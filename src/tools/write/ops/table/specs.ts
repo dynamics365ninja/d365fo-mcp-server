@@ -34,7 +34,7 @@ export const TABLE_OP_SPECS = {
       '(defaults to fieldName) — writes an AxViewFieldBound, which has no EDT; fieldType does not apply. ' +
       'fieldLabel is optional. view, COMPUTED: pass computedFieldMethod=<static method of the view> and NO ' +
       'dataField/dataSource — writes an AxViewFieldComputed<Type> with <ViewMethod>. The type comes from fieldType ' +
-      '(an EDT) and/or fieldBaseType (String|Integer|Int64|Real|Date|Time|UtcDateTime|Enum|Guid) or fieldEnumType. ' +
+      '(an EDT) and/or fieldBaseType (String|Integer|Int64|Real|Date|UtcDateTime|Enum) or fieldEnumType (an Enum field needs fieldEnumType). ' +
       'The method must already exist on the view, or be passed as sourceCode (a full static method). ' +
       'Idempotent on name + method. Example: d365fo_file(action="modify", objectType="view", objectName="ContosoStoreView", ' +
       'operation="add-field", fieldName="JournalNameId", fieldType="InventJournalNameId", computedFieldMethod="getDefaultStringValue"). ' +

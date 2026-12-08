@@ -387,11 +387,37 @@ describe('add-field on a view: computed field', () => {
     expect(writtenXml()).toBeUndefined();
   });
 
-  it('expands an empty <Fields />', async () => {
-    fixture.xml = EMPTY_VIEW_XML.replace('<Fields />', '<Fields />\n\t<SourceCode><Methods xmlns="" /></SourceCode>');
+  it('expands an empty <Fields /> and creates <SourceCode> on a view as create writes it', async () => {
+    fixture.xml = EMPTY_VIEW_XML;
     const r = await modifyD365FileTool(
       computed({ sourceCode: 'private static str getDefaultStringValue()\n{\n    return "";\n}' }), buildContext());
     expect(r.isError, textOf(r)).toBeFalsy();
-    expect(writtenXml()).toMatch(/<Fields>\s*<AxViewField xmlns=""\s+i:type="AxViewFieldComputedString">/);
+    const xml = writtenXml()!;
+    expect(xml).toMatch(/<Name>CRItemFieldsView<\/Name>\s*<SourceCode>\s*<Methods[^>]*>\s*<Method>/);
+    expect(xml).toMatch(/<Fields>\s*<AxViewField xmlns=""\s+i:type="AxViewFieldComputedString">/);
+  });
+
+  it('writes ViewMethod before EnumType for an enum field, and needs fieldEnumType', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    const ok = await modifyD365FileTool(
+      addField({ fieldName: 'Flag', fieldEnumType: 'NoYes', computedFieldMethod: 'getDefaultStringValue' }), buildContext());
+    expect(ok.isError, textOf(ok)).toBeFalsy();
+    expect(computedField(writtenXml()!, 'Flag'))
+      .toMatch(/i:type="AxViewFieldComputedEnum">\s*<Name>Flag<\/Name>\s*<ViewMethod>getDefaultStringValue<\/ViewMethod>\s*<EnumType>NoYes<\/EnumType>/);
+    mockWriteFile.mockClear();
+
+    const bad = await modifyD365FileTool(
+      addField({ fieldName: 'Flag', fieldBaseType: 'Enum', computedFieldMethod: 'getDefaultStringValue' }), buildContext());
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toContain('needs fieldEnumType');
+  });
+
+  it.each(['Time', 'Guid', 'Container'])('refuses %s: a view has no such computed field', async (t) => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    const r = await modifyD365FileTool(
+      addField({ fieldName: 'X', fieldBaseType: t, computedFieldMethod: 'getDefaultStringValue' }), buildContext());
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain('has no computed');
+    expect(writtenXml()).toBeUndefined();
   });
 });

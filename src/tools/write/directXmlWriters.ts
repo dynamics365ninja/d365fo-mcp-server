@@ -1968,10 +1968,10 @@ export const directXmlAddViewField = serializedOnFile(async (
   };
 });
 
-/** View computed-field element suffix per base type (Integer's element is `Int`; there is no Container). */
+/** View computed-field element suffix per base type (Integer's element is `Int`; there is no Container, Time or Guid). */
 const VIEW_COMPUTED_SUFFIX: Partial<Record<AxFieldBaseType, string>> = {
-  String: 'String', Integer: 'Int', Int64: 'Int64', Real: 'Real', Date: 'Date', Time: 'Time',
-  UtcDateTime: 'UtcDateTime', Enum: 'Enum', Guid: 'Guid',
+  String: 'String', Integer: 'Int', Int64: 'Int64', Real: 'Real', Date: 'Date',
+  UtcDateTime: 'UtcDateTime', Enum: 'Enum',
 };
 
 /**
@@ -2011,11 +2011,11 @@ export const directXmlAddViewComputedField = serializedOnFile(async (
     return fail(
       `cannot tell the type of computed view field '${spec.name}'` +
       (edt ? ` (EDT '${edt}' is not in the index)` : '') +
-      `: pass fieldType (an EDT the index knows) or fieldBaseType (String, Integer, Int64, Real, Date, Time, UtcDateTime, Enum, Guid)`);
+      `: pass fieldType (an EDT the index knows) or fieldBaseType (String, Integer, Int64, Real, Date, UtcDateTime, Enum)`);
   }
   const suffix = VIEW_COMPUTED_SUFFIX[base];
   if (!suffix) return fail(`a view has no computed ${base} field`);
-  if (base === 'Enum' && !spec.enumType && !edt) return fail('an Enum computed field needs fieldEnumType (or an enum EDT)');
+  if (base === 'Enum' && !spec.enumType) return fail('an Enum computed field needs fieldEnumType (an EDT alone does not name the enum)');
   if (base !== 'Enum' && spec.enumType) return fail(`fieldEnumType given but the field type is ${base}`);
 
   // Idempotent: same name + same method is a no-op; same name otherwise is a clash.
@@ -2038,6 +2038,10 @@ export const directXmlAddViewComputedField = serializedOnFile(async (
     return fail(`the view has no method '${spec.method}' and no sourceCode was given (a static method on the view returning the field's type)`);
   }
   if (opts.methodSource != null) {
+    // A view created without methods has no <SourceCode> yet; the serializer puts it right after <Name>.
+    if (!/^\t<SourceCode\b/m.test(xml)) {
+      xml = xml.replace(/^(\t<Name>[^<]*<\/Name>\n)/m, '$1\t<SourceCode>\n\t\t<Methods xmlns="" />\n\t</SourceCode>\n');
+    }
     const m = upsertSourceCodeMethod(xml, spec.method, opts.methodSource.replace(/\r\n/g, '\n'));
     if (!m.ok) return fail(m.message);
     xml = m.xml;
@@ -2047,8 +2051,8 @@ export const directXmlAddViewComputedField = serializedOnFile(async (
   const element =
     `\t\t<AxViewField xmlns=""\n\t\t\ti:type="AxViewFieldComputed${suffix}">\n` +
     member('Name', spec.name) + member('HelpText', spec.helpText) + member('Label', spec.label) +
-    member('ExtendedDataType', edt) + member('EnumType', base === 'Enum' ? spec.enumType : undefined) +
-    member('ViewMethod', spec.method) +
+    member('ExtendedDataType', edt) +
+    member('ViewMethod', spec.method) + member('EnumType', base === 'Enum' ? spec.enumType : undefined) +
     `\t\t</AxViewField>`;
 
   const target = findTopLevelCollection(xml, 'AxView', 'Fields');
