@@ -85,7 +85,7 @@ export const TABLE_OP_SPECS = {
   'add-index': {
     required: ['indexName', 'indexFields'],
     optional: ['indexAllowDuplicates', 'indexAlternateKey', 'indexEnabled', 'indexValidTimeStateKey', 'indexValidTimeStateMode', 'tags', 'tagsMode'],
-    note: 'RETAG IN PLACE: re-sending an index that already exists with the same definition and tags (+ tagsMode) updates only its <Tags>.',
+    note: 'RETAG IN PLACE: re-sending an index that already exists with the SAME fields (and the same indexAllowDuplicates / indexAlternateKey when sent) plus tags (+ tagsMode) updates only its <Tags>. A different definition is still skipped by name; remove-index + add-index changes it.',
   },
   'remove-index': { required: ['indexName'], optional: [] },
   'add-full-text-index': {
@@ -127,7 +127,7 @@ export const TABLE_OP_SPECS = {
       'table-extension relation: written when the relation is added, and on an existing relation it sets only ' +
       'Validate (after Tags, before Constraints). IN-PLACE EDIT / RETAG: add-relation with relationName on a relation ' +
       'that already exists and any of relationOnDelete, validate or tags changes only those properties and keeps ' +
-      'the rest (relatedTable, constraints and cardinalities are not needed and not changed). tags (+ tagsMode ' +
+      'the rest (relatedTable and constraints are not needed; if sent they must match the existing relation, otherwise the call is refused and nothing is written). An edit that is not skipped also gives a relation with no <Tags> the instance default tag, like any change. tags (+ tagsMode ' +
       'replace | add | remove) retags the relation and each of its constraints, so a retag never needs ' +
       'remove-relation + add-relation (which drops Validate and any other property you do not re-send).',
   },
@@ -148,7 +148,7 @@ export const TABLE_OP_SPECS = {
     optional: ['fieldGroupFields', 'fieldGroupLabel', 'tags', 'tagsMode'],
     note:
       'RETAG IN PLACE: add-field-group on a group that already exists, with tags (+ tagsMode) and no fieldGroupFields / ' +
-      'fieldGroupLabel, updates only the <Tags> of the group; nothing else changes. No remove-field-group + add-field-group needed.',
+      'fieldGroupLabel, updates only the <Tags> of the group; nothing else changes (tags="" is not a retag). No remove-field-group + add-field-group needed.',
   },
   'remove-field-group': { required: ['fieldGroupName'], optional: [] },
   'remove-field-from-field-group': {

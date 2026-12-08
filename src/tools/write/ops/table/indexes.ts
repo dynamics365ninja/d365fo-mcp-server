@@ -6,10 +6,34 @@
  * the shared steps before and after every operation (see ../operation.ts).
  */
 
+import * as fs from 'fs/promises';
 import { bridgeAddFullTextIndex, bridgeAddIndex, bridgeAddTableMapping, bridgeRemoveFullTextIndex, bridgeRemoveIndex, bridgeRemoveTableMapping } from '../../../../bridge/index.js';
 import { coerceNoYesFlag, directXmlAddIndex, directXmlClearRemovedIndexRoles, directXmlSetIndexValidTimeState, viaXmlFallback } from '../../directXmlWriters.js';
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
+import { hasTagsToWrite } from '../../tagsApply.js';
 import { TABLE_OP_SPECS } from './specs.js';
+
+/**
+ * Whether the table's XML already holds index `name` with this definition: 'same' (fields in order,
+ * and AllowDuplicates / AlternateKey when the caller sent them), 'different', or 'absent'.
+ */
+export function existingIndexMatch(
+  xml: string,
+  name: string,
+  fields: string[] | undefined,
+  allowDuplicates: boolean | undefined,
+  alternateKey: boolean | undefined,
+): 'absent' | 'same' | 'different' {
+  const blocks = xml.match(/<AxTableIndex[\s>][\s\S]*?<\/AxTableIndex>/g) ?? [];
+  const block = blocks.find(b => (/<Name>\s*([^<]*?)\s*<\/Name>/.exec(b)?.[1] ?? '').toLowerCase() === name.trim().toLowerCase());
+  if (!block) return 'absent';
+  const have = [...block.matchAll(/<DataField>\s*([^<]*?)\s*<\/DataField>/g)].map(m => m[1].toLowerCase());
+  if (fields && fields.map(f => f.toLowerCase()).join('|') !== have.join('|')) return 'different';
+  const flag = (tag: string) => new RegExp(`<${tag}>\\s*Yes\\s*</${tag}>`, 'i').test(block);
+  if (allowDuplicates !== undefined && allowDuplicates !== flag('AllowDuplicates')) return 'different';
+  if (alternateKey !== undefined && alternateKey !== flag('AlternateKey')) return 'different';
+  return 'same';
+}
 
 export const addIndex: ModifyOperation = {
   name: 'add-index',
@@ -30,6 +54,14 @@ export const addIndex: ModifyOperation = {
       // used to get a bare "expected boolean" rejection (#27). Accept both.
       const allowDuplicates = coerceNoYesFlag((args as any).indexAllowDuplicates);
       const alternateKey = coerceNoYesFlag((args as any).indexAlternateKey);
+      // The index already exists with this very definition and `tags` is given: retag it in place
+      // (the bridge would skip the add by name alone, so the tags would never be written).
+      if (hasTagsToWrite((args as any).tags)) {
+        const xml = (await fs.readFile(actualFilePath, 'utf-8')).replace(/^﻿/, '');
+        if (existingIndexMatch(xml, (args as any).indexName, indexFieldNames, allowDuplicates, alternateKey) === 'same') {
+          return { bridgeResult: viaXmlFallback({ success: true, message: `index '${(args as any).indexName}' already exists with this definition; only its tags are updated, nothing else changes.` }) };
+        }
+      }
       bridgeResult = await bridgeAddIndex(
         bridge,
         objectName,

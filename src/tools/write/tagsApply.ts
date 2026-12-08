@@ -134,6 +134,11 @@ export async function tagsOnlyResult(filePath: string, operation: string, a: Tag
   return { success: true, message: 'Tags only; no other property changed' };
 }
 
+/** `tags` given and not empty ("" means opt-out / remove, which an in-place retag does not do). */
+export function hasTagsToWrite(tags: unknown): boolean {
+  return tags !== undefined && tags !== null && !!normalizeTagsInput(tags);
+}
+
 /**
  * add-field-group (or another add-* that names an existing element) with an explicit `tags` and
  * nothing else to write: the element exists, so the add would be skipped and the tags never
@@ -149,7 +154,7 @@ export async function existingElementTagsOnlyResult(
   otherParams: string[],
 ): Promise<{ success: boolean; message: string } | undefined> {
   const n = str(name);
-  if (!n || a.tags === undefined || a.tags === null) return undefined;
+  if (!n || !hasTagsToWrite(a.tags)) return undefined;
   if (otherParams.some(k => a[k] !== undefined && !(Array.isArray(a[k]) && (a[k] as unknown[]).length === 0))) return undefined;
   const xml = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '');
   if (!setElementTags(xml, kind, n, null).ok) return undefined;
@@ -272,17 +277,6 @@ export async function applyOperationTags(
     );
   }
   return banner(notes);
-}
-
-/**
- * An add-* skipped because the element already exists, re-sent with explicit `tags`: the tags are the
- * change. Returns the tag note when they changed the file, null when nothing was written.
- */
-export async function retagSkippedExisting(filePath: string, operation: string, args: TagArgs): Promise<string | null> {
-  if (args.tags === undefined || args.tags === null || !targetsOf(operation, args)?.adds) return null;
-  const out = { changed: false };
-  const note = await applyOperationTags(filePath, operation, args, out);
-  return out.changed ? note : null;
 }
 
 /**

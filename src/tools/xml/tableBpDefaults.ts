@@ -634,3 +634,36 @@ export function setRelationValidate(xml: string, relationName: string, validate:
   const out = x.slice(0, at) + text + x.slice(at + rel.block.text.length);
   return { ok: true, xml: crlf ? out.replace(/\n/g, '\r\n') : out, changed: true, value, previous };
 }
+
+/** RelatedTable and the (Field, RelatedField) pairs of a named relation; undefined when it is not there. */
+export function readRelationDefinition(xml: string, relationName: string): { relatedTable?: string; pairs: string[] } | undefined {
+  if (!/<AxTable(?:Extension)?[\s>]/.test(xml)) return undefined;
+  const x = xml.replace(/\r\n/g, '\n');
+  const u = detectIndentUnit(x);
+  const rel = readRelations(x, u).relations.find(r => r.name.toLowerCase() === relationName.trim().toLowerCase());
+  if (!rel) return undefined;
+  const pairs = [...rel.block.text.matchAll(/<Field>\s*([^<]*?)\s*<\/Field>\s*<RelatedField>\s*([^<]*?)\s*<\/RelatedField>/g)]
+    .map(m => `${m[1]}>${m[2]}`.toLowerCase()).sort();
+  return { relatedTable: rel.relatedTable, pairs };
+}
+
+/**
+ * Why a requested relation definition differs from the one the table already has, or null when it
+ * matches (a value the caller did not send is not compared).
+ */
+export function relationDefinitionMismatch(
+  xml: string,
+  relationName: string,
+  want: { relatedTable?: string; constraints?: Array<{ field?: string; relatedField?: string }> },
+): string | null {
+  const have = readRelationDefinition(xml, relationName);
+  if (!have) return null;
+  if (want.relatedTable && have.relatedTable && want.relatedTable.toLowerCase() !== have.relatedTable.toLowerCase()) {
+    return `it relates to ${have.relatedTable}, not ${want.relatedTable}`;
+  }
+  if (want.constraints?.length) {
+    const wanted = want.constraints.map(c => `${c.field ?? ''}>${c.relatedField ?? ''}`.toLowerCase()).sort();
+    if (wanted.join('|') !== have.pairs.join('|')) return `its constraints are [${have.pairs.join(', ') || 'none'}], not [${wanted.join(', ')}]`;
+  }
+  return null;
+}

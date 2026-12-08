@@ -11,6 +11,7 @@ import {
   directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation,
 } from './directXmlWriters.js';
 import * as path from 'path';
+import { hasTagsToWrite } from './tagsApply.js';
 import { entityFieldNames } from '../xml/dataEntityRelationEdit.js';
 import { renderOpSpec } from '../specs/d365foFileOpSpecs.js';
 import { z } from 'zod';
@@ -64,6 +65,11 @@ export async function entityAddRelation(filePath: string, objectName: string, ar
   }
   if (r.success && args.relationOnDelete) {
     r.message += '\n⚠️ Not applied: relationOnDelete — a data entity relation has no OnDelete.';
+  }
+  // Same definition already there + explicit tags: the tags are the change, so the skip is lifted and
+  // applyOperationTags retags the relation and its constraints.
+  if (r.success && r.skipped && hasTagsToWrite(args.tags)) {
+    return viaXmlFallback({ ...r, skipped: false, message: `relation ${args.relationName} already exists with this definition; only its tags are updated, nothing else changes` });
   }
   return viaXmlFallback(r);
 }

@@ -10,7 +10,8 @@ import { buildAxDataEntityXml } from '../../src/tools/xml/dataEntityXml';
 import type { XppServerContext } from '../../src/types/context';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
-const { mockSetProperty, mockAddDataSource, mockAddField, mockRefresh } = vi.hoisted(() => ({
+const { mockSetProperty, mockAddDataSource, mockAddField, mockRefresh, mockAddIndex } = vi.hoisted(() => ({
+  mockAddIndex: vi.fn(),
   mockSetProperty: vi.fn(),
   mockAddDataSource: vi.fn(),
   mockAddField: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('../../src/bridge/bridgeAdapter', async (orig) => {
     bridgeSetProperty: mockSetProperty,
     bridgeAddDataSource: mockAddDataSource,
     bridgeAddField: mockAddField,
+    bridgeAddIndex: mockAddIndex,
     bridgeRefreshProvider: mockRefresh,
     bridgeValidateAfterWrite: vi.fn(async () => null),
   };
@@ -253,5 +255,119 @@ describe('add-relation / remove-relation on a data-entity', () => {
     }), buildContext());
     expect(r.isError).toBe(true);
     expect(text(r)).toContain("'Missing' is not a field of this entity");
+  });
+});
+
+describe('in-place edits of an existing table relation, field group and index', () => {
+  const TABLE_PATH = 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTable\\ContosoRentTable.xml';
+  const tableXml = (): string => [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">',
+    '\t<Name>ContosoRentTable</Name>',
+    '\t<FieldGroups>',
+    '\t\t<AxTableFieldGroup>',
+    '\t\t\t<Name>Overview</Name>',
+    '\t\t\t<Tags>JIRA-1</Tags>',
+    '\t\t\t<Fields />',
+    '\t\t</AxTableFieldGroup>',
+    '\t</FieldGroups>',
+    '\t<Fields />',
+    '\t<Indexes>',
+    '\t\t<AxTableIndex>',
+    '\t\t\t<Name>ContosoIdx</Name>',
+    '\t\t\t<Tags>JIRA-1</Tags>',
+    '\t\t\t<Fields>',
+    '\t\t\t\t<AxTableIndexField><DataField>A</DataField></AxTableIndexField>',
+    '\t\t\t</Fields>',
+    '\t\t</AxTableIndex>',
+    '\t</Indexes>',
+    '\t<Relations>',
+    '\t\t<AxTableRelation>',
+    '\t\t\t<Name>ContosoCust</Name>',
+    '\t\t\t<Cardinality>ZeroMore</Cardinality>',
+    '\t\t\t<OnDelete>Restricted</OnDelete>',
+    '\t\t\t<RelatedTable>CustTable</RelatedTable>',
+    '\t\t\t<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>',
+    '\t\t\t<RelationshipType>Association</RelationshipType>',
+    '\t\t\t<Tags>JIRA-1</Tags>',
+    '\t\t\t<Validate>No</Validate>',
+    '\t\t\t<Constraints>',
+    '\t\t\t\t<AxTableRelationConstraint xmlns=""',
+    '\t\t\t\t\ti:type="AxTableRelationConstraintField">',
+    '\t\t\t\t\t<Name>CustAccount</Name>',
+    '\t\t\t\t\t<Tags>JIRA-1</Tags>',
+    '\t\t\t\t\t<Field>CustAccount</Field>',
+    '\t\t\t\t\t<RelatedField>AccountNum</RelatedField>',
+    '\t\t\t\t</AxTableRelationConstraint>',
+    '\t\t\t</Constraints>',
+    '\t\t</AxTableRelation>',
+    '\t</Relations>',
+    '</AxTable>',
+    '',
+  ].join('\n');
+  const tbl = { objectType: 'table', objectName: 'ContosoRentTable', filePath: TABLE_PATH };
+  const writtenTable = (): string => {
+    const calls = mockWriteFile.mock.calls.filter((c: any[]) => typeof c[1] === 'string' && c[1].includes('<AxTable '));
+    return (calls.at(-1)?.[1] as string | undefined) ?? '';
+  };
+  const unix = (s: string) => s.replace(/\r\n/g, '\n');
+
+  beforeEach(() => { fixture.xml = tableXml(); });
+
+  it('retags a relation, its constraint, and keeps Validate and OnDelete (no remove + re-add)', async () => {
+    const r: any = await modifyD365FileTool(req({ ...tbl, operation: 'add-relation', relationName: 'ContosoCust', tags: 'C-7' }), buildContext());
+    expect(r.isError, text(r)).toBeFalsy();
+    expect(text(r)).not.toContain('SKIPPED');
+    const xml = unix(writtenTable());
+    expect(xml).toContain('<Validate>No</Validate>');
+    expect(xml).toContain('<OnDelete>Restricted</OnDelete>');
+    // The mocked file system does not feed a write back to the next read, so the relation tag and
+    // the constraint tag arrive in two separate writes: look at all of them.
+    const all = mockWriteFile.mock.calls.map((c: any[]) => unix(String(c[1])));
+    expect(all.some(w => w.includes('<Tags>C-7</Tags>\n\t\t\t<Validate>No</Validate>'))).toBe(true);
+    expect(all.some(w => w.includes('<Name>CustAccount</Name>\n\t\t\t\t\t<Tags>C-7</Tags>'))).toBe(true);
+  });
+
+  it('sets only Validate on an existing relation', async () => {
+    const r: any = await modifyD365FileTool(req({ ...tbl, operation: 'add-relation', relationName: 'ContosoCust', validate: true }), buildContext());
+    expect(r.isError, text(r)).toBeFalsy();
+    const xml = unix(writtenTable());
+    expect(xml).toContain('<Validate>Yes</Validate>');
+    expect(xml).toContain('<Tags>JIRA-1</Tags>');
+  });
+
+  it('refuses a different relatedTable instead of ignoring it', async () => {
+    const r: any = await modifyD365FileTool(req({
+      ...tbl, operation: 'add-relation', relationName: 'ContosoCust', relatedTable: 'VendTable', tags: 'C-7',
+    }), buildContext());
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain('different definition');
+    expect(writtenTable()).toBe('');
+  });
+
+  it('retags an existing field group given only tags', async () => {
+    const r: any = await modifyD365FileTool(req({ ...tbl, operation: 'add-field-group', fieldGroupName: 'Overview', tags: 'C-7' }), buildContext());
+    expect(r.isError, text(r)).toBeFalsy();
+    expect(text(r)).not.toContain('SKIPPED');
+    expect(unix(writtenTable())).toContain('<Name>Overview</Name>\n\t\t\t<Tags>C-7</Tags>');
+  });
+
+  it('retags an existing index with the same fields, and does not take over a different definition', async () => {
+    mockAddIndex.mockResolvedValue({ success: true, skipped: true, message: 'Index already exists' });
+    const same: any = await modifyD365FileTool(req({
+      ...tbl, operation: 'add-index', indexName: 'ContosoIdx', indexFields: [{ fieldName: 'A' }], tags: 'C-7',
+    }), buildContext());
+    expect(same.isError, text(same)).toBeFalsy();
+    expect(text(same)).not.toContain('SKIPPED');
+    expect(mockAddIndex).not.toHaveBeenCalled();
+    expect(unix(writtenTable())).toContain('<Name>ContosoIdx</Name>\n\t\t\t<Tags>C-7</Tags>');
+
+    mockWriteFile.mockClear();
+    const different: any = await modifyD365FileTool(req({
+      ...tbl, operation: 'add-index', indexName: 'ContosoIdx', indexFields: [{ fieldName: 'A' }, { fieldName: 'B' }], tags: 'C-7',
+    }), buildContext());
+    expect(mockAddIndex).toHaveBeenCalled();
+    expect(text(different)).toContain('SKIPPED');
+    expect(writtenTable()).toBe('');
   });
 });

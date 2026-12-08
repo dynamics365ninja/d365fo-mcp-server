@@ -37,7 +37,7 @@ import { upsertAxTableProperty, upsertAxTableSubscriberAccessLevel, AX_TABLE_NON
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
 import { bpAccessPropertyOf, isBpAccessObjectType, setBpAccessProperty } from '../xml/bpAccessPropertyModify.js';
-import { readRelationOnDelete, setRelationOnDelete, setRelationValidate } from '../xml/tableBpDefaults.js';
+import { readRelationOnDelete, relationDefinitionMismatch, setRelationOnDelete, setRelationValidate } from '../xml/tableBpDefaults.js';
 import { isEdtReferenceFieldProperty, setEdtTableReference } from '../xml/edtTableReferenceEdit.js';
 import { upsertMenuProperty } from '../xml/menuPropertyUpsert.js';
 import { upsertFormControlProperty } from '../../utils/formControlPropertyXml.js';
@@ -211,9 +211,13 @@ export const directXmlEditExistingRelation = serializedOnFile(async (
   filePath: string,
   objectName: string,
   relationName: string,
-  edit: { onDelete?: string; validate?: unknown },
+  edit: { onDelete?: string; validate?: unknown; want?: { relatedTable?: string; constraints?: Array<{ field?: string; relatedField?: string }> } },
 ): Promise<{ success: boolean; message: string; tagsOnly?: boolean } | null> => {
   const before = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '');
+  const mismatch = edit.want ? relationDefinitionMismatch(before, relationName, edit.want) : null;
+  if (mismatch) {
+    return { success: false, message: `❌ Relation '${relationName}' on ${objectName} already exists with a different definition (${mismatch}). Nothing was written. To change the definition, remove-relation then add-relation (re-send validate / relationOnDelete / tags, which a re-add does not keep); to change only OnDelete, Validate or tags, send just those.` };
+  }
   let xml = before;
   const lines: string[] = [];
   if (edit.onDelete) {
