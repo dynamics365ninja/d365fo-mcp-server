@@ -245,7 +245,7 @@ describe('review follow-ups', () => {
 
   it('marks an idempotent add as skipped, so tags are not applied to the existing field', async () => {
     const r = await modifyD365FileTool(
-      call('add-field', { fieldName: 'ExistingField', dataField: 'ExistingField', dataSource: 'SomeTable', tags: 'C-1' }), buildContext());
+      call('add-field', { fieldName: 'ExistingField', dataField: 'ExistingField', dataSource: 'SomeTable', tags: 'SomeTag' }), buildContext());
     expect(r.isError, textOf(r)).toBeFalsy();
     expect(writtenXml()).toBeUndefined();
   });
@@ -268,14 +268,14 @@ describe('review follow-ups', () => {
 
   it('puts a new property after a Tags element that follows <Name>', async () => {
     fixture.xml = EXTENSION_XML.replace('\t\t\t<Name>ExistingField</Name>\r\n\t\t\t<Label>@SomeModel:SomeLabel</Label>\r\n',
-      '\t\t\t<Name>ExistingField</Name>\r\n\t\t\t<Tags>C-1</Tags>\r\n');
+      '\t\t\t<Name>ExistingField</Name>\r\n\t\t\t<Tags>SomeTag</Tags>\r\n');
     await modifyD365FileTool(call('modify-field', { fieldName: 'ExistingField', fieldLabel: '@SomeModel:New' }), buildContext());
-    expect(writtenXml()).toMatch(/<Name>ExistingField<\/Name>\r\n\t\t\t<Tags>C-1<\/Tags>\r\n\t\t\t<Label>@SomeModel:New<\/Label>/);
+    expect(writtenXml()).toMatch(/<Name>ExistingField<\/Name>\r\n\t\t\t<Tags>SomeTag<\/Tags>\r\n\t\t\t<Label>@SomeModel:New<\/Label>/);
   });
 
   it('keeps BOM and CRLF when tags are applied in the same call', async () => {
     await modifyD365FileTool(
-      call('modify-field', { fieldName: 'ExistingField', fieldLabel: '@SomeModel:New', tags: 'C-1' }), buildContext());
+      call('modify-field', { fieldName: 'ExistingField', fieldLabel: '@SomeModel:New', tags: 'SomeTag' }), buildContext());
     const last = [...mockWriteFile.mock.calls].reverse()
       .find((c: any[]) => typeof c[1] === 'string' && c[1].includes('<AxDataEntityViewExtension'))?.[1] as string;
     expect(last.charCodeAt(0)).toBe(0xFEFF);
