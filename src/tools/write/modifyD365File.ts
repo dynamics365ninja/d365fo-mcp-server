@@ -707,6 +707,7 @@ export const ModifyD365FileArgsSchema = z.object({
   fieldMandatory: z.boolean().optional().describe('Is field mandatory'),
   fieldLabel: z.string().optional().describe('Field label'),
   fieldHelpText: z.string().optional().describe('Field help text (modify-field).'),
+  fieldGroupPrompt: z.string().optional().describe('Field GroupPrompt: caption inside a field group (add-field / modify-field on table and table-extension; empty string removes it on modify-field).'),
   fieldEnumType: z.string().optional().describe('Enum name for an enum-typed field. On add-field this replaces fieldType entirely — it writes AxTableFieldEnum + EnumType and needs no EDT. Also settable later with modify-field.'),
   fieldEnumValues: z.array(z.unknown()).optional().describe('add-field: values of the enum created when fieldEnumType does not exist (names or {name,label}).'),
   fieldStringSize: z.string().optional().describe('String size to set on the field (modify-field, for string-typed fields).'),
@@ -1933,7 +1934,7 @@ async function runModify(
       );
       if (retargetNote) noteAutoCorrection(autoCorrectNotes, retargetNote);
 
-      // Raw label TEXT on fieldLabel / fieldGroupLabel / enumValueLabel becomes a
+      // Raw label TEXT on fieldLabel / fieldGroupPrompt / fieldGroupLabel / enumValueLabel becomes a
       // real @LabelFile:Id here rather than a BP advisory the caller has to spend
       // a `labels` round trip (or three) acting on. See autoResolveOperationLabels.
       const labelNotes = await timer.time('label auto-resolve', () => autoResolveOperationLabels(
@@ -3712,8 +3713,9 @@ function allControlsFromFormXmlObj(xmlObj: any): ResolvedControl[] {
  * on the strength of the propertyPath would be a guess, not a determined
  * correction.
  */
-const LABEL_OP_PARAMS: Array<{ key: string; noun: string; nameKey: string }> = [
+export const LABEL_OP_PARAMS: Array<{ key: string; noun: string; nameKey: string }> = [
   { key: 'fieldLabel', noun: 'field', nameKey: 'fieldName' },
+  { key: 'fieldGroupPrompt', noun: 'group prompt of field', nameKey: 'fieldName' },
   { key: 'fieldGroupLabel', noun: 'field group', nameKey: 'fieldGroupName' },
   { key: 'enumValueLabel', noun: 'enum value', nameKey: 'enumValueName' },
 ];

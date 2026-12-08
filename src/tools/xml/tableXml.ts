@@ -36,6 +36,8 @@ export interface AxTableFieldSpec {
   ignoreEdtRelation?: boolean | string;
   /** Same as ignoreEdtRelation — the spelling fieldPropertiesFromSpecs also accepts. */
   ignoreEDTRelation?: boolean | string;
+  /** GroupPrompt — the caption the field shows inside a field group (a label reference). */
+  groupPrompt?: string;
 }
 
 /** X++ source already split by the caller (see XmlTemplateGenerator.parseSourceForBridge). */
@@ -189,10 +191,12 @@ export function buildAxTableFieldsXml(fieldSpecs: AxTableFieldSpec[]): string {
       ?? fieldTypeToAxType(f.type || (f.enumType ? 'Enum' : 'String'), f.edt);
     xml += `\t\t<AxTableField xmlns=""\n\t\t\ti:type="${iType}">\n`;
     xml += `\t\t\t<Name>${f.name}</Name>\n`;
-    // Order: Name, AllowEdit, ExtendedDataType, IgnoreEDTRelation, Label, Mandatory, EnumType.
+    // Order: Name, AllowEdit, ExtendedDataType, GroupPrompt, IgnoreEDTRelation, Label, Mandatory, EnumType.
     const allowEdit = yesNo(f.allowEdit);
     if (allowEdit)   xml += `\t\t\t<AllowEdit>${allowEdit}</AllowEdit>\n`;
     if (f.edt)       xml += `\t\t\t<ExtendedDataType>${f.edt}</ExtendedDataType>\n`;
+    const groupPrompt = typeof f.groupPrompt === 'string' ? f.groupPrompt.trim() : '';
+    if (groupPrompt) xml += `\t\t\t<GroupPrompt>${escapeXml(groupPrompt)}</GroupPrompt>\n`;
     const ignoreRel = yesNo(f.ignoreEdtRelation ?? f.ignoreEDTRelation);
     if (ignoreRel)   xml += `\t\t\t<IgnoreEDTRelation>${ignoreRel}</IgnoreEDTRelation>\n`;
     if (f.label)     xml += `\t\t\t<Label>${escapeXml(f.label)}</Label>\n`;

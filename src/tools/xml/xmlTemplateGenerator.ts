@@ -2346,6 +2346,7 @@ ${enumValuesXml}
       label?: string;
       mandatory?: boolean;
       fieldType?: string;
+      groupPrompt?: string;
     }> = Array.isArray(properties?.fields) ? properties.fields : [];
 
     let fieldsXml: string;
@@ -2358,6 +2359,9 @@ ${enumValuesXml}
         fieldsXml += `\t\t<AxTableField xmlns=""\n\t\t\ti:type="${iType}">\n`;
         fieldsXml += `\t\t\t<Name>${f.name}</Name>\n`;
         if (f.edt)       fieldsXml += `\t\t\t<ExtendedDataType>${f.edt}</ExtendedDataType>\n`;
+        // Canonical order (FIELD_ELEMENT_ORDER): GroupPrompt after ExtendedDataType, before Label.
+        const groupPrompt = typeof f.groupPrompt === 'string' ? f.groupPrompt.trim() : '';
+        if (groupPrompt) fieldsXml += `\t\t\t<GroupPrompt>${escapeXml(groupPrompt)}</GroupPrompt>\n`;
         if (f.label)     fieldsXml += `\t\t\t<Label>${escapeXml(f.label)}</Label>\n`;
         if (f.mandatory) fieldsXml += `\t\t\t<Mandatory>Yes</Mandatory>\n`;
         if (f.enumType)  fieldsXml += `\t\t\t<EnumType>${f.enumType}</EnumType>\n`;
