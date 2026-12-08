@@ -35,8 +35,12 @@ export const TABLE_OP_SPECS = {
       'fieldLabel is optional. view, COMPUTED: pass computedFieldMethod=<static method of the view> and NO ' +
       'dataField/dataSource — writes an AxViewFieldComputed<Type> with <ViewMethod>. The type comes from fieldType ' +
       '(an EDT) and/or fieldBaseType (String|Integer|Int64|Real|Date|UtcDateTime|Enum) or fieldEnumType (an Enum field needs fieldEnumType). ' +
-      'The method must already exist on the view, or be passed as sourceCode (a full static method). ' +
-      'Idempotent on name + method. Example: d365fo_file(action="modify", objectType="view", objectName="ContosoStoreView", ' +
+      'The method must already exist on the view, or be passed as sourceCode (a full static method that declares ' +
+      'computedFieldMethod by name; it replaces an existing method of that name, and a view with no <SourceCode> gets one). ' +
+      'fieldHelpText and fieldLabel are written before the type; fieldStringSize (positive integer or -1, String only) ' +
+      'after the method, for a String without an EDT; an Enum field needs fieldEnumType. Time, Guid and Container are not ' +
+      'view computed types. Idempotent when name, method, EDT, enum type and size all match; a same-named field that ' +
+      'differs is refused. Example: d365fo_file(action="modify", objectType="view", objectName="ContosoStoreView", ' +
       'operation="add-field", fieldName="JournalNameId", fieldType="InventJournalNameId", computedFieldMethod="getDefaultStringValue"). ' +
       'UNMAPPED FIELD (data-entity AND data-entity-extension): a field with its own type that is filled in code ' +
       '(a virtual Base64/content column set in postLoad, a derived value) instead of reading a datasource field. ' +
