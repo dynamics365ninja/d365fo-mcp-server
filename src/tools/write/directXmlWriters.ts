@@ -1807,19 +1807,6 @@ function upsertDataEntityFieldGroupExtension(
 }
 
 /**
- * Direct XML fallback for add-field on a DATA-ENTITY-EXTENSION.
- *
- * The bridge handles this via IMetaDataEntityViewExtensionProvider; this is the
- * same-session escape hatch that add-index and add-control already have — the
- * provider resolves against metadata roots fixed at startup, so an extension
- * created THIS session is invisible to it.
- *
- * The element itself comes from the shared builder (dataEntityViewExtensionXml.ts)
- * so the modify path cannot drift from the create path: sub-element ORDER is not
- * cosmetic, the deserializer drops children it meets out of order, and Label must
- * precede the DataField/DataSource binding pair.
- */
-/**
  * Writes the LF-normalised text derived from rawOriginal back with the original's BOM and
  * line endings, so an insertion leaves every other byte of the file as it was.
  */
@@ -1831,7 +1818,7 @@ async function writeKeepingFormat(filePath: string, rawOriginal: string, updated
 
 /** Element order inside an AxDataEntityViewField, up to the binding. */
 const ENTITY_FIELD_PROP_ORDER = [
-  'AccessModifier', 'AllowEdit', 'AllowEditOnCreate', 'CountryRegionCodes', 'HelpText',
+  'Tags', 'AccessModifier', 'AllowEdit', 'AllowEditOnCreate', 'CountryRegionCodes', 'HelpText',
   'IsComputedField', 'Label', 'Mandatory',
 ];
 
@@ -1845,13 +1832,14 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   filePath: string,
   fieldName: string,
   props: Record<string, string>,
-): Promise<{ success: boolean; message: string } | null> => {
-  const raw = await fs.readFile(filePath, 'utf-8');
-  const content = raw.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
+  let raw: string;
+  try { raw = await fs.readFile(filePath, 'utf-8'); } catch { return null; }
+  const content = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   if (!/<AxDataEntityViewExtension\b/.test(content)) return null;
   const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const fieldRe = new RegExp(
-    `<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxDataEntityViewField>`);
+    `<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxDataEntityViewField>`, 'i');
   const found = fieldRe.exec(content);
   if (!found) {
     return { success: false, message: `❌ modify-field: the extension has no field '${fieldName}' — nothing was written.` };
@@ -1859,21 +1847,23 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   let el = found[0];
   const indent = /\n([ \t]*)<Name>/.exec(el)?.[1] ?? '\t\t\t';
   for (const [prop, value] of Object.entries(props)) {
-    const existing = new RegExp(`<${prop}>[^<]*</${prop}>`);
+    // An element may be empty (<Label />) or carry attributes; replace it whole, never add a second.
+    const elementOf = (tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?(?:/>|>[^<]*</${tag}>)`);
+    const existing = elementOf(prop);
     const text = `<${prop}>${escapeXml(value)}</${prop}>`;
     if (existing.test(el)) { el = el.replace(existing, () => text); continue; }
     // Insert after the last element that precedes it in serializer order (else after <Name>).
     const before = ENTITY_FIELD_PROP_ORDER.slice(0, ENTITY_FIELD_PROP_ORDER.indexOf(prop)).reverse();
     let anchor = /<Name>[^<]*<\/Name>/.exec(el)!;
     for (const b of before) {
-      const m = new RegExp(`<${b}>[^<]*</${b}>`).exec(el);
+      const m = elementOf(b).exec(el);
       if (m) { anchor = m; break; }
     }
     const at = anchor.index + anchor[0].length;
     el = `${el.slice(0, at)}\n${indent}${text}${el.slice(at)}`;
   }
   const updated = content.slice(0, found.index) + el + content.slice(found.index + found[0].length);
-  if (updated === content) return { success: true, message: `✅ Field '${fieldName}' already has these values — nothing to change.` };
+  if (updated === content) return { success: true, skipped: true, message: `✅ Field '${fieldName}' already has these values — nothing to change.` };
   await writeKeepingFormat(filePath, raw, updated);
   return {
     success: true,
@@ -1881,6 +1871,19 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   };
 });
 
+/**
+ * Direct XML fallback for add-field on a DATA-ENTITY-EXTENSION.
+ *
+ * The bridge handles this via IMetaDataEntityViewExtensionProvider; this is the
+ * same-session escape hatch that add-index and add-control already have — the
+ * provider resolves against metadata roots fixed at startup, so an extension
+ * created THIS session is invisible to it.
+ *
+ * The element itself comes from the shared builder (dataEntityViewExtensionXml.ts)
+ * so the modify path cannot drift from the create path: sub-element ORDER is not
+ * cosmetic, the deserializer drops children it meets out of order, and Label must
+ * precede the DataField/DataSource binding pair.
+ */
 export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
   filePath: string,
   fieldName: string,
@@ -1888,7 +1891,8 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
   dataSource: string,
   label?: string,
   fieldGroupName?: string,
-): Promise<{ success: boolean; message: string } | null> => {
+  mandatory?: boolean,
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
     const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
@@ -1902,14 +1906,18 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
     // field-group name and every AxPropertyModification — a false hit there answers
     // "already present" and writes nothing.
     const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>`).test(content)) {
+    if (new RegExp(`<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>`, 'i').test(content)) {
       return {
         success: true,
+        skipped: true,
         message: `✅ Field '${fieldName}' already present in ${filePath} — skipped (idempotent).`,
       };
     }
 
-    const newElement = buildAxDataEntityViewFieldXml({ name: fieldName, dataField, dataSource, label });
+    const newElement = buildAxDataEntityViewFieldXml({
+      name: fieldName, dataField, dataSource, label,
+      ...(mandatory === undefined ? {} : { mandatory: mandatory ? 'Yes' : 'No' }),
+    });
 
     const target = findTopLevelCollection(content, 'AxDataEntityViewExtension', 'Fields');
     if (!target) return null;
@@ -1919,11 +1927,19 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
       const [from, to] = target.selfClosingAt;
       updated = `${content.slice(0, from)}<Fields>\n${newElement}\n\t</Fields>${content.slice(to)}`;
     } else {
-      updated = `${content.slice(0, target.insertAt)}${newElement}\n\t${content.slice(target.insertAt)}`;
+      // insertAt sits after the tab that indents </Fields>, so the element starts one tab short.
+      updated = `${content.slice(0, target.insertAt)}${newElement.replace(/^\t/, '')}\n\t${content.slice(target.insertAt)}`;
     }
 
+    let groupNote = '';
     if (fieldGroupName) {
-      updated = upsertDataEntityFieldGroupExtension(updated, fieldGroupName, fieldName) ?? updated;
+      const grouped = upsertDataEntityFieldGroupExtension(updated, fieldGroupName, fieldName);
+      if (grouped) {
+        updated = grouped;
+        groupNote = ` and registered in field group '${fieldGroupName}'`;
+      } else {
+        groupNote = ` ⚠ NOT registered in field group '${fieldGroupName}': the extension has no <FieldGroupExtensions> element to add it to`;
+      }
     }
 
     if (updated === content) return null;
@@ -1935,7 +1951,7 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
       message:
         `✅ Mapped field '${fieldName}' (${dataSource}.${dataField}) added by direct XML insertion ` +
         `(existing elements, BOM and line endings untouched)` +
-        (fieldGroupName ? ` and registered in field group '${fieldGroupName}'` : '') +
+        groupNote +
         `. File: ${filePath}`,
     };
   } catch (err) {

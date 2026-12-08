@@ -51,7 +51,8 @@ export const addField: ModifyOperation = {
       // or reformats elements it does not model (labels, BOM, indentation). The bridge only
       // runs when the file is not an extension shape the direct writer understands.
       const inserted = await directXmlAddDataEntityExtensionField(
-        actualFilePath, args.fieldName, dataField, dataSource, args.fieldLabel, (args as any).fieldGroupName);
+        actualFilePath, args.fieldName, dataField, dataSource, args.fieldLabel, (args as any).fieldGroupName,
+        args.fieldMandatory === undefined ? undefined : !!args.fieldMandatory);
       if (inserted) return { bridgeResult: viaXmlFallback(inserted) };
       bridgeResult = await bridgeAddField(
         bridge,

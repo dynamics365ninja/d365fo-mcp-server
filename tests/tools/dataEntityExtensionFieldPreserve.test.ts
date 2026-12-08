@@ -219,3 +219,72 @@ describe('modify-field on a data-entity-extension', () => {
     expect(writtenXml()).toBeUndefined();
   });
 });
+
+describe('review follow-ups', () => {
+  it('add-field keeps fieldMandatory on the direct path', async () => {
+    await modifyD365FileTool(
+      call('add-field', { fieldName: 'NewField', dataField: 'NewField', dataSource: 'SomeTable', fieldMandatory: true }), buildContext());
+    expect(writtenXml()).toMatch(/<Name>NewField<\/Name>\r\n\t\t\t<Mandatory>Yes<\/Mandatory>\r\n\t\t\t<DataField>NewField/);
+  });
+
+  it('indents the inserted element like its siblings', async () => {
+    await modifyD365FileTool(call('add-field', { fieldName: 'NewField', dataField: 'NewField', dataSource: 'SomeTable' }), buildContext());
+    expect(writtenXml()).toMatch(/\r\n\t\t<AxDataEntityViewField xmlns=""\r\n\t\t\ti:type="AxDataEntityViewMappedField">\r\n\t\t\t<Name>NewField/);
+  });
+
+  it('treats a differently-cased field name as the same field', async () => {
+    const add = await modifyD365FileTool(
+      call('add-field', { fieldName: 'existingfield', dataField: 'ExistingField', dataSource: 'SomeTable' }), buildContext());
+    expect(add.isError, textOf(add)).toBeFalsy();
+    expect(writtenXml()).toBeUndefined();
+
+    const mod = await modifyD365FileTool(call('modify-field', { fieldName: 'existingfield', fieldLabel: '@SomeModel:Changed' }), buildContext());
+    expect(mod.isError, textOf(mod)).toBeFalsy();
+    expect(writtenXml()).toContain('@SomeModel:Changed');
+  });
+
+  it('marks an idempotent add as skipped, so tags are not applied to the existing field', async () => {
+    const r = await modifyD365FileTool(
+      call('add-field', { fieldName: 'ExistingField', dataField: 'ExistingField', dataSource: 'SomeTable', tags: 'C-1' }), buildContext());
+    expect(r.isError, textOf(r)).toBeFalsy();
+    expect(writtenXml()).toBeUndefined();
+  });
+
+  it('says so when the field group cannot be registered', async () => {
+    fixture.xml = EXTENSION_XML.replace('\t<FieldGroupExtensions />\r\n', '');
+    const r = await modifyD365FileTool(
+      call('add-field', { fieldName: 'NewField', dataField: 'NewField', dataSource: 'SomeTable', fieldGroupName: 'AutoReport' }), buildContext());
+    expect(r.isError, textOf(r)).toBeFalsy();
+    expect(textOf(r)).toContain("NOT registered in field group 'AutoReport'");
+  });
+
+  it('replaces an empty <Label /> instead of adding a second one', async () => {
+    fixture.xml = EXTENSION_XML.replace('<Label>@SomeModel:SomeLabel</Label>', '<Label />');
+    await modifyD365FileTool(call('modify-field', { fieldName: 'ExistingField', fieldLabel: '@SomeModel:New' }), buildContext());
+    const xml = writtenXml()!;
+    expect(xml).toContain('<Label>@SomeModel:New</Label>');
+    expect(xml).not.toContain('<Label />');
+  });
+
+  it('puts a new property after a Tags element that follows <Name>', async () => {
+    fixture.xml = EXTENSION_XML.replace('\t\t\t<Name>ExistingField</Name>\r\n\t\t\t<Label>@SomeModel:SomeLabel</Label>\r\n',
+      '\t\t\t<Name>ExistingField</Name>\r\n\t\t\t<Tags>C-1</Tags>\r\n');
+    await modifyD365FileTool(call('modify-field', { fieldName: 'ExistingField', fieldLabel: '@SomeModel:New' }), buildContext());
+    expect(writtenXml()).toMatch(/<Name>ExistingField<\/Name>\r\n\t\t\t<Tags>C-1<\/Tags>\r\n\t\t\t<Label>@SomeModel:New<\/Label>/);
+  });
+
+  it('keeps BOM and CRLF when tags are applied in the same call', async () => {
+    await modifyD365FileTool(
+      call('modify-field', { fieldName: 'ExistingField', fieldLabel: '@SomeModel:New', tags: 'C-1' }), buildContext());
+    const last = [...mockWriteFile.mock.calls].reverse()
+      .find((c: any[]) => typeof c[1] === 'string' && c[1].includes('<AxDataEntityViewExtension'))?.[1] as string;
+    expect(last.charCodeAt(0)).toBe(0xFEFF);
+    expect(last).not.toMatch(/[^\r]\n/);
+  });
+
+  it('returns a clean result instead of throwing when the file is missing', async () => {
+    fixture.xml = '';
+    const r = await modifyD365FileTool(call('modify-field', { fieldName: 'ExistingField', fieldLabel: '@SomeModel:New' }), buildContext());
+    expect(textOf(r)).not.toContain('ENOENT');
+  });
+});
