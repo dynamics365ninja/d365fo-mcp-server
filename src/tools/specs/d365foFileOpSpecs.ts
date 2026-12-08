@@ -825,7 +825,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'all fields already: reported, nothing written. Errors list the available data sources when one is ' +
       'unknown or its name is ambiguous, and when fieldName is not a column of the data source table per the ' +
       'index. tags: field Tags are not supported on AxQuery, so an explicit tags is reported as not written. ' +
-      'A data entity keeps its query in ViewMetadata and is not covered by this operation.',
+      'Query extensions (AxQueryExtension) and a data entity ViewMetadata query are not covered by this operation.',
   },
   'remove-query-range': {
     required: ['dataSourceName', 'rangeName'],

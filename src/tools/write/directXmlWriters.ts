@@ -1284,6 +1284,7 @@ export const directXmlAddIndex = serializedOnFile(async (
 const QUERY_DATASOURCE_TAGS: readonly string[] = [
   'AxQuerySimpleRootDataSource',
   'AxQuerySimpleEmbeddedDataSource',
+  'AxQuerySimpleDerivedDataSource',
 ];
 
 /** One data source inside <ViewMetadata>: its own block bounds, element and <Name>. */
@@ -1717,18 +1718,25 @@ function dataSourceChildText(content: string, maskedContent: string, ds: QueryDa
 }
 
 /** Every <AxQuerySimpleDataSourceField> in a <Fields> body, with its start/end, <Name> and <Field>. */
-function queryFieldEntries(fieldsInner: string): Array<{ start: number; end: number; name: string; field: string }> {
+function queryFieldEntries(
+  fieldsInner: string,
+  maskedInner: string,
+): Array<{ start: number; end: number; name: string; field: string; plain: boolean }> {
+  // Matched on the masked text, so a commented-out entry is not an entry; read from the real text.
   const re = /<AxQuerySimpleDataSourceField\b[^>]*>[\s\S]*?<\/AxQuerySimpleDataSourceField>/g;
-  const out: Array<{ start: number; end: number; name: string; field: string }> = [];
+  const out: Array<{ start: number; end: number; name: string; field: string; plain: boolean }> = [];
   let m: RegExpExecArray | null;
-  while ((m = re.exec(fieldsInner)) !== null) {
-    const name = /<Name>([\s\S]*?)<\/Name>/.exec(m[0]);
-    const field = /<Field>([\s\S]*?)<\/Field>/.exec(m[0]);
+  while ((m = re.exec(maskedInner)) !== null) {
+    const text = fieldsInner.slice(m.index, m.index + m[0].length);
+    const name = /<Name>([\s\S]*?)<\/Name>/.exec(text);
+    const field = /<Field>([\s\S]*?)<\/Field>/.exec(text);
     out.push({
       start: m.index,
       end: m.index + m[0].length,
       name: name ? name[1] : '',
       field: field ? field[1] : '',
+      // An aggregate entry (i:type="…FieldMax" and the like) selects a computed value, not the plain column.
+      plain: !/\bi:type\s*=/.test(text.slice(0, text.indexOf('>') + 1)),
     });
   }
   return out;
@@ -1744,7 +1752,7 @@ export function insertQueryDataSourceField(
   content: string,
   req: QueryFieldRequest,
   probe?: QueryFieldProbe,
-): { ok: true; content: string; changed: boolean; message: string } | { ok: false; message: string } {
+): { ok: true; content: string; changed: boolean; message: string; kind?: 'present' | 'dynamic' } | { ok: false; message: string } {
   const { dataSource, fieldName } = req;
   const alias = req.fieldAlias || fieldName;
   const bad = [['dataSource', dataSource], ['fieldName', fieldName], ['fieldAlias', alias]]
@@ -1781,6 +1789,7 @@ export function insertQueryDataSourceField(
       ok: true,
       content,
       changed: false,
+      kind: 'dynamic',
       message: `data source '${dataSource}' has DynamicFields=Yes — '${fieldName}' is selected dynamically, nothing written.`,
     };
   }
@@ -1807,14 +1816,20 @@ export function insertQueryDataSourceField(
   const fieldsEnd = ds.start + fields.end;
   const innerStart = fields.selfClosing ? 0 : ds.start + fields.innerStart;
   const inner = fields.selfClosing ? '' : content.slice(innerStart, ds.start + fields.innerEnd);
-  const entries = queryFieldEntries(inner);
+  const entries = queryFieldEntries(inner, fields.selfClosing ? '' : maskXmlNonMarkup(inner));
 
-  if (entries.some(e => e.name === alias && e.field === fieldName)) {
+  // Only a plain entry counts as "selected": an aggregate of the column (Max, Sum, …) is a different select.
+  // Without an explicit alias, the same column under any plain name is already selected.
+  const present = entries.find(e => e.plain && e.field === fieldName && (e.name === alias || !req.fieldAlias));
+  if (present) {
     return {
       ok: true,
       content,
       changed: false,
-      message: `'${fieldName}' is already selected in data source '${dataSource}' — skipped (idempotent).`,
+      kind: 'present',
+      message:
+        `'${fieldName}' is already selected in data source '${dataSource}'` +
+        `${present.name !== fieldName ? ` (as '${present.name}')` : ''} — skipped (idempotent).`,
     };
   }
   const clash = entries.find(e => e.name === alias);
@@ -1886,6 +1901,7 @@ export const directXmlAddQueryField = serializedOnFile(async (
     let current = raw;
     const lines: string[] = [];
     let changed = 0;
+    const alreadyThere: string[] = [];
     for (const req of requests) {
       const r = insertQueryDataSourceField(current, req, probe);
       if (!r.ok) {
@@ -1898,7 +1914,20 @@ export const directXmlAddQueryField = serializedOnFile(async (
       }
       current = r.content;
       if (r.changed) changed++;
+      if (r.kind === 'present') alreadyThere.push(req.dataSource);
       lines.push(`${r.changed ? '✅' : '⏭️'} ${r.message}`);
+    }
+    // A union needs the same column order in every branch: appending last in some branches while
+    // others already carry the field elsewhere would leave them out of step.
+    if (changed > 0 && alreadyThere.length > 0) {
+      return {
+        success: false,
+        message:
+          `❌ add-query-field: '${alreadyThere.join("', '")}' already select(s) the field, the other data ` +
+          `source(s) do not — appending it last in only some of them would put the branches' columns out of ` +
+          `order. Nothing was written. Align the branches in Visual Studio, or add the field to the missing ` +
+          `data sources only (dataSources=[...]) if their column order already matches.`,
+      };
     }
     if (changed > 0) {
       await writeFileAtomic(filePath, current);

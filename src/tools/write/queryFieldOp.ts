@@ -14,12 +14,20 @@ interface QueryFieldArgs {
   tags?: unknown;
 }
 
+const SYSTEM_FIELDS = new Set([
+  'recid', 'recversion', 'partition', 'dataareaid', 'tableid',
+  'createdby', 'createddatetime', 'createdtransactionid',
+  'modifiedby', 'modifieddatetime', 'modifiedtransactionid',
+]);
+
 /**
  * Is `field` a column of `table` (or of a field-adding extension of it) per the index?
  * Only answers false when the table's columns are indexed and the field is in none of
  * them; an unindexed table or an unreadable index never blocks a write.
  */
 export function indexedTableHasField(db: any, table: string, field: string): boolean {
+  // Kernel-supplied columns are never declared on a table, so the index cannot list them.
+  if (SYSTEM_FIELDS.has(field.toLowerCase())) return true;
   try {
     const own = db
       .prepare("SELECT COUNT(*) AS c FROM symbols WHERE parent_name = ? AND type = 'field'")
@@ -29,6 +37,11 @@ export function indexedTableHasField(db: any, table: string, field: string): boo
       .prepare("SELECT 1 FROM symbols WHERE parent_name = ? AND type = 'field' AND name = ? COLLATE NOCASE LIMIT 1")
       .get(table, field);
     if (hit) return true;
+    // A derived table or view inherits columns the index lists under its base: cannot judge, never block.
+    const base = db
+      .prepare("SELECT extends_class FROM symbols WHERE name = ? COLLATE NOCASE AND type IN ('table','view','map') LIMIT 1")
+      .get(table) as { extends_class?: string | null } | undefined;
+    if (base?.extends_class) return true;
     const rows = db
       .prepare(
         "SELECT added_fields FROM extension_metadata WHERE base_object_name = ? COLLATE NOCASE " +
