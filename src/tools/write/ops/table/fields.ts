@@ -8,7 +8,10 @@
 
 import { bridgeAddField, bridgeAddFieldModification, bridgeModifyField, bridgeRemoveField, bridgeRenameField, bridgeReplaceAllFields } from '../../../../bridge/index.js';
 import { bridgeEdtBaseType, heuristicEdtBaseType, resolveEdtBaseType } from '../../../smart/generateSmartTable.js';
-import { directXmlAddDataEntityExtensionField, directXmlAddViewField, viaXmlFallback, withRemovedFieldCleanup } from '../../directXmlWriters.js';
+import { normalizeFieldBaseType } from '../../../../utils/axFieldTypes.js';
+import { xppMethodSourceForXml } from '../../../../utils/xppFormat.js';
+import { ensureXppDocComment } from '../../../../utils/xppDocGen.js';
+import { directXmlAddDataEntityExtensionField, directXmlAddViewComputedField, directXmlAddViewField, viaXmlFallback, withRemovedFieldCleanup } from '../../directXmlWriters.js';
 import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, isUnmappedEntityField, modifyFieldOp } from '../../dataEntityOps.js';
 import { renderOpSpec } from '../../../specs/d365foFileOpSpecs.js';
 import { tagsOnlyResult } from '../../tagsApply.js';
@@ -84,6 +87,31 @@ export const addField: ModifyOperation = {
     if (objectType === 'view' && args.fieldName) {
       const dataSource = ((args as any).dataSource as string | undefined)?.trim();
       const dataField = ((args as any).dataField as string | undefined)?.trim() || args.fieldName;
+      const computedMethod = ((args as any).computedFieldMethod as string | undefined)?.trim();
+      if (computedMethod) {
+        if (dataSource || (args as any).dataField) {
+          return {
+            content: [{ type: 'text', text: `❌ add-field on a view: computedFieldMethod cannot be combined with dataField/dataSource (a bound field) — nothing was written.` }],
+            isError: true,
+          };
+        }
+        let db: any;
+        try { db = (symbolIndex as any)?.getReadDb?.(); } catch { db = undefined; }
+        const sourceCode = (args as any).sourceCode as string | undefined;
+        bridgeResult = viaXmlFallback(await directXmlAddViewComputedField(actualFilePath, {
+          name: args.fieldName,
+          method: computedMethod,
+          edt: args.fieldType ? String(args.fieldType) : undefined,
+          baseType: (args as any).fieldBaseType,
+          enumType: (args as any).fieldEnumType,
+          label: args.fieldLabel,
+          helpText: (args as any).fieldHelpText,
+        }, {
+          methodSource: sourceCode ? xppMethodSourceForXml(ensureXppDocComment(String(sourceCode))) : null,
+          resolveEdtBase: (edt: string) => { try { return normalizeFieldBaseType(resolveEdtBaseType(edt, db)); } catch { return undefined; } },
+        }));
+        return { bridgeResult };
+      }
       if (!dataSource) {
         return {
           content: [{

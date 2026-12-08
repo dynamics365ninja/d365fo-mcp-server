@@ -13,7 +13,7 @@ export const TABLE_OP_SPECS = {
   'add-field': {
     required: ['fieldName'],
     optional: ['fieldType', 'fieldBaseType', 'fieldEnumType', 'fieldEnumValues', 'fieldStringSize', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'dataField', 'dataSource', 'fieldGroupName', 'autoCorrect', 'unmapped', 'computedFieldMethod', 'sourceCode', 'tags', 'tagsMode'],
-    mutationOneOf: ['fieldType', 'fieldEnumType', 'dataField', 'dataSource', 'fieldBaseType', 'unmapped'],
+    mutationOneOf: ['fieldType', 'fieldEnumType', 'dataField', 'dataSource', 'fieldBaseType', 'unmapped', 'computedFieldMethod'],
     note:
       'Table/table-extension: a fieldType EDT or fieldEnumType enum that does not exist is created first ' +
       '(fieldBaseType, fieldStringSize, fieldLabel and fieldEnumValues shape it), and fieldBaseType alone gets ' +
@@ -32,7 +32,12 @@ export const TABLE_OP_SPECS = {
       'add-data-source, e.g. a DisplayValue field from an outer-joined DimensionSetEntity). ' +
       'view: pass dataSource (a data source of the view, not necessarily its table name) and dataField ' +
       '(defaults to fieldName) — writes an AxViewFieldBound, which has no EDT; fieldType does not apply. ' +
-      'fieldLabel is optional. ' +
+      'fieldLabel is optional. view, COMPUTED: pass computedFieldMethod=<static method of the view> and NO ' +
+      'dataField/dataSource — writes an AxViewFieldComputed<Type> with <ViewMethod>. The type comes from fieldType ' +
+      '(an EDT) and/or fieldBaseType (String|Integer|Int64|Real|Date|Time|UtcDateTime|Enum|Guid) or fieldEnumType. ' +
+      'The method must already exist on the view, or be passed as sourceCode (a full static method). ' +
+      'Idempotent on name + method. Example: d365fo_file(action="modify", objectType="view", objectName="ContosoStoreView", ' +
+      'operation="add-field", fieldName="JournalNameId", fieldType="InventJournalNameId", computedFieldMethod="getDefaultStringValue"). ' +
       'UNMAPPED FIELD (data-entity AND data-entity-extension): a field with its own type that is filled in code ' +
       '(a virtual Base64/content column set in postLoad, a derived value) instead of reading a datasource field. ' +
       'Pass unmapped=true, NO dataField/dataSource and a type: fieldType (EDT) and/or fieldBaseType ' +

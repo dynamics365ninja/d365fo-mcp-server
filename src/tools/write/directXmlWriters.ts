@@ -60,6 +60,7 @@ import { cleanRemovedFieldReferences, renderRemovedFieldCleanup } from '../xml/t
 import type { RestructureResult } from '../xml/formRestructure.js';
 import { convertEntityFieldToComputed, type ComputedFieldType } from '../xml/entityComputedField.js';
 import { addEntityUnmappedField, type EntityUnmappedFieldSpec } from '../xml/entityUnmappedField.js';
+import { normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
 import type { AxFieldBaseType } from '../../utils/axFieldTypes.js';
 import {
   addModuleReference, removeModuleReference, parseModuleReferences, parseInternalsVisibleTo, invalidateModelVisibility,
@@ -1964,6 +1965,101 @@ export const directXmlAddViewField = serializedOnFile(async (
     message:
       `✅ View field '${fieldName}' bound to ${boundTo}.${dataField} (AxViewFieldBound)` +
       (declared.length === 0 ? ` — the view is built on a query, so '${boundTo}' was not checked here; the build will.` : '.'),
+  };
+});
+
+/** View computed-field element suffix per base type (Integer's element is `Int`; there is no Container). */
+const VIEW_COMPUTED_SUFFIX: Partial<Record<AxFieldBaseType, string>> = {
+  String: 'String', Integer: 'Int', Int64: 'Int64', Real: 'Real', Date: 'Date', Time: 'Time',
+  UtcDateTime: 'UtcDateTime', Enum: 'Enum', Guid: 'Guid',
+};
+
+/**
+ * add-field on a view, computed: one AxViewFieldComputed<Type> whose value comes from a static
+ * method of the view (<ViewMethod>). Members in serializer order: Name, HelpText, Label,
+ * ExtendedDataType | EnumType, ViewMethod. The method must exist on the view; `methodSource`
+ * (a full X++ method) is upserted in the same write when given. Idempotent on name + method.
+ */
+export const directXmlAddViewComputedField = serializedOnFile(async (
+  filePath: string,
+  spec: {
+    name: string; method: string; edt?: string; baseType?: string; enumType?: string;
+    label?: string; helpText?: string;
+  },
+  opts: { methodSource?: string | null; resolveEdtBase?: (edt: string) => AxFieldBaseType | undefined } = {},
+): Promise<{ success: boolean; message: string; skipped?: boolean }> => {
+  const fail = (why: string) => ({ success: false, message: `❌ add-field on a view (computed): ${why} — nothing was written.` });
+  const content = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  if (!/<AxView\b/.test(content)) return fail(`${filePath} is not an AxView`);
+
+  const bad = [spec.name, spec.method].find(v => !/^[A-Za-z_]\w*$/.test(v));
+  if (bad) return fail(`"${bad}" is not a valid AOT name`);
+
+  // Type: an EDT carries it; otherwise fieldBaseType / fieldEnumType say it. Never guessed.
+  const edtAsBase = spec.edt ? normalizeFieldBaseType(spec.edt) : undefined;
+  const edt = edtAsBase ? undefined : spec.edt;
+  if (edt && /^Ax\w*Field/i.test(edt)) return fail(`'${edt}' is an XML element name, not an EDT: pass the EDT name or fieldBaseType`);
+  let base = spec.baseType ? normalizeFieldBaseType(spec.baseType) : edtAsBase;
+  if (spec.baseType && !base) return fail(`fieldBaseType '${spec.baseType}' is not a field base type`);
+  if (!base && spec.enumType) base = 'Enum';
+  const edtBase = edt ? opts.resolveEdtBase?.(edt) : undefined;
+  if (base && edtBase && base !== edtBase && base !== 'Enum' && edtBase !== 'Enum') {
+    return fail(`EDT '${edt}' is a ${edtBase}, not a ${base}: drop fieldBaseType or fix it`);
+  }
+  if (!base) base = edtBase;
+  if (!base) {
+    return fail(
+      `cannot tell the type of computed view field '${spec.name}'` +
+      (edt ? ` (EDT '${edt}' is not in the index)` : '') +
+      `: pass fieldType (an EDT the index knows) or fieldBaseType (String, Integer, Int64, Real, Date, Time, UtcDateTime, Enum, Guid)`);
+  }
+  const suffix = VIEW_COMPUTED_SUFFIX[base];
+  if (!suffix) return fail(`a view has no computed ${base} field`);
+  if (base === 'Enum' && !spec.enumType && !edt) return fail('an Enum computed field needs fieldEnumType (or an enum EDT)');
+  if (base !== 'Enum' && spec.enumType) return fail(`fieldEnumType given but the field type is ${base}`);
+
+  // Idempotent: same name + same method is a no-op; same name otherwise is a clash.
+  const fieldsBlock = /^\t<Fields>[\s\S]*?^\t<\/Fields>/m.exec(content)?.[0] ?? '';
+  const escapedName = spec.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const existing = new RegExp(
+    `<AxViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxViewField>`, 'i',
+  ).exec(fieldsBlock);
+  if (existing) {
+    return existing[0].includes(`i:type="AxViewFieldComputed${suffix}"`) &&
+      existing[0].toLowerCase().includes(`<ViewMethod>${spec.method}</ViewMethod>`.toLowerCase())
+      ? { success: true, skipped: true, message: `View field '${spec.name}' (computed by ${spec.method}) is already there — skipped (idempotent).` }
+      : fail(`view '${filePath}' already has a field '${spec.name}' that is not this computed field. Pick another fieldName`);
+  }
+
+  let xml = content;
+  const hasMethod = locateSourceCodeMethods(xml)?.methodSpans
+    .some(m => m.name.toLowerCase() === spec.method.toLowerCase());
+  if (opts.methodSource == null && !hasMethod) {
+    return fail(`the view has no method '${spec.method}' and no sourceCode was given (a static method on the view returning the field's type)`);
+  }
+  if (opts.methodSource != null) {
+    const m = upsertSourceCodeMethod(xml, spec.method, opts.methodSource.replace(/\r\n/g, '\n'));
+    if (!m.ok) return fail(m.message);
+    xml = m.xml;
+  }
+
+  const member = (tag: string, value?: string) => value ? `\t\t\t<${tag}>${escapeXml(value)}</${tag}>\n` : '';
+  const element =
+    `\t\t<AxViewField xmlns=""\n\t\t\ti:type="AxViewFieldComputed${suffix}">\n` +
+    member('Name', spec.name) + member('HelpText', spec.helpText) + member('Label', spec.label) +
+    member('ExtendedDataType', edt) + member('EnumType', base === 'Enum' ? spec.enumType : undefined) +
+    member('ViewMethod', spec.method) +
+    `\t\t</AxViewField>`;
+
+  const target = findTopLevelCollection(xml, 'AxView', 'Fields');
+  if (!target) return fail(`${filePath} has no top-level <Fields> collection`);
+  const updated = 'selfClosingAt' in target
+    ? `${xml.slice(0, target.selfClosingAt[0])}<Fields>\n${element}\n\t</Fields>${xml.slice(target.selfClosingAt[1])}`
+    : `${xml.slice(0, target.insertAt)}${element}\n\t${xml.slice(target.insertAt)}`;
+  await writeFileAtomic(filePath, normalizeD365Xml(updated));
+  return {
+    success: true,
+    message: `✅ View field '${spec.name}' added (AxViewFieldComputed${suffix}, computed by static method '${spec.method}').`,
   };
 });
 

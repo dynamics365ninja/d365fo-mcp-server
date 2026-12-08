@@ -283,3 +283,115 @@ describe('add-field on a view', () => {
     expect(textOf(r)).toContain('was not checked here');
   });
 });
+
+/** A view that already carries a static method to compute from. */
+const VIEW_WITH_METHOD_XML = EMBEDDED_VIEW_XML.replace(
+  '<Methods xmlns="" />',
+  `<Methods xmlns="">
+\t\t\t<Method>
+\t\t\t\t<Name>getDefaultStringValue</Name>
+\t\t\t\t<Source><![CDATA[
+    private static str getDefaultStringValue()
+    {
+        return '';
+    }
+]]></Source>
+\t\t\t</Method>
+\t\t</Methods>`,
+);
+
+const computedField = (xml: string, name: string): string | undefined =>
+  new RegExp(`<AxViewField xmlns=""\\s+i:type="AxViewFieldComputed\\w+">\\s*<Name>${name}</Name>[\\s\\S]*?</AxViewField>`)
+    .exec(xml)?.[0];
+
+describe('add-field on a view: computed field', () => {
+  const computed = (params: Record<string, unknown> = {}) => addField({
+    fieldName: 'SomeInventJournalName', fieldType: 'InventJournalNameId',
+    fieldBaseType: 'String', computedFieldMethod: 'getDefaultStringValue', ...params,
+  });
+
+  it('writes an AxViewFieldComputedString with ViewMethod, in serializer order, without dataSource', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    const r = await modifyD365FileTool(computed(), buildContext());
+
+    expect(r.isError, textOf(r)).toBeFalsy();
+    const xml = writtenXml()!;
+    expect(xml).toMatch(/i:type="AxViewFieldComputedString">\s*<Name>SomeInventJournalName<\/Name>\s*<ExtendedDataType>InventJournalNameId<\/ExtendedDataType>\s*<ViewMethod>getDefaultStringValue<\/ViewMethod>/);
+    expect(xml.indexOf('<Name>ItemId</Name>')).toBeLessThan(xml.indexOf('<Name>SomeInventJournalName</Name>'));
+    expect(xml).toMatch(/<AxTableFieldGroup>\s*<Name>AutoReport<\/Name>\s*<Fields \/>/);
+    expect(mockBridgeAddField).not.toHaveBeenCalled();
+  });
+
+  it('puts Label and HelpText before the EDT', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    await modifyD365FileTool(computed({ fieldLabel: '@SYS7399', fieldHelpText: '@SYS7400' }), buildContext());
+    expect(computedField(writtenXml()!, 'SomeInventJournalName'))
+      .toMatch(/<Name>[^<]+<\/Name>\s*<HelpText>@SYS7400<\/HelpText>\s*<Label>@SYS7399<\/Label>\s*<ExtendedDataType>/);
+  });
+
+  it('picks the element from the base type', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    await modifyD365FileTool(
+      addField({ fieldName: 'Qty', fieldBaseType: 'Integer', computedFieldMethod: 'getDefaultStringValue' }), buildContext());
+    expect(writtenXml()).toContain('i:type="AxViewFieldComputedInt"');
+  });
+
+  it('adds the method from sourceCode when the view lacks it', async () => {
+    const r = await modifyD365FileTool(
+      computed({ sourceCode: 'private static str getDefaultStringValue()\n{\n    return "";\n}' }), buildContext());
+
+    expect(r.isError, textOf(r)).toBeFalsy();
+    const xml = writtenXml()!;
+    expect(xml).toContain('<Name>getDefaultStringValue</Name>');
+    expect(xml).toContain('<ViewMethod>getDefaultStringValue</ViewMethod>');
+  });
+
+  it('refuses a method the view does not have', async () => {
+    const r = await modifyD365FileTool(computed(), buildContext());
+
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("no method 'getDefaultStringValue'");
+    expect(writtenXml()).toBeUndefined();
+  });
+
+  it('refuses a type it cannot tell', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    const r = await modifyD365FileTool(
+      addField({ fieldName: 'X', computedFieldMethod: 'getDefaultStringValue' }), buildContext());
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain('cannot tell the type');
+    expect(writtenXml()).toBeUndefined();
+  });
+
+  it('refuses a mix with a bound-field binding', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    const r = await modifyD365FileTool(computed({ dataSource: 'InventTable' }), buildContext());
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain('cannot be combined with dataField/dataSource');
+    expect(writtenXml()).toBeUndefined();
+  });
+
+  it('is idempotent, and refuses a same-named field that is something else', async () => {
+    fixture.xml = VIEW_WITH_METHOD_XML;
+    const first = await modifyD365FileTool(computed(), buildContext());
+    fixture.xml = writtenXml()!;
+    mockWriteFile.mockClear();
+
+    const again = await modifyD365FileTool(computed(), buildContext());
+    expect(again.isError).toBeFalsy();
+    expect(textOf(again)).toContain('SKIPPED');
+    expect(first.isError).toBeFalsy();
+
+    const clash = await modifyD365FileTool(computed({ fieldName: 'ItemId' }), buildContext());
+    expect(clash.isError).toBe(true);
+    expect(writtenXml()).toBeUndefined();
+  });
+
+  it('expands an empty <Fields />', async () => {
+    fixture.xml = EMPTY_VIEW_XML.replace('<Fields />', '<Fields />\n\t<SourceCode><Methods xmlns="" /></SourceCode>');
+    const r = await modifyD365FileTool(
+      computed({ sourceCode: 'private static str getDefaultStringValue()\n{\n    return "";\n}' }), buildContext());
+    expect(r.isError, textOf(r)).toBeFalsy();
+    expect(writtenXml()).toMatch(/<Fields>\s*<AxViewField xmlns=""\s+i:type="AxViewFieldComputedString">/);
+  });
+});
