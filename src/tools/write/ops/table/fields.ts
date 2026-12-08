@@ -12,7 +12,7 @@ import { normalizeFieldBaseType } from '../../../../utils/axFieldTypes.js';
 import { xppMethodSourceForXml } from '../../../../utils/xppFormat.js';
 import { ensureXppDocComment } from '../../../../utils/xppDocGen.js';
 import { directXmlAddDataEntityExtensionField, directXmlAddViewComputedField, directXmlAddViewField, viaXmlFallback, withRemovedFieldCleanup } from '../../directXmlWriters.js';
-import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, isUnmappedEntityField, modifyFieldOp } from '../../dataEntityOps.js';
+import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, isUnmappedEntityField, modifyExtensionFieldOp, modifyFieldOp } from '../../dataEntityOps.js';
 import { renderOpSpec } from '../../../specs/d365foFileOpSpecs.js';
 import { tagsOnlyResult } from '../../tagsApply.js';
 import { noteAutoCorrection, type ModifyBridgeResult, type ModifyOperation } from '../operation.js';
@@ -47,6 +47,12 @@ export const addField: ModifyOperation = {
           isError: true,
         };
       }
+      // Insert into the file first: the bridge re-serialises the whole extension, which drops
+      // or reformats elements it does not model (labels, BOM, indentation). The bridge only
+      // runs when the file is not an extension shape the direct writer understands.
+      const inserted = await directXmlAddDataEntityExtensionField(
+        actualFilePath, args.fieldName, dataField, dataSource, args.fieldLabel, (args as any).fieldGroupName);
+      if (inserted) return { bridgeResult: viaXmlFallback(inserted) };
       bridgeResult = await bridgeAddField(
         bridge,
         objectName,
@@ -326,8 +332,15 @@ export const addField: ModifyOperation = {
 export const modifyField: ModifyOperation = {
   name: 'modify-field',
   spec: TABLE_OP_SPECS['modify-field'],
-  async run({ operation, objectName, actualFilePath, args, bridge, symbolIndex }) {
+  async run({ operation, objectType, objectName, actualFilePath, args, bridge, symbolIndex }) {
     let bridgeResult: ModifyBridgeResult | null = null;
+    if (objectType === 'data-entity-extension' && args.fieldName && !(args as any).computedFieldMethod) {
+      const a = args as any;
+      const tagsOnly = await tagsOnlyResult(actualFilePath, operation, a);
+      if (tagsOnly) return { bridgeResult: tagsOnly };
+      const r = await modifyExtensionFieldOp(actualFilePath, a);
+      if (r) return { bridgeResult: viaXmlFallback(r) };
+    }
     if (args.fieldName) bridgeResult = (await tagsOnlyResult(actualFilePath, operation, args as any)) ?? await modifyFieldOp(bridge, objectName, actualFilePath, args as any, symbolIndex);
     return { bridgeResult };
   },

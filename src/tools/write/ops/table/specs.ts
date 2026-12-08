@@ -74,7 +74,12 @@ export const TABLE_OP_SPECS = {
       '<IgnoreEDTRelation>Yes</IgnoreEDTRelation> (a field whose EDT has a relation, ' +
       'BPErrorEDTNotMigrated / BPUpgradeMetadataEDTRelation). Both are written by this server in ' +
       'canonical element order (also without the bridge); create accepts the same as ' +
-      'fields[].allowEdit / fields[].ignoreEdtRelation.',
+      'fields[].allowEdit / fields[].ignoreEdtRelation. ' +
+      'DATA-ENTITY-EXTENSION: sets fieldLabel, fieldHelpText, fieldMandatory and fieldAllowEdit on a mapped ' +
+      'field that is already in the extension, by editing the file in place (an existing element is replaced, ' +
+      'a missing one inserted in serializer order; everything else, BOM and line endings included, is left ' +
+      'as it was). fieldType, fieldEnumType, fieldStringSize, fieldIgnoreEdtRelation and a new binding ' +
+      '(dataField/dataSource) are not supported there and are refused.',
   },
   'rename-field': {
     required: ['fieldName', 'fieldNewName'],

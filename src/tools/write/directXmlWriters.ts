@@ -1819,6 +1819,68 @@ function upsertDataEntityFieldGroupExtension(
  * cosmetic, the deserializer drops children it meets out of order, and Label must
  * precede the DataField/DataSource binding pair.
  */
+/**
+ * Writes the LF-normalised text derived from rawOriginal back with the original's BOM and
+ * line endings, so an insertion leaves every other byte of the file as it was.
+ */
+async function writeKeepingFormat(filePath: string, rawOriginal: string, updatedLf: string): Promise<void> {
+  const bom = rawOriginal.charCodeAt(0) === 0xFEFF ? '﻿' : '';
+  const crlf = rawOriginal.includes('\r\n');
+  await writeFileAtomic(filePath, bom + (crlf ? updatedLf.replace(/\n/g, '\r\n') : updatedLf));
+}
+
+/** Element order inside an AxDataEntityViewField, up to the binding. */
+const ENTITY_FIELD_PROP_ORDER = [
+  'AccessModifier', 'AllowEdit', 'AllowEditOnCreate', 'CountryRegionCodes', 'HelpText',
+  'IsComputedField', 'Label', 'Mandatory',
+];
+
+/**
+ * modify-field on a data-entity-extension: sets Label / HelpText / Mandatory / AllowEdit of a
+ * mapped field already in the file. An existing element is replaced in place; a missing one is
+ * inserted in serializer order. Nothing else in the file is touched. Returns null when the
+ * file is not a data-entity extension.
+ */
+export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
+  filePath: string,
+  fieldName: string,
+  props: Record<string, string>,
+): Promise<{ success: boolean; message: string } | null> => {
+  const raw = await fs.readFile(filePath, 'utf-8');
+  const content = raw.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  if (!/<AxDataEntityViewExtension\b/.test(content)) return null;
+  const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fieldRe = new RegExp(
+    `<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxDataEntityViewField>`);
+  const found = fieldRe.exec(content);
+  if (!found) {
+    return { success: false, message: `❌ modify-field: the extension has no field '${fieldName}' — nothing was written.` };
+  }
+  let el = found[0];
+  const indent = /\n([ \t]*)<Name>/.exec(el)?.[1] ?? '\t\t\t';
+  for (const [prop, value] of Object.entries(props)) {
+    const existing = new RegExp(`<${prop}>[^<]*</${prop}>`);
+    const text = `<${prop}>${escapeXml(value)}</${prop}>`;
+    if (existing.test(el)) { el = el.replace(existing, () => text); continue; }
+    // Insert after the last element that precedes it in serializer order (else after <Name>).
+    const before = ENTITY_FIELD_PROP_ORDER.slice(0, ENTITY_FIELD_PROP_ORDER.indexOf(prop)).reverse();
+    let anchor = /<Name>[^<]*<\/Name>/.exec(el)!;
+    for (const b of before) {
+      const m = new RegExp(`<${b}>[^<]*</${b}>`).exec(el);
+      if (m) { anchor = m; break; }
+    }
+    const at = anchor.index + anchor[0].length;
+    el = `${el.slice(0, at)}\n${indent}${text}${el.slice(at)}`;
+  }
+  const updated = content.slice(0, found.index) + el + content.slice(found.index + found[0].length);
+  if (updated === content) return { success: true, message: `✅ Field '${fieldName}' already has these values — nothing to change.` };
+  await writeKeepingFormat(filePath, raw, updated);
+  return {
+    success: true,
+    message: `✅ Field '${fieldName}' updated on the extension (${Object.keys(props).join(', ')}); everything else in the file is untouched.`,
+  };
+});
+
 export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
   filePath: string,
   fieldName: string,
@@ -1866,13 +1928,13 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
 
     if (updated === content) return null;
 
-    await writeFileAtomic(filePath, normalizeD365Xml(updated));
+    await writeKeepingFormat(filePath, rawContent, updated);
     console.error(`[modify_d365fo_file] ✅ directXmlAddDataEntityExtensionField: added '${fieldName}' to ${filePath}`);
     return {
       success: true,
       message:
-        `✅ Mapped field '${fieldName}' (${dataSource}.${dataField}) added via direct XML fallback ` +
-        `(the bridge could not resolve the same-session extension)` +
+        `✅ Mapped field '${fieldName}' (${dataSource}.${dataField}) added by direct XML insertion ` +
+        `(existing elements, BOM and line endings untouched)` +
         (fieldGroupName ? ` and registered in field group '${fieldGroupName}'` : '') +
         `. File: ${filePath}`,
     };

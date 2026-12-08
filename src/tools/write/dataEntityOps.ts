@@ -8,7 +8,7 @@ import * as fs from 'fs/promises';
 import {
   directXmlAddDataEntityDataSource, directXmlAddDataEntityField, directXmlSetTableFieldProperties,
   directXmlMakeEntityFieldComputed, directXmlRemoveDataEntityField, directXmlAddDataEntityUnmappedField, viaXmlFallback,
-  directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation,
+  directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation, directXmlSetEntityExtensionFieldProps,
 } from './directXmlWriters.js';
 import * as path from 'path';
 import { entityFieldNames } from '../xml/dataEntityRelationEdit.js';
@@ -157,6 +157,33 @@ export async function entityAddField(filePath: string, args: Args): Promise<OpRe
     mandatory: args.fieldMandatory === undefined ? undefined : String(args.fieldMandatory),
   });
   return r ? viaXmlFallback(r) : null;
+}
+
+/**
+ * modify-field on a data-entity-extension: Label / HelpText / Mandatory / AllowEdit of a mapped
+ * field already in the file, edited in place. Anything else is refused by name. Returns null when
+ * the file is not an extension (the caller then falls through to the bridge).
+ */
+export async function modifyExtensionFieldOp(filePath: string, args: Args): Promise<OpResult> {
+  const unsupported = ['fieldType', 'fieldEnumType', 'fieldStringSize', 'fieldIgnoreEdtRelation', 'dataField', 'dataSource']
+    .filter(k => args[k] !== undefined && args[k] !== '');
+  if (unsupported.length) {
+    return {
+      success: false,
+      message:
+        `❌ modify-field on a data-entity-extension supports fieldLabel, fieldHelpText, fieldMandatory and fieldAllowEdit only; ` +
+        `${unsupported.join(', ')} not supported — nothing was written.`,
+    };
+  }
+  const props: Record<string, string> = {};
+  if (args.fieldLabel) props.Label = String(args.fieldLabel);
+  if (args.fieldHelpText) props.HelpText = String(args.fieldHelpText);
+  if (args.fieldMandatory !== undefined) props.Mandatory = args.fieldMandatory ? 'Yes' : 'No';
+  if (args.fieldAllowEdit !== undefined) props.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
+  if (!Object.keys(props).length) {
+    return { success: false, message: '❌ modify-field: nothing to change — pass fieldLabel, fieldHelpText, fieldMandatory or fieldAllowEdit.' };
+  }
+  return directXmlSetEntityExtensionFieldProps(filePath, String(args.fieldName), props);
 }
 
 /** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation), as XML property → value. */
