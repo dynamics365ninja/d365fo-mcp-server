@@ -29,18 +29,16 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
-- **`d365fo_file(action="modify", operation="add-query-field")` appends a field to a query data
-  source.** Queries select fields through an explicit `<Fields>` list per data source, and the
-  only way to extend one was rewriting the whole query with `xmlContent`. The new operation
-  (`objectType="query"`) takes `dataSource` (root or embedded, any depth) or `dataSources[]` for
-  several data sources of one query in one all-or-nothing call (a union query's branches keep
-  identical field lists), `fieldName`, and an optional `fieldAlias`. The entry is spliced in as
-  the last element of the list, so the BOM, indentation, line endings and every other byte of
-  the file are preserved. It is idempotent, reports `DynamicFields=Yes` data sources as already
-  selecting the field, and lists the available data sources when one is unknown or ambiguous.
-  `tags` is written as `<Tags>` on the new entry (before `<Field>`, the order the platform
-  serializes), and an entry that selects a column of a derived table is not taken for the base
-  table's column of the same name.
+- **`get_object_info` reads a model's BP suppression list.** New
+  `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
+  `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
+  justification. `name` is the list's file name (with or without `.xml`) or the model's
+  name, which also picks the model to look in; `options.modelName` and `options.packagePath`
+  override that. `options.path` and `options.moniker` keep only entries containing that text
+  (case-insensitive). A missing list is reported as "not found" (an error, not "nothing is
+  suppressed": it may belong to another model), and the answer does not go through the
+  symbol-index guidance other types get. Before this, the only way to see what was already
+  suppressed was to read the file by hand.
 - **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
   reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
   element in a fixed order and drops one placed after a later sibling without an error. A
@@ -103,8 +101,42 @@ those are called out explicitly below.
   of each project of the model and prunes the label index. It is refused while a `.label.txt`
   still holds labels (`force=true` discards them), refused in a standard Microsoft model, and
   `dryRun=true` previews it.
+- **`add-field` and `modify-field` set a table field's GroupPrompt (`fieldGroupPrompt`).**
+  GroupPrompt is the caption a field shows inside a field group; outside one the Label is
+  used. There was no parameter for it, so `fieldGroupPrompt` was answered with "IGNORED (not
+  a recognised d365fo_file parameter)" and the XML had to be edited by hand. The new
+  parameter takes a label id (`@SYS4083`) or raw text, which becomes a label as `fieldLabel`
+  does. It works on fields of a table and fields a table extension adds itself; `create`
+  takes it as `fields[].groupPrompt` on a table and a table extension. On `modify-field` an
+  existing value is replaced and an empty string removes it. `<GroupPrompt>` is written in
+  the element order shipped tables use (after ExtendedDataType, before HelpText,
+  IgnoreEDTRelation and Label). The server writes it to the XML itself, as it does
+  AllowEdit and IgnoreEDTRelation: on `add-field` right after the bridge has added the
+  field, on `modify-field` with or without the bridge. The bridge binary is unchanged. A
+  table extension cannot change the GroupPrompt of a base-table field (D365FO allows only
+  Label, HelpText, CountryRegionCodes and ExtendedDataType there), so `modify-field` on
+  such a field and `add-field-modification` refuse `fieldGroupPrompt` and write nothing.
+- **`d365fo_file(action="modify", operation="add-query-field")` appends a field to a query data
+  source.** Queries select fields through an explicit `<Fields>` list per data source, and the
+  only way to extend one was rewriting the whole query with `xmlContent`. The new operation
+  (`objectType="query"`) takes `dataSource` (root or embedded, any depth) or `dataSources[]` for
+  several data sources of one query in one all-or-nothing call (a union query's branches keep
+  identical field lists), `fieldName`, and an optional `fieldAlias`. The entry is spliced in as
+  the last element of the list, so the BOM, indentation, line endings and every other byte of
+  the file are preserved. It is idempotent, reports `DynamicFields=Yes` data sources as already
+  selecting the field, and lists the available data sources when one is unknown or ambiguous.
+  `tags` is written as `<Tags>` on the new entry (before `<Field>`, the order the platform
+  serializes), and an entry that selects a column of a derived table is not taken for the base
+  table's column of the same name.
 
 ### Fixed
+- **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
+  search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
+  catalogue has no message for it and search only matched whole words, so `strfmt` never met
+  `str` + `fmt`. The query now also matches the moniker name by whole word parts,
+  case-insensitively (`strFmt`, `str fmt`, `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
+  matches. `BPUnusedStrFmtArgument` also gets a short description (it accompanies a false
+  `BPErrorUnknownLabel` when xppbp cannot read the compiled labels) so a hit explains itself.
 - **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
   that platform never writes `Completed label compilation in … with exit code 0`. It ends with
   `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now

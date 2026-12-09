@@ -195,6 +195,7 @@ export function renderEquivalentModifyCall(
     }
     put(op, 'fieldMandatory', f?.mandatory);
     put(op, 'fieldLabel', f?.label);
+    put(op, 'fieldGroupPrompt', f?.groupPrompt);
     ops.push(op);
   }
 
@@ -610,15 +611,16 @@ async function autoResolveRawLabels(
     holder: Record<string, unknown>,
     what: string,
     enumType?: string,
+    key = 'label',
   ): Promise<void> => {
-    if (!isRawLabelText(holder.label)) return;
+    if (!isRawLabelText(holder[key])) return;
     const outcome = await resolveOrCreateLabelRef(
-      { text: holder.label as string, what, enumType },
+      { text: holder[key] as string, what, enumType },
       target,
       symbolIndex,
     );
     if (!outcome) return;
-    if (outcome.ref) holder.label = outcome.ref;
+    if (outcome.ref) holder[key] = outcome.ref;
     notes.push(outcome.note);
   };
 
@@ -636,6 +638,8 @@ async function autoResolveRawLabels(
         `${singular}${name ? ` "${name}"` : ''}`,
         typeof e.enumType === 'string' ? e.enumType : undefined,
       );
+      // A field's GroupPrompt is a label too (BPErrorLabelIsText alike).
+      if (key === 'fields') await resolveInto(e, `group prompt of field${name ? ` "${name}"` : ''}`, undefined, 'groupPrompt');
     }
   }
 
@@ -791,6 +795,27 @@ async function reconcileCreatedTableProperties(
   } catch (e) {
     console.error(`[create_d365fo_file] table property reconcile skipped: ${e}`);
     return '';
+  }
+}
+
+/**
+ * fields[].groupPrompt on a table-extension the bridge created: its create payload has no
+ * GroupPrompt key, so it is written to the XML afterwards, in canonical element order — the
+ * template writer puts it in the same place. Best-effort like the table reconcile: a failure
+ * is reported, never turned into a failed create.
+ */
+async function applyCreatedExtensionGroupPrompts(filePath: string | undefined, properties: unknown): Promise<string> {
+  const specs = (properties as Record<string, unknown> | undefined)?.fields;
+  if (!filePath || !Array.isArray(specs)) return '';
+  const patches = fieldPropertiesFromSpecs(specs as Array<Record<string, unknown>>).filter(p => p.prop === 'GroupPrompt');
+  if (patches.length === 0) return '';
+  try {
+    const onDisk = await fs.readFile(filePath, 'utf-8');
+    const applied = applyFieldPropertyPatches(onDisk.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'), patches);
+    if (applied.applied.length > 0) await writeFileAtomic(filePath, normalizeD365Xml(applied.xml));
+    return applied.failed.length > 0 ? `\n⚠️ Field properties NOT applied: ${applied.failed.join('; ')}` : '';
+  } catch (e) {
+    return `\n⚠️ Field GroupPrompt NOT applied: ${e}`;
   }
 }
 
@@ -1978,6 +2003,8 @@ export async function handleCreateD365File(
           const honestyReport = args.objectType === 'table'
             ? await reconcileCreatedTableProperties(bridgeResult.filePath, args.properties, readDbOf(context))
               + await stampIndexValidTimeState(bridgeResult.filePath, args.properties)
+            : args.objectType === 'table-extension'
+              ? await applyCreatedExtensionGroupPrompts(bridgeResult.filePath, args.properties)
             : menuItemKindOf(args.objectType)
               ? await reconcileCreatedMenuItem(bridgeResult.filePath, args.properties, readDbOf(context))
               : '';

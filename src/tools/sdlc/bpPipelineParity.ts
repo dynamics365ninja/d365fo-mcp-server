@@ -19,7 +19,9 @@
  *    for a label that exists, plus BPUnusedStrFmtArgument on every strFmt that uses
  *    it. run_bp_check compiles the labels first, and `findLabelArtifacts` marks
  *    any that still come through as likely false positives, so a caller does not
- *    create a label that is already there.
+ *    create a label that is already there. The catalogue has no text for
+ *    BPUnusedStrFmtArgument; its description lives in
+ *    knowledge/bpMonikers/supplementalDescriptions.ts.
  */
 
 import fs from 'fs/promises';
