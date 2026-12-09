@@ -112,7 +112,7 @@ export function targetsOf(operation: string, a: TagArgs): Target | null {
   }
 }
 
-const MODIFY_FIELD_PARAMS = ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'fieldNewName', 'sourceCode'];
+const MODIFY_FIELD_PARAMS = ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'fieldNewName', 'sourceCode'];
 const MODIFY_ENUM_VALUE_PARAMS = ['enumValueNewName', 'enumValueLabel', 'enumValueInt'];
 
 /**
