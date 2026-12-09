@@ -49,7 +49,7 @@ import { resolveControlPropertyTarget } from '../../utils/formExtensionControlMo
 import { buildAxDataEntityViewFieldXml } from '../xml/dataEntityViewExtensionXml.js';
 import {
   upsertDataEntityProperty, addDataEntityDataSource, addDataEntityMappedField, removeDataEntityField,
-  type EntityDataSourceSpec, type EntityMappedFieldSpec,
+  ENTITY_FIELD_ELEMENT_ORDER, type EntityDataSourceSpec, type EntityMappedFieldSpec,
 } from '../xml/dataEntityViewEdit.js';
 import { addDataEntityRelation, removeDataEntityRelation, type EntityRelationSpec } from '../xml/dataEntityRelationEdit.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
@@ -1816,11 +1816,13 @@ async function writeKeepingFormat(filePath: string, rawOriginal: string, updated
   await writeFileAtomic(filePath, bom + (crlf ? updatedLf.replace(/\n/g, '\r\n') : updatedLf));
 }
 
-/** Element order inside an AxDataEntityViewField, up to the binding. */
-const ENTITY_FIELD_PROP_ORDER = [
-  'Tags', 'AccessModifier', 'AllowEdit', 'AllowEditOnCreate', 'CountryRegionCodes', 'HelpText',
-  'IsComputedField', 'Label', 'Mandatory',
-];
+/**
+ * Element order inside an AxDataEntityViewField (mapped and unmapped alike), up to the binding, as the
+ * metamodel serializes it. Tags sits AFTER Mandatory; an element written before an earlier sibling is
+ * dropped by the platform's reader without an error.
+ */
+const ENTITY_FIELD_PROP_ORDER: readonly string[] =
+  ENTITY_FIELD_ELEMENT_ORDER.slice(1, ENTITY_FIELD_ELEMENT_ORDER.indexOf('Tags') + 1);
 
 /**
  * modify-field on a data-entity-extension: sets Label / HelpText / Mandatory / AllowEdit of a

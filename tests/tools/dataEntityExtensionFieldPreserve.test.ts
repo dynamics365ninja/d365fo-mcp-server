@@ -266,11 +266,11 @@ describe('review follow-ups', () => {
     expect(xml).not.toContain('<Label />');
   });
 
-  it('puts a new property after a Tags element that follows <Name>', async () => {
+  it('puts a new Label BEFORE the Tags element (the metamodel serializes Label, Mandatory, …, Tags, then the binding)', async () => {
     fixture.xml = EXTENSION_XML.replace('\t\t\t<Name>ExistingField</Name>\r\n\t\t\t<Label>@SomeModel:SomeLabel</Label>\r\n',
       '\t\t\t<Name>ExistingField</Name>\r\n\t\t\t<Tags>SomeTag</Tags>\r\n');
     await modifyD365FileTool(call('modify-field', { fieldName: 'ExistingField', fieldLabel: '@SomeModel:New' }), buildContext());
-    expect(writtenXml()).toMatch(/<Name>ExistingField<\/Name>\r\n\t\t\t<Tags>SomeTag<\/Tags>\r\n\t\t\t<Label>@SomeModel:New<\/Label>/);
+    expect(writtenXml()).toMatch(/<Name>ExistingField<\/Name>\r\n\t\t\t<Label>@SomeModel:New<\/Label>\r\n\t\t\t<Tags>SomeTag<\/Tags>/);
   });
 
   it('keeps BOM and CRLF when tags are applied in the same call', async () => {
