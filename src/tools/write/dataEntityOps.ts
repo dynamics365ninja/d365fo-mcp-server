@@ -196,6 +196,23 @@ export async function groupPromptRefusal(
   return null;
 }
 
+/**
+ * True when a raw-text fieldGroupPrompt must NOT be turned into a label: the operation ignores the
+ * parameter, or the write is going to be refused (groupPromptRefusal). The label auto-resolve runs
+ * before the operation, so without this a refusal that says "nothing was written" would already
+ * have created the label.
+ */
+export async function skipGroupPromptLabel(
+  operation: string,
+  filePath: string,
+  objectName: string,
+  args: Args,
+): Promise<boolean> {
+  if (typeof args.fieldGroupPrompt !== 'string') return false;
+  if (operation !== 'add-field' && operation !== 'modify-field') return true;
+  return (await groupPromptRefusal(filePath, objectName, String(args.fieldName ?? ''), operation === 'modify-field')) !== null;
+}
+
 /** Apply those properties; joins the bridge's message when it also changed something. */
 export async function applyXmlOnlyFieldProps(
   filePath: string,
