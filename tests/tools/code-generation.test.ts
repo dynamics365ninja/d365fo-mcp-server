@@ -472,13 +472,14 @@ public boolean validateWrite()
     expect(xml).toContain('<Name>validateWrite</Name>');
   });
 
-  it('emits no <SourceCode> at entity level when no X++ is supplied (backward compat)', () => {
+  it('emits a default class declaration at entity level when no X++ is supplied', () => {
     const xml = Generator.generate('data-entity', 'ConDemoImportTargetEntity', undefined, {
       primaryTable: 'ConDemoImportTarget',
       fields: [{ name: 'DocumentCode' }],
     });
-    expect(xml).not.toMatch(/^\t<SourceCode>/m);
-    expect(xml).not.toMatch(/^\t<DeleteActions \/>/m);
+    expect(xml).toMatch(/^\t<SourceCode>/m);
+    expect(xml).toContain('public class ConDemoImportTargetEntity extends common');
+    expect(xml).toMatch(/^\t<DeleteActions \/>/m);
   });
 });
 

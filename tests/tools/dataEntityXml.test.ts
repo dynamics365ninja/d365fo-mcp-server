@@ -351,16 +351,26 @@ describe('buildAxDataEntityXml — backward compatibility (byte-identical withou
   const BASELINE_SKELETON = `<?xml version="1.0" encoding="utf-8"?>
 <AxDataEntityView xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>ConSmallItemEntity</Name>
+\t<SourceCode>
+\t\t<Declaration><![CDATA[
+public class ConSmallItemEntity extends common
+{
+}
+]]></Declaration>
+\t\t<Methods />
+\t</SourceCode>
 \t<Label>ConSmallItemEntity</Label>
 \t<EntityCategory>Transaction</EntityCategory>
 \t<IsPublic>Yes</IsPublic>
 \t<PublicCollectionName>ConSmallItemEntityCollection</PublicCollectionName>
 \t<PublicEntityName>ConSmallItemEntity</PublicEntityName>
+\t<DeleteActions />
 \t<Fields />
 \t<Keys />
 \t<Mappings />
 \t<Ranges />
 \t<Relations />
+\t<StateMachines />
 \t<ViewMetadata />
 </AxDataEntityView>
 `;
@@ -368,6 +378,14 @@ describe('buildAxDataEntityXml — backward compatibility (byte-identical withou
   const BASELINE_FULL = `<?xml version="1.0" encoding="utf-8"?>
 <AxDataEntityView xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>ConSmallItemEntity</Name>
+\t<SourceCode>
+\t\t<Declaration><![CDATA[
+public class ConSmallItemEntity extends common
+{
+}
+]]></Declaration>
+\t\t<Methods />
+\t</SourceCode>
 \t<Label>@Lbl:X</Label>
 \t<DataManagementEnabled>Yes</DataManagementEnabled>
 \t<DataManagementStagingTable>ConSmallItemEntityStaging</DataManagementStagingTable>
@@ -376,6 +394,7 @@ describe('buildAxDataEntityXml — backward compatibility (byte-identical withou
 \t<PrimaryKey>EntityKey</PrimaryKey>
 \t<PublicCollectionName>ConSmallItemEntityCollection</PublicCollectionName>
 \t<PublicEntityName>ConSmallItemEntity</PublicEntityName>
+\t<DeleteActions />
 \t<Fields>
 \t\t<AxDataEntityViewField xmlns=""
 \t\t\ti:type="AxDataEntityViewMappedField">
@@ -403,6 +422,7 @@ describe('buildAxDataEntityXml — backward compatibility (byte-identical withou
 \t<Mappings />
 \t<Ranges />
 \t<Relations />
+\t<StateMachines />
 \t<ViewMetadata>
 \t\t<Name>Metadata</Name>
 \t\t<SourceCode>
@@ -461,12 +481,17 @@ public class Metadata extends QueryRun
     expect(xml).toBe(BASELINE_FULL);
   });
 
-  it('none of the new elements leak in when the caller opts into nothing', () => {
+  it('opt-in elements stay out, but the class declaration is always emitted', () => {
     const xml = buildAxDataEntityXml('E', { primaryTable: 'T', fields: [{ name: 'A' }] });
     const emitted = topLevelElements(xml);
-    for (const el of ['SourceCode', 'DeleteActions', 'FieldGroups', 'StateMachines', 'AllowRowVersionChangeTracking']) {
+    for (const el of ['FieldGroups', 'AllowRowVersionChangeTracking']) {
       expect(emitted).not.toContain(el);
     }
+    // Without the class declaration OData/DMF writes silently do nothing.
+    for (const el of ['SourceCode', 'DeleteActions', 'StateMachines']) {
+      expect(emitted).toContain(el);
+    }
+    expect(xml).toContain('public class E extends common');
     expect(xml).not.toContain('DynamicFields');
     // ViewMetadata's nested <SourceCode> is pre-existing and must survive.
     expect(xml).toContain('\t\t<SourceCode>');
