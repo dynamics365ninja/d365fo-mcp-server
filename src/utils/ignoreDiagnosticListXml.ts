@@ -49,6 +49,19 @@ function childText(block: string, tag: string): string {
   return m ? m[1].trim() : '';
 }
 
+/** Element text as the author meant it: CDATA unwrapped, the five XML entities decoded. */
+function decodeXmlText(text: string): string {
+  // CDATA is literal: decode only the text between the sections, and keep each section as is.
+  return text.split(/(<!\[CDATA\[[\s\S]*?\]\]>)/).map(part => {
+    const cdata = /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(part);
+    if (cdata) return cdata[1];
+    return part.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(lt|gt|quot|apos|amp));/g, (_, hex, dec, named) =>
+      named
+        ? ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' } as Record<string, string>)[named]
+        : String.fromCodePoint(parseInt(hex ?? dec, hex ? 16 : 10)));
+  }).join('');
+}
+
 /** Every <Diagnostic> in the file, with its byte range. */
 function scanDiagnostics(xml: string): Array<DiagnosticSuppressionEntry & { from: number; to: number }> {
   const found: Array<DiagnosticSuppressionEntry & { from: number; to: number }> = [];
@@ -320,4 +333,29 @@ export function removeDiagnosticSuppressionsByPathPrefix(
     xml: updated,
     removed: matches.map(({ path, moniker }) => ({ path, moniker })),
   };
+}
+
+/** One <Diagnostic> as read back: everything a reader shows. */
+export interface DiagnosticSuppressionDetail extends DiagnosticSuppressionEntry {
+  severity: string;
+  justification: string;
+  message: string;
+}
+
+/** Every <Diagnostic> in a suppression list, in file order. Empty for an empty or foreign document. */
+export function listDiagnosticSuppressions(xml: string): DiagnosticSuppressionDetail[] {
+  const out: DiagnosticSuppressionDetail[] = [];
+  const re = /<Diagnostic>[\s\S]*?<\/Diagnostic>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    const block = m[0];
+    out.push({
+      path: decodeXmlText(childText(block, 'Path')),
+      moniker: decodeXmlText(childText(block, 'Moniker')),
+      severity: decodeXmlText(childText(block, 'Severity')),
+      justification: decodeXmlText(childText(block, 'Justification')),
+      message: decodeXmlText(childText(block, 'Message')),
+    });
+  }
+  return out;
 }

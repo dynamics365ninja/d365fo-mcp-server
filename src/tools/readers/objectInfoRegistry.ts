@@ -27,6 +27,7 @@ import { getServiceInfoTool } from './serviceInfo.js';
 import { getMapInfoTool } from './mapInfo.js';
 import { getConfigKeyInfoTool } from './configKeyInfo.js';
 import { getSecurityPolicyInfoTool } from './securityPolicyInfo.js';
+import { getIgnoreDiagnosticListInfoTool } from './ignoreDiagnosticListInfo.js';
 import { getMacroInfoTool } from './macroInfo.js';
 import { menuExtensionInfoTool, menuInfoTool } from './menuInfo.js';
 import { modelInfoTool } from './modelInfo.js';
@@ -90,6 +91,8 @@ export const READER_DISPATCH: Record<string, ReaderDispatch> = {
   'config-key':         { tool: getConfigKeyInfoTool,     toolName: 'get_config_key_info',        buildArgs: byName('name') },
   'security-policy':    { tool: getSecurityPolicyInfoTool,toolName: 'get_security_policy_info',   buildArgs: byName('policyName') },
   'macro':              { tool: getMacroInfoTool,         toolName: 'get_macro_info',             buildArgs: byName('macroName') },
+  // BP suppression list: read from the file on disk (options.path / options.moniker filter).
+  'ignore-diagnostic-list': { tool: getIgnoreDiagnosticListInfoTool, toolName: 'get_ignore_diagnostic_list_info', buildArgs: byName('name') },
   // Not an AOT object: read from the descriptors on disk. name="*" lists every custom model.
   'model':              { tool: modelInfoTool,            toolName: 'get_model_info',             buildArgs: byName('modelName') },
   'table-extension':         { tool: tableExtensionInfoTool,       toolName: 'get_table_extension_info',        buildArgs: byBaseName('tableName') },
@@ -106,6 +109,7 @@ export const READER_DISPATCH: Record<string, ReaderDispatch> = {
 export const OBJECT_INFO_TYPES = [
   'class', 'table', 'form', 'query', 'view', 'enum', 'edt', 'report',
   'data-entity', 'menu-item', 'menu', 'service', 'map', 'config-key', 'security-policy', 'macro', 'model',
+  'ignore-diagnostic-list',
   // Extension types
   'table-extension', 'class-extension', 'form-extension', 'enum-extension',
   'edt-extension', 'data-entity-extension', 'menu-extension',
