@@ -1,6 +1,6 @@
 /**
  * Dispatch glue for what the bridge cannot do on a data entity, and for the table-field
- * properties written to the XML (AllowEdit / IgnoreEDTRelation). Lives here because modifyD365File.ts is held to a line budget
+ * properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt). Lives here because modifyD365File.ts is held to a line budget
  * (tests/utils/layering.test.ts); the writers are in directXmlWriters.ts.
  */
 
@@ -23,6 +23,7 @@ import { ensureXppDocComment } from '../../utils/xppDocGen.js';
 import {
   entityMappedFieldBinding, tableFieldComputedType, returnFieldMethodSource,
 } from '../xml/entityComputedField.js';
+import { baseFieldGroupPromptRefusal } from '../xml/tableFieldPropertyEdit.js';
 
 type Args = Record<string, any>;
 export type OpResult = { success: boolean; message: string; viaXmlFallback?: boolean } | null;
@@ -159,12 +160,57 @@ export async function entityAddField(filePath: string, args: Args): Promise<OpRe
   return r ? viaXmlFallback(r) : null;
 }
 
-/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation), as XML property → value. */
+/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt), as XML property → value. */
 export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   const out: Record<string, string> = {};
   if (args.fieldAllowEdit !== undefined) out.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
   if (args.fieldIgnoreEdtRelation !== undefined) out.IgnoreEDTRelation = args.fieldIgnoreEdtRelation ? 'Yes' : 'No';
+  // An empty string is a value here: it removes the element.
+  if (args.fieldGroupPrompt !== undefined && args.fieldGroupPrompt !== null) out.GroupPrompt = String(args.fieldGroupPrompt);
   return out;
+}
+
+/**
+ * Why fieldGroupPrompt cannot be written to this file, or null when it can. Checked before
+ * anything is written: GroupPrompt is an AxTableField property, so a data entity, a view or
+ * any other object is refused, and so is a field a table EXTENSION does not define itself
+ * (`requireOwnField`, modify-field) — see baseFieldGroupPromptRefusal.
+ */
+export async function groupPromptRefusal(
+  filePath: string,
+  objectName: string,
+  fieldName: string,
+  requireOwnField: boolean,
+): Promise<string | null> {
+  let xml: string;
+  try { xml = await fs.readFile(filePath, 'utf-8'); } catch { return null; } // the write path reports a missing file
+  const root = /<(AxTableExtension|AxTable)[\s>]/.exec(xml)?.[1];
+  if (!root) {
+    return `❌ fieldGroupPrompt applies to table and table-extension fields only (GroupPrompt is an AxTableField property) — nothing was written.`;
+  }
+  if (requireOwnField && root === 'AxTableExtension') {
+    const esc = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const own = new RegExp(`<AxTableField\\b[^>]*>\\s*<Name>${esc}</Name>`, 'i').test(xml);
+    if (!own) return baseFieldGroupPromptRefusal(objectName, fieldName);
+  }
+  return null;
+}
+
+/**
+ * True when a raw-text fieldGroupPrompt must NOT be turned into a label: the operation ignores the
+ * parameter, or the write is going to be refused (groupPromptRefusal). The label auto-resolve runs
+ * before the operation, so without this a refusal that says "nothing was written" would already
+ * have created the label.
+ */
+export async function skipGroupPromptLabel(
+  operation: string,
+  filePath: string,
+  objectName: string,
+  args: Args,
+): Promise<boolean> {
+  if (typeof args.fieldGroupPrompt !== 'string') return false;
+  if (operation !== 'add-field' && operation !== 'modify-field') return true;
+  return (await groupPromptRefusal(filePath, objectName, String(args.fieldName ?? ''), operation === 'modify-field')) !== null;
 }
 
 /** Apply those properties; joins the bridge's message when it also changed something. */
@@ -183,8 +229,8 @@ export async function applyXmlOnlyFieldProps(
 }
 
 /**
- * modify-field: the other field params go through the bridge; AllowEdit / IgnoreEDTRelation are
- * written to the XML afterwards (the bridge reads allowEdit but not IgnoreEDTRelation, and the
+ * modify-field: the other field params go through the bridge; AllowEdit / IgnoreEDTRelation /
+ * GroupPrompt are written to the XML afterwards (the bridge reads allowEdit but not IgnoreEDTRelation, and the
  * XML path also works without it). `bridge` is the context's bridge client.
  */
 export async function modifyFieldOp(
@@ -194,6 +240,10 @@ export async function modifyFieldOp(
   args: Args,
   symbolIndex?: unknown,
 ): Promise<OpResult> {
+  if (args.fieldGroupPrompt !== undefined && args.fieldGroupPrompt !== null) {
+    const refusal = await groupPromptRefusal(filePath, objectName, String(args.fieldName), true);
+    if (refusal) return viaXmlFallback({ success: false, message: refusal });
+  }
   if (args.computedFieldMethod) return entityFieldToComputed(objectName, filePath, args, symbolIndex);
   // Map the field-* params onto the bare prop keys the bridge expects.
   const fieldProps: Record<string, string> = {};
