@@ -33,6 +33,7 @@
 
 import { readFileSync } from 'node:fs';
 import { BP_MONIKER_CATALOG as COMPILED_CATALOG, type BpMonikerEntry } from './catalog.generated.js';
+import { SUPPLEMENTAL_DESCRIPTIONS } from './supplementalDescriptions.js';
 
 interface BpCatalogFile {
   entries?: unknown;
@@ -80,10 +81,18 @@ function loadCatalog(): BpMonikerEntry[] {
   }
 }
 
+// Name-only entries get a short description where bpPipelineParity documents the moniker.
 const BP_MONIKER_CATALOG: BpMonikerEntry[] = loadCatalog();
 
+// What lookups and search see: the catalog plus supplemental text for name-only entries.
+// BP_MONIKER_CATALOG itself stays exactly what was loaded.
+const KNOWN_ENTRIES: BpMonikerEntry[] = BP_MONIKER_CATALOG.map(e => {
+  const extra = SUPPLEMENTAL_DESCRIPTIONS[e.moniker];
+  return extra && !e.message && !e.description ? { ...e, description: extra } : e;
+});
+
 const BY_MONIKER: ReadonlyMap<string, BpMonikerEntry> = new Map(
-  BP_MONIKER_CATALOG.map(e => [e.moniker.toLowerCase(), e]),
+  KNOWN_ENTRIES.map(e => [e.moniker.toLowerCase(), e]),
 );
 
 /**
@@ -93,7 +102,7 @@ const BY_MONIKER: ReadonlyMap<string, BpMonikerEntry> = new Map(
  * per-instance now, so a figure measured against the shipped snapshot would be
  * wrong for any instance that has regenerated its own.
  */
-export const MONIKERS_WITH_RULE_TEXT = BP_MONIKER_CATALOG.filter(e => e.message || e.description).length;
+export const MONIKERS_WITH_RULE_TEXT = KNOWN_ENTRIES.filter(e => e.message || e.description).length;
 
 export interface MonikerValidation {
   moniker: string;
@@ -136,7 +145,7 @@ export function validateMoniker(moniker: string): MonikerValidation {
 
 export interface MonikerSearchResult {
   entry: BpMonikerEntry;
-  /** Number of distinct query tokens matched, in moniker name + message + description. */
+  /** Distinct query tokens matched in name + message + description; +100 when the whole query sits inside the moniker name. */
   score: number;
   matchedIn: Array<'moniker' | 'message' | 'description'>;
 }
@@ -160,9 +169,13 @@ export function searchMonikers(query: string, limit = 10): MonikerSearchResult[]
   const tokens = tokenize(query);
   if (tokens.length === 0) return [];
 
+  const compactQuery = query.toLowerCase().replace(/[^a-z0-9]+/g, '');
   const results: MonikerSearchResult[] = [];
-  for (const entry of BP_MONIKER_CATALOG) {
+  for (const entry of KNOWN_ENTRIES) {
     const monikerTokens = tokenize(splitPascalCase(entry.moniker));
+    // The name without separators, for queries that run words together ("strFmt")
+    // or split what the name joins ("str fmt").
+    const monikerCompact = entry.moniker.toLowerCase();
     const messageTokens = entry.message ? tokenize(entry.message) : [];
     const descriptionTokens = entry.description ? tokenize(entry.description) : [];
 
@@ -170,10 +183,18 @@ export function searchMonikers(query: string, limit = 10): MonikerSearchResult[]
     let score = 0;
     for (const token of new Set(tokens)) {
       let matchedThisToken = false;
-      if (monikerTokens.includes(token)) { matchedIn.add('moniker'); matchedThisToken = true; }
+      if (monikerTokens.includes(token) || (token.length >= 4 && monikerCompact.includes(token))) {
+        matchedIn.add('moniker'); matchedThisToken = true;
+      }
       if (messageTokens.includes(token)) { matchedIn.add('message'); matchedThisToken = true; }
       if (descriptionTokens.includes(token)) { matchedIn.add('description'); matchedThisToken = true; }
       if (matchedThisToken) score++;
+    }
+    // The whole query, spaces dropped, appears in the name ("unused strfmt" in
+    // BPUnusedStrFmtArgument): a name hit outranks any spread of word matches.
+    if (compactQuery.length >= 4 && monikerCompact.includes(compactQuery)) {
+      matchedIn.add('moniker');
+      score += 100;
     }
     if (score > 0) {
       results.push({ entry, score, matchedIn: [...matchedIn] });

@@ -30,7 +30,7 @@ const MAX_OBJECTS = 10;
 
 const OBJECT_TYPE_DESCRIPTION =
   'Kind of object to read: class, table, form, query, view, enum, edt, report, ' +
-  'data-entity, menu-item, menu (the submenu tree), service, map, config-key, security-policy, macro. ' +
+  'data-entity, menu-item, menu (the submenu tree), service, map, config-key, security-policy, macro, model, ignore-diagnostic-list (a BP suppression list). ' +
   'Extension types list every extension of a base object: table-extension, ' +
   'form-extension, enum-extension, edt-extension, data-entity-extension, class-extension, menu-extension. ' +
   'For any *-extension the name may be either the full extension name ' +
@@ -44,7 +44,7 @@ const OPTIONS_DESCRIPTION =
   '{ "method": "validateWrite", "include": "signature" } for ONE method (include: signature | source | both). ' +
   'Table: { "fieldsOffset": 50 } for the next field page, { "fieldFilter": "Invoice" } to list only matching fields, ' +
   '{ "relations": true } for the relation list, { "compact": false } for method bodies + relations. ' +
-  'Report: { "includeRdl": true }. Form: { "searchControl": "AccountNum" }, { "maxControls": 300 }. Macro: { "filter": "Path" }. ' +
+  'Report: { "includeRdl": true }. Form: { "searchControl": "AccountNum" }, { "maxControls": 300 }. Macro: { "filter": "Path" }. ignore-diagnostic-list: { "path": "MyTable", "moniker": "BPError" } filters entries (name = list file or model name). ' +
   'Any type: { "include": "xml" } returns the raw AOT XML and its path — use it instead of shelling out to ' +
   'Get-ChildItem/Get-Content; page it with { "startLine": 1, "endLine": 200 }.';
 

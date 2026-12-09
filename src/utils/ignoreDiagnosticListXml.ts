@@ -321,3 +321,28 @@ export function removeDiagnosticSuppressionsByPathPrefix(
     removed: matches.map(({ path, moniker }) => ({ path, moniker })),
   };
 }
+
+/** One <Diagnostic> as read back: everything a reader shows. */
+export interface DiagnosticSuppressionDetail extends DiagnosticSuppressionEntry {
+  severity: string;
+  justification: string;
+  message: string;
+}
+
+/** Every <Diagnostic> in a suppression list, in file order. Empty for an empty or foreign document. */
+export function listDiagnosticSuppressions(xml: string): DiagnosticSuppressionDetail[] {
+  const out: DiagnosticSuppressionDetail[] = [];
+  const re = /<Diagnostic>[\s\S]*?<\/Diagnostic>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    const block = m[0];
+    out.push({
+      path: childText(block, 'Path'),
+      moniker: childText(block, 'Moniker'),
+      severity: childText(block, 'Severity'),
+      justification: childText(block, 'Justification'),
+      message: childText(block, 'Message'),
+    });
+  }
+  return out;
+}

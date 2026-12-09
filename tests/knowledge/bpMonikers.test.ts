@@ -452,3 +452,31 @@ describe('bp-moniker search is satisfiable from the published schema', () => {
     expect(text).not.toMatch(/requires `query`/);
   });
 });
+
+describe('searchMonikers — moniker-name matching', () => {
+  const top = (q: string) => searchMonikers(q, 5).map(r => r.entry.moniker);
+
+  it.each(['strFmt', 'STRFMT', 'str fmt', 'unused strfmt', 'BPUnusedStrFmtArgument'])(
+    'finds the name-only BPUnusedStrFmtArgument for "%s"',
+    q => {
+      // Other strFmt rules share the word, so the name-only one need not be first.
+      const hit = searchMonikers(q, 10).find(r => r.entry.moniker === 'BPUnusedStrFmtArgument');
+      expect(hit).toBeDefined();
+      expect(hit!.matchedIn).toContain('moniker');
+    },
+  );
+
+  it('ranks a whole-query name hit above scattered word matches', () => {
+    expect(top('unused strfmt')[0]).toBe('BPUnusedStrFmtArgument');
+  });
+
+  it('gives BPUnusedStrFmtArgument a description explaining the false-positive link', () => {
+    const entry = validateMoniker('BPUnusedStrFmtArgument').entry!;
+    expect(entry.description).toMatch(/BPErrorUnknownLabel/);
+  });
+
+  it('still answers through the get_knowledge tool', async () => {
+    const r: any = await bpMonikerHelpTool(req({ action: 'search', topic: 'strFmt' }));
+    expect(r.content[0].text).toContain('BPUnusedStrFmtArgument');
+  });
+});
