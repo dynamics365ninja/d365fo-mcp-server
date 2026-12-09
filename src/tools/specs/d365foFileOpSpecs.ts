@@ -824,7 +824,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'other byte are preserved. Idempotent per data source. A data source with DynamicFields=Yes selects ' +
       'all fields already: reported, nothing written. Errors list the available data sources when one is ' +
       'unknown or its name is ambiguous, and when fieldName is not a column of the data source table per the ' +
-      'index. tags: field Tags are not supported on AxQuery, so an explicit tags is reported as not written. ' +
+      'index. tags writes <Tags> on the new entry (D365FO_DEFAULT_TAG is not applied to it). ' +
       'Query extensions (AxQueryExtension) and a data entity ViewMetadata query are not covered by this operation.',
   },
   'remove-query-range': {

@@ -1702,6 +1702,8 @@ export interface QueryFieldRequest {
   fieldName: string;
   /** <Name> of the new entry; defaults to fieldName. */
   fieldAlias?: string;
+  /** Written as <Tags> between <Name> and <Field> (AxQuerySimpleDataSourceField order: Name, Tags, DerivedTable, Field). */
+  tags?: string;
 }
 
 /**
@@ -1735,8 +1737,9 @@ function queryFieldEntries(
       end: m.index + m[0].length,
       name: name ? name[1] : '',
       field: field ? field[1] : '',
-      // An aggregate entry (i:type="…FieldMax" and the like) selects a computed value, not the plain column.
-      plain: !/\bi:type\s*=/.test(text.slice(0, text.indexOf('>') + 1)),
+      // An aggregate entry (i:type="…FieldMax" and the like) selects a computed value, and an entry with a
+      // <DerivedTable> a column of a derived table (12,614 shipped entries): neither is the plain column.
+      plain: !/\bi:type\s*=/.test(text.slice(0, text.indexOf('>') + 1)) && !/<DerivedTable\b/.test(text),
     });
   }
   return out;
@@ -1853,6 +1856,7 @@ export function insertQueryDataSourceField(
   const entry =
     `${entryIndent}<AxQuerySimpleDataSourceField>${eol}` +
     `${entryIndent}${sub}<Name>${escapeXml(alias)}</Name>${eol}` +
+    (req.tags ? `${entryIndent}${sub}<Tags>${escapeXml(req.tags)}</Tags>${eol}` : '') +
     `${entryIndent}${sub}<Field>${escapeXml(fieldName)}</Field>${eol}` +
     `${entryIndent}</AxQuerySimpleDataSourceField>`;
 

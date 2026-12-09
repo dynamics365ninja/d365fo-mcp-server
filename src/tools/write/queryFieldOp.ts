@@ -4,6 +4,7 @@
  */
 
 import { directXmlAddQueryField } from './directXmlWriters.js';
+import { normalizeTagsInput } from '../xml/tagsEdit.js';
 
 interface QueryFieldArgs {
   fieldName?: string;
@@ -72,15 +73,11 @@ export async function runAddQueryField(
   if (names.length === 0 || !args.fieldName) return null;
 
   const db = symbolIndex?.getReadDb?.();
-  const result = await directXmlAddQueryField(
+  // AxQuerySimpleDataSourceField has a Tags property (Name, Tags, [DerivedTable,] Field); '' = none.
+  const tags = normalizeTagsInput(args.tags) || undefined;
+  return directXmlAddQueryField(
     filePath,
-    names.map(dataSource => ({ dataSource, fieldName: args.fieldName!, fieldAlias: args.fieldAlias })),
+    names.map(dataSource => ({ dataSource, fieldName: args.fieldName!, fieldAlias: args.fieldAlias, tags })),
     db ? (table, field) => indexedTableHasField(db, table, field) : undefined,
   );
-  // Field entries of a query data source have no <Tags> in the schema this server knows.
-  const tagged = typeof args.tags === 'string' ? args.tags !== '' : Array.isArray(args.tags) && args.tags.length > 0;
-  if (result?.success && tagged) {
-    return { ...result, message: `${result.message}\n🏷️ Tags not written for field ${args.fieldName}: field Tags are not supported on AxQuery` };
-  }
-  return result;
 }

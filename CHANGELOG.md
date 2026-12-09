@@ -38,6 +38,9 @@ those are called out explicitly below.
   the last element of the list, so the BOM, indentation, line endings and every other byte of
   the file are preserved. It is idempotent, reports `DynamicFields=Yes` data sources as already
   selecting the field, and lists the available data sources when one is unknown or ambiguous.
+  `tags` is written as `<Tags>` on the new entry (before `<Field>`, the order the platform
+  serializes), and an entry that selects a column of a derived table is not taken for the base
+  table's column of the same name.
 - **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
   reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
   element in a fixed order and drops one placed after a later sibling without an error. A
