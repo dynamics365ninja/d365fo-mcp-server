@@ -101,6 +101,21 @@ those are called out explicitly below.
   of each project of the model and prunes the label index. It is refused while a `.label.txt`
   still holds labels (`force=true` discards them), refused in a standard Microsoft model, and
   `dryRun=true` previews it.
+- **`add-field` and `modify-field` set a table field's GroupPrompt (`fieldGroupPrompt`).**
+  GroupPrompt is the caption a field shows inside a field group; outside one the Label is
+  used. There was no parameter for it, so `fieldGroupPrompt` was answered with "IGNORED (not
+  a recognised d365fo_file parameter)" and the XML had to be edited by hand. The new
+  parameter takes a label id (`@SYS4083`) or raw text, which becomes a label as `fieldLabel`
+  does. It works on fields of a table and fields a table extension adds itself; `create`
+  takes it as `fields[].groupPrompt` on a table and a table extension. On `modify-field` an
+  existing value is replaced and an empty string removes it. `<GroupPrompt>` is written in
+  the element order shipped tables use (after ExtendedDataType, before HelpText,
+  IgnoreEDTRelation and Label). The server writes it to the XML itself, as it does
+  AllowEdit and IgnoreEDTRelation: on `add-field` right after the bridge has added the
+  field, on `modify-field` with or without the bridge. The bridge binary is unchanged. A
+  table extension cannot change the GroupPrompt of a base-table field (D365FO allows only
+  Label, HelpText, CountryRegionCodes and ExtendedDataType there), so `modify-field` on
+  such a field and `add-field-modification` refuse `fieldGroupPrompt` and write nothing.
 
 ### Fixed
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A

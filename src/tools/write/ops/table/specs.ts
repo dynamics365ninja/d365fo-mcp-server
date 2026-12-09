@@ -12,7 +12,7 @@ import type { D365FileOpSpec } from '../../../specs/d365foFileOpSpecs.js';
 export const TABLE_OP_SPECS = {
   'add-field': {
     required: ['fieldName'],
-    optional: ['fieldType', 'fieldBaseType', 'fieldEnumType', 'fieldEnumValues', 'fieldStringSize', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'dataField', 'dataSource', 'fieldGroupName', 'autoCorrect', 'unmapped', 'computedFieldMethod', 'sourceCode', 'tags', 'tagsMode'],
+    optional: ['fieldType', 'fieldBaseType', 'fieldEnumType', 'fieldEnumValues', 'fieldStringSize', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'dataField', 'dataSource', 'fieldGroupName', 'autoCorrect', 'unmapped', 'computedFieldMethod', 'sourceCode', 'tags', 'tagsMode'],
     mutationOneOf: ['fieldType', 'fieldEnumType', 'dataField', 'dataSource', 'fieldBaseType', 'unmapped'],
     note:
       'Table/table-extension: a fieldType EDT or fieldEnumType enum that does not exist is created first ' +
@@ -32,7 +32,8 @@ export const TABLE_OP_SPECS = {
       'add-data-source, e.g. a DisplayValue field from an outer-joined DimensionSetEntity). ' +
       'view: pass dataSource (a data source of the view, not necessarily its table name) and dataField ' +
       '(defaults to fieldName) — writes an AxViewFieldBound, which has no EDT; fieldType does not apply. ' +
-      'fieldLabel is optional. ' +
+      'fieldLabel is optional. fieldGroupPrompt (table/table-extension only) writes <GroupPrompt>, the caption the ' +
+      'field shows inside a field group (a label id, or raw text that becomes one like fieldLabel). ' +
       'UNMAPPED FIELD (data-entity AND data-entity-extension): a field with its own type that is filled in code ' +
       '(a virtual Base64/content column set in postLoad, a derived value) instead of reading a datasource field. ' +
       'Pass unmapped=true, NO dataField/dataSource and a type: fieldType (EDT) and/or fieldBaseType ' +
@@ -52,8 +53,8 @@ export const TABLE_OP_SPECS = {
   },
   'modify-field': {
     required: ['fieldName'],
-    optional: ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'sourceCode', 'tags', 'tagsMode'],
-    mutationOneOf: ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'tags'],
+    optional: ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'sourceCode', 'tags', 'tagsMode'],
+    mutationOneOf: ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'tags'],
     note:
       'DATA-ENTITY: computedFieldMethod turns the entity\'s own mapped field into a computed (unmapped) ' +
       'field of the source field\'s type and EDT (fieldType overrides the EDT), in one write with its ' +
@@ -65,7 +66,10 @@ export const TABLE_OP_SPECS = {
       '<IgnoreEDTRelation>Yes</IgnoreEDTRelation> (a field whose EDT has a relation, ' +
       'BPErrorEDTNotMigrated / BPUpgradeMetadataEDTRelation). Both are written by this server in ' +
       'canonical element order (also without the bridge); create accepts the same as ' +
-      'fields[].allowEdit / fields[].ignoreEdtRelation.',
+      'fields[].allowEdit / fields[].ignoreEdtRelation. fieldGroupPrompt (table/table-extension) sets ' +
+      '<GroupPrompt>, the caption inside a field group, like fieldLabel (label id or raw text); an existing value is ' +
+      'replaced, an empty string removes it. Only on a field the object defines itself: a table extension cannot ' +
+      'change the GroupPrompt of a BASE-table field (refused).',
   },
   'rename-field': {
     required: ['fieldName', 'fieldNewName'],
@@ -167,6 +171,6 @@ export const TABLE_OP_SPECS = {
   'add-field-modification': {
     required: ['fieldName'],
     optional: ['fieldLabel', 'fieldMandatory'],
-    note: 'table-extension only: override a base-table field\'s label/mandatory.',
+    note: 'table-extension only: override a base-table field\'s label/mandatory. GroupPrompt cannot be overridden on a base-table field.',
   },
 } satisfies Record<string, D365FileOpSpec>;

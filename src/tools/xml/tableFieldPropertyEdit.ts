@@ -1,7 +1,8 @@
 /**
- * AllowEdit and IgnoreEDTRelation on a table field, written to the table XML. The bridge's
- * create payload has no key for either, and its modify-field reads allowEdit but not
- * IgnoreEDTRelation; writing both here keeps one path that also works without the bridge. AllowEdit=No clears BPErrorTablePrimaryKeyEditable on staging key
+ * AllowEdit, IgnoreEDTRelation and GroupPrompt on a table field, written to the table XML. The
+ * bridge's create payload has no key for any of them, its modify-field reads allowEdit but not
+ * IgnoreEDTRelation or GroupPrompt, and its add-field takes none; writing them here keeps one path
+ * that also works without the bridge. AllowEdit=No clears BPErrorTablePrimaryKeyEditable on staging key
  * fields; IgnoreEDTRelation=Yes clears BPErrorEDTNotMigrated on fields whose EDT has a relation.
  *
  * Sub-element order was measured over the fields of a real repo (no two files disagree):
@@ -24,8 +25,13 @@ export const FIELD_ELEMENT_ORDER = [
 
 /** The properties this module writes. */
 // Mandatory joins them for the create's key-field default (tableBpDefaults.ts):
-// BPErrorTablePrimaryKeyNotMandatory.
-export const TABLE_FIELD_EDITABLE_PROPERTIES: readonly string[] = ['AllowEdit', 'IgnoreEDTRelation', 'Mandatory'];
+// BPErrorTablePrimaryKeyNotMandatory. GroupPrompt (the caption a field shows inside a
+// field group) has no key in the bridge's AddField/ModifyField either; it is the one
+// text-valued property here.
+export const TABLE_FIELD_EDITABLE_PROPERTIES: readonly string[] = ['AllowEdit', 'IgnoreEDTRelation', 'Mandatory', 'GroupPrompt'];
+
+/** Properties whose value is text (a label reference), not Yes/No. An empty value removes the element. */
+const TEXT_VALUED_PROPERTIES: ReadonlySet<string> = new Set(['GroupPrompt']);
 
 export interface FieldEditResult {
   ok: boolean;
@@ -61,8 +67,9 @@ export function upsertTableFieldProperty(
   if (!canonical) {
     return { ok: false, message: `'${prop}' is not a field property this writer sets (${TABLE_FIELD_EDITABLE_PROPERTIES.join(', ')}).` };
   }
-  const v = yesNo(value);
-  if (!v) return { ok: false, message: `${canonical} takes Yes or No, not '${value}'.` };
+  const textValued = TEXT_VALUED_PROPERTIES.has(canonical);
+  const v = textValued ? String(value ?? '').trim() : yesNo(value);
+  if (v === undefined) return { ok: false, message: `${canonical} takes Yes or No, not '${value}'.` };
 
   const esc = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const u = detectIndentUnit(xml);
@@ -79,7 +86,15 @@ export function upsertTableFieldProperty(
 
   const body = field[2];
   const element = `${u3}<${canonical}>${escapeXml(v)}</${canonical}>\n`;
-  const existing = new RegExp(`^${u3}<${canonical}>[^<]*</${canonical}>\\n`, 'm');
+  const existing = new RegExp(`^${u3}(?:<${canonical}>[^<]*</${canonical}>|<${canonical}\\s*/>)\\n`, 'm');
+  const start = field.index + field[1].length;
+  if (v === '') {
+    // Text-valued only (Yes/No never gets here empty): the element is removed, which is
+    // how the designer writes "no value" — an empty <GroupPrompt></GroupPrompt> is not.
+    if (!existing.test(body)) return { ok: true, xml, message: `${fieldName}.${canonical} was not set; nothing to remove` };
+    const newBody = body.replace(existing, '');
+    return { ok: true, xml: xml.slice(0, start) + newBody + xml.slice(start + body.length), message: `${fieldName}.${canonical} removed` };
+  }
   let newBody: string;
   if (existing.test(body)) {
     newBody = body.replace(existing, () => element);
@@ -99,7 +114,6 @@ export function upsertTableFieldProperty(
     lines.splice(at, 0, element.replace(/\n$/, ''));
     newBody = lines.join('\n');
   }
-  const start = field.index + field[1].length;
   return {
     ok: true,
     xml: xml.slice(0, start) + newBody + xml.slice(start + body.length),
@@ -111,7 +125,8 @@ export interface FieldPropertyPatch { field: string; prop: string; value: string
 
 /**
  * The property patches a create's fields[] asks for: `allowEdit` and `ignoreEdtRelation`
- * (also accepted as `ignoreEDTRelation`), true/false or Yes/No.
+ * (also accepted as `ignoreEDTRelation`), true/false or Yes/No, and `groupPrompt`
+ * (a label reference).
  */
 export function fieldPropertiesFromSpecs(specs: Array<Record<string, unknown>>): FieldPropertyPatch[] {
   const out: FieldPropertyPatch[] = [];
@@ -122,8 +137,28 @@ export function fieldPropertiesFromSpecs(specs: Array<Record<string, unknown>>):
     if (allowEdit) out.push({ field: name, prop: 'AllowEdit', value: allowEdit });
     const ignore = yesNo(f.ignoreEdtRelation ?? f.ignoreEDTRelation);
     if (ignore) out.push({ field: name, prop: 'IgnoreEDTRelation', value: ignore });
+    const groupPrompt = typeof f.groupPrompt === 'string' ? f.groupPrompt.trim() : '';
+    if (groupPrompt) out.push({ field: name, prop: 'GroupPrompt', value: groupPrompt });
   }
   return out;
+}
+
+/**
+ * Why GroupPrompt cannot be set on a field a table EXTENSION does not define itself
+ * (a base-table field). D365FO lets an extension change only Label, HelpText,
+ * CountryRegionCodes and ExtendedDataType of a base field ("Modify existing fields in a
+ * table through extension"), and none of the 1,004 shipped table extensions carries a
+ * GroupPrompt property modification, so writing one would be a guess at the build.
+ */
+export function baseFieldGroupPromptRefusal(extensionName: string, fieldName: string): string {
+  return (
+    `❌ GroupPrompt cannot be set on '${fieldName}': it is not a field of table extension ` +
+    `'${extensionName}' (a base-table field) — nothing was written.\n` +
+    `A table extension can change only Label, HelpText, CountryRegionCodes and ExtendedDataType of a ` +
+    `base-table field; GroupPrompt is not one of them. To change the caption, override the Label with ` +
+    `add-field-modification (fieldLabel), or set the label on the form control that shows the field. ` +
+    `fieldGroupPrompt applies to fields the extension adds itself (add-field / modify-field).`
+  );
 }
 
 /** Apply several patches; returns the new XML and the ones that could not be applied. */

@@ -117,6 +117,13 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'IDs in the one labels(action="create", labels=[…]) batch that creates the enum labels.',
   },
   fieldHelpText: { type: 'string', description: 'Field help text.' },
+  fieldGroupPrompt: {
+    type: 'string',
+    description:
+      'Field GroupPrompt: the caption the field shows inside a field group (outside one, the Label is used). ' +
+      'Label id ("@File:Id") or raw text, which becomes a label like fieldLabel. Table and table-extension ' +
+      'fields only; on modify-field an empty string removes it.',
+  },
   fieldEnumType: {
     type: 'string',
     description:
@@ -1137,7 +1144,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     '{read:"Allow"} | "No Access" | "None"; default what xppbp expects: No Access on TempDB/InMemory/Staging, ' +
     'Read=Allow otherwise), operationalDomain? (Company|Shared|Local; default Local on TempDB/InMemory/Staging, ' +
     'else Company, or Shared with saveDataPerCompany:false), created/modifiedBy/DateTime?, ' +
-    'fields[{name,type?|edt?|fieldType?,enumType?,enumValues?,label?,mandatory?,allowEdit?,ignoreEdtRelation?}] — enum fields need ' +
+    'fields[{name,type?|edt?|fieldType?,enumType?,enumValues?,label?,groupPrompt?,mandatory?,allowEdit?,ignoreEdtRelation?}] — enum fields need ' +
     'A missing EDT/enum, or one for a primitive-only field, is created first (see add-field). ' +
     'enumType ONLY (it makes the field an AxTableFieldEnum by itself; fieldType is optional), ' +
     'allowEdit:false writes AllowEdit=No (staging key fields), ignoreEdtRelation:true writes IgnoreEDTRelation=Yes ' +
@@ -1167,8 +1174,8 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'the full name — pass it as objectName (ending in _Extension). No format configured: both are optional as before',
   'enum-extension': 'enumValues[{name,label?,value?,countryRegionCodes?}]',
   'table-extension':
-    'fields[{name,edt?,enumType?,label?,mandatory?,fieldType?}] — enum fields need ' +
-    'fieldType:"AxTableFieldEnum" + enumType',
+    'fields[{name,edt?,enumType?,label?,groupPrompt?,mandatory?,fieldType?}] — enum fields need ' +
+    'fieldType:"AxTableFieldEnum" + enumType; groupPrompt writes <GroupPrompt> (caption inside a field group)',
   edt: 'label, extends, edtType, stringSize',
   'edt-extension':
     'label?, helpText?, stringSize?, extends?, formHelp?, propertyModifications?[{name,value}] = the change',
