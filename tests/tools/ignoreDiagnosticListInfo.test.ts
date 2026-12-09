@@ -106,8 +106,47 @@ describe('getIgnoreDiagnosticListInfoTool', () => {
   it('says plainly when the list does not exist', async () => {
     const r = await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoNone' }));
     expect(r.isError).toBe(true);
-    expect(text(r)).toContain('not found on disk');
-    expect(text(r)).toContain('nothing is suppressed');
+    expect(text(r)).toContain('No suppression list found');
+    expect(text(r)).toContain('not "nothing is suppressed"');
+  });
+});
+
+describe('a model other than the configured one', () => {
+  beforeEach(async () => {
+    const dir = path.join(tmp, 'ContosoCore', 'ContosoCore', 'AxIgnoreDiagnosticList');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'ContosoCore_BPSuppressions.xml'),
+      '\ufeff' + LIST_XML.replace('ContosoExt_', 'ContosoCore_').replace('Staging table', 'Linked &amp; <![CDATA[a<b]]>'), 'utf-8');
+  });
+
+  it('is found by its bare model name', async () => {
+    const r = await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoCore' }));
+    expect(r.isError).toBeUndefined();
+    expect(text(r)).toContain('ContosoCore_BPSuppressions');
+  });
+
+  it('is found by its file name, and by options.modelName', async () => {
+    expect(text(await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoCore_BPSuppressions' })))).toContain('**Entries:** 2');
+    expect(text(await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoCore', modelName: 'ContosoCore', packagePath: tmp })))).toContain('**Entries:** 2');
+  });
+
+  it('decodes entities and CDATA in the text it shows (BOM tolerated)', async () => {
+    const r = await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoCore' }));
+    expect(text(r)).toContain('Linked & a<b');
+  });
+});
+
+describe('dispatch through get_object_info', () => {
+  it('works in the single and objects[] forms', async () => {
+    const { getObjectInfoTool } = await import('../../src/tools/readers/getObjectInfo');
+    const single: any = await getObjectInfoTool(
+      { method: 'tools/call', params: { name: 'get_object_info', arguments: { objectType: 'ignore-diagnostic-list', name: 'ContosoExt', options: { moniker: 'Primary' } } } } as any,
+      {} as any);
+    expect(text(single)).toContain('1 of 2');
+    const plural: any = await getObjectInfoTool(
+      { method: 'tools/call', params: { name: 'get_object_info', arguments: { objects: [{ objectType: 'ignore-diagnostic-list', objectName: 'ContosoExt' }] } } } as any,
+      {} as any);
+    expect(text(plural)).toContain('BPErrorPrivilegeNotCoveredByDuty');
   });
 });
 

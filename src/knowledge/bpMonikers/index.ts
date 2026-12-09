@@ -81,10 +81,10 @@ function loadCatalog(): BpMonikerEntry[] {
   }
 }
 
-// Name-only entries get a short description where bpPipelineParity documents the moniker.
 const BP_MONIKER_CATALOG: BpMonikerEntry[] = loadCatalog();
 
-// What lookups and search see: the catalog plus supplemental text for name-only entries.
+// What lookups and search see: the catalog plus a short supplemental description for the
+// name-only entries bpPipelineParity documents.
 // BP_MONIKER_CATALOG itself stays exactly what was loaded.
 const KNOWN_ENTRIES: BpMonikerEntry[] = BP_MONIKER_CATALOG.map(e => {
   const extra = SUPPLEMENTAL_DESCRIPTIONS[e.moniker];
@@ -173,9 +173,7 @@ export function searchMonikers(query: string, limit = 10): MonikerSearchResult[]
   const results: MonikerSearchResult[] = [];
   for (const entry of KNOWN_ENTRIES) {
     const monikerTokens = tokenize(splitPascalCase(entry.moniker));
-    // The name without separators, for queries that run words together ("strFmt")
-    // or split what the name joins ("str fmt").
-    const monikerCompact = entry.moniker.toLowerCase();
+    const nameWords = splitPascalCase(entry.moniker).toLowerCase().split(/\s+/);
     const messageTokens = entry.message ? tokenize(entry.message) : [];
     const descriptionTokens = entry.description ? tokenize(entry.description) : [];
 
@@ -183,16 +181,16 @@ export function searchMonikers(query: string, limit = 10): MonikerSearchResult[]
     let score = 0;
     for (const token of new Set(tokens)) {
       let matchedThisToken = false;
-      if (monikerTokens.includes(token) || (token.length >= 4 && monikerCompact.includes(token))) {
+      if (monikerTokens.includes(token) || spansNameWords(nameWords, token)) {
         matchedIn.add('moniker'); matchedThisToken = true;
       }
       if (messageTokens.includes(token)) { matchedIn.add('message'); matchedThisToken = true; }
       if (descriptionTokens.includes(token)) { matchedIn.add('description'); matchedThisToken = true; }
       if (matchedThisToken) score++;
     }
-    // The whole query, spaces dropped, appears in the name ("unused strfmt" in
+    // The whole query, spaces dropped, is a run of whole name words ("unused strfmt" in
     // BPUnusedStrFmtArgument): a name hit outranks any spread of word matches.
-    if (compactQuery.length >= 4 && monikerCompact.includes(compactQuery)) {
+    if (spansNameWords(nameWords, compactQuery)) {
       matchedIn.add('moniker');
       score += 100;
     }
@@ -203,6 +201,23 @@ export function searchMonikers(query: string, limit = 10): MonikerSearchResult[]
 
   results.sort((a, b) => b.score - a.score || (a.entry.canonical === b.entry.canonical ? 0 : a.entry.canonical ? -1 : 1));
   return results.slice(0, limit);
+}
+
+/**
+ * True when `compact` (lowercase, no separators) equals two or more consecutive WHOLE words
+ * of a moniker name: "strfmt" is Str+Fmt, "unusedstrfmt" is Unused+Str+Fmt. Anchoring to word
+ * boundaries is what keeps "date" out of Update/Validate and "tables" out of "TableSys".
+ */
+function spansNameWords(words: string[], compact: string): boolean {
+  if (compact.length < 4) return false;
+  for (let i = 0; i < words.length - 1; i++) {
+    let joined = '';
+    for (let j = i; j < words.length && joined.length < compact.length; j++) {
+      joined += words[j];
+      if (joined === compact && j > i) return true;
+    }
+  }
+  return false;
 }
 
 function tokenize(text: string): string[] {

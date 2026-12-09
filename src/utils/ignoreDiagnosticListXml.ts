@@ -49,6 +49,13 @@ function childText(block: string, tag: string): string {
   return m ? m[1].trim() : '';
 }
 
+/** Element text as the author meant it: CDATA unwrapped, the five XML entities decoded. */
+function decodeXmlText(text: string): string {
+  const unwrapped = text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  return unwrapped.replace(/&(lt|gt|quot|apos|amp);/g, (_, e: string) =>
+    ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' } as Record<string, string>)[e]);
+}
+
 /** Every <Diagnostic> in the file, with its byte range. */
 function scanDiagnostics(xml: string): Array<DiagnosticSuppressionEntry & { from: number; to: number }> {
   const found: Array<DiagnosticSuppressionEntry & { from: number; to: number }> = [];
@@ -337,11 +344,11 @@ export function listDiagnosticSuppressions(xml: string): DiagnosticSuppressionDe
   while ((m = re.exec(xml)) !== null) {
     const block = m[0];
     out.push({
-      path: childText(block, 'Path'),
-      moniker: childText(block, 'Moniker'),
-      severity: childText(block, 'Severity'),
-      justification: childText(block, 'Justification'),
-      message: childText(block, 'Message'),
+      path: decodeXmlText(childText(block, 'Path')),
+      moniker: decodeXmlText(childText(block, 'Moniker')),
+      severity: decodeXmlText(childText(block, 'Severity')),
+      justification: decodeXmlText(childText(block, 'Justification')),
+      message: decodeXmlText(childText(block, 'Message')),
     });
   }
   return out;

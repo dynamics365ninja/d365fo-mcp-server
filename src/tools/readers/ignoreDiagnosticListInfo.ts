@@ -54,19 +54,29 @@ export function renderSuppressionList(
 export async function getIgnoreDiagnosticListInfoTool(request: CallToolRequest, _context?: XppServerContext) {
   try {
     const args = ArgsSchema.parse(request.params.arguments);
+    // The name is the list's file name or the model's. A model name given as the name (or
+    // inside it) is the model to look in, unless options.modelName says otherwise: the
+    // configured model is only the fallback, never the answer for another model's list.
+    const bare = args.name.replace(/_BPSuppressions$/i, '');
     const candidates = /_BPSuppressions$/i.test(args.name) ? [args.name] : [args.name, `${args.name}_BPSuppressions`];
+    const models: Array<string | undefined> = args.modelName ? [args.modelName] : [bare, undefined];
     let filePath: string | null = null;
     let resolvedName = args.name;
-    for (const candidate of candidates) {
-      filePath = await findD365FileOnDisk('ignore-diagnostic-list', candidate, args.modelName, args.packagePath);
-      if (filePath) { resolvedName = candidate; break; }
+    search:
+    for (const model of models) {
+      for (const candidate of candidates) {
+        filePath = await findD365FileOnDisk('ignore-diagnostic-list', candidate, model, args.packagePath);
+        if (filePath) { resolvedName = candidate; break search; }
+      }
     }
     if (!filePath) {
       return {
         content: [{ type: 'text', text:
-          `Suppression list "${args.name}" not found on disk (tried ${candidates.join(', ')}). ` +
-          `A model that has never suppressed anything has no list yet — that means nothing is suppressed. ` +
-          `Pass options.modelName if the list belongs to another model. ` +
+          `No suppression list found for "${args.name}" (tried ${candidates.join(', ')} in ` +
+          `${args.modelName ? `model "${args.modelName}"` : `model "${bare}" and the configured model`}). ` +
+          `That is "not found", not "nothing is suppressed": it also happens when the list belongs to another ` +
+          `model (pass options.modelName / options.packagePath) or no model could be resolved. ` +
+          `A model that has never suppressed anything has no list yet. ` +
           `Add the first entry with d365fo_file(action="modify", objectType="ignore-diagnostic-list", operation="add-diagnostic-suppression").` }],
         isError: true,
       };
