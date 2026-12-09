@@ -146,6 +146,17 @@ those are called out explicitly below.
   not treated as a retag. An in-place edit that is not skipped gives an untagged relation the
   instance default tag, like any change. The operation specs (`get_knowledge`) describe all of
   this.
+- **`add-field` on a view can add a computed field (`computedFieldMethod`).** A view field
+  whose value comes from a static method of the view (`AxViewFieldComputed<Type>` with
+  `<ViewMethod>`) could only be written by hand. Pass `computedFieldMethod` and no
+  `dataField`/`dataSource`; the type comes from `fieldType` (an EDT the index knows) or
+  `fieldBaseType` (String, Integer, Int64, Real, Date, UtcDateTime, Enum, with `fieldEnumType`
+  for an enum). The method must exist on the view, or arrive as `sourceCode`. The call is
+  idempotent on name and method, and a same-named field that differs is refused.
+- **`modify-field` on a data-entity extension edits a field in place.** `fieldLabel`,
+  `fieldHelpText`, `fieldMandatory` and `fieldAllowEdit` replace the element of a field the
+  extension already has, or insert it in the order the platform serializes; everything else in
+  the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
@@ -171,6 +182,16 @@ those are called out explicitly below.
 - **Adding a label file to a project no longer picks up the languages of a sibling file.**
   `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
   descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.
+- **`<Tags>` on a data-entity field is written where the platform reads it.** It was placed
+  right after `<Name>`, ahead of `<Label>`, `<Mandatory>` and the rest, but the metamodel
+  serializes `Name, …, Label, Mandatory, RelationContext, Tags`, then the binding
+  (`DataField`, `DataSource`), as shipped entities do. A field that already had a label, or got
+  one in the same call, was left with an out-of-order `<Tags>` that the reader skips. Files
+  written earlier keep the old position until the element is rewritten.
+- **`add-field` on a data-entity extension keeps the file's formatting and indentation.** The
+  field is inserted into the file directly (BOM, line endings and every other element
+  untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
+  is honoured and a field group the extension cannot register the field in is reported.
 
 ## [1.27.1] — 2026-12-04
 

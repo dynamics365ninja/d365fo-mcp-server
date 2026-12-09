@@ -95,6 +95,9 @@ const ENTITY_EXTENSION_EMPTY_XML = `<?xml version="1.0" encoding="utf-8"?>
 \t<Relations />
 </AxDataEntityViewExtension>`;
 
+/** An extension the direct writer cannot place a field in (no top-level <Fields>): the bridge is the only route. */
+const NO_FIELDS_COLLECTION_XML = ENTITY_EXTENSION_XML.replace(/\t<Fields>[\s\S]*?\n\t<\/Fields>\n|\t<Fields \/>\n/, '');
+
 const { fixture, mockWriteFile } = vi.hoisted(() => ({
   fixture: { xml: '' },
   mockWriteFile: vi.fn(async () => {}),
@@ -226,7 +229,8 @@ describe('add-field on a data-entity-extension — parameter contract', () => {
     mockWriteFile.mockClear();
   });
 
-  it('routes to the bridge with the mapped-field binding, not the EDT path', async () => {
+  it('routes to the bridge with the mapped-field binding, not the EDT path, when the file has no <Fields> to insert into', async () => {
+    fixture.xml = NO_FIELDS_COLLECTION_XML;
     mockBridgeAddField.mockResolvedValue({ success: true, message: '✅ Field added via IMetaDataEntityViewExtensionProvider.Update' });
 
     const result = await modifyD365FileTool(addFieldReq(), ctx);
@@ -464,7 +468,8 @@ describe('add-field on a data-entity-extension — UNMAPPED field', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
-  it('a mapped add-field (dataField + dataSource) still goes to the bridge', async () => {
+  it('a mapped add-field (dataField + dataSource) still goes to the bridge when the file has no <Fields>', async () => {
+    fixture.xml = NO_FIELDS_COLLECTION_XML;
     mockBridgeAddField.mockResolvedValue({ success: true, message: '✅ ok' });
     const result = await modifyD365FileTool(unmappedReq({ unmapped: false, dataField: 'X', dataSource: 'CustTable', fieldType: undefined, fieldBaseType: undefined }), ctx);
     expect(result.isError).toBeFalsy();

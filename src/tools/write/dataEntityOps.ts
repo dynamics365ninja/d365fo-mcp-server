@@ -8,7 +8,7 @@ import * as fs from 'fs/promises';
 import {
   directXmlAddDataEntityDataSource, directXmlAddDataEntityField, directXmlSetTableFieldProperties,
   directXmlMakeEntityFieldComputed, directXmlRemoveDataEntityField, directXmlAddDataEntityUnmappedField, viaXmlFallback,
-  directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation,
+  directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation, directXmlSetEntityExtensionFieldProps,
 } from './directXmlWriters.js';
 import * as path from 'path';
 import { hasTagsToWrite } from './tagsApply.js';
@@ -164,6 +164,33 @@ export async function entityAddField(filePath: string, args: Args): Promise<OpRe
     mandatory: args.fieldMandatory === undefined ? undefined : String(args.fieldMandatory),
   });
   return r ? viaXmlFallback(r) : null;
+}
+
+/**
+ * modify-field on a data-entity-extension: Label / HelpText / Mandatory / AllowEdit of a mapped
+ * field already in the file, edited in place. Anything else is refused by name. Returns null when
+ * the file is not an extension (the caller then falls through to the bridge).
+ */
+export async function modifyExtensionFieldOp(filePath: string, args: Args): Promise<OpResult> {
+  const unsupported = ['fieldType', 'fieldEnumType', 'fieldStringSize', 'fieldIgnoreEdtRelation', 'fieldGroupPrompt', 'dataField', 'dataSource']
+    .filter(k => args[k] !== undefined && args[k] !== '');
+  if (unsupported.length) {
+    return {
+      success: false,
+      message:
+        `❌ modify-field on a data-entity-extension supports fieldLabel, fieldHelpText, fieldMandatory and fieldAllowEdit only; ` +
+        `${unsupported.join(', ')} not supported — nothing was written.`,
+    };
+  }
+  const props: Record<string, string> = {};
+  if (args.fieldLabel) props.Label = String(args.fieldLabel);
+  if (args.fieldHelpText) props.HelpText = String(args.fieldHelpText);
+  if (args.fieldMandatory !== undefined) props.Mandatory = args.fieldMandatory ? 'Yes' : 'No';
+  if (args.fieldAllowEdit !== undefined) props.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
+  if (!Object.keys(props).length) {
+    return { success: false, message: '❌ modify-field: nothing to change — pass fieldLabel, fieldHelpText, fieldMandatory or fieldAllowEdit.' };
+  }
+  return directXmlSetEntityExtensionFieldProps(filePath, String(args.fieldName), props);
 }
 
 /** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt), as XML property → value. */
@@ -325,7 +352,7 @@ export const ENTITY_AND_FIELD_ZOD_PARAMS = {
   fieldIgnoreEdtRelation: z.boolean().optional().describe('modify-field: true writes <IgnoreEDTRelation>Yes</IgnoreEDTRelation> (EDT with a relation; clears BPErrorEDTNotMigrated).'),
   joinField: z.string().optional().describe('add-data-source on a data-entity: field of the JOIN (parent) datasource the relation starts from. Required with relatedField.'),
   relatedField: z.string().optional().describe("add-data-source on a data-entity: field of the NEW datasource's table it joins to. Required with joinField."),
-  computedFieldMethod: z.string().optional().describe('modify-field on a data-entity: turn the mapped field into a computed field whose ComputedFieldMethod is this static method; on add-field it makes the new unmapped field computed (add-field never generates the method: sourceCode or an existing one is required; on modify-field sourceCode, an existing method, or a generated SysComputedColumn::returnField).'),
+  computedFieldMethod: z.string().optional().describe('add-field on a view: name of a static view method; writes a computed view field (AxViewFieldComputed<Type>, ViewMethod) instead of a bound one. modify-field on a data-entity: turn the mapped field into a computed field whose ComputedFieldMethod is this static method; on add-field it makes the new unmapped field computed (add-field never generates the method: sourceCode or an existing one is required; on modify-field sourceCode, an existing method, or a generated SysComputedColumn::returnField).'),
   unmapped: z.boolean().optional().describe('add-field on a data-entity(-extension): write an UNMAPPED field (own type via fieldType/fieldBaseType/fieldEnumType, no dataField/dataSource) instead of a mapped one. Required to select an unmapped field; a bare fieldType does not.'),
   role: z.string().optional().describe('add-relation on a data-entity: <Role>, the name of the navigation property the relation adds to the RELATED entity. For an OData parent with expandable child lines, put a Composition on the CHILD entity and set role to the collection navigation property name on the parent.'),
   relatedEntityRole: z.string().optional().describe('add-relation on a data-entity: <RelatedDataEntityRole>, the navigation property name the relation adds to THIS entity (default: relationName when role is set).'),

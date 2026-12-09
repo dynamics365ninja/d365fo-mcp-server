@@ -49,7 +49,7 @@ import { resolveControlPropertyTarget } from '../../utils/formExtensionControlMo
 import { buildAxDataEntityViewFieldXml } from '../xml/dataEntityViewExtensionXml.js';
 import {
   upsertDataEntityProperty, addDataEntityDataSource, addDataEntityMappedField, removeDataEntityField,
-  type EntityDataSourceSpec, type EntityMappedFieldSpec,
+  ENTITY_FIELD_ELEMENT_ORDER, type EntityDataSourceSpec, type EntityMappedFieldSpec,
 } from '../xml/dataEntityViewEdit.js';
 import { addDataEntityRelation, removeDataEntityRelation, type EntityRelationSpec } from '../xml/dataEntityRelationEdit.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
@@ -60,6 +60,7 @@ import { cleanRemovedFieldReferences, renderRemovedFieldCleanup } from '../xml/t
 import type { RestructureResult } from '../xml/formRestructure.js';
 import { convertEntityFieldToComputed, type ComputedFieldType } from '../xml/entityComputedField.js';
 import { addEntityUnmappedField, type EntityUnmappedFieldSpec } from '../xml/entityUnmappedField.js';
+import { normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
 import type { AxFieldBaseType } from '../../utils/axFieldTypes.js';
 import {
   addModuleReference, removeModuleReference, parseModuleReferences, parseInternalsVisibleTo, invalidateModelVisibility,
@@ -2102,6 +2103,73 @@ function upsertDataEntityFieldGroupExtension(
 }
 
 /**
+ * Writes the LF-normalised text derived from rawOriginal back with the original's BOM and
+ * line endings, so an insertion leaves every other byte of the file as it was.
+ */
+async function writeKeepingFormat(filePath: string, rawOriginal: string, updatedLf: string): Promise<void> {
+  const bom = rawOriginal.charCodeAt(0) === 0xFEFF ? '﻿' : '';
+  const crlf = rawOriginal.includes('\r\n');
+  await writeFileAtomic(filePath, bom + (crlf ? updatedLf.replace(/\n/g, '\r\n') : updatedLf));
+}
+
+/**
+ * Element order inside an AxDataEntityViewField (mapped and unmapped alike), up to the binding, as the
+ * metamodel serializes it. Tags sits AFTER Mandatory; an element written before an earlier sibling is
+ * dropped by the platform's reader without an error.
+ */
+const ENTITY_FIELD_PROP_ORDER: readonly string[] =
+  ENTITY_FIELD_ELEMENT_ORDER.slice(1, ENTITY_FIELD_ELEMENT_ORDER.indexOf('Tags') + 1);
+
+/**
+ * modify-field on a data-entity-extension: sets Label / HelpText / Mandatory / AllowEdit of a
+ * mapped field already in the file. An existing element is replaced in place; a missing one is
+ * inserted in serializer order. Nothing else in the file is touched. Returns null when the
+ * file is not a data-entity extension.
+ */
+export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
+  filePath: string,
+  fieldName: string,
+  props: Record<string, string>,
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
+  let raw: string;
+  try { raw = await fs.readFile(filePath, 'utf-8'); } catch { return null; }
+  const content = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  if (!/<AxDataEntityViewExtension\b/.test(content)) return null;
+  const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fieldRe = new RegExp(
+    `<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxDataEntityViewField>`, 'i');
+  const found = fieldRe.exec(content);
+  if (!found) {
+    return { success: false, message: `❌ modify-field: the extension has no field '${fieldName}' — nothing was written.` };
+  }
+  let el = found[0];
+  const indent = /\n([ \t]*)<Name>/.exec(el)?.[1] ?? '\t\t\t';
+  for (const [prop, value] of Object.entries(props)) {
+    // An element may be empty (<Label />) or carry attributes; replace it whole, never add a second.
+    const elementOf = (tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?(?:/>|>[^<]*</${tag}>)`);
+    const existing = elementOf(prop);
+    const text = `<${prop}>${escapeXml(value)}</${prop}>`;
+    if (existing.test(el)) { el = el.replace(existing, () => text); continue; }
+    // Insert after the last element that precedes it in serializer order (else after <Name>).
+    const before = ENTITY_FIELD_PROP_ORDER.slice(0, ENTITY_FIELD_PROP_ORDER.indexOf(prop)).reverse();
+    let anchor = /<Name>[^<]*<\/Name>/.exec(el)!;
+    for (const b of before) {
+      const m = elementOf(b).exec(el);
+      if (m) { anchor = m; break; }
+    }
+    const at = anchor.index + anchor[0].length;
+    el = `${el.slice(0, at)}\n${indent}${text}${el.slice(at)}`;
+  }
+  const updated = content.slice(0, found.index) + el + content.slice(found.index + found[0].length);
+  if (updated === content) return { success: true, skipped: true, message: `✅ Field '${fieldName}' already has these values — nothing to change.` };
+  await writeKeepingFormat(filePath, raw, updated);
+  return {
+    success: true,
+    message: `✅ Field '${fieldName}' updated on the extension (${Object.keys(props).join(', ')}); everything else in the file is untouched.`,
+  };
+});
+
+/**
  * Direct XML fallback for add-field on a DATA-ENTITY-EXTENSION.
  *
  * The bridge handles this via IMetaDataEntityViewExtensionProvider; this is the
@@ -2121,7 +2189,8 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
   dataSource: string,
   label?: string,
   fieldGroupName?: string,
-): Promise<{ success: boolean; message: string } | null> => {
+  mandatory?: boolean,
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
     const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
@@ -2135,14 +2204,18 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
     // field-group name and every AxPropertyModification — a false hit there answers
     // "already present" and writes nothing.
     const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>`).test(content)) {
+    if (new RegExp(`<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>`, 'i').test(content)) {
       return {
         success: true,
+        skipped: true,
         message: `✅ Field '${fieldName}' already present in ${filePath} — skipped (idempotent).`,
       };
     }
 
-    const newElement = buildAxDataEntityViewFieldXml({ name: fieldName, dataField, dataSource, label });
+    const newElement = buildAxDataEntityViewFieldXml({
+      name: fieldName, dataField, dataSource, label,
+      ...(mandatory === undefined ? {} : { mandatory: mandatory ? 'Yes' : 'No' }),
+    });
 
     const target = findTopLevelCollection(content, 'AxDataEntityViewExtension', 'Fields');
     if (!target) return null;
@@ -2152,23 +2225,31 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
       const [from, to] = target.selfClosingAt;
       updated = `${content.slice(0, from)}<Fields>\n${newElement}\n\t</Fields>${content.slice(to)}`;
     } else {
-      updated = `${content.slice(0, target.insertAt)}${newElement}\n\t${content.slice(target.insertAt)}`;
+      // insertAt sits after the tab that indents </Fields>, so the element starts one tab short.
+      updated = `${content.slice(0, target.insertAt)}${newElement.replace(/^\t/, '')}\n\t${content.slice(target.insertAt)}`;
     }
 
+    let groupNote = '';
     if (fieldGroupName) {
-      updated = upsertDataEntityFieldGroupExtension(updated, fieldGroupName, fieldName) ?? updated;
+      const grouped = upsertDataEntityFieldGroupExtension(updated, fieldGroupName, fieldName);
+      if (grouped) {
+        updated = grouped;
+        groupNote = ` and registered in field group '${fieldGroupName}'`;
+      } else {
+        groupNote = ` ⚠ NOT registered in field group '${fieldGroupName}': the extension has no <FieldGroupExtensions> element to add it to`;
+      }
     }
 
     if (updated === content) return null;
 
-    await writeFileAtomic(filePath, normalizeD365Xml(updated));
+    await writeKeepingFormat(filePath, rawContent, updated);
     console.error(`[modify_d365fo_file] ✅ directXmlAddDataEntityExtensionField: added '${fieldName}' to ${filePath}`);
     return {
       success: true,
       message:
-        `✅ Mapped field '${fieldName}' (${dataSource}.${dataField}) added via direct XML fallback ` +
-        `(the bridge could not resolve the same-session extension)` +
-        (fieldGroupName ? ` and registered in field group '${fieldGroupName}'` : '') +
+        `✅ Mapped field '${fieldName}' (${dataSource}.${dataField}) added by direct XML insertion ` +
+        `(existing elements, BOM and line endings untouched)` +
+        groupNote +
         `. File: ${filePath}`,
     };
   } catch (err) {
@@ -2260,6 +2341,122 @@ export const directXmlAddViewField = serializedOnFile(async (
     message:
       `✅ View field '${fieldName}' bound to ${boundTo}.${dataField} (AxViewFieldBound)` +
       (declared.length === 0 ? ` — the view is built on a query, so '${boundTo}' was not checked here; the build will.` : '.'),
+  };
+});
+
+/** View computed-field element suffix per base type (Integer's element is `Int`; there is no Container, Time or Guid). */
+const VIEW_COMPUTED_SUFFIX: Partial<Record<AxFieldBaseType, string>> = {
+  String: 'String', Integer: 'Int', Int64: 'Int64', Real: 'Real', Date: 'Date',
+  UtcDateTime: 'UtcDateTime', Enum: 'Enum',
+};
+
+/**
+ * add-field on a view, computed: one AxViewFieldComputed<Type> whose value comes from a static
+ * method of the view (<ViewMethod>). Members in serializer order: Name, HelpText, Label,
+ * ExtendedDataType | EnumType, ViewMethod. The method must exist on the view; `methodSource`
+ * (a full X++ method) is upserted in the same write when given. Idempotent on name + method.
+ */
+export const directXmlAddViewComputedField = serializedOnFile(async (
+  filePath: string,
+  spec: {
+    name: string; method: string; edt?: string; baseType?: string; enumType?: string;
+    label?: string; helpText?: string; stringSize?: string | number;
+  },
+  opts: { methodSource?: string | null; resolveEdtBase?: (edt: string) => AxFieldBaseType | undefined } = {},
+): Promise<{ success: boolean; message: string; skipped?: boolean }> => {
+  const fail = (why: string) => ({ success: false, message: `❌ add-field on a view (computed): ${why} — nothing was written.` });
+  const content = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  if (!/<AxView\b/.test(content)) return fail(`${filePath} is not an AxView`);
+
+  const bad = [spec.name, spec.method].find(v => !/^[A-Za-z_]\w*$/.test(v));
+  if (bad) return fail(`"${bad}" is not a valid AOT name`);
+
+  // Type: an EDT carries it; otherwise fieldBaseType / fieldEnumType say it. Never guessed.
+  const edtAsBase = spec.edt ? normalizeFieldBaseType(spec.edt) : undefined;
+  const edt = edtAsBase ? undefined : spec.edt;
+  if (edt && /^Ax\w*Field/i.test(edt)) return fail(`'${edt}' is an XML element name, not an EDT: pass the EDT name or fieldBaseType`);
+  let base = spec.baseType ? normalizeFieldBaseType(spec.baseType) : edtAsBase;
+  if (spec.baseType && !base) return fail(`fieldBaseType '${spec.baseType}' is not a field base type`);
+  if (!base && spec.enumType) base = 'Enum';
+  const edtBase = edt ? opts.resolveEdtBase?.(edt) : undefined;
+  if (base && edtBase && base !== edtBase && base !== 'Enum' && edtBase !== 'Enum') {
+    return fail(`EDT '${edt}' is a ${edtBase}, not a ${base}: drop fieldBaseType or fix it`);
+  }
+  if (!base) base = edtBase;
+  if (!base) {
+    return fail(
+      `cannot tell the type of computed view field '${spec.name}'` +
+      (edt ? ` (EDT '${edt}' is not in the index)` : '') +
+      `: pass fieldType (an EDT the index knows) or fieldBaseType (String, Integer, Int64, Real, Date, UtcDateTime, Enum)`);
+  }
+  const suffix = VIEW_COMPUTED_SUFFIX[base];
+  if (!suffix) return fail(`a view has no computed ${base} field`);
+  if (base === 'Enum' && !spec.enumType) return fail('an Enum computed field needs fieldEnumType (an EDT alone does not name the enum)');
+  if (base !== 'Enum' && spec.enumType) return fail(`fieldEnumType given but the field type is ${base}`);
+  const sizeGiven = spec.stringSize !== undefined && String(spec.stringSize) !== '';
+  if (sizeGiven && (base !== 'String' || !/^(-1|[1-9]\d*)$/.test(String(spec.stringSize)))) {
+    return fail(`fieldStringSize '${spec.stringSize}' must be a positive integer (or -1) and applies to String fields only`);
+  }
+
+  // Idempotent: same name + same method is a no-op; same name otherwise is a clash.
+  const fieldsBlock = /^[ \t]*<Fields>[\s\S]*?^[ \t]*<\/Fields>/m.exec(content)?.[0] ?? '';
+  const escapedName = spec.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const existing = new RegExp(
+    `<AxViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxViewField>`, 'i',
+  ).exec(fieldsBlock);
+  if (existing) {
+    const has = (tag: string, value: string | undefined) =>
+      value === undefined || existing[0].toLowerCase().includes(`<${tag}>${escapeXml(value)}</${tag}>`.toLowerCase());
+    return existing[0].includes(`i:type="AxViewFieldComputed${suffix}"`) &&
+      has('ViewMethod', spec.method) && has('ExtendedDataType', edt) &&
+      has('EnumType', base === 'Enum' ? spec.enumType : undefined) &&
+      has('StringSize', sizeGiven ? String(spec.stringSize) : undefined)
+      ? { success: true, skipped: true, message: `View field '${spec.name}' (computed by ${spec.method}) is already there — skipped (idempotent).` }
+      : fail(`view '${filePath}' already has a field '${spec.name}' that differs from this computed field (method, EDT, enum or size). Pick another fieldName`);
+  }
+
+  let xml = content;
+  let replacedMethod = false;
+  const hasMethod = locateSourceCodeMethods(xml)?.methodSpans
+    .some(m => m.name.toLowerCase() === spec.method.toLowerCase());
+  if (opts.methodSource == null && !hasMethod) {
+    return fail(`the view has no method '${spec.method}' and no sourceCode was given (a static method on the view returning the field's type)`);
+  }
+  if (opts.methodSource != null) {
+    // The stored method must be the one <ViewMethod> names, and static.
+    const decl = new RegExp(`\\bstatic\\b[^(){};]*\\b${spec.method}\\s*\\(`);
+    if (!decl.test(opts.methodSource)) {
+      return fail(`sourceCode must declare a static method named '${spec.method}' (computedFieldMethod)`);
+    }
+    // A view created without methods has no <SourceCode> yet; the serializer puts it right after <Name>.
+    if (!/^\t<SourceCode\b/m.test(xml)) {
+      xml = xml.replace(/^(\t<Name>[^<]*<\/Name>\n)/m, '$1\t<SourceCode>\n\t\t<Methods xmlns="" />\n\t</SourceCode>\n');
+    }
+    const m = upsertSourceCodeMethod(xml, spec.method, opts.methodSource.replace(/\r\n/g, '\n'));
+    if (!m.ok) return fail(m.message);
+    xml = m.xml;
+    replacedMethod = m.replaced;
+  }
+
+  const member = (tag: string, value?: string) => value ? `\t\t\t<${tag}>${escapeXml(value)}</${tag}>\n` : '';
+  const element =
+    `\t\t<AxViewField xmlns=""\n\t\t\ti:type="AxViewFieldComputed${suffix}">\n` +
+    member('Name', spec.name) + member('HelpText', spec.helpText) + member('Label', spec.label) +
+    member('ExtendedDataType', edt) +
+    member('ViewMethod', spec.method) + member('EnumType', base === 'Enum' ? spec.enumType : undefined) +
+    member('StringSize', sizeGiven ? String(spec.stringSize) : undefined) +
+    `\t\t</AxViewField>`;
+
+  const target = findTopLevelCollection(xml, 'AxView', 'Fields');
+  if (!target) return fail(`${filePath} has no top-level <Fields> collection`);
+  const updated = 'selfClosingAt' in target
+    ? `${xml.slice(0, target.selfClosingAt[0])}<Fields>\n${element}\n\t</Fields>${xml.slice(target.selfClosingAt[1])}`
+    : `${xml.slice(0, target.insertAt)}${element}\n\t${xml.slice(target.insertAt)}`;
+  await writeFileAtomic(filePath, normalizeD365Xml(updated));
+  return {
+    success: true,
+    message: `✅ View field '${spec.name}' added (AxViewFieldComputed${suffix}, computed by static method '${spec.method}').` +
+      (replacedMethod ? ` ⚠ An existing method '${spec.method}' on the view was replaced by sourceCode.` : ''),
   };
 });
 

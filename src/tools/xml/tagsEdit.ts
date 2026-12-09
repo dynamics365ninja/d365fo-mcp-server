@@ -14,7 +14,7 @@
 
 import { FIELD_ELEMENT_ORDER, detectIndentUnit } from './tableFieldPropertyEdit.js';
 import { AX_TABLE_ELEMENT_ORDER } from '../../utils/axTablePropertyOrder.js';
-import { ENTITY_TOP_LEVEL_ORDER } from './dataEntityViewEdit.js';
+import { ENTITY_FIELD_ELEMENT_ORDER, ENTITY_TOP_LEVEL_ORDER } from './dataEntityViewEdit.js';
 
 /** Elements whose children are a collection: `Tags` is always written before the first of them. */
 const COLLECTIONS = new Set([
@@ -413,7 +413,8 @@ const ENTITY_FIELD_ROOTS = new Set(['AxDataEntityView', 'AxDataEntityViewExtensi
 const placementFor = (kind: TagsElementKind, rootName: string): Placement | null => {
   if (kind === 'field') {
     if (TABLE_FIELD_ROOTS.has(rootName)) return { kind: 'order', order: FIELD_ELEMENT_ORDER };
-    if (ENTITY_FIELD_ROOTS.has(rootName)) return { kind: 'after-name' }; // Name, Tags, DataField, …
+    // After Label / Mandatory / …, before the binding: `<Mandatory>No</Mandatory><Tags>…</Tags><DataField>`.
+    if (ENTITY_FIELD_ROOTS.has(rootName)) return { kind: 'order', order: ENTITY_FIELD_ELEMENT_ORDER };
     return null;
   }
   return kind === 'constraint' ? { kind: 'after-name' } : { kind: 'alpha' };

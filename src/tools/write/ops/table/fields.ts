@@ -8,12 +8,13 @@
 
 import { bridgeAddField, bridgeAddFieldModification, bridgeModifyField, bridgeRemoveField, bridgeRenameField, bridgeReplaceAllFields } from '../../../../bridge/index.js';
 import { bridgeEdtBaseType, heuristicEdtBaseType, resolveEdtBaseType } from '../../../smart/generateSmartTable.js';
-import { directXmlAddDataEntityExtensionField, directXmlAddViewField, directXmlSetTableFieldProperties, viaXmlFallback, withRemovedFieldCleanup } from '../../directXmlWriters.js';
-import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, groupPromptRefusal, isUnmappedEntityField, modifyFieldOp } from '../../dataEntityOps.js';
+import { directXmlAddDataEntityExtensionField, directXmlAddViewField, viaXmlFallback, withRemovedFieldCleanup } from '../../directXmlWriters.js';
+import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, groupPromptRefusal, isUnmappedEntityField, modifyExtensionFieldOp, modifyFieldOp } from '../../dataEntityOps.js';
 import { renderOpSpec } from '../../../specs/d365foFileOpSpecs.js';
 import { tagsOnlyResult } from '../../tagsApply.js';
 import { noteAutoCorrection, type ModifyBridgeResult, type ModifyOperation } from '../operation.js';
 import { TABLE_OP_SPECS } from './specs.js';
+import { addViewComputedField, applyAddFieldGroupPrompt } from './fieldExtras.js';
 import { baseFieldGroupPromptRefusal } from '../../../xml/tableFieldPropertyEdit.js';
 
 export const addField: ModifyOperation = {
@@ -55,6 +56,13 @@ export const addField: ModifyOperation = {
           isError: true,
         };
       }
+      // Insert into the file first: the bridge re-serialises the whole extension, which drops
+      // or reformats elements it does not model (labels, BOM, indentation). The bridge only
+      // runs when the file is not an extension shape the direct writer understands.
+      const inserted = await directXmlAddDataEntityExtensionField(
+        actualFilePath, args.fieldName, dataField, dataSource, args.fieldLabel, (args as any).fieldGroupName,
+        args.fieldMandatory === undefined ? undefined : !!args.fieldMandatory);
+      if (inserted) return { bridgeResult: viaXmlFallback(inserted) };
       bridgeResult = await bridgeAddField(
         bridge,
         objectName,
@@ -95,6 +103,8 @@ export const addField: ModifyOperation = {
     if (objectType === 'view' && args.fieldName) {
       const dataSource = ((args as any).dataSource as string | undefined)?.trim();
       const dataField = ((args as any).dataField as string | undefined)?.trim() || args.fieldName;
+      const computedMethod = ((args as any).computedFieldMethod as string | undefined)?.trim();
+      if (computedMethod) return addViewComputedField(actualFilePath, args as any, computedMethod, !!(dataSource || (args as any).dataField), symbolIndex);
       if (!dataSource) {
         return {
           content: [{
@@ -305,41 +315,18 @@ export const addField: ModifyOperation = {
   },
 };
 
-/**
- * add-field fieldGroupPrompt, after the bridge added the field. Not on a skip: the field was
- * already there, and add-field does not change an existing field (modify-field does). When the
- * GroupPrompt cannot be written the field still exists, and the message says so, so the caller
- * does not add it a second time.
- */
-async function applyAddFieldGroupPrompt(
-  bridgeResult: ModifyBridgeResult | null,
-  filePath: string,
-  fieldName: string | undefined,
-  groupPrompt: string,
-): Promise<ModifyBridgeResult | null> {
-  if (!groupPrompt || !fieldName || !bridgeResult?.success) return bridgeResult;
-  if (bridgeResult.skipped) {
-    return {
-      ...bridgeResult,
-      message: `${bridgeResult.message}\n⚠️ fieldGroupPrompt NOT applied: the field already exists and add-field leaves it ` +
-        `unchanged — use operation="modify-field", fieldGroupPrompt="${groupPrompt}".`,
-    };
-  }
-  const r = await directXmlSetTableFieldProperties(filePath, fieldName, { GroupPrompt: groupPrompt });
-  if (r?.success) return { ...bridgeResult, message: `${bridgeResult.message}\n${r.message}` };
-  const why = r ? r.message.replace(/^❌ modify-field: /, '').replace(/ — nothing was written\.$/, '') : 'the file is not a table XML';
-  return viaXmlFallback({
-    success: false,
-    message: `Field '${fieldName}' WAS added (${bridgeResult.message}), but its GroupPrompt could not be written: ${why}.\n` +
-      `Do NOT repeat add-field — set it with operation="modify-field", fieldGroupPrompt="${groupPrompt}".`,
-  });
-}
-
 export const modifyField: ModifyOperation = {
   name: 'modify-field',
   spec: TABLE_OP_SPECS['modify-field'],
-  async run({ operation, objectName, actualFilePath, args, bridge, symbolIndex }) {
+  async run({ operation, objectType, objectName, actualFilePath, args, bridge, symbolIndex }) {
     let bridgeResult: ModifyBridgeResult | null = null;
+    if (objectType === 'data-entity-extension' && args.fieldName && !(args as any).computedFieldMethod) {
+      const a = args as any;
+      const tagsOnly = await tagsOnlyResult(actualFilePath, operation, a);
+      if (tagsOnly) return { bridgeResult: tagsOnly };
+      const r = await modifyExtensionFieldOp(actualFilePath, a);
+      if (r) return { bridgeResult: viaXmlFallback(r) };
+    }
     if (args.fieldName) bridgeResult = (await tagsOnlyResult(actualFilePath, operation, args as any)) ?? await modifyFieldOp(bridge, objectName, actualFilePath, args as any, symbolIndex);
     return { bridgeResult };
   },

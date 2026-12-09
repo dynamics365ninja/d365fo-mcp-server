@@ -13,7 +13,7 @@ export const TABLE_OP_SPECS = {
   'add-field': {
     required: ['fieldName'],
     optional: ['fieldType', 'fieldBaseType', 'fieldEnumType', 'fieldEnumValues', 'fieldStringSize', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'dataField', 'dataSource', 'fieldGroupName', 'autoCorrect', 'unmapped', 'computedFieldMethod', 'sourceCode', 'tags', 'tagsMode'],
-    mutationOneOf: ['fieldType', 'fieldEnumType', 'dataField', 'dataSource', 'fieldBaseType', 'unmapped'],
+    mutationOneOf: ['fieldType', 'fieldEnumType', 'dataField', 'dataSource', 'fieldBaseType', 'unmapped', 'computedFieldMethod'],
     note:
       'Table/table-extension: a fieldType EDT or fieldEnumType enum that does not exist is created first ' +
       '(fieldBaseType, fieldStringSize, fieldLabel and fieldEnumValues shape it), and fieldBaseType alone gets ' +
@@ -34,6 +34,16 @@ export const TABLE_OP_SPECS = {
       '(defaults to fieldName) — writes an AxViewFieldBound, which has no EDT; fieldType does not apply. ' +
       'fieldLabel is optional. fieldGroupPrompt (table/table-extension only) writes <GroupPrompt>, the caption the ' +
       'field shows inside a field group (a label id, or raw text that becomes one like fieldLabel). ' +
+      'view, COMPUTED: pass computedFieldMethod=<static method of the view> and NO ' +
+      'dataField/dataSource — writes an AxViewFieldComputed<Type> with <ViewMethod>. The type comes from fieldType ' +
+      '(an EDT) and/or fieldBaseType (String|Integer|Int64|Real|Date|UtcDateTime|Enum) or fieldEnumType (an Enum field needs fieldEnumType). ' +
+      'The method must already exist on the view, or be passed as sourceCode (a full static method that declares ' +
+      'computedFieldMethod by name; it replaces an existing method of that name, and a view with no <SourceCode> gets one). ' +
+      'fieldHelpText and fieldLabel are written before the type; fieldStringSize (positive integer or -1, String only) ' +
+      'after the method, for a String without an EDT; an Enum field needs fieldEnumType. Time, Guid and Container are not ' +
+      'view computed types. Idempotent when name, method, EDT, enum type and size all match; a same-named field that ' +
+      'differs is refused. Example: d365fo_file(action="modify", objectType="view", objectName="ContosoStoreView", ' +
+      'operation="add-field", fieldName="JournalNameId", fieldType="InventJournalNameId", computedFieldMethod="getDefaultStringValue"). ' +
       'UNMAPPED FIELD (data-entity AND data-entity-extension): a field with its own type that is filled in code ' +
       '(a virtual Base64/content column set in postLoad, a derived value) instead of reading a datasource field. ' +
       'Pass unmapped=true, NO dataField/dataSource and a type: fieldType (EDT) and/or fieldBaseType ' +
@@ -69,7 +79,12 @@ export const TABLE_OP_SPECS = {
       'fields[].allowEdit / fields[].ignoreEdtRelation. fieldGroupPrompt (table/table-extension) sets ' +
       '<GroupPrompt>, the caption inside a field group, like fieldLabel (label id or raw text); an existing value is ' +
       'replaced, an empty string removes it. Only on a field the object defines itself: a table extension cannot ' +
-      'change the GroupPrompt of a BASE-table field (refused).',
+      'change the GroupPrompt of a BASE-table field (refused). ' +
+      'DATA-ENTITY-EXTENSION: sets fieldLabel, fieldHelpText, fieldMandatory and fieldAllowEdit on a mapped ' +
+      'field that is already in the extension, by editing the file in place (an existing element is replaced, ' +
+      'a missing one inserted in serializer order; everything else, BOM and line endings included, is left ' +
+      'as it was). fieldType, fieldEnumType, fieldStringSize, fieldIgnoreEdtRelation and a new binding ' +
+      '(dataField/dataSource) are not supported there and are refused.',
   },
   'rename-field': {
     required: ['fieldName', 'fieldNewName'],

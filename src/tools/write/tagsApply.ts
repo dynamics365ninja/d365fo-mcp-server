@@ -169,7 +169,14 @@ async function editFile(
     const raw = await fs.readFile(filePath, 'utf-8');
     const xml = raw.replace(/^\uFEFF/, '');
     const r = edit(xml);
-    if (r.ok && r.changed) await writeFileAtomic(filePath, normalizeD365Xml(r.xml));
+    if (r.ok && r.changed) {
+      // Keep the file's own BOM, line endings and final newline: tagging must not reformat it.
+      const bom = raw.charCodeAt(0) === 0xFEFF ? '\uFEFF' : '';
+      let out = normalizeD365Xml(r.xml);
+      if (!raw.includes('\r\n')) out = out.replace(/\r\n/g, '\n');
+      if (/\r?\n$/.test(raw)) out += raw.includes('\r\n') ? '\r\n' : '\n';
+      await writeFileAtomic(filePath, bom + out);
+    }
     return r;
   });
 }
