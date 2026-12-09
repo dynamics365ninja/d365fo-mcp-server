@@ -173,7 +173,7 @@ export function addDataEntityRelation(xml: string, spec: EntityRelationSpec, rel
   const dup = existing.find(e => e.name.toLowerCase() === spec.name.toLowerCase());
   if (dup) {
     if (withoutTags(dup.text) === withoutTags(element)) {
-      return { ok: true, xml, skipped: true, message: `relation ${dup.name} already exists with this definition; nothing changed (tags untouched; use modify-property / tagsMode to retag)` };
+      return { ok: true, xml, skipped: true, message: `relation ${dup.name} already exists with this definition; nothing changed (re-send with tags / tagsMode to retag it)` };
     }
     return fail(`relation '${dup.name}' already exists on this entity with a different definition; remove-relation it first or pick another relationName`);
   }

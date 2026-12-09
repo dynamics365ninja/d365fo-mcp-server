@@ -129,6 +129,23 @@ those are called out explicitly below.
   serializes), and an entry that selects a column of a derived table is not taken for the base
   table's column of the same name. Two redundant phrases of the d365fo_file schema text were
   dropped to pay for the new operation in the tool-schema budget.
+- **A table relation or field group can be edited in place with `d365fo_file` `modify`, so a retag no longer
+  means remove and re-add.** `add-relation` now accepts `validate` (true / false, written as
+  `<Validate>Yes|No</Validate>`) on tables and table extensions, not only on data entities; it is
+  written in the order shipped metadata uses (after `Tags`, before `Constraints`). On a relation the
+  table already has, `relationOnDelete`, `validate` and `tags` (with `tagsMode`) each change only
+  that property and keep the rest, including the constraints; `tags` also retags the relation's
+  constraints. Before, re-creating a relation to change its tags silently dropped its `Validate`
+  line. `add-field-group` on an existing group with only `tags` retags it, where the add used to be
+  skipped without writing the tags. A data-entity `add-relation` and an `add-index` of an existing
+  element re-sent with `tags` (and `tagsMode`) now update only the tags, but only when the
+  definition is verified to be the same (same relation definition; same index fields and, when
+  sent, the same `indexAllowDuplicates` / `indexAlternateKey`); a different definition is still
+  skipped, as before. On a table relation that already exists, a `relatedTable` or
+  `relationConstraints` that differ from it are now refused instead of ignored, and `tags=""` is
+  not treated as a retag. An in-place edit that is not skipped gives an untagged relation the
+  instance default tag, like any change. The operation specs (`get_knowledge`) describe all of
+  this.
 
 ### Fixed
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A

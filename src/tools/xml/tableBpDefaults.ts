@@ -584,3 +584,86 @@ export function setRelationOnDelete(xml: string, relationName: string, onDelete:
   const out = x.slice(0, at) + text + x.slice(at + rel.block.text.length);
   return { ok: true, xml: crlf ? out.replace(/\n/g, '\r\n') : out, changed: true, value, previous };
 }
+
+/** `validate` as Yes / No, from a boolean or a Yes/No-ish string; undefined when it is neither. */
+export function parseRelationValidate(v: unknown): 'Yes' | 'No' | undefined {
+  if (v === true) return 'Yes';
+  if (v === false) return 'No';
+  const s = String(v ?? '').trim().toLowerCase();
+  if (s === 'yes' || s === 'true') return 'Yes';
+  if (s === 'no' || s === 'false') return 'No';
+  return undefined;
+}
+
+export type RelationValidateResult =
+  | { ok: true; xml: string; changed: boolean; value: string; previous?: string }
+  | { ok: false; error: string };
+
+/**
+ * Set `<Validate>` on an existing relation of an AxTable or AxTableExtension, in the element
+ * order shipped metadata uses (after Tags / RelationshipType, before Constraints), replacing a
+ * value already there and touching nothing else. Undefined when the document has no relation
+ * of that name (the caller then adds it).
+ */
+export function setRelationValidate(xml: string, relationName: string, validate: unknown): RelationValidateResult | undefined {
+  const value = parseRelationValidate(validate);
+  if (!value) return { ok: false, error: `Invalid validate ${JSON.stringify(validate)}. Use true / false (Yes / No).` };
+  if (!/<AxTable(?:Extension)?[\s>]/.test(xml)) return undefined;
+  const crlf = /\r\n/.test(xml);
+  const x = crlf ? xml.replace(/\r\n/g, '\n') : xml;
+  const u = detectIndentUnit(x);
+  const u3 = u.repeat(3);
+  const { section: s, relations } = readRelations(x, u);
+  const rel = relations.find(r => r.name.toLowerCase() === relationName.trim().toLowerCase());
+  if (!s || !rel) return undefined;
+  const previous = child(rel.block.text, u3, 'Validate');
+  if (previous === value) return { ok: true, xml, changed: false, value, previous };
+  let text: string;
+  if (previous === undefined) {
+    // Constraints always follows Validate; a relation without any gets it before its closing tag.
+    text = upsertRelationChild(rel.block.text, u3, 'Validate', value);
+    if (text === rel.block.text) {
+      const close = rel.block.text.lastIndexOf(`${u.repeat(2)}</`);
+      if (close < 0) return { ok: false, error: `Could not place Validate in relation '${rel.name}'.` };
+      text = rel.block.text.slice(0, close) + `${u3}<Validate>${value}</Validate>\n` + rel.block.text.slice(close);
+    }
+  } else {
+    text = rel.block.text.replace(new RegExp(`^(${esc(u3)}<Validate>)[^<]*(</Validate>)`, 'm'), `$1${value}$2`);
+  }
+  const at = s.start + rel.block.start;
+  const out = x.slice(0, at) + text + x.slice(at + rel.block.text.length);
+  return { ok: true, xml: crlf ? out.replace(/\n/g, '\r\n') : out, changed: true, value, previous };
+}
+
+/** RelatedTable and the (Field, RelatedField) pairs of a named relation; undefined when it is not there. */
+export function readRelationDefinition(xml: string, relationName: string): { relatedTable?: string; pairs: string[] } | undefined {
+  if (!/<AxTable(?:Extension)?[\s>]/.test(xml)) return undefined;
+  const x = xml.replace(/\r\n/g, '\n');
+  const u = detectIndentUnit(x);
+  const rel = readRelations(x, u).relations.find(r => r.name.toLowerCase() === relationName.trim().toLowerCase());
+  if (!rel) return undefined;
+  const pairs = [...rel.block.text.matchAll(/<Field>\s*([^<]*?)\s*<\/Field>\s*<RelatedField>\s*([^<]*?)\s*<\/RelatedField>/g)]
+    .map(m => `${m[1]}>${m[2]}`.toLowerCase()).sort();
+  return { relatedTable: rel.relatedTable, pairs };
+}
+
+/**
+ * Why a requested relation definition differs from the one the table already has, or null when it
+ * matches (a value the caller did not send is not compared).
+ */
+export function relationDefinitionMismatch(
+  xml: string,
+  relationName: string,
+  want: { relatedTable?: string; constraints?: Array<{ field?: string; relatedField?: string }> },
+): string | null {
+  const have = readRelationDefinition(xml, relationName);
+  if (!have) return null;
+  if (want.relatedTable && have.relatedTable && want.relatedTable.toLowerCase() !== have.relatedTable.toLowerCase()) {
+    return `it relates to ${have.relatedTable}, not ${want.relatedTable}`;
+  }
+  if (want.constraints?.length) {
+    const wanted = want.constraints.map(c => `${c.field ?? ''}>${c.relatedField ?? ''}`.toLowerCase()).sort();
+    if (wanted.join('|') !== have.pairs.join('|')) return `its constraints are [${have.pairs.join(', ') || 'none'}], not [${wanted.join(', ')}]`;
+  }
+  return null;
+}
