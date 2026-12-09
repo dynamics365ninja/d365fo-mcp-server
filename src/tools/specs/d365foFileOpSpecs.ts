@@ -400,6 +400,17 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'record is created when the data source returns none (the usual choice for a joined, read-only ' +
       'source; 12,798 shipped form data sources set it, always to No). Omitted or true = platform default (Yes).',
   },
+  // add-query-field
+  dataSources: {
+    type: 'string[]',
+    description:
+      'add-query-field: names of several data sources of the SAME query to receive the field in one ' +
+      'all-or-nothing call (e.g. every branch of a union query). Combine with or use instead of dataSource.',
+  },
+  fieldAlias: {
+    type: 'string',
+    description: 'add-query-field: <Name> of the new field entry. Defaults to fieldName.',
+  },
   // add-query-range
   rangeField: {
     type: 'string',
@@ -806,6 +817,22 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'rangeName defaults to rangeField when omitted. ' +
       'rangeValue is required (e.g. "1" to restrict to active rows); pass "" (two characters) for the ' +
       'empty-string filter. Idempotent per data source.',
+  },
+  'add-query-field': {
+    required: ['fieldName'],
+    optional: ['dataSource', 'dataSources', 'fieldAlias', 'tags'],
+    note:
+      'objectType="query" (AxQuery) only. Appends <AxQuerySimpleDataSourceField> (<Name>, <Field>) as the ' +
+      'LAST entry of the <Fields> list that the named data source OWNS. Pass dataSource (<Name> of a root ' +
+      'or embedded data source at any depth, e.g. "MyTable") or dataSources (several, one all-or-nothing ' +
+      'call — use it for a union query, whose branches must keep identical field lists, so the new column ' +
+      'lands last in each). fieldName is the table/view field to select; fieldAlias (default fieldName) is ' +
+      'the entry <Name>. The file is spliced, not re-serialized: BOM, indentation, line endings and every ' +
+      'other byte are preserved. Idempotent per data source. A data source with DynamicFields=Yes selects ' +
+      'all fields already: reported, nothing written. Errors list the available data sources when one is ' +
+      'unknown or its name is ambiguous, and when fieldName is not a column of the data source table per the ' +
+      'index. tags writes <Tags> on the new entry (D365FO_DEFAULT_TAG is not applied to it). ' +
+      'Query extensions (AxQueryExtension) and a data entity ViewMetadata query are not covered by this operation.',
   },
   'remove-query-range': {
     required: ['dataSourceName', 'rangeName'],
@@ -1236,7 +1263,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'title?, dataSource (root table; table also works), dataSourceName?, fields?[{name,field?}], ' +
     'dynamicFields? (default true without fields), ranges?[{field,value?,name?}] on the root data source ' +
     '(name defaults to field; value is the filter expression, e.g. "All"). Set ranges here: ' +
-    'modify add-query-range edits data entities only',
+    'modify add-query-range edits data entities only; add fields to an existing query with modify add-query-field',
   view:
     'query (existing AxQuery), fields[{name,dataField?}], label? (omitted = no <Label>), ' +
     'dataSource? (default: the query\'s root data source)',

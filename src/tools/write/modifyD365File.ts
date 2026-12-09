@@ -79,6 +79,7 @@ import {
   paramCorrectionCandidates, canonicalParamForAlias, D365FO_FILE_OP_SPECS,
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
+import { runAddQueryField } from './queryFieldOp.js';
 import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
@@ -532,8 +533,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
     'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
-    'add-query-range', 'remove-query-range',
-    'report-design',
+    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design',
   ]).describe(
     'Operation to perform. ' +
     'replace-code REQUIRES parameters: oldCode (exact code to find) + newCode (replacement). ' +
@@ -2639,6 +2639,7 @@ async function runModify(
         }
         break;
       }
+      case 'add-query-field': bridgeResult = viaXmlFallback(await runAddQueryField(actualFilePath, args as any, symbolIndex)); break;
       case 'remove-query-range': {
         // No bridge API exists for this — direct XML is the only path.
         if ((args as any).dataSourceName && (args as any).rangeName) {

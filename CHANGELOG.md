@@ -116,6 +116,19 @@ those are called out explicitly below.
   table extension cannot change the GroupPrompt of a base-table field (D365FO allows only
   Label, HelpText, CountryRegionCodes and ExtendedDataType there), so `modify-field` on
   such a field and `add-field-modification` refuse `fieldGroupPrompt` and write nothing.
+- **`d365fo_file(action="modify", operation="add-query-field")` appends a field to a query data
+  source.** Queries select fields through an explicit `<Fields>` list per data source, and the
+  only way to extend one was rewriting the whole query with `xmlContent`. The new operation
+  (`objectType="query"`) takes `dataSource` (root or embedded, any depth) or `dataSources[]` for
+  several data sources of one query in one all-or-nothing call (a union query's branches keep
+  identical field lists), `fieldName`, and an optional `fieldAlias`. The entry is spliced in as
+  the last element of the list, so the BOM, indentation, line endings and every other byte of
+  the file are preserved. It is idempotent, reports `DynamicFields=Yes` data sources as already
+  selecting the field, and lists the available data sources when one is unknown or ambiguous.
+  `tags` is written as `<Tags>` on the new entry (before `<Field>`, the order the platform
+  serializes), and an entry that selects a column of a derived table is not taken for the base
+  table's column of the same name. Two redundant phrases of the d365fo_file schema text were
+  dropped to pay for the new operation in the tool-schema budget.
 
 ### Fixed
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A

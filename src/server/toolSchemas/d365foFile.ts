@@ -56,7 +56,7 @@ Model + prefix auto-applied.`,
         },
         objectName: {
           type: 'string',
-          description: 'Base name WITHOUT model prefix — the tool prepends it. Extension classes: "{Base}_Extension". NEVER hand-build the prefix.'
+          description: 'Base name WITHOUT model prefix — the tool prepends it. Extension classes: "{Base}_Extension".'
         },
         modelName: {
           type: 'string',
@@ -74,7 +74,7 @@ Model + prefix auto-applied.`,
         addToProject: { type: 'boolean', description: 'Add to the ACTIVE .rnrproj — keep the default.', default: true },
         projectPath: {
           type: 'string',
-          description: 'Path to .rnrproj. Set if known, else auto-detected.',
+          description: 'Path to .rnrproj; auto-detected if omitted.',
         },
         xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
         overwrite: { type: 'boolean', description: 'Allow overwriting — never rewrite via PowerShell.', default: false },
@@ -104,7 +104,7 @@ Model + prefix auto-applied.`,
             'add-enum-value', 'modify-enum-value', 'remove-enum-value',
             'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
             'modify-property',
-            'add-query-range', 'remove-query-range',
+            'add-query-range', 'remove-query-range', 'add-query-field',
             'report-design',
           ],
           description:
