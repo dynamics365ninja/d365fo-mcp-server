@@ -127,7 +127,8 @@ those are called out explicitly below.
   selecting the field, and lists the available data sources when one is unknown or ambiguous.
   `tags` is written as `<Tags>` on the new entry (before `<Field>`, the order the platform
   serializes), and an entry that selects a column of a derived table is not taken for the base
-  table's column of the same name.
+  table's column of the same name. Two redundant phrases of the d365fo_file schema text were
+  dropped to pay for the new operation in the tool-schema budget.
 
 ### Fixed
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A

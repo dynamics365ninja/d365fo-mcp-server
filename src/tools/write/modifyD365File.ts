@@ -533,8 +533,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
     'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
-    'add-query-range', 'remove-query-range', 'add-query-field',
-    'report-design',
+    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design',
   ]).describe(
     'Operation to perform. ' +
     'replace-code REQUIRES parameters: oldCode (exact code to find) + newCode (replacement). ' +
@@ -940,8 +939,6 @@ export const ModifyD365FileArgsSchema = z.object({
   linkType: z.string().optional().describe(
     'Optional join/link type when joinSource is set (add-data-source): InnerJoin | OuterJoin | ExistJoin | NotExistJoin | Delayed | Active | Passive.'
   ),
-  dataSources: z.array(z.string()).optional().describe('add-query-field: several data sources of ONE query, all-or-nothing (e.g. every union branch).'),
-  fieldAlias: z.string().optional().describe('add-query-field: <Name> of the new field entry; defaults to fieldName.'),
   insertIfEmpty: z.boolean().optional().describe(
     'add-data-source on a form/form-extension: false writes <InsertIfEmpty>No</InsertIfEmpty> (no empty record is created when the data source has none). Omitted = platform default (Yes).'
   ),

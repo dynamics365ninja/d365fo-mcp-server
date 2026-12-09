@@ -326,4 +326,6 @@ export const ENTITY_AND_FIELD_ZOD_PARAMS = {
   validate: z.boolean().optional().describe('add-relation on a data-entity: write <Validate>. Not written when omitted (platform default).'),
   useDefaultRoleNames: z.boolean().optional().describe('add-relation on a data-entity: write <UseDefaultRoleNames>. Default No when role / relatedEntityRole is given, else not written.'),
   dataSourceReadOnly: z.boolean().optional().describe('add-data-source on a data-entity: write IsReadOnly=Yes on the new datasource.'),
+  dataSources: z.array(z.string()).optional().describe('add-query-field: several data sources of ONE query, all-or-nothing (e.g. every union branch).'),
+  fieldAlias: z.string().optional().describe('add-query-field: <Name> of the new field entry; defaults to fieldName.'),
 };
