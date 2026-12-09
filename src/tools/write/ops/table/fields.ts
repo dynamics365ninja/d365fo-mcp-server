@@ -8,21 +8,30 @@
 
 import { bridgeAddField, bridgeAddFieldModification, bridgeModifyField, bridgeRemoveField, bridgeRenameField, bridgeReplaceAllFields } from '../../../../bridge/index.js';
 import { bridgeEdtBaseType, heuristicEdtBaseType, resolveEdtBaseType } from '../../../smart/generateSmartTable.js';
-import { normalizeFieldBaseType } from '../../../../utils/axFieldTypes.js';
-import { xppMethodSourceForXml } from '../../../../utils/xppFormat.js';
-import { ensureXppDocComment } from '../../../../utils/xppDocGen.js';
-import { directXmlAddDataEntityExtensionField, directXmlAddViewComputedField, directXmlAddViewField, viaXmlFallback, withRemovedFieldCleanup } from '../../directXmlWriters.js';
-import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, isUnmappedEntityField, modifyExtensionFieldOp, modifyFieldOp } from '../../dataEntityOps.js';
+import { directXmlAddDataEntityExtensionField, directXmlAddViewField, viaXmlFallback, withRemovedFieldCleanup } from '../../directXmlWriters.js';
+import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, groupPromptRefusal, isUnmappedEntityField, modifyExtensionFieldOp, modifyFieldOp } from '../../dataEntityOps.js';
 import { renderOpSpec } from '../../../specs/d365foFileOpSpecs.js';
 import { tagsOnlyResult } from '../../tagsApply.js';
 import { noteAutoCorrection, type ModifyBridgeResult, type ModifyOperation } from '../operation.js';
 import { TABLE_OP_SPECS } from './specs.js';
+import { addViewComputedField, applyAddFieldGroupPrompt } from './fieldExtras.js';
+import { baseFieldGroupPromptRefusal } from '../../../xml/tableFieldPropertyEdit.js';
 
 export const addField: ModifyOperation = {
   name: 'add-field',
   spec: TABLE_OP_SPECS['add-field'],
   async run({ objectType, objectName, actualFilePath, args, bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName }) {
     let bridgeResult: ModifyBridgeResult | null = null;
+    // GroupPrompt is an AxTableField property: refused up front anywhere else, so nothing is half-written.
+    const groupPrompt = typeof (args as any).fieldGroupPrompt === 'string' ? ((args as any).fieldGroupPrompt as string).trim() : '';
+    if (groupPrompt && args.fieldName) {
+      const refusal = objectType === 'table' || objectType === 'table-extension'
+        ? await groupPromptRefusal(actualFilePath, objectName, args.fieldName, false)
+        : `❌ fieldGroupPrompt applies to table and table-extension fields only (GroupPrompt is an AxTableField property) — nothing was written.`;
+      if (refusal) return { content: [{ type: 'text', text: refusal }], isError: true };
+    }
+    // The bridge's AddField takes no GroupPrompt: written to the XML once the field exists.
+    const withGroupPrompt = (r: ModifyBridgeResult | null) => applyAddFieldGroupPrompt(r, actualFilePath, args.fieldName, groupPrompt);
     // A data-entity-extension field is an AxDataEntityViewMappedField
     // (Name/DataField/DataSource/Label/Mandatory) — it has no EDT and no base type,
     // so none of the fieldType/fieldBaseType resolution below applies. It goes
@@ -95,31 +104,7 @@ export const addField: ModifyOperation = {
       const dataSource = ((args as any).dataSource as string | undefined)?.trim();
       const dataField = ((args as any).dataField as string | undefined)?.trim() || args.fieldName;
       const computedMethod = ((args as any).computedFieldMethod as string | undefined)?.trim();
-      if (computedMethod) {
-        if (dataSource || (args as any).dataField) {
-          return {
-            content: [{ type: 'text', text: `❌ add-field on a view: computedFieldMethod cannot be combined with dataField/dataSource (a bound field) — nothing was written.` }],
-            isError: true,
-          };
-        }
-        let db: any;
-        try { db = (symbolIndex as any)?.getReadDb?.(); } catch { db = undefined; }
-        const sourceCode = ((args as any).sourceCode ?? (args as any).methodCode) as string | undefined;
-        bridgeResult = viaXmlFallback(await directXmlAddViewComputedField(actualFilePath, {
-          name: args.fieldName,
-          method: computedMethod,
-          edt: args.fieldType ? String(args.fieldType) : undefined,
-          baseType: (args as any).fieldBaseType,
-          enumType: (args as any).fieldEnumType,
-          label: args.fieldLabel,
-          helpText: (args as any).fieldHelpText,
-          stringSize: (args as any).fieldStringSize,
-        }, {
-          methodSource: sourceCode ? xppMethodSourceForXml(ensureXppDocComment(String(sourceCode))) : null,
-          resolveEdtBase: (edt: string) => { try { return normalizeFieldBaseType(resolveEdtBaseType(edt, db)); } catch { return undefined; } },
-        }));
-        return { bridgeResult };
-      }
+      if (computedMethod) return addViewComputedField(actualFilePath, args as any, computedMethod, !!(dataSource || (args as any).dataField), symbolIndex);
       if (!dataSource) {
         return {
           content: [{
@@ -219,7 +204,7 @@ export const addField: ModifyOperation = {
         args.fieldMandatory,
         args.fieldLabel,
       );
-      return { bridgeResult };
+      return { bridgeResult: await withGroupPrompt(bridgeResult) };
     }
 
     if (args.fieldName && !args.fieldType && !enumTypeArg) {
@@ -290,7 +275,7 @@ export const addField: ModifyOperation = {
           };
         }
       }
-      return { bridgeResult };
+      return { bridgeResult: await withGroupPrompt(bridgeResult) };
     }
 
     if (args.fieldName && args.fieldType) {
@@ -326,7 +311,7 @@ export const addField: ModifyOperation = {
         args.fieldLabel,
       );
     }
-    return { bridgeResult };
+    return { bridgeResult: await withGroupPrompt(bridgeResult) };
   },
 };
 
@@ -414,6 +399,11 @@ export const addFieldModification: ModifyOperation = {
   spec: TABLE_OP_SPECS['add-field-modification'],
   async run({ objectName, args, bridge }) {
     let bridgeResult: ModifyBridgeResult | null = null;
+    // Refused before the Label/Mandatory half is written: a base-table field's GroupPrompt is
+    // not an extension-modifiable property (see baseFieldGroupPromptRefusal).
+    if (args.fieldName && (args as any).fieldGroupPrompt !== undefined) {
+      return { content: [{ type: 'text', text: baseFieldGroupPromptRefusal(objectName, args.fieldName) }], isError: true };
+    }
     if (args.fieldName) {
       bridgeResult = await bridgeAddFieldModification(
         bridge,

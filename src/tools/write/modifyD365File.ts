@@ -45,7 +45,7 @@ import { heuristicEdtBaseType, resolveEdtBaseType, isEnumName, resolveEdtEnumTyp
 import { getFieldControlMap } from '../../utils/fieldControlTypes.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
-  entityAddDataSource, ENTITY_AND_FIELD_ZOD_PARAMS,
+  entityAddDataSource, ENTITY_AND_FIELD_ZOD_PARAMS, skipGroupPromptLabel,
 } from './dataEntityOps.js';
 import { formStructureOp, FORM_STRUCTURE_ZOD_PARAMS } from './formStructureOps.js';
 import { bridgeAddFormControl, pickAddControlType } from './referenceGroupControl.js';
@@ -79,6 +79,7 @@ import {
   paramCorrectionCandidates, canonicalParamForAlias, D365FO_FILE_OP_SPECS,
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
+import { runAddQueryField } from './queryFieldOp.js';
 import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
@@ -532,8 +533,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
     'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
-    'add-query-range', 'remove-query-range',
-    'report-design',
+    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design',
   ]).describe(
     'Operation to perform. ' +
     'replace-code REQUIRES parameters: oldCode (exact code to find) + newCode (replacement). ' +
@@ -707,6 +707,7 @@ export const ModifyD365FileArgsSchema = z.object({
   fieldMandatory: z.boolean().optional().describe('Is field mandatory'),
   fieldLabel: z.string().optional().describe('Field label'),
   fieldHelpText: z.string().optional().describe('Field help text (modify-field).'),
+  fieldGroupPrompt: z.string().optional().describe('Field GroupPrompt: caption inside a field group (add-field / modify-field on table and table-extension; empty string removes it on modify-field).'),
   fieldEnumType: z.string().optional().describe('Enum name for an enum-typed field. On add-field this replaces fieldType entirely — it writes AxTableFieldEnum + EnumType and needs no EDT. Also settable later with modify-field.'),
   fieldEnumValues: z.array(z.unknown()).optional().describe('add-field: values of the enum created when fieldEnumType does not exist (names or {name,label}).'),
   fieldStringSize: z.string().optional().describe('String size to set on the field (modify-field, for string-typed fields).'),
@@ -1933,9 +1934,10 @@ async function runModify(
       );
       if (retargetNote) noteAutoCorrection(autoCorrectNotes, retargetNote);
 
-      // Raw label TEXT on fieldLabel / fieldGroupLabel / enumValueLabel becomes a
+      // Raw label TEXT on fieldLabel / fieldGroupPrompt / fieldGroupLabel / enumValueLabel becomes a
       // real @LabelFile:Id here rather than a BP advisory the caller has to spend
       // a `labels` round trip (or three) acting on. See autoResolveOperationLabels.
+      const skipLabelKeys = await skipGroupPromptLabel(String(args.operation), actualFilePath, objectName, args) ? new Set(['fieldGroupPrompt']) : undefined;
       const labelNotes = await timer.time('label auto-resolve', () => autoResolveOperationLabels(
         args as Record<string, unknown>,
         {
@@ -1945,6 +1947,7 @@ async function runModify(
           projectPath: (args as Record<string, unknown>).projectPath as string | undefined,
         },
         symbolIndex,
+        skipLabelKeys,
       ));
       for (const note of labelNotes) noteAutoCorrection(autoCorrectNotes, note);
     }
@@ -2636,6 +2639,7 @@ async function runModify(
         }
         break;
       }
+      case 'add-query-field': bridgeResult = viaXmlFallback(await runAddQueryField(actualFilePath, args as any, symbolIndex)); break;
       case 'remove-query-range': {
         // No bridge API exists for this — direct XML is the only path.
         if ((args as any).dataSourceName && (args as any).rangeName) {
@@ -3712,8 +3716,9 @@ function allControlsFromFormXmlObj(xmlObj: any): ResolvedControl[] {
  * on the strength of the propertyPath would be a guess, not a determined
  * correction.
  */
-const LABEL_OP_PARAMS: Array<{ key: string; noun: string; nameKey: string }> = [
+export const LABEL_OP_PARAMS: Array<{ key: string; noun: string; nameKey: string }> = [
   { key: 'fieldLabel', noun: 'field', nameKey: 'fieldName' },
+  { key: 'fieldGroupPrompt', noun: 'group prompt of field', nameKey: 'fieldName' },
   { key: 'fieldGroupLabel', noun: 'field group', nameKey: 'fieldGroupName' },
   { key: 'enumValueLabel', noun: 'enum value', nameKey: 'enumValueName' },
 ];
@@ -3731,12 +3736,13 @@ async function autoResolveOperationLabels(
   args: Record<string, unknown>,
   target: AutoLabelTarget,
   symbolIndex?: any,
+  skipKeys?: ReadonlySet<string>,
 ): Promise<string[]> {
   if (!target.model) return [];
   const notes: string[] = [];
 
   for (const { key, noun, nameKey } of [...LABEL_OP_PARAMS, ...securityLabelTextParams(args)]) {
-    if (!isRawLabelText(args[key])) continue;
+    if (!isRawLabelText(args[key]) || skipKeys?.has(key)) continue;
     const name = typeof args[nameKey] === 'string' ? args[nameKey] as string : undefined;
     const outcome = await resolveOrCreateLabelRef(
       {

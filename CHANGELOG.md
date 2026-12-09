@@ -29,17 +29,16 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
-- **`add-field` on a view can add a computed field (`computedFieldMethod`).** A view field
-  whose value comes from a static method of the view (`AxViewFieldComputed<Type>` with
-  `<ViewMethod>`) could only be written by hand. Pass `computedFieldMethod` and no
-  `dataField`/`dataSource`; the type comes from `fieldType` (an EDT the index knows) or
-  `fieldBaseType` (String, Integer, Int64, Real, Date, UtcDateTime, Enum, with `fieldEnumType`
-  for an enum). The method must exist on the view, or arrive as `sourceCode`. The call is
-  idempotent on name and method, and a same-named field that differs is refused.
-- **`modify-field` on a data-entity extension edits a field in place.** `fieldLabel`,
-  `fieldHelpText`, `fieldMandatory` and `fieldAllowEdit` replace the element of a field the
-  extension already has, or insert it in the order the platform serializes; everything else in
-  the file, BOM and line endings included, is left as it was. A new type or binding is refused.
+- **`get_object_info` reads a model's BP suppression list.** New
+  `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
+  `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
+  justification. `name` is the list's file name (with or without `.xml`) or the model's
+  name, which also picks the model to look in; `options.modelName` and `options.packagePath`
+  override that. `options.path` and `options.moniker` keep only entries containing that text
+  (case-insensitive). A missing list is reported as "not found" (an error, not "nothing is
+  suppressed": it may belong to another model), and the answer does not go through the
+  symbol-index guidance other types get. Before this, the only way to see what was already
+  suppressed was to read the file by hand.
 - **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
   reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
   element in a fixed order and drops one placed after a later sibling without an error. A
@@ -102,18 +101,71 @@ those are called out explicitly below.
   of each project of the model and prunes the label index. It is refused while a `.label.txt`
   still holds labels (`force=true` discards them), refused in a standard Microsoft model, and
   `dryRun=true` previews it.
+- **`add-field` and `modify-field` set a table field's GroupPrompt (`fieldGroupPrompt`).**
+  GroupPrompt is the caption a field shows inside a field group; outside one the Label is
+  used. There was no parameter for it, so `fieldGroupPrompt` was answered with "IGNORED (not
+  a recognised d365fo_file parameter)" and the XML had to be edited by hand. The new
+  parameter takes a label id (`@SYS4083`) or raw text, which becomes a label as `fieldLabel`
+  does. It works on fields of a table and fields a table extension adds itself; `create`
+  takes it as `fields[].groupPrompt` on a table and a table extension. On `modify-field` an
+  existing value is replaced and an empty string removes it. `<GroupPrompt>` is written in
+  the element order shipped tables use (after ExtendedDataType, before HelpText,
+  IgnoreEDTRelation and Label). The server writes it to the XML itself, as it does
+  AllowEdit and IgnoreEDTRelation: on `add-field` right after the bridge has added the
+  field, on `modify-field` with or without the bridge. The bridge binary is unchanged. A
+  table extension cannot change the GroupPrompt of a base-table field (D365FO allows only
+  Label, HelpText, CountryRegionCodes and ExtendedDataType there), so `modify-field` on
+  such a field and `add-field-modification` refuse `fieldGroupPrompt` and write nothing.
+- **`d365fo_file(action="modify", operation="add-query-field")` appends a field to a query data
+  source.** Queries select fields through an explicit `<Fields>` list per data source, and the
+  only way to extend one was rewriting the whole query with `xmlContent`. The new operation
+  (`objectType="query"`) takes `dataSource` (root or embedded, any depth) or `dataSources[]` for
+  several data sources of one query in one all-or-nothing call (a union query's branches keep
+  identical field lists), `fieldName`, and an optional `fieldAlias`. The entry is spliced in as
+  the last element of the list, so the BOM, indentation, line endings and every other byte of
+  the file are preserved. It is idempotent, reports `DynamicFields=Yes` data sources as already
+  selecting the field, and lists the available data sources when one is unknown or ambiguous.
+  `tags` is written as `<Tags>` on the new entry (before `<Field>`, the order the platform
+  serializes), and an entry that selects a column of a derived table is not taken for the base
+  table's column of the same name. Two redundant phrases of the d365fo_file schema text were
+  dropped to pay for the new operation in the tool-schema budget.
+- **A table relation or field group can be edited in place with `d365fo_file` `modify`, so a retag no longer
+  means remove and re-add.** `add-relation` now accepts `validate` (true / false, written as
+  `<Validate>Yes|No</Validate>`) on tables and table extensions, not only on data entities; it is
+  written in the order shipped metadata uses (after `Tags`, before `Constraints`). On a relation the
+  table already has, `relationOnDelete`, `validate` and `tags` (with `tagsMode`) each change only
+  that property and keep the rest, including the constraints; `tags` also retags the relation's
+  constraints. Before, re-creating a relation to change its tags silently dropped its `Validate`
+  line. `add-field-group` on an existing group with only `tags` retags it, where the add used to be
+  skipped without writing the tags. A data-entity `add-relation` and an `add-index` of an existing
+  element re-sent with `tags` (and `tagsMode`) now update only the tags, but only when the
+  definition is verified to be the same (same relation definition; same index fields and, when
+  sent, the same `indexAllowDuplicates` / `indexAlternateKey`); a different definition is still
+  skipped, as before. On a table relation that already exists, a `relatedTable` or
+  `relationConstraints` that differ from it are now refused instead of ignored, and `tags=""` is
+  not treated as a retag. An in-place edit that is not skipped gives an untagged relation the
+  instance default tag, like any change. The operation specs (`get_knowledge`) describe all of
+  this.
+- **`add-field` on a view can add a computed field (`computedFieldMethod`).** A view field
+  whose value comes from a static method of the view (`AxViewFieldComputed<Type>` with
+  `<ViewMethod>`) could only be written by hand. Pass `computedFieldMethod` and no
+  `dataField`/`dataSource`; the type comes from `fieldType` (an EDT the index knows) or
+  `fieldBaseType` (String, Integer, Int64, Real, Date, UtcDateTime, Enum, with `fieldEnumType`
+  for an enum). The method must exist on the view, or arrive as `sourceCode`. The call is
+  idempotent on name and method, and a same-named field that differs is refused.
+- **`modify-field` on a data-entity extension edits a field in place.** `fieldLabel`,
+  `fieldHelpText`, `fieldMandatory` and `fieldAllowEdit` replace the element of a field the
+  extension already has, or insert it in the order the platform serializes; everything else in
+  the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
-- **`<Tags>` on a data-entity field is written where the platform reads it.** It was placed
-  right after `<Name>`, ahead of `<Label>`, `<Mandatory>` and the rest, but the metamodel
-  serializes `Name, …, Label, Mandatory, RelationContext, Tags`, then the binding
-  (`DataField`, `DataSource`), as shipped entities do. A field that already had a label, or got
-  one in the same call, was left with an out-of-order `<Tags>` that the reader skips. Files
-  written earlier keep the old position until the element is rewritten.
-- **`add-field` on a data-entity extension keeps the file's formatting and indentation.** The
-  field is inserted into the file directly (BOM, line endings and every other element
-  untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
-  is honoured and a field group the extension cannot register the field in is reported.
+- **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
+  search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
+  catalogue has no message for it and search only matched whole words, so `strfmt` never met
+  `str` + `fmt`. The query now also matches the moniker name by whole word parts,
+  case-insensitively (`strFmt`, `str fmt`, `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
+  matches. `BPUnusedStrFmtArgument` also gets a short description (it accompanies a false
+  `BPErrorUnknownLabel` when xppbp cannot read the compiled labels) so a hit explains itself.
 - **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
   that platform never writes `Completed label compilation in … with exit code 0`. It ends with
   `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
@@ -130,6 +182,16 @@ those are called out explicitly below.
 - **Adding a label file to a project no longer picks up the languages of a sibling file.**
   `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
   descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.
+- **`<Tags>` on a data-entity field is written where the platform reads it.** It was placed
+  right after `<Name>`, ahead of `<Label>`, `<Mandatory>` and the rest, but the metamodel
+  serializes `Name, …, Label, Mandatory, RelationContext, Tags`, then the binding
+  (`DataField`, `DataSource`), as shipped entities do. A field that already had a label, or got
+  one in the same call, was left with an out-of-order `<Tags>` that the reader skips. Files
+  written earlier keep the old position until the element is rewritten.
+- **`add-field` on a data-entity extension keeps the file's formatting and indentation.** The
+  field is inserted into the file directly (BOM, line endings and every other element
+  untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
+  is honoured and a field group the extension cannot register the field in is reported.
 
 ## [1.27.1] — 2026-12-04
 

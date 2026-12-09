@@ -1,6 +1,6 @@
 /**
  * Dispatch glue for what the bridge cannot do on a data entity, and for the table-field
- * properties written to the XML (AllowEdit / IgnoreEDTRelation). Lives here because modifyD365File.ts is held to a line budget
+ * properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt). Lives here because modifyD365File.ts is held to a line budget
  * (tests/utils/layering.test.ts); the writers are in directXmlWriters.ts.
  */
 
@@ -11,6 +11,7 @@ import {
   directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation, directXmlSetEntityExtensionFieldProps,
 } from './directXmlWriters.js';
 import * as path from 'path';
+import { hasTagsToWrite } from './tagsApply.js';
 import { entityFieldNames } from '../xml/dataEntityRelationEdit.js';
 import { renderOpSpec } from '../specs/d365foFileOpSpecs.js';
 import { z } from 'zod';
@@ -23,6 +24,7 @@ import { ensureXppDocComment } from '../../utils/xppDocGen.js';
 import {
   entityMappedFieldBinding, tableFieldComputedType, returnFieldMethodSource,
 } from '../xml/entityComputedField.js';
+import { baseFieldGroupPromptRefusal } from '../xml/tableFieldPropertyEdit.js';
 
 type Args = Record<string, any>;
 export type OpResult = { success: boolean; message: string; viaXmlFallback?: boolean } | null;
@@ -64,6 +66,11 @@ export async function entityAddRelation(filePath: string, objectName: string, ar
   }
   if (r.success && args.relationOnDelete) {
     r.message += '\n⚠️ Not applied: relationOnDelete — a data entity relation has no OnDelete.';
+  }
+  // Same definition already there + explicit tags: the tags are the change, so the skip is lifted and
+  // applyOperationTags retags the relation and its constraints.
+  if (r.success && r.skipped && hasTagsToWrite(args.tags)) {
+    return viaXmlFallback({ ...r, skipped: false, message: `relation ${args.relationName} already exists with this definition; only its tags are updated, nothing else changes` });
   }
   return viaXmlFallback(r);
 }
@@ -165,7 +172,7 @@ export async function entityAddField(filePath: string, args: Args): Promise<OpRe
  * the file is not an extension (the caller then falls through to the bridge).
  */
 export async function modifyExtensionFieldOp(filePath: string, args: Args): Promise<OpResult> {
-  const unsupported = ['fieldType', 'fieldEnumType', 'fieldStringSize', 'fieldIgnoreEdtRelation', 'dataField', 'dataSource']
+  const unsupported = ['fieldType', 'fieldEnumType', 'fieldStringSize', 'fieldIgnoreEdtRelation', 'fieldGroupPrompt', 'dataField', 'dataSource']
     .filter(k => args[k] !== undefined && args[k] !== '');
   if (unsupported.length) {
     return {
@@ -186,12 +193,57 @@ export async function modifyExtensionFieldOp(filePath: string, args: Args): Prom
   return directXmlSetEntityExtensionFieldProps(filePath, String(args.fieldName), props);
 }
 
-/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation), as XML property → value. */
+/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt), as XML property → value. */
 export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   const out: Record<string, string> = {};
   if (args.fieldAllowEdit !== undefined) out.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
   if (args.fieldIgnoreEdtRelation !== undefined) out.IgnoreEDTRelation = args.fieldIgnoreEdtRelation ? 'Yes' : 'No';
+  // An empty string is a value here: it removes the element.
+  if (args.fieldGroupPrompt !== undefined && args.fieldGroupPrompt !== null) out.GroupPrompt = String(args.fieldGroupPrompt);
   return out;
+}
+
+/**
+ * Why fieldGroupPrompt cannot be written to this file, or null when it can. Checked before
+ * anything is written: GroupPrompt is an AxTableField property, so a data entity, a view or
+ * any other object is refused, and so is a field a table EXTENSION does not define itself
+ * (`requireOwnField`, modify-field) — see baseFieldGroupPromptRefusal.
+ */
+export async function groupPromptRefusal(
+  filePath: string,
+  objectName: string,
+  fieldName: string,
+  requireOwnField: boolean,
+): Promise<string | null> {
+  let xml: string;
+  try { xml = await fs.readFile(filePath, 'utf-8'); } catch { return null; } // the write path reports a missing file
+  const root = /<(AxTableExtension|AxTable)[\s>]/.exec(xml)?.[1];
+  if (!root) {
+    return `❌ fieldGroupPrompt applies to table and table-extension fields only (GroupPrompt is an AxTableField property) — nothing was written.`;
+  }
+  if (requireOwnField && root === 'AxTableExtension') {
+    const esc = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const own = new RegExp(`<AxTableField\\b[^>]*>\\s*<Name>${esc}</Name>`, 'i').test(xml);
+    if (!own) return baseFieldGroupPromptRefusal(objectName, fieldName);
+  }
+  return null;
+}
+
+/**
+ * True when a raw-text fieldGroupPrompt must NOT be turned into a label: the operation ignores the
+ * parameter, or the write is going to be refused (groupPromptRefusal). The label auto-resolve runs
+ * before the operation, so without this a refusal that says "nothing was written" would already
+ * have created the label.
+ */
+export async function skipGroupPromptLabel(
+  operation: string,
+  filePath: string,
+  objectName: string,
+  args: Args,
+): Promise<boolean> {
+  if (typeof args.fieldGroupPrompt !== 'string') return false;
+  if (operation !== 'add-field' && operation !== 'modify-field') return true;
+  return (await groupPromptRefusal(filePath, objectName, String(args.fieldName ?? ''), operation === 'modify-field')) !== null;
 }
 
 /** Apply those properties; joins the bridge's message when it also changed something. */
@@ -210,8 +262,8 @@ export async function applyXmlOnlyFieldProps(
 }
 
 /**
- * modify-field: the other field params go through the bridge; AllowEdit / IgnoreEDTRelation are
- * written to the XML afterwards (the bridge reads allowEdit but not IgnoreEDTRelation, and the
+ * modify-field: the other field params go through the bridge; AllowEdit / IgnoreEDTRelation /
+ * GroupPrompt are written to the XML afterwards (the bridge reads allowEdit but not IgnoreEDTRelation, and the
  * XML path also works without it). `bridge` is the context's bridge client.
  */
 export async function modifyFieldOp(
@@ -221,6 +273,10 @@ export async function modifyFieldOp(
   args: Args,
   symbolIndex?: unknown,
 ): Promise<OpResult> {
+  if (args.fieldGroupPrompt !== undefined && args.fieldGroupPrompt !== null) {
+    const refusal = await groupPromptRefusal(filePath, objectName, String(args.fieldName), true);
+    if (refusal) return viaXmlFallback({ success: false, message: refusal });
+  }
   if (args.computedFieldMethod) return entityFieldToComputed(objectName, filePath, args, symbolIndex);
   // Map the field-* params onto the bare prop keys the bridge expects.
   const fieldProps: Record<string, string> = {};
@@ -300,7 +356,9 @@ export const ENTITY_AND_FIELD_ZOD_PARAMS = {
   unmapped: z.boolean().optional().describe('add-field on a data-entity(-extension): write an UNMAPPED field (own type via fieldType/fieldBaseType/fieldEnumType, no dataField/dataSource) instead of a mapped one. Required to select an unmapped field; a bare fieldType does not.'),
   role: z.string().optional().describe('add-relation on a data-entity: <Role>, the name of the navigation property the relation adds to the RELATED entity. For an OData parent with expandable child lines, put a Composition on the CHILD entity and set role to the collection navigation property name on the parent.'),
   relatedEntityRole: z.string().optional().describe('add-relation on a data-entity: <RelatedDataEntityRole>, the navigation property name the relation adds to THIS entity (default: relationName when role is set).'),
-  validate: z.boolean().optional().describe('add-relation on a data-entity: write <Validate>. Not written when omitted (platform default).'),
+  validate: z.boolean().optional().describe('add-relation: write <Validate>Yes|No (data-entity, table, table-extension). Not written when omitted (platform default); on an existing table relation it sets only Validate.'),
   useDefaultRoleNames: z.boolean().optional().describe('add-relation on a data-entity: write <UseDefaultRoleNames>. Default No when role / relatedEntityRole is given, else not written.'),
   dataSourceReadOnly: z.boolean().optional().describe('add-data-source on a data-entity: write IsReadOnly=Yes on the new datasource.'),
+  dataSources: z.array(z.string()).optional().describe('add-query-field: several data sources of ONE query, all-or-nothing (e.g. every union branch).'),
+  fieldAlias: z.string().optional().describe('add-query-field: <Name> of the new field entry; defaults to fieldName.'),
 };

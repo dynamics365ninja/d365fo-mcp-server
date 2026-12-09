@@ -8,7 +8,8 @@
 
 import { bridgeAddRelation, bridgeRemoveRelation } from '../../../../bridge/index.js';
 import { checkDeleteActionRelation } from '../../deleteActionRelation.js';
-import { directXmlDeleteAction, directXmlEnsureRelationProperties, directXmlSetRelationOnDelete, viaXmlFallback } from '../../directXmlWriters.js';
+import { directXmlDeleteAction, directXmlEditExistingRelation, directXmlEnsureRelationProperties, directXmlSetRelationOnDelete, viaXmlFallback } from '../../directXmlWriters.js';
+import { hasTagsToWrite } from '../../tagsApply.js';
 import { entityAddRelation, entityRemoveRelation } from '../../dataEntityOps.js';
 import { ignoreEdtRelationOnConstrainedFields } from '../../relationEdtIgnore.js';
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
@@ -20,21 +21,29 @@ export const addRelation: ModifyOperation = {
   async run({ objectType, objectName, actualFilePath, args, bridge, symbolIndex }) {
     let bridgeResult: ModifyBridgeResult | null = null;
     if (objectType === 'data-entity') { bridgeResult = await entityAddRelation(actualFilePath, objectName, args as any, symbolIndex); return { bridgeResult }; }
-    const onDel = (args as any).relationOnDelete && (args as any).relationName ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
-    if (onDel) { if (!onDel.success) return { content: [{ type: 'text', text: onDel.message }], isError: true }; bridgeResult = viaXmlFallback(onDel); return { bridgeResult }; }
+    // relationConstraints is documented as [{ fieldName, relatedFieldName }], but the
+    // bridge/C# WriteRelationConstraint deserializes the JSON keys { field, relatedField }.
+    // Without this remap the keys don't match: C# sees no `field`/`relatedField`, leaves
+    // both null, and silently writes a relation with EMPTY constraints (no hard error —
+    // the corruption only surfaces at compile time). Map the field names explicitly.
+    const constraints: Array<{ field?: string; relatedField?: string }> | undefined =
+      Array.isArray((args as any).relationConstraints)
+        ? (args as any).relationConstraints.map((c: any) => ({
+            field: c?.field ?? c?.fieldName,
+            relatedField: c?.relatedField ?? c?.relatedFieldName,
+          }))
+        : undefined;
+    // A relation the table already has: relationOnDelete / validate / tags change only that property.
+    const wantsEdit = (args as any).relationOnDelete || (args as any).validate !== undefined || hasTagsToWrite((args as any).tags);
+    const edited = wantsEdit && (args as any).relationName
+      ? await directXmlEditExistingRelation(actualFilePath, objectName, (args as any).relationName, {
+          onDelete: (args as any).relationOnDelete,
+          validate: (args as any).validate,
+          want: { relatedTable: (args as any).relatedTable, constraints },
+        })
+      : null;
+    if (edited) { if (!edited.success) return { content: [{ type: 'text', text: edited.message }], isError: true }; bridgeResult = viaXmlFallback(edited); return { bridgeResult }; }
     if ((args as any).relationName && (args as any).relatedTable) {
-      // relationConstraints is documented as [{ fieldName, relatedFieldName }], but the
-      // bridge/C# WriteRelationConstraint deserializes the JSON keys { field, relatedField }.
-      // Without this remap the keys don't match: C# sees no `field`/`relatedField`, leaves
-      // both null, and silently writes a relation with EMPTY constraints (no hard error —
-      // the corruption only surfaces at compile time). Map the field names explicitly.
-      const constraints: Array<{ field?: string; relatedField?: string }> | undefined =
-        Array.isArray((args as any).relationConstraints)
-          ? (args as any).relationConstraints.map((c: any) => ({
-              field: c?.field ?? c?.fieldName,
-              relatedField: c?.relatedField ?? c?.relatedFieldName,
-            }))
-          : undefined;
       const relationProperties = {
         relationCardinality: (args as any).relationCardinality ?? 'ZeroMore',
         relatedTableCardinality: (args as any).relatedTableCardinality ?? 'ExactlyOne',
@@ -74,7 +83,11 @@ export const addRelation: ModifyOperation = {
         }
       }
       const newOnDel = bridgeResult?.success && (args as any).relationOnDelete ? await directXmlSetRelationOnDelete(actualFilePath, objectName, (args as any).relationName, (args as any).relationOnDelete) : null;
-      if (newOnDel && bridgeResult) bridgeResult = { ...bridgeResult, success: newOnDel.success, message: `${bridgeResult.message}\n${newOnDel.message}` };
+      if (bridgeResult?.success && !bridgeResult.skipped && (args as any).validate !== undefined) {
+        const newValidate = await directXmlEditExistingRelation(actualFilePath, objectName, (args as any).relationName, { validate: (args as any).validate });
+        if (newValidate) bridgeResult = { ...bridgeResult, success: newValidate.success, message: `${bridgeResult.message}\n${newValidate.message}` };
+      }
+      if (newOnDel && bridgeResult) bridgeResult = { ...bridgeResult, success: bridgeResult.success && newOnDel.success, message: `${bridgeResult.message}\n${newOnDel.message}` };
       if (bridgeResult?.success && !bridgeResult.skipped && objectType === 'table' && constraints?.length) {
         const edtNote = await ignoreEdtRelationOnConstrainedFields(
           actualFilePath,

@@ -112,7 +112,7 @@ export function targetsOf(operation: string, a: TagArgs): Target | null {
   }
 }
 
-const MODIFY_FIELD_PARAMS = ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'fieldNewName', 'sourceCode'];
+const MODIFY_FIELD_PARAMS = ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'fieldNewName', 'sourceCode'];
 const MODIFY_ENUM_VALUE_PARAMS = ['enumValueNewName', 'enumValueLabel', 'enumValueInt'];
 
 /**
@@ -132,6 +132,33 @@ export async function tagsOnlyResult(filePath: string, operation: string, a: Tag
     if (!probe.ok) return { success: false, message: `${t.kind} '${t.names[0]}' not found: ${probe.message}` };
   }
   return { success: true, message: 'Tags only; no other property changed' };
+}
+
+/** `tags` given and not empty ("" means opt-out / remove, which an in-place retag does not do). */
+export function hasTagsToWrite(tags: unknown): boolean {
+  return tags !== undefined && tags !== null && !!normalizeTagsInput(tags);
+}
+
+/**
+ * add-field-group (or another add-* that names an existing element) with an explicit `tags` and
+ * nothing else to write: the element exists, so the add would be skipped and the tags never
+ * applied. Returns the result to use instead of the bridge call (applyOperationTags then writes
+ * the tags), or undefined when the element is missing, the call carries other properties, or
+ * `tags` was not given.
+ */
+export async function existingElementTagsOnlyResult(
+  filePath: string,
+  kind: TagsElementKind,
+  name: unknown,
+  a: TagArgs,
+  otherParams: string[],
+): Promise<{ success: boolean; message: string } | undefined> {
+  const n = str(name);
+  if (!n || !hasTagsToWrite(a.tags)) return undefined;
+  if (otherParams.some(k => a[k] !== undefined && !(Array.isArray(a[k]) && (a[k] as unknown[]).length === 0))) return undefined;
+  const xml = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '');
+  if (!setElementTags(xml, kind, n, null).ok) return undefined;
+  return { success: true, message: `${kind} '${n}' already exists; only its tags are updated, nothing else changes.` };
 }
 
 async function editFile(
@@ -193,6 +220,7 @@ export async function applyOperationTags(
   filePath: string,
   operation: string,
   args: TagArgs,
+  out?: { changed: boolean },
 ): Promise<string> {
   const target = targetsOf(operation, args);
   if (!target) return '';
@@ -205,6 +233,7 @@ export async function applyOperationTags(
     const notes: string[] = [];
     for (const name of target.names) {
       const r = await editFile(filePath, xml => setElementTags(xml, target.kind, name, null));
+      if (r.ok && r.changed && out) out.changed = true;
       if (!r.ok) notes.push(`Tags not removed for ${target.kind} ${name}: ${r.message}`);
     }
     return banner(notes.length ? notes : [`Tags removed from ${target.kind} ${target.names.join(', ')}`]);
@@ -225,6 +254,7 @@ export async function applyOperationTags(
         return setElementTags(xml, target.kind, name, tags, mode);
       });
       if (r.ok) wrote = true;
+      if (r.ok && r.changed && out) out.changed = true;
       // The default is silent where this object type cannot carry the element's tag (view / map fields, …).
       if (!r.ok && !(source === 'default' && r.message.includes('not supported'))) {
         notes.push(`Tags not written for ${target.kind} ${name}: ${r.message}`);
@@ -240,6 +270,7 @@ export async function applyOperationTags(
           }
           return setElementTags(xml, 'constraint', c, tags, mode, target.names[0]);
         });
+        if (cr.ok && cr.changed && out) out.changed = true;
         if (!cr.ok && !(source === 'default' && cr.message.includes('not supported'))) notes.push(`Tags not written for constraint ${c}: ${cr.message}`);
       }
     }

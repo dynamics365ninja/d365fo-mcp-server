@@ -1603,7 +1603,7 @@ const BRIDGE_MODIFY_OPS = new Set([
   'move-control', 'wrap-controls',
   // No C# op exists for query ranges on entities — served entirely by a
   // direct-XML writer (data-entity is already in BRIDGE_MODIFY_TYPES).
-  'add-query-range', 'remove-query-range',
+  'add-query-range', 'remove-query-range', 'add-query-field',
   // Routed straight to the XML writer by XML_ONLY_MODIFY_PAIRS below, but the
   // dispatch gate is checked FIRST — an op absent here is refused as unknown
   // before the pair table is ever consulted.

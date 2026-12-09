@@ -117,6 +117,13 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'IDs in the one labels(action="create", labels=[…]) batch that creates the enum labels.',
   },
   fieldHelpText: { type: 'string', description: 'Field help text.' },
+  fieldGroupPrompt: {
+    type: 'string',
+    description:
+      'Field GroupPrompt: the caption the field shows inside a field group (outside one, the Label is used). ' +
+      'Label id ("@File:Id") or raw text, which becomes a label like fieldLabel. Table and table-extension ' +
+      'fields only; on modify-field an empty string removes it.',
+  },
   fieldEnumType: {
     type: 'string',
     description:
@@ -329,7 +336,7 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   },
   validate: {
     type: 'boolean',
-    description: 'add-relation on a data-entity: <Validate>Yes|No</Validate>. Not written when omitted (platform default).',
+    description: 'add-relation: <Validate>Yes|No</Validate> on a data-entity, table or table-extension relation. Not written when omitted (platform default). On a table / table-extension relation that already exists it sets only Validate.',
   },
   relationOnDelete: {
     type: 'string',
@@ -392,6 +399,17 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'add-data-source on a form/form-extension: false writes <InsertIfEmpty>No</InsertIfEmpty> — no empty ' +
       'record is created when the data source returns none (the usual choice for a joined, read-only ' +
       'source; 12,798 shipped form data sources set it, always to No). Omitted or true = platform default (Yes).',
+  },
+  // add-query-field
+  dataSources: {
+    type: 'string[]',
+    description:
+      'add-query-field: names of several data sources of the SAME query to receive the field in one ' +
+      'all-or-nothing call (e.g. every branch of a union query). Combine with or use instead of dataSource.',
+  },
+  fieldAlias: {
+    type: 'string',
+    description: 'add-query-field: <Name> of the new field entry. Defaults to fieldName.',
   },
   // add-query-range
   rangeField: {
@@ -800,6 +818,22 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'rangeValue is required (e.g. "1" to restrict to active rows); pass "" (two characters) for the ' +
       'empty-string filter. Idempotent per data source.',
   },
+  'add-query-field': {
+    required: ['fieldName'],
+    optional: ['dataSource', 'dataSources', 'fieldAlias', 'tags'],
+    note:
+      'objectType="query" (AxQuery) only. Appends <AxQuerySimpleDataSourceField> (<Name>, <Field>) as the ' +
+      'LAST entry of the <Fields> list that the named data source OWNS. Pass dataSource (<Name> of a root ' +
+      'or embedded data source at any depth, e.g. "MyTable") or dataSources (several, one all-or-nothing ' +
+      'call — use it for a union query, whose branches must keep identical field lists, so the new column ' +
+      'lands last in each). fieldName is the table/view field to select; fieldAlias (default fieldName) is ' +
+      'the entry <Name>. The file is spliced, not re-serialized: BOM, indentation, line endings and every ' +
+      'other byte are preserved. Idempotent per data source. A data source with DynamicFields=Yes selects ' +
+      'all fields already: reported, nothing written. Errors list the available data sources when one is ' +
+      'unknown or its name is ambiguous, and when fieldName is not a column of the data source table per the ' +
+      'index. tags writes <Tags> on the new entry (D365FO_DEFAULT_TAG is not applied to it). ' +
+      'Query extensions (AxQueryExtension) and a data entity ViewMetadata query are not covered by this operation.',
+  },
   'remove-query-range': {
     required: ['dataSourceName', 'rangeName'],
     optional: [],
@@ -1137,7 +1171,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     '{read:"Allow"} | "No Access" | "None"; default what xppbp expects: No Access on TempDB/InMemory/Staging, ' +
     'Read=Allow otherwise), operationalDomain? (Company|Shared|Local; default Local on TempDB/InMemory/Staging, ' +
     'else Company, or Shared with saveDataPerCompany:false), created/modifiedBy/DateTime?, ' +
-    'fields[{name,type?|edt?|fieldType?,enumType?,enumValues?,label?,mandatory?,allowEdit?,ignoreEdtRelation?}] — enum fields need ' +
+    'fields[{name,type?|edt?|fieldType?,enumType?,enumValues?,label?,groupPrompt?,mandatory?,allowEdit?,ignoreEdtRelation?}] — enum fields need ' +
     'A missing EDT/enum, or one for a primitive-only field, is created first (see add-field). ' +
     'enumType ONLY (it makes the field an AxTableFieldEnum by itself; fieldType is optional), ' +
     'allowEdit:false writes AllowEdit=No (staging key fields), ignoreEdtRelation:true writes IgnoreEDTRelation=Yes ' +
@@ -1167,8 +1201,8 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'the full name — pass it as objectName (ending in _Extension). No format configured: both are optional as before',
   'enum-extension': 'enumValues[{name,label?,value?,countryRegionCodes?}]',
   'table-extension':
-    'fields[{name,edt?,enumType?,label?,mandatory?,fieldType?}] — enum fields need ' +
-    'fieldType:"AxTableFieldEnum" + enumType',
+    'fields[{name,edt?,enumType?,label?,groupPrompt?,mandatory?,fieldType?}] — enum fields need ' +
+    'fieldType:"AxTableFieldEnum" + enumType; groupPrompt writes <GroupPrompt> (caption inside a field group)',
   edt: 'label, extends, edtType, stringSize',
   'edt-extension':
     'label?, helpText?, stringSize?, extends?, formHelp?, propertyModifications?[{name,value}] = the change',
@@ -1229,7 +1263,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'title?, dataSource (root table; table also works), dataSourceName?, fields?[{name,field?}], ' +
     'dynamicFields? (default true without fields), ranges?[{field,value?,name?}] on the root data source ' +
     '(name defaults to field; value is the filter expression, e.g. "All"). Set ranges here: ' +
-    'modify add-query-range edits data entities only',
+    'modify add-query-range edits data entities only; add fields to an existing query with modify add-query-field',
   view:
     'query (existing AxQuery), fields[{name,dataField?}], label? (omitted = no <Label>), ' +
     'dataSource? (default: the query\'s root data source)',
