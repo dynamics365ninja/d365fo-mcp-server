@@ -13,7 +13,7 @@ import { DOTNET_MISSING, bridgeBuildCommand, installMode, isWindows, paths, repo
 import { commandExists, runExe, runShell } from '../exec.js';
 import { listInstances } from '../instances.js';
 import { checkRelease } from '../npmRegistry.js';
-import { instanceTarget, rootTarget } from '../target.js';
+import { bridgeBinPath, instanceTarget, rootTarget } from '../target.js';
 import { askConfirm, p, requireFullInstall } from '../ui.js';
 import { rebuildIndex } from './indexCmd.js';
 
@@ -139,6 +139,13 @@ export async function updateCommand(opts: { yes?: boolean }): Promise<void> {
       // the package and the configured bridge.exePath would still point at
       // the old binary outside it.
       const buildArgs = ['build', '-c', 'Release', ...(paths.bridgeOutDir ? ['-o', paths.bridgeOutDir] : [])];
+      // A UDE has no AosService folder for the project to auto-detect; without
+      // the bin path the bridge compiles against no D365FO assemblies at all.
+      const udeBin = bridgeBinPath();
+      if (udeBin) {
+        p.log.info(`Compiling the bridge against ${udeBin}`);
+        buildArgs.push(`-p:D365BinPath=${udeBin}`);
+      }
       if (await runExe('dotnet', buildArgs, { cwd: paths.bridgeDir }) !== 0) {
         p.log.error(gone
           ? 'Bridge build failed — the server stays read-only until it succeeds.'
@@ -151,9 +158,9 @@ export async function updateCommand(opts: { yes?: boolean }): Promise<void> {
     } else if (gone) {
       // Declining is allowed, but it must not be quiet: the capability was
       // there before this command ran and is not there now.
-      p.log.warn(`Skipped — the server runs read-only. Rebuild later with:\n   ${bridgeBuildCommand()}`);
+      p.log.warn(`Skipped — the server runs read-only. Rebuild later with:\n   ${bridgeBuildCommand(bridgeBinPath())}`);
     } else if (needed) {
-      p.log.warn(`Skipped — the server keeps running the previous bridge binary. Rebuild later with:\n   ${bridgeBuildCommand()}`);
+      p.log.warn(`Skipped — the server keeps running the previous bridge binary. Rebuild later with:\n   ${bridgeBuildCommand(bridgeBinPath())}`);
     }
   }
 
