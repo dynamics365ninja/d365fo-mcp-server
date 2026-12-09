@@ -127,12 +127,38 @@ describe('a model other than the configured one', () => {
 
   it('is found by its file name, and by options.modelName', async () => {
     expect(text(await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoCore_BPSuppressions' })))).toContain('**Entries:** 2');
-    expect(text(await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoCore', modelName: 'ContosoCore', packagePath: tmp })))).toContain('**Entries:** 2');
+    // A package root only options.packagePath knows, and a list name that is not the model name.
+    const other = await fs.mkdtemp(path.join(os.tmpdir(), 'idl-other-'));
+    try {
+      const dir = path.join(other, 'ContosoLib', 'ContosoLib', 'AxIgnoreDiagnosticList');
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(path.join(dir, 'Special_List.xml'), LIST_XML, 'utf-8');
+      const miss = await getIgnoreDiagnosticListInfoTool(req({ name: 'Special_List', modelName: 'ContosoLib' }));
+      expect(miss.isError).toBe(true);
+      const hit = await getIgnoreDiagnosticListInfoTool(req({ name: 'Special_List', modelName: 'ContosoLib', packagePath: other }));
+      expect(hit.isError).toBeUndefined();
+      expect(text(hit)).toContain('**Entries:** 2');
+    } finally {
+      await fs.rm(other, { recursive: true, force: true });
+    }
+  });
+
+  it('accepts a file name copied with its .xml extension', async () => {
+    const r = await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoCore_BPSuppressions.xml' }));
+    expect(r.isError).toBeUndefined();
+    expect(text(r)).toContain('**Entries:** 2');
   });
 
   it('decodes entities and CDATA in the text it shows (BOM tolerated)', async () => {
     const r = await getIgnoreDiagnosticListInfoTool(req({ name: 'ContosoCore' }));
     expect(text(r)).toContain('Linked & a<b');
+  });
+
+  it('keeps CDATA literal and decodes numeric references', async () => {
+    const dir = path.join(tmp, 'ContosoExt', 'ContosoExt', 'AxIgnoreDiagnosticList');
+    await fs.writeFile(path.join(dir, 'Refs_BPSuppressions.xml'),
+      LIST_XML.replace('Linked in UI', '<![CDATA[a &amp; b]]> caf&#233; &#x41;'), 'utf-8');
+    expect(text(await getIgnoreDiagnosticListInfoTool(req({ name: 'Refs_BPSuppressions' })))).toContain('a &amp; b café A');
   });
 });
 
@@ -147,6 +173,19 @@ describe('dispatch through get_object_info', () => {
       { method: 'tools/call', params: { name: 'get_object_info', arguments: { objects: [{ objectType: 'ignore-diagnostic-list', objectName: 'ContosoExt' }] } } } as any,
       {} as any);
     expect(text(plural)).toContain('BPErrorPrivilegeNotCoveredByDuty');
+  });
+
+  it('answers a missing list as its own not-found, with no index lookup or search guidance', async () => {
+    const lookups = vi.fn(() => { throw new Error('index must not be consulted'); });
+    const context: any = { symbolIndex: { getReadDb: lookups } };
+    const { getObjectInfoTool } = await import('../../src/tools/readers/getObjectInfo');
+    const r: any = await getObjectInfoTool(
+      { method: 'tools/call', params: { name: 'get_object_info', arguments: { objectType: 'ignore-diagnostic-list', name: 'ContosoMissing' } } } as any,
+      context);
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain('No suppression list found');
+    expect(text(r)).not.toMatch(/update_symbol_index|does not exist as a/);
+    expect(lookups).not.toHaveBeenCalled();
   });
 });
 

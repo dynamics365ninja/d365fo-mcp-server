@@ -51,9 +51,15 @@ function childText(block: string, tag: string): string {
 
 /** Element text as the author meant it: CDATA unwrapped, the five XML entities decoded. */
 function decodeXmlText(text: string): string {
-  const unwrapped = text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
-  return unwrapped.replace(/&(lt|gt|quot|apos|amp);/g, (_, e: string) =>
-    ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' } as Record<string, string>)[e]);
+  // CDATA is literal: decode only the text between the sections, and keep each section as is.
+  return text.split(/(<!\[CDATA\[[\s\S]*?\]\]>)/).map(part => {
+    const cdata = /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(part);
+    if (cdata) return cdata[1];
+    return part.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(lt|gt|quot|apos|amp));/g, (_, hex, dec, named) =>
+      named
+        ? ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' } as Record<string, string>)[named]
+        : String.fromCodePoint(parseInt(hex ?? dec, hex ? 16 : 10)));
+  }).join('');
 }
 
 /** Every <Diagnostic> in the file, with its byte range. */

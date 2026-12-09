@@ -57,8 +57,9 @@ export async function getIgnoreDiagnosticListInfoTool(request: CallToolRequest, 
     // The name is the list's file name or the model's. A model name given as the name (or
     // inside it) is the model to look in, unless options.modelName says otherwise: the
     // configured model is only the fallback, never the answer for another model's list.
-    const bare = args.name.replace(/_BPSuppressions$/i, '');
-    const candidates = /_BPSuppressions$/i.test(args.name) ? [args.name] : [args.name, `${args.name}_BPSuppressions`];
+    const fileName = args.name.replace(/\.xml$/i, '');
+    const bare = fileName.replace(/_BPSuppressions$/i, '');
+    const candidates = /_BPSuppressions$/i.test(fileName) ? [fileName] : [fileName, `${fileName}_BPSuppressions`];
     const models: Array<string | undefined> = args.modelName ? [args.modelName] : [bare, undefined];
     let filePath: string | null = null;
     let resolvedName = args.name;

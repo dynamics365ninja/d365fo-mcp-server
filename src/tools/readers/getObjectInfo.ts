@@ -362,6 +362,10 @@ async function readObject(ref: ObjectRef, context: XppServerContext, allowTypeCo
     params: { name: dispatch.toolName, arguments: dispatch.buildArgs(name, options) },
   };
   const result = await dispatch.tool(subRequest, context);
+  // A suppression list is read from disk and never indexed: the index-based type correction
+  // and "search / update_symbol_index" guidance would misdirect (a model-named class would
+  // answer for the list), and the reader's own not-found text already says what to do.
+  if (objectType === 'ignore-diagnostic-list') return result;
   if (result?.isError && allowTypeCorrection) {
     const corrected = await answerForActualType(result, { ...ref, options }, context);
     if (corrected) return corrected;

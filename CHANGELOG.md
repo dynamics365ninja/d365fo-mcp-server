@@ -29,13 +29,16 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
-- **`get_object_info` reads a model's BP suppression list.** New `objectType="ignore-diagnostic-list"`
-  (single and `objects[]` forms) lists the `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`:
-  path, moniker, severity and justification. `name` is the list's file name or just the model
-  name. `options.path` and `options.moniker` keep only entries containing that text (case-
-  insensitive). A model with no list yet gets a clear "not found, nothing is suppressed"
-  answer instead of an error. Before this, the only way to see what was already suppressed
-  was to read the file by hand.
+- **`get_object_info` reads a model's BP suppression list.** New
+  `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
+  `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
+  justification. `name` is the list's file name (with or without `.xml`) or the model's
+  name, which also picks the model to look in; `options.modelName` and `options.packagePath`
+  override that. `options.path` and `options.moniker` keep only entries containing that text
+  (case-insensitive). A missing list is reported as "not found" (an error, not "nothing is
+  suppressed": it may belong to another model), and the answer does not go through the
+  symbol-index guidance other types get. Before this, the only way to see what was already
+  suppressed was to read the file by hand.
 - **A create or overwrite with `xmlContent` now warns about elements the platform's metadata
   reader skips.** AOT XML is order-sensitive: the reader takes the child elements of each
   element in a fixed order and drops one placed after a later sibling without an error. A
@@ -100,11 +103,11 @@ those are called out explicitly below.
   `dryRun=true` previews it.
 
 ### Fixed
-- **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A search
-  for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the catalogue has no
-  message for it and search only matched whole words, so `strfmt` never met `str` + `fmt`. The
-  query now also matches the moniker name by whole word parts, case-insensitively (`strFmt`, `str fmt`,
-  `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
+- **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
+  search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
+  catalogue has no message for it and search only matched whole words, so `strfmt` never met
+  `str` + `fmt`. The query now also matches the moniker name by whole word parts,
+  case-insensitively (`strFmt`, `str fmt`, `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
   matches. `BPUnusedStrFmtArgument` also gets a short description (it accompanies a false
   `BPErrorUnknownLabel` when xppbp cannot read the compiled labels) so a hit explains itself.
 - **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
