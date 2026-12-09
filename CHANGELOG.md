@@ -103,8 +103,8 @@ those are called out explicitly below.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A search
   for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the catalogue has no
   message for it and search only matched whole words, so `strfmt` never met `str` + `fmt`. The
-  query now also matches inside the moniker name, case-insensitively (`strFmt`, `str fmt`,
-  `unused strfmt`), and a query that sits whole inside a name ranks above scattered word
+  query now also matches the moniker name by whole word parts, case-insensitively (`strFmt`, `str fmt`,
+  `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
   matches. `BPUnusedStrFmtArgument` also gets a short description (it accompanies a false
   `BPErrorUnknownLabel` when xppbp cannot read the compiled labels) so a hit explains itself.
 - **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
