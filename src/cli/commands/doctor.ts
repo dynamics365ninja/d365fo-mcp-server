@@ -19,7 +19,7 @@ import { freeBytes, requiredFreeMB, sizeLimitMB } from '../../tools/sdlc/trace/c
 import { isLegacyInstanceLayout, listInstances, type Instance } from '../instances.js';
 import { checkRelease } from '../npmRegistry.js';
 import { conflictingLegacyValues, readPath, readSetting, settingSource, type SettingsStore } from '../settingsStore.js';
-import { instanceTarget, rootTarget, type Target } from '../target.js';
+import { bridgeBinPath, instanceTarget, rootTarget, type Target } from '../target.js';
 import { isXppConfigStale, listXppConfigs, xppConfigDir } from '../xppConfig.js';
 import { describePackagesRootScan, packagesRoots } from '../../utils/packagesRoot.js';
 import { autoDetectD365Project } from '../../utils/workspaceDetector.js';
@@ -795,11 +795,11 @@ export async function doctorCommand(): Promise<void> {
   if (isWindows) {
     const freshness = bridgeFreshness();
     if (freshness !== 'missing') {
-      emit(checkBuiltBridge(paths.bridgeExe, freshness, bridgeBuildCommand()));
+      emit(checkBuiltBridge(paths.bridgeExe, freshness, bridgeBuildCommand(bridgeBinPath())));
     } else if (await commandExists('dotnet')) {
       // Absolute path: outside a checkout the user is nowhere near the bridge,
       // and a relative `cd bridge\...` would just fail.
-      emit({ severity: 'warn', message: 'C# bridge not built — server runs read-only', fix: bridgeBuildCommand() });
+      emit({ severity: 'warn', message: 'C# bridge not built — server runs read-only', fix: bridgeBuildCommand(bridgeBinPath()) });
     } else {
       // Naming the real prerequisite beats printing a build command that
       // cannot run. Only checked when the bridge is missing — a built bridge

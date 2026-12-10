@@ -91,6 +91,23 @@ export function resolvePinnedXppConfig(store: SettingsStore): XppConfig | null {
 }
 
 /**
+ * The `bin` folder the C# bridge compiles against (`-p:D365BinPath`), for a
+ * target explicitly configured as `environment.type = ude`: the
+ * FrameworkDirectory of its pinned (or newest) XPP config.
+ *
+ * Null for anything else — a traditional target, an unset type, or a config
+ * without the platform assemblies. A machine that merely has UDE installed but
+ * is configured otherwise must keep the project's own auto-detection.
+ */
+export function bridgeBinPathFor(store: SettingsStore): string | null {
+  if (readSetting(store, envTypeSetting) !== 'ude') return null;
+  const framework = resolvePinnedXppConfig(store)?.frameworkDirectory;
+  if (!framework) return null;
+  const bin = join(framework, 'bin');
+  return fs.existsSync(join(bin, 'Microsoft.Dynamics.AX.Metadata.dll')) ? bin : null;
+}
+
+/**
  * Is this target a UDE target at all — i.e. does a null from
  * {@link resolvePinnedXppConfig} mean "its pin does not resolve" rather than
  * "this is a traditional install"?
