@@ -99,6 +99,23 @@ describe('create', () => {
     expect(readObjectTags(read())).toBe('OWN-1');
   });
 
+  it('never tags a class, even one that already carries a stray root Tags', async () => {
+    const eol = (...l: string[]) => l.join('\r\n');
+    const stray = eol('<AxClass>', '\t<Name>ContosoC</Name>', '\t<SourceCode />', '\t<Tags>ABC-9</Tags>', '</AxClass>');
+    fs.writeFileSync(file, stray);
+    process.env.D365FO_DEFAULT_TAG = 'ABC-9';
+    expect(await applyCreateTags(file, {})).toBe('');
+    expect(await applyCreateTags(file, { tags: 'ABC-9' })).toContain('not written');
+    expect(read()).toBe(stray);
+    const clean = eol('<AxClass>', '\t<Name>ContosoC</Name>', '\t<SourceCode />', '</AxClass>');
+    fs.writeFileSync(file, clean);
+    expect(await applyCreateTags(file, {})).toBe('');
+    expect(await applyCreateTags(file, { tags: 'ABC-1' })).toContain('not supported on classes');
+    const r = await modifyObjectTagsProperty(file, { propertyPath: 'Tags', propertyValue: 'ABC-1' });
+    expect(r?.success).toBe(false);
+    expect(read()).toBe(clean);
+  });
+
   it('skips silently, for the default, an object type with no known position', async () => {
     fs.writeFileSync(file, '<AxReport>\r\n\t<Name>ContosoR</Name>\r\n</AxReport>');
     process.env.D365FO_DEFAULT_TAG = 'ABC-9';
@@ -246,7 +263,8 @@ describe('discoverability', () => {
     expect(D365FO_FILE_OP_SPECS['modify-field'].mutationOneOf).toContain('tags');
     expect(D365FO_FILE_OP_SPECS['modify-property'].optional).toContain('tagsMode');
     expect(renderCreatePropertySpec('table')).toContain('properties.tags');
-    expect(renderCreatePropertySpec('class')).toContain('properties.tags');
+    expect(renderCreatePropertySpec('class')).not.toContain('properties.tags (');
+    expect(renderCreatePropertySpec('class')).toContain('not supported on classes');
   });
 });
 

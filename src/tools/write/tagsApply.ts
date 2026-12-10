@@ -16,7 +16,7 @@ import { withFileLock, writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import { isRawLabelText } from '../../utils/labelReference.js';
 import {
-  constraintNamesOf, normalizeTagsInput, readElementTags, readObjectTags,
+  constraintNamesOf, isUntaggableRoot, normalizeTagsInput, readElementTags, readObjectTags,
   setElementTags, setObjectScalarProperty, setObjectTags, SECURITY_SCALAR_PROPERTIES, type TagsElementKind, type TagsMode, type TagsEditResult,
 } from '../xml/tagsEdit.js';
 
@@ -196,6 +196,8 @@ export async function applyCreateTags(filePath: string | undefined, properties: 
   if (!tags) return source === 'opt-out' ? banner(['Tags: none (opted out with tags="")']) : '';
   try {
     const r = await editFile(filePath, xml => {
+      // A root with no Tags property goes straight to the refusal: the shortcuts below would report it as tagged.
+      if (isUntaggableRoot(xml)) return setObjectTags(xml, tags);
       // A create path that already wrote the same tag (data entity, configuration key) is left alone.
       if (readObjectTags(xml) === tags) return { ok: true, xml, changed: false, tags, message: 'already tagged' };
       if (readObjectTags(xml) !== undefined && source === 'default') {
@@ -304,7 +306,7 @@ export async function modifyObjectTagsProperty(
     if (value === '') return setObjectTags(xml, null);
     return setObjectTags(xml, value, mode);
   });
-  return { success: r.ok, message: r.ok ? `${r.message} (in canonical element order). File: ${filePath}` : `❌ Tags not written: ${r.message}` };
+  return { success: r.ok, message: r.ok ? `${r.message}${value === '' ? '' : ' (in canonical element order)'}. File: ${filePath}` : `❌ Tags not written: ${r.message}` };
 }
 
 const SECURITY_ROOT_TYPE = /^security-(privilege|duty|role)$/i;
