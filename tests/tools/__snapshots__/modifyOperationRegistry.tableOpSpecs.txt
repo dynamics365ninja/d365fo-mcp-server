@@ -146,7 +146,7 @@ mutationOneOf: null
 ## add-index
 Parameter spec for operation 'add-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-index").
   REQUIRED indexName (string): Index name.
-  REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc") }): Fields that make up the index.
+  REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc"), includedColumn? (boolean) }): Fields that make up the index. includedColumn:true = covering column (stored in the index, not keyed on), written after the key fields; at least one key field; not on the ClusteredIndex.
   optional indexAllowDuplicates (boolean): Allow duplicates (default: false = unique).
   optional indexAlternateKey (boolean): Mark the index as an alternate key.
   optional indexEnabled (boolean): Whether the index is enabled (default: true).
@@ -154,7 +154,7 @@ Parameter spec for operation 'add-index' — pass these NESTED inside `params` (
   optional indexValidTimeStateMode (string): "Gap" or "NoGap" — the valid-time-state mode of that key index.
   optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
   optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
-Note: RETAG IN PLACE: re-sending an index that already exists with the SAME fields (and the same indexAllowDuplicates / indexAlternateKey when sent) plus tags (+ tagsMode) updates only its <Tags>. A different definition is still skipped by name; remove-index + add-index changes it.
+Note: RETAG IN PLACE: re-sending an index that already exists with the SAME fields (and the same indexAllowDuplicates / indexAlternateKey when sent) plus tags (+ tagsMode) updates only its <Tags>. INCLUDED COLUMNS IN PLACE: the same key fields in the same order with another set of includedColumn:true fields rewrites only the included columns (list all you keep); the index keeps its properties, position and PrimaryIndex / ReplacementKey roles. Any other different definition is still skipped by name; remove-index + add-index changes it.
 mutationOneOf: null
 
 ## remove-index
@@ -165,7 +165,7 @@ mutationOneOf: null
 ## add-full-text-index
 Parameter spec for operation 'add-full-text-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-full-text-index").
   REQUIRED indexName (string): Index name.
-  REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc") }): Fields that make up the index.
+  REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc"), includedColumn? (boolean) }): Fields that make up the index. includedColumn:true = covering column (stored in the index, not keyed on), written after the key fields; at least one key field; not on the ClusteredIndex.
 Note: <FullTextIndexes> is a separate collection from <Indexes> with its own element type — add-index cannot reach it. Table and table-extension.
 mutationOneOf: null
 

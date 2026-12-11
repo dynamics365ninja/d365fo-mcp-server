@@ -59,7 +59,7 @@ describe('d365fo_file op-spec registry', () => {
     const spec = renderOpSpec('add-index');
     expect(spec).toContain("operation 'add-index'");
     expect(spec).toContain('REQUIRED indexName (string)');
-    expect(spec).toContain('REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc") })');
+    expect(spec).toContain('REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc"), includedColumn? (boolean) })');
     expect(spec).toContain('optional indexAllowDuplicates (boolean)');
     expect(spec).toContain('default: false = unique');
   });

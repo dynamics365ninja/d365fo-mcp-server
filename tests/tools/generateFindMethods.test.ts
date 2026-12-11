@@ -3,6 +3,7 @@ import {
   bufferName,
   resolveKeyFields,
   buildFindMethods,
+  generateFindMethodsTool,
   type FindMethodTableShape,
 } from '../../src/tools/smart/generateFindMethods';
 
@@ -85,5 +86,38 @@ describe('buildFindMethods', () => {
     expect(code).toContain(' find(');
     expect(code).not.toContain('exists(');
     expect(code).not.toContain('findRecId(');
+  });
+});
+
+describe('generateFindMethodsTool with the bridge', () => {
+  // The bridge sends each index field as { dataField, includedColumn } (IndexFieldModel). They used
+  // to reach resolveKeyFields as objects, and an included (covering) column is no part of the key.
+  it('keys find() on the primary index\'s key fields, not its included columns', async () => {
+    const bridge = {
+      isReady: true,
+      metadataAvailable: true,
+      readTable: async () => ({
+        name: 'ContosoRentTable',
+        primaryIndex: 'RentIdx',
+        fields: [
+          { name: 'RentId', extendedDataType: 'ContosoRentId', fieldType: 'String' },
+          { name: 'Amount', extendedDataType: 'AmountMST', fieldType: 'Real' },
+        ],
+        indexes: [{
+          name: 'RentIdx',
+          allowDuplicates: false,
+          fields: [{ dataField: 'RentId', includedColumn: false }, { dataField: 'Amount', includedColumn: true }],
+        }],
+      }),
+    };
+    const res = await generateFindMethodsTool(
+      { method: 'tools/call', params: { name: 'generate_find_methods', arguments: { name: 'ContosoRentTable' } } } as any,
+      { bridge } as any,
+    );
+    const out = res.content[0].text;
+    expect(res.isError).toBeFalsy();
+    expect(out).toContain('Keyed on: RentId)');
+    expect(out).toContain('ContosoRentId _rentId');
+    expect(out).not.toContain('_amount');
   });
 });

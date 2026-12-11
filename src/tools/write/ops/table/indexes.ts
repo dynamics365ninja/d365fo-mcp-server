@@ -7,15 +7,30 @@
  */
 
 import * as fs from 'fs/promises';
+import { z } from 'zod';
 import { bridgeAddFullTextIndex, bridgeAddIndex, bridgeAddTableMapping, bridgeRemoveFullTextIndex, bridgeRemoveIndex, bridgeRemoveTableMapping } from '../../../../bridge/index.js';
-import { coerceNoYesFlag, directXmlAddIndex, directXmlClearRemovedIndexRoles, directXmlSetIndexValidTimeState, viaXmlFallback } from '../../directXmlWriters.js';
+import { coerceNoYesFlag, directXmlAddIndex, directXmlClearRemovedIndexRoles, directXmlSetIndexFields, directXmlSetIndexValidTimeState, viaXmlFallback } from '../../directXmlWriters.js';
+import { findIndexBlock, type IndexFieldSpec, readIndexFields } from '../../../../utils/tableIndexFieldsXml.js';
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
 import { hasTagsToWrite } from '../../tagsApply.js';
 import { TABLE_OP_SPECS } from './specs.js';
 
+/** One entry of add-index's indexFields (the Zod argument schema of d365fo_file modify). */
+export const INDEX_FIELD_SCHEMA = z.object({
+  fieldName: z.string(),
+  direction: z.enum(['Asc', 'Desc']).optional(),
+  // true / "Yes": a covering column (IncludedColumn=Yes), stored in the index, not part of its key.
+  includedColumn: z.union([z.boolean(), z.string()]).optional(),
+});
+
 /**
  * Whether the table's XML already holds index `name` with this definition: 'same' (fields in order,
  * and AllowDuplicates / AlternateKey when the caller sent them), 'different', or 'absent'.
+ *
+ * With `included` (one IncludedColumn flag per entry of `fields`, passed when the caller set
+ * includedColumn on any field) the key fields are compared in order and the included columns as
+ * a set: 'included-differs' means the same key fields and flags but other included columns, which
+ * add-index rewrites in place.
  */
 export function existingIndexMatch(
   xml: string,
@@ -23,16 +38,37 @@ export function existingIndexMatch(
   fields: string[] | undefined,
   allowDuplicates: boolean | undefined,
   alternateKey: boolean | undefined,
-): 'absent' | 'same' | 'different' {
-  const blocks = xml.match(/<AxTableIndex[\s>][\s\S]*?<\/AxTableIndex>/g) ?? [];
-  const block = blocks.find(b => (/<Name>\s*([^<]*?)\s*<\/Name>/.exec(b)?.[1] ?? '').toLowerCase() === name.trim().toLowerCase());
+  included?: boolean[],
+): 'absent' | 'same' | 'included-differs' | 'different' {
+  const block = findIndexBlock(xml, name)?.block;
   if (!block) return 'absent';
-  const have = [...block.matchAll(/<DataField>\s*([^<]*?)\s*<\/DataField>/g)].map(m => m[1].toLowerCase());
-  if (fields && fields.map(f => f.toLowerCase()).join('|') !== have.join('|')) return 'different';
+  const have = readIndexFields(block).map(f => ({ ...f, fieldName: f.fieldName.toLowerCase() }));
   const flag = (tag: string) => new RegExp(`<${tag}>\\s*Yes\\s*</${tag}>`, 'i').test(block);
   if (allowDuplicates !== undefined && allowDuplicates !== flag('AllowDuplicates')) return 'different';
   if (alternateKey !== undefined && alternateKey !== flag('AlternateKey')) return 'different';
-  return 'same';
+  if (!fields) return 'same';
+  const want = fields.map((f, i) => ({ fieldName: f.toLowerCase(), includedColumn: included?.[i] === true }));
+  if (!included) {
+    return want.map(f => f.fieldName).join('|') === have.map(f => f.fieldName).join('|') ? 'same' : 'different';
+  }
+  const keys = (l: typeof want) => l.filter(f => !f.includedColumn).map(f => f.fieldName).join('|');
+  const inc = (l: typeof want) => l.filter(f => f.includedColumn).map(f => f.fieldName).sort().join('|');
+  if (keys(want) !== keys(have)) return 'different';
+  return inc(want) === inc(have) ? 'same' : 'included-differs';
+}
+
+/**
+ * indexFields as [{fieldName, includedColumn}] (the flag only where the caller sent it). A bare
+ * string is a field name: the bridge takes a flat string[] and normalizeModifyArgs reshapes only
+ * when autoCorrect is on.
+ */
+export function indexFieldSpecs(raw: unknown): { fieldName: string; includedColumn: boolean | undefined }[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .map((f: any) => (typeof f === 'string'
+      ? { fieldName: f, includedColumn: undefined }
+      : { fieldName: f?.fieldName, includedColumn: coerceNoYesFlag(f?.includedColumn) }))
+    .filter((f): f is { fieldName: string; includedColumn: boolean | undefined } => typeof f.fieldName === 'string' && f.fieldName !== '');
 }
 
 export const addIndex: ModifyOperation = {
@@ -46,20 +82,39 @@ export const addIndex: ModifyOperation = {
       // objects to their fieldName here — passing the objects straight through makes
       // the C# side deserialize [{fieldName:…}] into List<string>, which throws and
       // surfaces as a null bridge result (misreported as "could not resolve table").
-      const indexFieldNames: string[] | undefined = Array.isArray((args as any).indexFields)
-        ? (args as any).indexFields.map((f: any) => (typeof f === 'string' ? f : f?.fieldName)).filter(Boolean)
-        : undefined;
+      const specs = indexFieldSpecs((args as any).indexFields);
+      const indexFieldNames: string[] | undefined = specs?.map(f => f.fieldName);
+      // IncludedColumn flags only when the caller set one: without any, the field list is compared
+      // and written exactly as before (an index's existing included columns are not touched).
+      const included = specs?.some(f => f.includedColumn !== undefined) ? specs.map(f => f.includedColumn === true) : undefined;
+      const withFlags = (): IndexFieldSpec[] => (specs ?? []).map((f, i) => ({ fieldName: f.fieldName, includedColumn: included?.[i] === true }));
+      if (included?.every(Boolean)) {
+        return { bridgeResult: { success: false, message: `❌ Index '${(args as any).indexName}' would have only included columns. An index needs at least one key field (includedColumn omitted or false); included columns are stored alongside the keys, not sorted on. Nothing was written.` } };
+      }
       // indexAllowDuplicates / indexAlternateKey are booleans on the wire, but
       // the AxTable XML value is No/Yes — callers naturally pass the STRING and
       // used to get a bare "expected boolean" rejection (#27). Accept both.
       const allowDuplicates = coerceNoYesFlag((args as any).indexAllowDuplicates);
       const alternateKey = coerceNoYesFlag((args as any).indexAlternateKey);
-      // The index already exists with this very definition and `tags` is given: retag it in place
-      // (the bridge would skip the add by name alone, so the tags would never be written).
-      if (hasTagsToWrite((args as any).tags)) {
+      if (hasTagsToWrite((args as any).tags) || included) {
         const xml = (await fs.readFile(actualFilePath, 'utf-8')).replace(/^﻿/, '');
-        if (existingIndexMatch(xml, (args as any).indexName, indexFieldNames, allowDuplicates, alternateKey) === 'same') {
+        const match = existingIndexMatch(xml, (args as any).indexName, indexFieldNames, allowDuplicates, alternateKey, included);
+        // The index already exists with this very definition and `tags` is given: retag it in place
+        // (the bridge would skip the add by name alone, so the tags would never be written).
+        if (match === 'same' && hasTagsToWrite((args as any).tags)) {
           return { bridgeResult: viaXmlFallback({ success: true, message: `index '${(args as any).indexName}' already exists with this definition; only its tags are updated, nothing else changes.` }) };
+        }
+        // Same key fields, other included columns: rewrite its <Fields> in place. remove-index +
+        // add-index would clear the table's PrimaryIndex / ClusteredIndex / ReplacementKey
+        // references to it and move it to the end of <Indexes>.
+        if (match === 'included-differs') {
+          const r = await directXmlSetIndexFields(actualFilePath, (args as any).indexName, withFlags());
+          if (!r) return { bridgeResult: null };
+          return {
+            bridgeResult: r.success
+              ? viaXmlFallback({ success: true, message: `${r.message} Updated in place: its other properties, its position and the table's index references are unchanged.` })
+              : { success: false, message: `❌ ${r.message} Nothing was written.` },
+          };
         }
       }
       bridgeResult = await bridgeAddIndex(
@@ -87,6 +142,16 @@ export const addIndex: ModifyOperation = {
           alternateKey,
         );
         if (xmlFallbackResult) bridgeResult = viaXmlFallback(xmlFallbackResult);
+      }
+      // IncludedColumn is unknown to the bridge's AddIndex (and to the fallback's element shape):
+      // stamp it onto the index just written. Key fields first, then the included columns.
+      if (bridgeResult?.success && !bridgeResult.skipped && included?.some(Boolean)) {
+        const incResult = await directXmlSetIndexFields(actualFilePath, (args as any).indexName, withFlags());
+        if (incResult) {
+          bridgeResult = incResult.success
+            ? { ...bridgeResult, message: `${bridgeResult.message}\n${incResult.message}` }
+            : { success: false, message: `${bridgeResult.message}\n❌ ${incResult.message}` };
+        }
       }
       // Valid-time-state key/mode live outside what the bridge's AddIndex knows —
       // stamp them into the on-disk XML once the index exists (either path, not a skip).
