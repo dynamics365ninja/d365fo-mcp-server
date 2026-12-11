@@ -63,6 +63,19 @@ describe('table reader default', () => {
     expect(text).toContain('**AccountIdx**');
   });
 
+  it('shows an index\'s included columns apart from its key fields', async () => {
+    const withIncluded = {
+      ...table,
+      indexes: [{
+        name: 'CustIdx',
+        allowDuplicates: true,
+        fields: [{ dataField: 'CustAccount', includedColumn: false }, { dataField: 'Amount', includedColumn: true }],
+      }],
+    };
+    const res = await tryBridgeTable(fakeBridge(withIncluded), 'CustTable', 0, 0, undefined, undefined);
+    expect(res!.content[0].text).toContain('- **CustIdx**: [CustAccount] included: [Amount]\n');
+  });
+
   it('names the escape hatch for the withheld bodies', async () => {
     expect(await read()).toContain('"compact":false');
   });

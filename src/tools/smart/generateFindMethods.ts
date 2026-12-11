@@ -201,10 +201,14 @@ export async function generateFindMethodsTool(
             extendedDataType: f.extendedDataType,
             fieldType: f.fieldType,
           })),
+          // The bridge sends { dataField, includedColumn } per index field. A find() key is the
+          // index's KEY fields: an included (covering) column is stored in the index, not keyed on.
           indexes: t.indexes.map((i) => ({
             name: i.name,
             allowDuplicates: i.allowDuplicates,
-            fields: i.fields,
+            fields: i.fields
+              .filter((f) => typeof f === 'string' || f.includedColumn !== true)
+              .map((f) => (typeof f === 'string' ? f : f.dataField)),
           })),
         };
       }

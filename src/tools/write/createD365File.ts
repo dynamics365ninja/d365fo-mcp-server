@@ -5,7 +5,7 @@
 
 import * as fs from 'fs/promises';
 import { aotFolderFor } from '../../metadata/aotFolders.js';
-import { directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
+import { directXmlSetIndexFields, directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
 import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
@@ -440,6 +440,33 @@ async function stampIndexValidTimeState(filePath: string, props: any): Promise<s
       coerceNoYesFlag(idx.validTimeStateKey),
       idx.validTimeStateMode,
     );
+    if (r) {
+      notes.push(r.success
+        ? `🔧 Written after the create (the bridge's AddIndex dropped it): ${r.message.replace(/^✅ /, '')}`
+        : `❌ ${r.message}`);
+    }
+  }
+  return notes.length ? `\n${notes.join('\n')}` : '';
+}
+
+/**
+ * `properties.indexes[].fields[].includedColumn` is dropped by the bridge as well (its index
+ * fields are plain names), so stamp IncludedColumn onto each such index after the create.
+ */
+async function stampIndexIncludedColumns(filePath: string, props: any): Promise<string> {
+  const indexes = Array.isArray(props?.indexes) ? props.indexes : [];
+  const notes: string[] = [];
+  for (const idx of indexes) {
+    const name = idx?.name ?? idx?.indexName;
+    const raw = idx?.fields ?? idx?.indexFields;
+    if (!name || !Array.isArray(raw)) continue;
+    const fields = raw
+      .map((f: any) => (typeof f === 'string'
+        ? { fieldName: f, includedColumn: false }
+        : { fieldName: f?.fieldName ?? f?.name ?? f?.dataField, includedColumn: coerceNoYesFlag(f?.includedColumn) === true }))
+      .filter((f: { fieldName: unknown }) => typeof f.fieldName === 'string' && f.fieldName !== '');
+    if (!fields.some((f: { includedColumn: boolean }) => f.includedColumn)) continue;
+    const r = await directXmlSetIndexFields(filePath, String(name), fields);
     if (r) {
       notes.push(r.success
         ? `🔧 Written after the create (the bridge's AddIndex dropped it): ${r.message.replace(/^✅ /, '')}`
@@ -1867,7 +1894,8 @@ export async function handleCreateD365File(
                 smartResult.filePath,
                 args.properties,
                 readDbOf(context),
-              ) + await stampIndexValidTimeState(smartResult.filePath, args.properties);
+              ) + await stampIndexValidTimeState(smartResult.filePath, args.properties)
+                + await stampIndexIncludedColumns(smartResult.filePath, args.properties);
 
               // Schedule (do not await) the provider rebuild that makes the new object
               // resolvable to subsequent bridge calls. Awaiting it serialized a full
@@ -2003,6 +2031,7 @@ export async function handleCreateD365File(
           const honestyReport = args.objectType === 'table'
             ? await reconcileCreatedTableProperties(bridgeResult.filePath, args.properties, readDbOf(context))
               + await stampIndexValidTimeState(bridgeResult.filePath, args.properties)
+              + await stampIndexIncludedColumns(bridgeResult.filePath, args.properties)
             : args.objectType === 'table-extension'
               ? await applyCreatedExtensionGroupPrompts(bridgeResult.filePath, args.properties)
             : menuItemKindOf(args.objectType)

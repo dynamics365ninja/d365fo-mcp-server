@@ -104,7 +104,7 @@ export const TABLE_OP_SPECS = {
   'add-index': {
     required: ['indexName', 'indexFields'],
     optional: ['indexAllowDuplicates', 'indexAlternateKey', 'indexEnabled', 'indexValidTimeStateKey', 'indexValidTimeStateMode', 'tags', 'tagsMode'],
-    note: 'RETAG IN PLACE: re-sending an index that already exists with the SAME fields (and the same indexAllowDuplicates / indexAlternateKey when sent) plus tags (+ tagsMode) updates only its <Tags>. A different definition is still skipped by name; remove-index + add-index changes it.',
+    note: 'RETAG IN PLACE: re-sending an index that already exists with the SAME fields (and the same indexAllowDuplicates / indexAlternateKey when sent) plus tags (+ tagsMode) updates only its <Tags>. INCLUDED COLUMNS IN PLACE: the same key fields in the same order with another set of includedColumn:true fields rewrites only the included columns (list all you keep); the index keeps its properties, position and PrimaryIndex / ReplacementKey roles. Any other different definition is still skipped by name; remove-index + add-index changes it.',
   },
   'remove-index': { required: ['indexName'], optional: [] },
   'add-full-text-index': {

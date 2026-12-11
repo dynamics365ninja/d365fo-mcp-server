@@ -86,7 +86,8 @@ export interface BridgeFieldInfo {
 export interface BridgeIndexInfo {
   name: string;
   allowDuplicates: boolean;
-  fields: string[];
+  /** The bridge sends { dataField, includedColumn } per field (IndexFieldModel); older payloads sent names. */
+  fields: Array<string | { dataField: string; includedColumn?: boolean }>;
 }
 
 export interface BridgeRelationInfo {

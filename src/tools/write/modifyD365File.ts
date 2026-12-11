@@ -123,6 +123,7 @@ import {
 } from './directXmlWriters.js';
 import { addMethodWithXmlFallback, removeMethodWithXmlFallback } from './methodXmlFallback.js';
 import { MODIFY_OPERATIONS } from './ops/registry.js';
+import { INDEX_FIELD_SCHEMA } from './ops/table/indexes.js';
 import { noteAutoCorrection } from './ops/operation.js';
 import { addReportParameter, refreshReportDataset } from './reportDesignXml.js';
 import { addReportColumn, fixReportLabelIds } from './reportRdlXml.js';
@@ -727,10 +728,7 @@ export const ModifyD365FileArgsSchema = z.object({
 
   // For add-index / remove-index (table, table-extension)
   indexName: z.string().optional().describe('Index name for add-index / remove-index.'),
-  indexFields: z.array(z.object({
-    fieldName: z.string(),
-    direction: z.enum(['Asc', 'Desc']).optional(),
-  })).optional().describe('Fields that make up the index. Required for add-index.'),
+  indexFields: z.array(INDEX_FIELD_SCHEMA).optional().describe('Fields that make up the index. Required for add-index.'),
   // Accept the XML spelling too: the AxTable element value is No/Yes, so callers
   // naturally pass "Yes"/"No" and used to get a bare "expected boolean" (#27).
   indexAllowDuplicates: z.union([z.boolean(), z.string()]).optional().describe(

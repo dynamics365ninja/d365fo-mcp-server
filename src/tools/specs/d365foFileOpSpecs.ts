@@ -283,8 +283,10 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   // indexes
   indexName: { type: 'string', description: 'Index name.' },
   indexFields: {
-    type: 'array of { fieldName, direction? ("Asc"|"Desc") }',
-    description: 'Fields that make up the index.',
+    type: 'array of { fieldName, direction? ("Asc"|"Desc"), includedColumn? (boolean) }',
+    description:
+      'Fields that make up the index. includedColumn:true = covering column (stored in the index, not keyed on), ' +
+      'written after the key fields; at least one key field; not on the ClusteredIndex.',
   },
   indexAllowDuplicates: { type: 'boolean', description: 'Allow duplicates (default: false = unique).' },
   indexAlternateKey: { type: 'boolean', description: 'Mark the index as an alternate key.' },
@@ -1177,7 +1179,8 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'allowEdit:false writes AllowEdit=No (staging key fields), ignoreEdtRelation:true writes IgnoreEDTRelation=Yes ' +
     '(EDT with a relation), validTimeStateFieldType? (Date|UtcDateTime — then ADD the ValidFrom/ValidTo ' +
     'fields yourself and give the key index validTimeStateKey:true), ' +
-    'indexes?[{name,fields[],allowDuplicates?,alternateKey?,validTimeStateKey?,validTimeStateMode?("Gap"|"NoGap")}], ' +
+    'indexes?[{name,fields[] (names or {fieldName,includedColumn?}),allowDuplicates?,alternateKey?,' +
+    'validTimeStateKey?,validTimeStateMode?("Gap"|"NoGap")}], ' +
     'relations?[{name,relatedTable,constraints[{field,relatedField}],onDelete?(Restricted|Cascade|CascadeRestricted|None; ' +
     'default Restricted)}]. BP defaults written after the create, listed in the reply: PrimaryIndex and ' +
     'alternate-key fields AllowEdit=No + Mandatory=Yes, a field in no group joins AutoReport, a field whose EDT ' +

@@ -157,8 +157,34 @@ those are called out explicitly below.
   `fieldHelpText`, `fieldMandatory` and `fieldAllowEdit` replace the element of a field the
   extension already has, or insert it in the order the platform serializes; everything else in
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
+- **`add-index` writes included (covering) columns, and changes them on an existing index in
+  place.** An index field takes `includedColumn: true` (or `"Yes"`) in `indexFields`, written
+  as `<IncludedColumn>Yes</IncludedColumn>`: SQL Server stores the column in the index but
+  does not key on it. Before, the flag could not be written at all, and the bridge's
+  `AddIndex` still does not know it, so the server stamps it into the XML after the add.
+  Included columns go after the key fields. Re-sending an existing index with the same key
+  fields in the same order and another set of included columns rewrites only its included
+  columns. The index keeps its other properties and its place in `<Indexes>`, and the
+  table's `PrimaryIndex`, `ClusteredIndex` and `ReplacementKey` still point at it. The
+  remove-index + add-index route clears those references. An index of included columns only
+  is refused, and so are included columns on the table's `ClusteredIndex` (SQL Server does
+  not allow them there). A create with `properties.indexes[].fields[]` as
+  `{fieldName, includedColumn}` writes them too. Calls without `includedColumn` work as before.
+  `get_object_info` on a table now lists an index's included columns apart from its key
+  fields (`[CustAccount] included: [Amount]`); before, it showed them as key fields.
 
 ### Fixed
+- **The knowledge base no longer says shipped tables never use included columns.** The
+  `bp-rules` topic claimed "IncludedColumns on an index has ZERO occurrences in the 18,377
+  shipped tables" and steered agents away from covering indexes. The census looked for an
+  element that does not exist: the property is `IncludedColumn`, on each index field. In the
+  10.0.2645 packages it is set on 1,912 fields in 971 indexes of 643 tables. The rule now
+  gives those numbers and how to write it.
+- **`generate_object(mode="find-methods")` no longer fails on a table read through the C#
+  bridge.** The bridge sends each index field as `{dataField, includedColumn}`, and the key
+  detection treated those objects as field names: without `keyFields` it threw
+  `fieldName.toLowerCase is not a function`. It now uses the index's key fields and leaves
+  its included columns out of `find()` and `exists()`.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
