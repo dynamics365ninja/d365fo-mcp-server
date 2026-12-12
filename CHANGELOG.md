@@ -29,6 +29,13 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`validate_code(mode="syntax")` catches date arithmetic that does not compile.** New
+  rule TYP001 (error, `src/tools/analysis/typeOperandRules.ts`): `utcdatetime + int` in
+  either order, and `date + date`, typed from the declarations of the same method only
+  (parameters included). xppc 7.0.8358.21 rejects both; the fix names the DateTimeUtil
+  call. Zero findings over the 109,171 shipped files. The validator rule inventory test
+  now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
