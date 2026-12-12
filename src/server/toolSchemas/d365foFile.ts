@@ -49,6 +49,7 @@ Model + prefix auto-applied.`,
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
+            'workflow-category', 'workflow-type', 'workflow-approval',
           ],
           description:
             'Each security/menu-item type is its own AOT folder — NEVER use security-privilege for duty or role. ' +
@@ -56,11 +57,11 @@ Model + prefix auto-applied.`,
         },
         objectName: {
           type: 'string',
-          description: 'Base name WITHOUT model prefix — the tool prepends it. Extension classes: "{Base}_Extension".'
+          description: 'Base name WITHOUT model prefix. Extension classes: "{Base}_Extension".'
         },
         modelName: {
           type: 'string',
-          description: 'Target model — auto-detected. NEVER take it from search results (those are source models).'
+          description: 'Target model. NEVER take it from search results (those are source models).'
         },
         sourceCode: {
           type: 'string',

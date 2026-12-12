@@ -29,6 +29,20 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`d365fo_file(action="create")` writes workflow categories, workflow types and workflow
+  approvals.** New objectTypes `workflow-category` (AxWorkflowCategory), `workflow-type`
+  (AxWorkflowTemplate, "Workflow Type" in Visual Studio) and `workflow-approval`
+  (AxWorkflowApproval). The server had no writer for workflow metadata, so an agent asked
+  for an approval workflow wrote the XML by hand. The shapes follow the files shipped in
+  PackagesLocalDirectory, and the platform's metadata reader writes each one back unchanged.
+  A workflow type needs `category` and `document`, an approval needs `document`, and the
+  create is refused without them. A type lists its approvals and tasks in
+  `supportedElements`. An approval takes the action menu items of its outcomes, with Deny
+  written disabled and RequestChange enabled only when it has a menu item. Cross-references
+  are written verbatim. The objects go in the project folders Workflow Categories, Workflow
+  Types and Workflow Approvals, and `project add-object` finds them. Parameters:
+  `get_knowledge(kind="op-spec", topic="workflow-type")` (and the other two). Workflow tasks
+  are not covered yet.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and

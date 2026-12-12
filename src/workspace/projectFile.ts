@@ -378,6 +378,9 @@ export class ProjectFileManager {
       'aggregate-measurement': 'Aggregate Measurements',
       'license-code': 'License Codes',
       'ignore-diagnostic-list': 'Ignore Diagnostic Lists',
+      'workflow-category': 'Workflow Categories',
+      'workflow-type': 'Workflow Types',
+      'workflow-approval': 'Workflow Approvals',
     };
     return folderMap[objectType] || 'Classes';
   }

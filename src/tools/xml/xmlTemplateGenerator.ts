@@ -69,6 +69,7 @@ import { buildAxSecurityPrivilegeXml } from './securityPrivilegeXml.js';
 import { buildAxDataEntityXml, assertDataEntityIsFunctional } from './dataEntityXml.js';
 import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
+import { buildWorkflowXml } from './workflowXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
 import { buildAxMapXml } from './mapXml.js';
 import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
@@ -1388,6 +1389,10 @@ ${defaultParamGroupXml}
         return XmlTemplateGenerator.generateAxAggregateMeasurementXml(objectName, properties);
       case 'license-code':
         return XmlTemplateGenerator.generateAxLicenseCodeXml(objectName, properties);
+      case 'workflow-category':
+      case 'workflow-type':
+      case 'workflow-approval':
+        return buildWorkflowXml(objectType, objectName, properties);
       default:
         throw new Error(`Unsupported object type: ${objectType}`);
     }
