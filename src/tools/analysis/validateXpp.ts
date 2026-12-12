@@ -53,6 +53,12 @@
  *   KW001   a variable named after a reserved word
  *   INT001  an interface method declared with ";" instead of an empty body
  *
+ * Compile errors in set-based statements and select expressions (xppc 7.0.8358.21,
+ * setBasedCompileRules.ts):
+ *   SEL013  delete_from with a join that is not exists/notexists join
+ *   SEL014  a number or string literal in the field list that feeds insert_recordset
+ *   SEL015  a select expression ((select … ).Field) that joins another table
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -73,6 +79,7 @@ import {
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import { checkDeleteFromJoin, checkInsertRecordsetLiteral, checkSelectExpressionJoin } from './setBasedCompileRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -2890,6 +2897,9 @@ const XPP_RULES = [
   checkSelectClauseOrder,
   checkInOperatorLiteral,
   checkSelectExpressionAndValidTimeState,
+  checkDeleteFromJoin,
+  checkInsertRecordsetLiteral,
+  checkSelectExpressionJoin,
   checkAttributeArguments,
   checkExtensionMethodClassShape,
   checkInterfaceMethodBody,
