@@ -159,6 +159,14 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) now asks for a
+  database sync when a table, view, data entity, EDT or enum was deleted.** The check reused
+  `run_bp_check`'s diff, which leaves deleted files out because there is nothing to open, so
+  a change set that only dropped a table said "Database sync: not needed" (or "Nothing to
+  check"), and the stale table stayed in the database after a deploy that skipped the sync.
+  Deletions are now read from git as paths, and a deleted object of one of those types is
+  listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
+  `run_bp_check` is unchanged.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
