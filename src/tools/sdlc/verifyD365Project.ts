@@ -198,6 +198,8 @@ export async function verifyD365ProjectTool(
         db,
         getLabelById: context?.symbolIndex?.getLabelById
           ? (r: string) => context.symbolIndex.getLabelById(r) : undefined,
+        hasLabelFileId: context?.symbolIndex?.hasLabelFileId
+          ? (f: string) => context.symbolIndex.hasLabelFileId(f) : undefined,
       });
       if (!args.objects?.length) return { content: [{ type: 'text', text: wiring.text }], isError: wiring.isError };
     }
