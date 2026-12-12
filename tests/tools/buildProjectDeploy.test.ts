@@ -141,6 +141,47 @@ describe('build_d365fo_project deploy', () => {
     expect(text).toContain('table list was not used');
   });
 
+  describe('with a project set to deploy and sync on build', () => {
+    const PROJECT = 'C:\\Projects\\ContosoProject\\ContosoProject.rnrproj';
+    const project = (deployOnline: string, dbSyncInBuild: string) => [
+      '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">',
+      `  <PropertyGroup><Model>ContosoExt</Model><DeployOnline>${deployOnline}</DeployOnline></PropertyGroup>`,
+      `  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|AnyCPU'"><DBSyncInBuild>${dbSyncInBuild}</DBSyncInBuild></PropertyGroup>`,
+      '  <ItemGroup><Content Include="AxTable\\ContosoRentEquipmentTable" /><Content Include="AxClass\\ContosoRentService" /></ItemGroup>',
+      '</Project>',
+    ].join('\n');
+    const deployWith = async (extra: object) => {
+      await buildProjectTool({ modelName: 'ContosoExt', deploy: true, projectPath: PROJECT, wait: false, ...extra }, {});
+      await finish();
+      await collect();
+      return m.deploy.mock.calls[0][0];
+    };
+
+    it('passes the project\'s objects to the deployment when no dbSync is given', async () => {
+      m.files.set(PROJECT, project('True', 'True'));
+      const options = await deployWith({});
+      expect(options.fullSync).toBeUndefined();
+      expect(options.projectSync).toMatchObject({ project: 'ContosoProject', addedRoots: [] });
+      expect(options.projectSync.lists.Tables).toEqual(['ContosoRentEquipmentTable']);
+      expect(m.sync).not.toHaveBeenCalled();
+    });
+
+    it.each([['True', 'False'], ['False', 'True']])(
+      'leaves the deployment as it was when DeployOnline is %s and DBSyncInBuild %s', async (deployOnline, dbSyncInBuild) => {
+        m.files.set(PROJECT, project(deployOnline, dbSyncInBuild));
+        const options = await deployWith({});
+        expect(options.fullSync).toBeUndefined();
+        expect(options.projectSync).toBeUndefined();
+      });
+
+    it('lets dbSync: true keep the full sync', async () => {
+      m.files.set(PROJECT, project('True', 'True'));
+      const options = await deployWith({ dbSync: true });
+      expect(options.fullSync).toBe(true);
+      expect(options.projectSync).toBeUndefined();
+    });
+  });
+
   it('is an error when the deployment failed, though the build did not', async () => {
     m.deploy.mockResolvedValue({ section: '\n\n--- Deployment (deploy) — FAILED, the build did not ---\n❌ Upload Error', failed: true });
     await buildProjectTool({ modelName: 'ContosoExt', deploy: true, wait: false }, {});
