@@ -3,12 +3,14 @@
  *
  * The table operations moved out of modifyD365File.ts's switch into
  * write/ops/table/, each as `{ name, spec, run }`, and their parameter specs moved
- * with them. Nothing a caller sees was meant to change, so this pins it:
+ * with them. The method operations followed into write/ops/methods/. Nothing a
+ * caller sees was meant to change, so this pins it:
  *
  *   - the published op-spec text of every moved operation (the error-path
  *     renderOpSpec and get_knowledge(kind="op-spec")) and the op-spec index, in a
- *     file snapshot taken BEFORE the move. A deliberate change to one of these
- *     specs updates the snapshot with `vitest -u`, the same as any other snapshot.
+ *     file snapshot per family taken BEFORE its move. A deliberate change to one
+ *     of these specs updates the snapshot with `vitest -u`, the same as any other
+ *     snapshot.
  *   - the order of the published operation list, which the moved specs are
  *     spliced back into in place.
  *   - that the registry and the spec table agree on names and spec objects.
@@ -27,6 +29,9 @@ const TABLE_OPERATION_NAMES = [
   'add-relation', 'remove-relation', 'add-delete-action', 'remove-delete-action',
   'add-field-group', 'remove-field-group', 'remove-field-from-field-group', 'add-field-to-field-group',
   'add-field-modification',
+];
+const METHOD_OPERATION_NAMES = [
+  'add-method', 'remove-method', 'replace-code', 'add-display-method', 'add-table-method',
 ];
 
 describe('modify operation registry: table operations', () => {
@@ -53,8 +58,8 @@ describe('modify operation registry: table operations', () => {
     await expect(parts.join('\n')).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.tableOpSpecs.txt');
   });
 
-  it('registers exactly the table operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
-    expect([...MODIFY_OPERATIONS.keys()]).toEqual(TABLE_OPERATION_NAMES);
+  it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...METHOD_OPERATION_NAMES]);
     for (const [name, op] of MODIFY_OPERATIONS) {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);
@@ -67,5 +72,21 @@ describe('modify operation registry: table operations', () => {
     const src = readFileSync('src/tools/write/modifyD365File.ts', 'utf8');
     const shadowed = [...MODIFY_OPERATIONS.keys()].filter(name => src.includes(`case '${name}':`));
     expect(shadowed).toEqual([]);
+  });
+});
+
+describe('modify operation registry: method operations', () => {
+  it('publishes the same op-spec text for every method operation', async () => {
+    const parts: string[] = [];
+    for (const op of METHOD_OPERATION_NAMES) {
+      expect(lookupOpSpec(op)).toBe(renderOpSpec(op));
+      parts.push(
+        `## ${op}`,
+        renderOpSpec(op),
+        `mutationOneOf: ${JSON.stringify(D365FO_FILE_OP_SPECS[op].mutationOneOf ?? null)}`,
+        '',
+      );
+    }
+    await expect(parts.join('\n')).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.methodOpSpecs.txt');
   });
 });
