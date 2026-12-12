@@ -29,6 +29,21 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`validate_code(mode="syntax")` catches X++ that compiles and is wrong at run time.**
+  Eight rules, each shape accepted by xppc 7.0.8358.21 and confirmed wrong on a
+  10.0.2919.42 runtime, each finding ending with its Learn page: SEL012 `next` on a
+  buffer fetched `firstOnly`; SEL016 a `while select` whose where tests no field (it
+  is evaluated once); SEL017 a `forUpdate` select and its `update()`/`delete()` in
+  different tts blocks (the ttsLevel check); EXC001 `throw Exception::Error` with
+  nothing written to the Infolog; EXC002 an empty catch; TYP002 `conPeek(c, 0)`;
+  COL001 a `Map` given one type (error); EVT003 a delegate that is not void or has a body
+  (error). All but COL001 and EVT003 are warnings. Over the 109,171 shipped files:
+  zero error-severity findings; SEL012 2, SEL016 2 and TYP002 2 hits, all real defects
+  in Microsoft's code; EXC001 105, EXC002 122, SEL017 0. Proposed and not
+  shipped: OP003 (`common as T` without `is`, 1,026 hits, all idiomatic downcasts) and
+  `Types::AnyType` in collection constructors (shipped 569 times). EVT003 is not EVT001,
+  which `docs/BACKLOG.md` keeps rejected for a different shape. TTS004 (a
+  DuplicateKeyException catch around set-based statements) waits for a runtime probe.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
