@@ -159,6 +159,17 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
+- **A privilege that grants a menu item through a differently named entry point reference is
+  found again.** The index stored a privilege's entry point under the reference's own `Name`
+  instead of its `ObjectName`, the menu item or service it grants. In shipped code about one
+  reference in ten differs (3,135 of 30,498, for example `CustFreeInvoiceCustRecurrencePost`
+  grants `CustRecurrInvoicePostServiceOperation` through a reference named
+  `CustRecurrenceInvoicePost`), so `security_info(mode="coverage")`, the security chain of a
+  menu item in `get_object_info` and the security column of the change-set wiring check
+  missed those grants. Both the full build and `update_symbol_index` now store `ObjectName`
+  (`Name` only when it is missing), and the lookups ignore case, since `ObjectName` is not
+  always spelled like the menu item. Rebuild the index (`npm run build-database`, no
+  re-extract needed) to correct existing rows. Until then those grants stay missing.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
