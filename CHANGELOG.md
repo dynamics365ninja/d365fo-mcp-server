@@ -29,6 +29,17 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`validate_code(mode="syntax")` warns about direct SQL built from strings.** New rule
+  SEL018 (warning, `src/tools/analysis/directSqlRules.ts`): `Statement.executeQuery` or
+  `executeUpdate` given SQL text built with `+` or `strFmt` from variable parts, directly
+  or through a local assigned in the same method. The fix points to
+  `executeQueryWithParameters` / `executeUpdateWithParameters` (10.0.17 and later, the
+  methods without parameters are obsolete). Parts escaped with `sqlLiteral` or
+  `comparisonLiteral`, dictionary names (`DbBackend::Sql`, `getPhysicalTableName`,
+  `tableStr`, `fieldStr`) and numbers turned into text count as fixed. 97 findings over
+  the 109,171 shipped files, all real concatenation, most in upgrade and setup code.
+  The validator rule inventory test now also counts ids in the `*Rules.ts` modules beside
+  `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and

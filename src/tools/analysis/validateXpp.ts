@@ -53,6 +53,9 @@
  *   KW001   a variable named after a reserved word
  *   INT001  an interface method declared with ";" instead of an empty body
  *
+ * Direct SQL (directSqlRules.ts):
+ *   SEL018  Statement.executeQuery/executeUpdate on SQL built with + or strFmt from variable parts
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -73,6 +76,7 @@ import {
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import { checkDirectSqlConcatenation } from './directSqlRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -2863,6 +2867,7 @@ const XPP_RULES = [
   checkSetBasedWithoutWhere,
   checkMixedBooleanOperators,
   checkForceLiterals,
+  checkDirectSqlConcatenation,
   checkCrossCompanyPlacement,
   checkNestedWhileSelect,
   checkFunctionInWhere,
