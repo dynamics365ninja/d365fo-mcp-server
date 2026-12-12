@@ -11,6 +11,10 @@
  * KNOWLEDGE_BASE and fails when any reference is missing from the snapshot —
  * so a knowledge edit cannot ship without being re-audited on the VM.
  *
+ * Both modes also run the provenance gate (knowledgeSources.ts): every entry
+ * needs `sources`, except the grandfathered ids in
+ * eval/knowledge-sources.grandfathered.json, a list that may only shrink.
+ *
  * Exit code 1 on any defect, so it drops straight into the eval-gate workflow.
  */
 
@@ -24,11 +28,13 @@ import {
   auditRefs, renderFindings, buildSnapshot, verifyAgainstSnapshot,
   type Allowlist, type AuditSnapshot,
 } from './knowledgeAudit.js';
+import { auditSources } from './knowledgeSources.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
 const SNAPSHOT_PATH = path.join(REPO_ROOT, 'eval', 'knowledge-audit.snapshot.json');
 const ALLOW_PATH = path.join(REPO_ROOT, 'eval', 'knowledge-audit.allow.json');
+const GRANDFATHERED_PATH = path.join(REPO_ROOT, 'eval', 'knowledge-sources.grandfathered.json');
 
 function readJson<T>(file: string, fallback: T): T {
   if (!fs.existsSync(file)) return fallback;
@@ -39,10 +45,30 @@ function resolveDbPath(): string {
   return process.env.DB_PATH ?? path.join(REPO_ROOT, 'data', 'xpp-metadata.db');
 }
 
+/** Provenance gate, shared by both modes. Returns the problems found. */
+function runSourcesGate(asJson: boolean): string[] {
+  const grandfathered = readJson<string[]>(GRANDFATHERED_PATH, []);
+  const problems = auditSources(KNOWLEDGE_BASE, grandfathered, p => fs.existsSync(path.join(REPO_ROOT, p)));
+  if (!asJson) {
+    const withSources = KNOWLEDGE_BASE.filter(e => (e.sources ?? []).length > 0).length;
+    console.log(
+      `Knowledge sources — ${withSources} of ${KNOWLEDGE_BASE.length} entr${KNOWLEDGE_BASE.length === 1 ? 'y' : 'ies'} ` +
+      `with sources, ${grandfathered.length} grandfathered.`,
+    );
+    if (problems.length === 0) console.log('✅ provenance gate passed.');
+    else {
+      console.log(`❌ ${problems.length} provenance problem(s):`);
+      for (const p of problems) console.log(`   ${p}`);
+    }
+  }
+  return problems;
+}
+
 async function main(): Promise<number> {
   const argv = process.argv.slice(2);
   const capture = argv.includes('--capture');
   const asJson = argv.includes('--json');
+  const sourceProblems = runSourcesGate(asJson);
   const refs = extractKnowledgeRefs(KNOWLEDGE_BASE);
   const allow = readJson<Allowlist>(ALLOW_PATH, {});
 
@@ -54,7 +80,7 @@ async function main(): Promise<number> {
     }
     const missing = verifyAgainstSnapshot(refs, snapshot);
     if (asJson) {
-      console.log(JSON.stringify({ mode: 'verify', checked: refs.length, missing }, null, 2));
+      console.log(JSON.stringify({ mode: 'verify', checked: refs.length, missing, sourceProblems }, null, 2));
     } else {
       console.log(
         `Knowledge audit (verify) — ${refs.length} reference(s) vs snapshot captured ` +
@@ -67,20 +93,20 @@ async function main(): Promise<number> {
         for (const m of missing) console.log(`   ${m.entryId} · ${m.field} · ${m.kind} · ${m.name}${m.member ? `::${m.member}` : ''}`);
       }
     }
-    return missing.length === 0 ? 0 : 1;
+    return missing.length === 0 && sourceProblems.length === 0 ? 0 : 1;
   }
 
   const { lookup, indexedAt } = await openSymbolLookup(resolveDbPath());
   const result = auditRefs(refs, lookup, allow);
   if (asJson) {
-    console.log(JSON.stringify({ mode: 'capture', indexedAt, ...result }, null, 2));
+    console.log(JSON.stringify({ mode: 'capture', indexedAt, ...result, sourceProblems }, null, 2));
   } else {
     console.log(renderFindings(result));
   }
   const snapshot = buildSnapshot(refs, result, indexedAt);
   fs.writeFileSync(SNAPSHOT_PATH, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8');
   if (!asJson) console.log(`\nSnapshot written: ${path.relative(REPO_ROOT, SNAPSHOT_PATH)} (${snapshot.ok.length} clean reference(s)).`);
-  return result.findings.length === 0 ? 0 : 1;
+  return result.findings.length === 0 && sourceProblems.length === 0 ? 0 : 1;
 }
 
 main().then(

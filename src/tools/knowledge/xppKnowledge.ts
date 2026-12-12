@@ -10,7 +10,9 @@
  * CI tests stand behind it (tests/knowledge/): entry shape, example validity,
  * and — the one that will block your PR — every named AOT type must be in
  * eval/knowledge-audit.snapshot.json, which is captured on a VM. Hypothetical
- * elements in examples must use the `My…` placeholder convention.
+ * elements in examples must use the `My…` placeholder convention. A new entry
+ * also needs `sources` (where its rules were verified), checked by
+ * `npm run eval:knowledge-audit`.
  */
 
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -47,6 +49,18 @@ const XppKnowledgeArgsSchema = z.object({
 
 // ─── Knowledge Entry Type ───────────────────────────────────────────────────
 
+/**
+ * One piece of evidence behind an entry. Compiler and runtime probes come
+ * first: a `learn` source records only that a Learn page says something, not
+ * that it is right. `code` names a file of this repo that enforces or
+ * generates the rule. Dates are ISO `YYYY-MM-DD`.
+ */
+export type KnowledgeSource =
+  | { kind: 'xppc'; version: string; date: string; note?: string }      // compile probe
+  | { kind: 'runtime'; platform: string; date: string; note?: string }  // ran on an environment
+  | { kind: 'learn'; url: string; msDate?: string }                    // a Learn page, with its ms.date when read
+  | { kind: 'code'; path: string };                                    // repo-relative path
+
 export interface KnowledgeEntry {
   id: string;
   title: string;
@@ -62,6 +76,12 @@ export interface KnowledgeEntry {
   examples?: { label: string; code: string }[];
   /** Related entry IDs */
   related?: string[];
+  /**
+   * Where the entry's rules were verified. For maintainers and
+   * `eval:knowledge-audit` only: no formatter renders it, so it costs the
+   * model no tokens. Required for new entries (docs/KNOWLEDGE_AUTHORING.md).
+   */
+  sources?: KnowledgeSource[];
 }
 
 // ─── Knowledge Base ─────────────────────────────────────────────────────────
@@ -4981,6 +5001,11 @@ if (isAdmin || (isOwner && isEnabled))
       },
     ],
     related: ['select-statement', 'xpp-data-types', 'switch-loops'],
+    sources: [
+      { kind: 'learn', url: 'https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-operator-precedence', msDate: '2026-12-09' },
+      { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-12', note: '&& and || equal precedence, evaluated left to right' },
+      { kind: 'xppc', version: '7.0.8358.21', date: '2026-12-12', note: '*= and /= compile' },
+    ],
   },
   {
     id: 'switch-loops',
@@ -5057,6 +5082,9 @@ switch (status)
       },
     ],
     related: ['xpp-declarations', 'switch-loops'],
+    sources: [
+      { kind: 'code', path: 'src/knowledge/compilerFacts.generated.ts' },
+    ],
   },
   {
     id: 'attributes-authoring',
@@ -5266,6 +5294,10 @@ str designRef  = ssrsReportStr(MyBonusReport, Report);`,
       },
     ],
     related: ['select-statement', 'ssrs-reports', 'labels', 'reflection-dict', 'runtime-functions'],
+    sources: [
+      { kind: 'code', path: 'src/knowledge/compilerFacts.generated.ts' },
+      { kind: 'code', path: 'src/tools/analysis/validateXpp.ts' },
+    ],
   },
 
   // ── Args: what one object gets when it is opened from another ───────────

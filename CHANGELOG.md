@@ -29,6 +29,17 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **Knowledge entries can record where their rules were verified (#1425).** `KnowledgeEntry`
+  has an optional `sources` field: an xppc compile probe (`version`, `date`), a runtime probe
+  (`platform`, `date`), a Learn page (`url`, `msDate` as read from its `ms.date`) or a file of
+  this repo that enforces the rule (`path`). It is for maintainers and the audit only: no
+  `get_knowledge` formatter renders it, so it costs the model no tokens. `npm run
+  eval:knowledge-audit` now fails a new entry without sources and checks each source's shape
+  (Learn URLs on `https://learn.microsoft.com/`, ISO dates, code paths that exist). The 100
+  existing entries without sources are grandfathered in
+  `eval/knowledge-sources.grandfathered.json`, a sorted list that may only shrink: an id that
+  gains sources or no longer exists must leave it. `operators-precedence`, `reserved-words` and
+  `intrinsic-functions` carry sources from day one.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
