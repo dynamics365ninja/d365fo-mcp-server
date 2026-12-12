@@ -3,13 +3,18 @@
  *
  * Before a pull request, four questions are asked about every object changed since a ref,
  * and each used to take its own tool call (or a script): is it in one project of the model,
- * does a new menu item reach a privilege, a duty and a role, does every label id it uses
+ * does a new entry point reach a privilege, a duty and a role, does every label id it uses
  * exist, and does the next deploy need a database sync. This answers all four in one table.
  *
  * The git diff is the one run_bp_check uses (bpChangedSince.ts). Security is read from the
  * model's own security files on disk AND the index: the privilege granting a new menu item
  * is usually new as well, and may not be indexed yet, while the duty or role it joins is
  * often a standard one only the index knows.
+ *
+ * Entry points: a menu item, a menu item extension (through the item it extends), each
+ * operation of a service, and a public data entity (OData), which a privilege grants
+ * through its DataEntityPermissions. Service operations and entity permissions are read
+ * from disk only: the index keeps neither the service of an operation nor entity grants.
  */
 
 import * as fs from 'fs/promises';
@@ -21,6 +26,7 @@ import { securityChainFromIndex } from '../readers/securityCoverageInfo.js';
 import { discoverLabelFiles, parseLabelFile } from '../../metadata/labelParser.js';
 
 const MENU_ITEM_FOLDERS = new Set(['axmenuitemdisplay', 'axmenuitemaction', 'axmenuitemoutput']);
+const MENU_ITEM_EXTENSION_FOLDERS = new Set([...MENU_ITEM_FOLDERS].map(f => `${f}extension`));
 const SCHEMA_FOLDERS = new Set(SCHEMA_TYPES.map(t => t.toLowerCase()));
 const LABEL_REF = /(?<![\w@.])@([A-Za-z]\w*):(\w+)/g;
 
@@ -39,7 +45,9 @@ export interface WiringInput {
 
 /** Security references read from the model's own files: lowercased name → names. */
 interface DiskSecurity {
+  /** Menu item name, or `<Service>.<operation>` for a service operation. */
   privilegesByEntryPoint: Map<string, Set<string>>;
+  privilegesByEntity: Map<string, Set<string>>;
   dutiesByPrivilege: Map<string, Set<string>>;
   rolesByDuty: Map<string, Set<string>>;
   rolesByPrivilege: Map<string, Set<string>>;
@@ -81,15 +89,20 @@ async function readFolder(modelDir: string, folder: string): Promise<Array<{ nam
 
 async function readDiskSecurity(modelDir: string): Promise<DiskSecurity> {
   const sec: DiskSecurity = {
-    privilegesByEntryPoint: new Map(), dutiesByPrivilege: new Map(),
+    privilegesByEntryPoint: new Map(), privilegesByEntity: new Map(), dutiesByPrivilege: new Map(),
     rolesByDuty: new Map(), rolesByPrivilege: new Map(),
   };
   // An extension `<Target>.<Suffix>` adds to its target.
   const target = (name: string) => name.split('.')[0];
   for (const { name, xml } of await readFolder(modelDir, 'AxSecurityPrivilege')) {
-    for (const ep of referencedNames(xml, 'AxSecurityEntryPointReference', 'ObjectName')) {
-      add(sec.privilegesByEntryPoint, ep, name);
+    for (const block of xml.matchAll(/<AxSecurityEntryPointReference>([\s\S]*?)<\/AxSecurityEntryPointReference>/g)) {
+      const field = (f: string) => new RegExp(`<${f}>([^<]+)</${f}>`).exec(block[1])?.[1].trim();
+      const object = field('ObjectName') ?? field('Name');
+      if (!object) continue;
+      const operation = field('ObjectType') === 'ServiceOperation' ? field('ObjectChildName') ?? field('Name') : undefined;
+      add(sec.privilegesByEntryPoint, operation ? `${object}.${operation}` : object, name);
     }
+    for (const entity of referencedNames(xml, 'AxSecurityDataEntityPermission')) add(sec.privilegesByEntity, entity, name);
   }
   for (const folder of ['AxSecurityDuty', 'AxSecurityDutyExtension']) {
     for (const { name, xml } of await readFolder(modelDir, folder)) {
@@ -133,8 +146,25 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
   }
   const modelDir = path.dirname(path.dirname(changed[0].file));
 
-  const menuItems = changed.filter(c => MENU_ITEM_FOLDERS.has(c.axFolder.toLowerCase()));
-  const security = menuItems.length > 0 ? await securityVerdicts(menuItems.map(m => m.name), modelDir, input.db) : new Map();
+  // Entry points per changed object. An object with none gets '–' in the security column.
+  const entryPoints = new Map<string, EntryPoints>();
+  for (const c of changed) {
+    const folder = c.axFolder.toLowerCase();
+    if (MENU_ITEM_FOLDERS.has(folder)) entryPoints.set(c.file, { menuItems: [c.name] });
+    // `<Item>.<Suffix>`: the privileges of the item it extends grant it.
+    else if (MENU_ITEM_EXTENSION_FOLDERS.has(folder)) entryPoints.set(c.file, { menuItems: [c.name.split('.')[0]] });
+    else if (folder === 'axservice' || folder === 'axdataentityview') {
+      let xml = '';
+      try { xml = await fs.readFile(c.file, 'utf-8'); } catch { /* deleted after the diff */ }
+      if (folder === 'axservice') {
+        const ops = referencedNames(xml, 'AxServiceOperation');
+        if (ops.length > 0) entryPoints.set(c.file, { menuItems: [], operations: ops.map(o => `${c.name}.${o}`) });
+      } else if (/<IsPublic>Yes<\/IsPublic>/i.test(xml)) {
+        entryPoints.set(c.file, { menuItems: [], entity: c.name });
+      }
+    }
+  }
+  const security = entryPoints.size > 0 ? await securityVerdicts([...entryPoints.values()], modelDir, input.db) : undefined;
   const modelLabels = await readModelLabels(modelDir);
   const projectsKnown = !!input.activeProjectPath || input.siblingProjectPaths.length > 0;
 
@@ -156,9 +186,8 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
       );
     }
 
-    const securityCell = MENU_ITEM_FOLDERS.has(c.axFolder.toLowerCase())
-      ? count(security.get(c.name.toLowerCase()) ?? { ok: false, text: '❌ in no privilege' })
-      : '–';
+    const ep = entryPoints.get(c.file);
+    const securityCell = ep && security ? count(security(ep)) : '–';
 
     let labelCell = '–';
     let xml = '';
@@ -190,8 +219,8 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
   const lines = [
     `## Wiring — ${changed.length} object(s) of ${modelName} changed since ${ref}`,
     '',
-    '| Object | Folder | Project | Security (menu items) | Labels |',
-    '|--------|--------|---------|-----------------------|--------|',
+    '| Object | Folder | Project | Security (entry points) | Labels |',
+    '|--------|--------|---------|-------------------------|--------|',
     ...rows,
     '',
     schema.length > 0
@@ -204,10 +233,25 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
   return { text: lines.join('\n') };
 }
 
-/** Menu item (lowercased) → the security cell: a full chain, or where it stops. */
-async function securityVerdicts(menuItems: string[], modelDir: string, db: any): Promise<Map<string, Verdict>> {
+interface EntryPoints {
+  /** Menu items, followed through the disk and the index. */
+  menuItems: string[];
+  /** `<Service>.<operation>`, each granted on its own (disk only). */
+  operations?: string[];
+  /** A public data entity, granted through DataEntityPermissions (disk only). */
+  entity?: string;
+}
+
+/** The security cell of an object's entry points: a full chain, or where it stops. */
+async function securityVerdicts(all: EntryPoints[], modelDir: string, db: any): Promise<(ep: EntryPoints) => Verdict> {
   const disk = await readDiskSecurity(modelDir);
-  const diskPrivileges = [...new Set(menuItems.flatMap(m => [...(disk.privilegesByEntryPoint.get(m.toLowerCase()) ?? [])]))];
+  const menuItems = [...new Set(all.flatMap(e => e.menuItems))];
+  const privilegesOf = (e: EntryPoints) => [
+    ...e.menuItems.flatMap(m => [...(disk.privilegesByEntryPoint.get(m.toLowerCase()) ?? [])]),
+    ...(e.operations ?? []).flatMap(o => [...(disk.privilegesByEntryPoint.get(o.toLowerCase()) ?? [])]),
+    ...(e.entity ? [...(disk.privilegesByEntity.get(e.entity.toLowerCase()) ?? [])] : []),
+  ];
+  const diskPrivileges = [...new Set(all.flatMap(privilegesOf))];
   const diskDuties = [...new Set(diskPrivileges.flatMap(p => [...(disk.dutiesByPrivilege.get(p.toLowerCase()) ?? [])]))];
 
   // Index rows, keyed lowercased like the disk ones.
@@ -225,23 +269,31 @@ async function securityVerdicts(menuItems: string[], modelDir: string, db: any):
   const union = (a: Map<string, Set<string>>, b: Map<string, Set<string>>, key: string) =>
     [...new Set([...(a.get(key.toLowerCase()) ?? []), ...(b.get(key.toLowerCase()) ?? [])])];
 
-  const out = new Map<string, Verdict>();
-  for (const mi of menuItems) {
-    const privileges = union(disk.privilegesByEntryPoint, idxPriv, mi);
+  const chainVerdict = (privileges: string[]): Verdict => {
     let verdict: Verdict = { ok: false, text: '❌ in no privilege' };
     for (const p of privileges) {
       const direct = [...(disk.rolesByPrivilege.get(p.toLowerCase()) ?? [])];
-      if (direct.length > 0) { verdict = { ok: true, text: `✅ ${p} → ${direct[0]}` }; break; }
+      if (direct.length > 0) return { ok: true, text: `✅ ${p} → ${direct[0]}` };
       const duties = union(disk.dutiesByPrivilege, idxDuty, p);
       const withRole = duties.find(d => union(disk.rolesByDuty, idxRole, d).length > 0);
-      if (withRole) {
-        verdict = { ok: true, text: `✅ ${p} → ${withRole} → ${union(disk.rolesByDuty, idxRole, withRole)[0]}` };
-        break;
-      }
+      if (withRole) return { ok: true, text: `✅ ${p} → ${withRole} → ${union(disk.rolesByDuty, idxRole, withRole)[0]}` };
       if (duties.length > 0) verdict = { ok: false, text: `❌ duty ${duties[0]} (via ${p}) in no role` };
       else if (verdict.text === '❌ in no privilege') verdict = { ok: false, text: `❌ privilege ${p} in no duty or role` };
     }
-    out.set(mi.toLowerCase(), verdict);
-  }
-  return out;
+    return verdict;
+  };
+
+  return (e: EntryPoints) => {
+    if (e.operations) {
+      // Every operation needs its own grant: report the first one that does not reach a role.
+      const verdicts = e.operations.map(o => ({ op: o.split('.').pop()!, v: chainVerdict(privilegesOf({ menuItems: [], operations: [o] })) }));
+      const bad = verdicts.find(x => !x.v.ok);
+      if (bad) return { ok: false, text: bad.v.text.replace(/^❌ /, `❌ operation ${bad.op}: `) };
+      return { ok: true, text: `✅ ${verdicts.length} operation(s), ${verdicts[0].op}: ${verdicts[0].v.text.replace(/^✅ /, '')}` };
+    }
+    return chainVerdict([...new Set([
+      ...privilegesOf(e),
+      ...e.menuItems.flatMap(m => [...(idxPriv.get(m.toLowerCase()) ?? [])]),
+    ])]);
+  };
 }
