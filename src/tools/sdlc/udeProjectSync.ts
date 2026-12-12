@@ -19,7 +19,6 @@
  * EDTs, enums, form extensions and everything else are not listed, as in Visual Studio.
  */
 import { readFile } from 'fs/promises';
-import path from 'path';
 
 /** The `.rnrproj` settings that make Visual Studio deploy and sync on build. */
 export interface ProjectDeploySettings {
@@ -231,5 +230,7 @@ export async function projectSyncScope(
   const lists = projectSyncLists(xml);
   const projectTables = [...xml.matchAll(/<Content\s+Include="AxTable[\\/]([^"\\/]+)"/gi)].map(m => decode(m[1]));
   const addedRoots = await addInheritanceRoots(lists, projectTables, readTable);
-  return { project: path.basename(projectPath).replace(/\.rnrproj$/i, ''), lists, addedRoots };
+  // Split on both separators: a Windows path is not split by path.basename off Windows.
+  const fileName = projectPath.split(/[\\/]/).pop() ?? projectPath;
+  return { project: fileName.replace(/\.rnrproj$/i, ''), lists, addedRoots };
 }
