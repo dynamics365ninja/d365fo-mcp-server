@@ -119,8 +119,54 @@ describe('SET001 — set-based statements with no where clause', () => {
     expect(rulesOn(code)).not.toContain('SET001');
   });
 
+  it('stays quiet on a temp buffer: by declared type, by setTmp(), or by name when undeclared', () => {
+    expect(rulesOn(`
+    void reset()
+    {
+        TmpCustBalance tmpBalance;
+        delete_from tmpBalance;
+    }`)).not.toContain('SET001');
+    expect(rulesOn(`
+    void reset()
+    {
+        CustTable custCopy;
+        custCopy.setTmp();
+        update_recordset custCopy setting CreditMax = 0;
+    }`)).not.toContain('SET001');
+    // A form data source is not declared in the code: its name decides.
+    expect(rulesOn(`
+    void init()
+    {
+        delete_from TmpSysQueryAddDataSource;
+    }`)).not.toContain('SET001');
+  });
+
+  it('decides by the declared type, not the name, when the code declares the buffer', () => {
+    expect(rulesOn(`
+    void wipe()
+    {
+        CustTable tmpCust;
+        delete_from tmpCust;
+    }`)).toContain('SET001');
+    expect(rulesOn(`
+    void wipe()
+    {
+        CustTable custTable;
+        delete_from crosscompany custTable;
+    }`)).toContain('SET001');
+  });
+
+  it('ignores the Query::delete_from and Query::update_recordset methods', () => {
+    expect(rulesOn(`
+    void purge(Query q, Map fieldValues)
+    {
+        Query::delete_from(q);
+        Query::update_recordset(fieldValues, q);
+    }`)).not.toContain('SET001');
+  });
+
   it('is a warning, because the compiler allows it and staging tables want it', () => {
-    const code = 'public void wipe()\n{\n    TmpCustTable tmp;\n\n    delete_from tmp;\n}';
+    const code = 'public void wipe()\n{\n    StagingTable staging;\n\n    delete_from staging;\n}';
     const found = runRules(code, 'xpp').find(v => v.rule === 'SET001');
     expect(found?.severity).toBe('warning');
   });

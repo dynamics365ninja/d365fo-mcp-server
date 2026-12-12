@@ -159,6 +159,14 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
+- **SET001 leaves temp buffers and the Query methods alone.** Emptying a temp table with
+  `delete_from tmp;` is the normal way to reset it, and `Query::delete_from(q)` /
+  `Query::update_recordset(map, q)` are method calls, not statements. A buffer counts as
+  temp when the code declares it with a type whose name says Tmp or Temp, or calls
+  `setTmp()`, `setTempDB()` or `linkPhysicalTableInstance()` on it. When the code does
+  not declare it (a form data source, a class member), its own name decides. Over the
+  shipped code: 2,227 findings before, 842 after, the rest being whole-table updates and
+  deletes of regular tables (caches, parameters, upgrade scripts).
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
