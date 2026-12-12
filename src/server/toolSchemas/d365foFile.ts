@@ -105,7 +105,7 @@ Model + prefix auto-applied.`,
             'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
             'modify-property',
             'add-query-range', 'remove-query-range', 'add-query-field',
-            'report-design',
+            'report-design', 'rename-object',
           ],
           description:
             '[modify] REQUIRED unless using operations[]. add-method also UPDATES in place; ' +

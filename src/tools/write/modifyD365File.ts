@@ -533,7 +533,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
     'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
-    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design',
+    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design', 'rename-object',
   ]).describe(
     'Operation to perform. ' +
     'replace-code REQUIRES parameters: oldCode (exact code to find) + newCode (replacement). ' +
@@ -649,6 +649,7 @@ export const ModifyD365FileArgsSchema = z.object({
   newControlName: z.string().optional().describe(
     'rename-control: the new name of the control. controlName is the current one.'
   ),
+  newObjectName: z.string().optional(), dryRun: z.boolean().optional(), // rename-object, handled in write/renameObject.ts
   positionType: z.string().optional().describe(
     'Optional positioning: AfterItem (needs previousSibling) | Begin | End. Omit to append at the ' +
     'end of the parent. Other values are refused — these are the ones D365FO metadata carries.'

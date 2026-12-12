@@ -23,6 +23,7 @@ import type { XppServerContext } from '../types/context.js';
 import { handleGenerateD365Xml } from './xml/generateD365Xml.js';
 import { handleCreateD365File, type CreateOutcome } from './write/createD365File.js';
 import { handleDeleteD365File } from './write/deleteD365File.js';
+import { handleRenameObject } from './write/renameObject.js';
 import { handleProject } from './write/projectAction.js';
 import { modifyD365FileTool, type ModifyOutcome } from './write/modifyD365File.js';
 import { undoLastModificationTool } from './sdlc/undoLastModification.js';
@@ -219,6 +220,8 @@ async function modifyWithExtensionAutoCreate(
   if (isModelDescriptorType(args.objectType) && args.operation === 'modify-property') {
     return handleModelProperty(args);
   }
+  // Renames the file, its project entries and references in other files: not an edit of one object.
+  if (args.operation === 'rename-object') return handleRenameObject(args, context);
   const first = await modifyD365FileTool(subRequest('modify_d365fo_file', args), context, outcome);
   if (isModelDescriptorType(args.objectType) && args.operation === 'add-module-reference' &&
       !first?.isError && args.internalsVisibleTo === undefined && (args as any).params?.internalsVisibleTo === undefined) {
