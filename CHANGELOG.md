@@ -159,6 +159,30 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
+- **The validation pattern in the knowledge no longer stops at the first failing check.**
+  `error-handling` taught `ret = ret && checkFailed(...)` as the way to "accumulate all
+  errors", and its `validateWrite` example used `ret = ret && cond ? true : checkFailed(...)`.
+  `&&` short-circuits, so after the first failure the later checks never ran, and `?:` binds
+  looser than `&&`, so the example posted the wrong message whenever an earlier check had
+  failed. The rule and the example now use one `if (...) { ret = checkFailed(...); }` block per
+  check. Several contradictions between topics are also resolved, with compiler and runtime
+  evidence from 2026-12-12 (xppc 7.0.8358.21, platform 10.0.2919.42, probe file
+  `scripts/oracles/probes/xpp-reference-2026-12.ts`): `anytype` can be reassigned another
+  type at run time (`xpp-data-types` said both); set-based statements fall back to row by row
+  and call the overrides, and the `skip*` flags are ignored once they fall back (`set-based`);
+  `temp-tables` drops the AX 2012 client tier and says InMemory set-based statements run row
+  by row; handlers added with `+= eventhandler(...)` may be instance methods while
+  attribute-bound ones must be static (`event-handlers`, code review prompt); several
+  attributes on a method go in one bracket, on a class separate lines also compile
+  (`attributes-authoring`); `order by` comes before the `where` of each select or join clause,
+  a function call in `where` compiles (now a preference, not a rule) and
+  `executeQueryWithParameters` is named for direct SQL only (`select-statement`). The system
+  prompt now says to avoid `forceLiterals` (SEL002 warns) instead of calling it forbidden,
+  and allows `next` inside try/catch/finally; the code review prompt no longer reads as
+  calling `next` twice. `operators-precedence`, `reserved-words` and `switch-loops` note what
+  the refreshed language reference (2026-12-09) now agrees with, and `%`/`%=`, `x = y++`,
+  `while select` with a local in the where, `sum` over no rows, catch inside tts, `retry` and
+  `conPeek(c, 0)` carry their evidence.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met

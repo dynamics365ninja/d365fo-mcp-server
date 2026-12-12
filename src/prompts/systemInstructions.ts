@@ -140,11 +140,11 @@ If \`tfvc\` is published, the model is under TFVC: fetch its contract first. Che
 ## Non-Negotiable Code Rules (always enforced)
 
 - \`today()\` → \`DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())\`
-- \`forceLiterals\` is FORBIDDEN — SQL injection risk
-- No function calls in \`where\` — assign to a local variable first
+- Avoid \`forceLiterals\` (validate_code SEL002 warns): it exposes the where values to SQL injection — never with user input
+- Prefer assigning a function result to a local before using it in \`where\` (it compiles either way; the local is evaluated once and is readable)
 - No nested \`while select\` — use \`join\` or pre-load to \`Map\`/temp table
 - \`crossCompany\` goes on the OUTER (driving) buffer only
-- CoC: NEVER copy default parameter values into the wrapper signature; \`next\` at first-level statement scope; extension class \`final\` + \`[ExtensionOf(...)]\`, ${classFormatsActive()
+- CoC: NEVER copy default parameter values into the wrapper signature; \`next\` called exactly once and unconditionally, at first-level statement scope or inside try/catch/finally (PU21+), never inside if/while/for; extension class \`final\` + \`[ExtensionOf(...)]\`, ${classFormatsActive()
   ? 'named by the configured class name format — pass the base name and the [ExtensionOf] (its kind picks the format); with no format for the case the tool asks for the name'
   : isAsGivenNamingMode()
   ? 'named by the project\'s instruction file — the server renames nothing (naming.prefixSource=as-given); the name must end in `_Extension`'
