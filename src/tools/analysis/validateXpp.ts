@@ -53,6 +53,9 @@
  *   KW001   a variable named after a reserved word
  *   INT001  an interface method declared with ";" instead of an empty body
  *
+ * Declaration forms that do not compile (xppc 7.0.8358.21, declarationRules.ts):
+ *   VAR001  var declared without a value; const initialised from a method call
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -73,6 +76,7 @@ import {
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import { checkVarAndConstDeclarations } from './declarationRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -2898,6 +2902,7 @@ const XPP_RULES = [
   checkTestMethodWithoutBase,
   checkTestMethodWithoutAssert,
   checkReservedIdentifiers,
+  checkVarAndConstDeclarations,
 ];
 
 const REPORT_XML_RULES = [
