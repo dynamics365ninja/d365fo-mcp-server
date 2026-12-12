@@ -159,6 +159,15 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
+- **OP001 reads the whole condition, not one line.** `checkMixedBooleanOperators` read
+  each line on its own, so `|| (b && c` with its `)` on the next line looked
+  unparenthesised, and a real `a ||` / `&& c` mix split over two lines went unseen. It now
+  scans the masked source with a parenthesis stack: an operator groups only with
+  operators of the same parenthesis, up to a `,`, `?`, `:` at that level, a statement
+  edge, a select clause edge (`where`, `join`, `order by`, `group by`, `index`) or a macro.
+  The finding sits on the line of the `||`. Over the shipped code: 252 findings before,
+  284 after. 217 of the old ones were parenthesised groups that span lines and are gone.
+  249 new ones are real mixes whose `&&` sits on a later line.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
