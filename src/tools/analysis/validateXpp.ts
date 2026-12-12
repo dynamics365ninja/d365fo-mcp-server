@@ -53,6 +53,9 @@
  *   KW001   a variable named after a reserved word
  *   INT001  an interface method declared with ";" instead of an empty body
  *
+ * Collections (collectionMutationRules.ts):
+ *   COL002  a collection changed inside the while (en.moveNext()) loop that enumerates it
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -73,6 +76,7 @@ import {
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import { checkCollectionChangedWhileEnumerating } from './collectionMutationRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -2859,6 +2863,7 @@ function checkUpdateWithoutForUpdate(code: string): ValidationViolation[] {
 const XPP_RULES = [
   checkTodayDeprecated,
   checkUpdateWithoutForUpdate,
+  checkCollectionChangedWhileEnumerating,
   checkDocCommentXml,
   checkSetBasedWithoutWhere,
   checkMixedBooleanOperators,

@@ -29,6 +29,16 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`validate_code(mode="syntax")` warns when a collection changes while it is being
+  enumerated.** New rule COL002 (warning, `src/tools/analysis/collectionMutationRules.ts`):
+  `coll.add/addEnd/addStart/remove/removeAll/removeAt(…)` inside `while (en.moveNext())`
+  when `en = coll.getEnumerator()` is the enumerator's last assignment before the loop.
+  Learn: an enumerator or iterator is invalid once its collection gains or loses elements.
+  A change in a block that then breaks or returns, a loop that takes a fresh enumerator,
+  and `Map.insert` (a MapIterator stays valid after insert) are left alone. 3 findings
+  over the 109,171 shipped files. The validator rule inventory test now also counts ids
+  in the `*Rules.ts` modules beside `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists
+  ENT001 and XML011 too.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
