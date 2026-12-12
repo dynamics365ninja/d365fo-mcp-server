@@ -14,6 +14,7 @@
 
 // Specs of the operations that moved to the registry (write/ops/), spliced in below in place.
 import { TABLE_OP_SPECS } from '../write/ops/table/specs.js';
+import { ENUM_OP_SPECS } from '../write/ops/enum/specs.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
 export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description: string }> = {
@@ -1051,16 +1052,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'a silent success. Removing the last entry collapses the element to the self-closing ' +
       '<ModuleReferences /> a model that references nothing ships with.',
   },
-  'add-enum-value': {
-    required: ['enumValueName'],
-    optional: ['enumValueLabel', 'enumValueHelpText', 'enumValueInt', 'enumValueCountryRegionCodes', 'tags', 'tagsMode'],
-  },
-  'modify-enum-value': {
-    required: ['enumValueName'],
-    optional: ['enumValueNewName', 'enumValueLabel', 'enumValueInt', 'tags', 'tagsMode'],
-    mutationOneOf: ['enumValueNewName', 'enumValueLabel', 'enumValueInt', 'tags'],
-  },
-  'remove-enum-value': { required: ['enumValueName'], optional: [] },
+  'add-enum-value': ENUM_OP_SPECS['add-enum-value'],
+  'modify-enum-value': ENUM_OP_SPECS['modify-enum-value'],
+  'remove-enum-value': ENUM_OP_SPECS['remove-enum-value'],
   'add-menu-item-to-menu': {
     required: ['menuItemToAdd'],
     optional: ['menuItemToAddType', 'parentMenuElement'],
