@@ -25,8 +25,9 @@ export type ModifyOpRefusal = { content: Array<{ type: 'text'; text: string }>; 
  * `bridgeResult: null` means the operation did not attempt a write (a required
  * parameter missing, or the bridge declined to resolve the object); the
  * dispatcher's retry and missing-parameter messages take it from there.
+ * `note` is appended to the reply after the file line (add-control's notes).
  */
-export type ModifyOpResult = { bridgeResult: ModifyBridgeResult | null } | ModifyOpRefusal;
+export type ModifyOpResult = { bridgeResult: ModifyBridgeResult | null; note?: string } | ModifyOpRefusal;
 
 export interface ModifyOpContext {
   operation: string;

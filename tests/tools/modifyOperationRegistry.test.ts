@@ -3,12 +3,14 @@
  *
  * The table operations moved out of modifyD365File.ts's switch into
  * write/ops/table/, each as `{ name, spec, run }`, and their parameter specs moved
- * with them. Nothing a caller sees was meant to change, so this pins it:
+ * with them, and the form control operations followed into write/ops/form/.
+ * Nothing a caller sees was meant to change, so this pins it:
  *
  *   - the published op-spec text of every moved operation (the error-path
  *     renderOpSpec and get_knowledge(kind="op-spec")) and the op-spec index, in a
- *     file snapshot taken BEFORE the move. A deliberate change to one of these
- *     specs updates the snapshot with `vitest -u`, the same as any other snapshot.
+ *     file snapshot per family taken BEFORE that family moved. A deliberate change
+ *     to one of these specs updates the snapshot with `vitest -u`, the same as any
+ *     other snapshot.
  *   - the order of the published operation list, which the moved specs are
  *     spliced back into in place.
  *   - that the registry and the spec table agree on names and spec objects.
@@ -29,32 +31,45 @@ const TABLE_OPERATION_NAMES = [
   'add-field-modification',
 ];
 
-describe('modify operation registry: table operations', () => {
+const FORM_OPERATION_NAMES = [
+  'add-control', 'rename-control', 'remove-control', 'move-control', 'wrap-controls',
+];
+
+/** The published op-spec text of `ops`, plus the operation order and the op-spec index. */
+function renderPublishedSpecs(ops: string[]): string {
+  const parts: string[] = [
+    '## operation order',
+    Object.keys(D365FO_FILE_OP_SPECS).join('\n'),
+    '',
+    '## op-spec index',
+    renderOpSpecIndex(),
+    '',
+  ];
+  for (const op of ops) {
+    // renderOpSpec renders everything in the spec except mutationOneOf, so that
+    // one is added; get_knowledge(kind="op-spec") returns renderOpSpec verbatim.
+    expect(lookupOpSpec(op)).toBe(renderOpSpec(op));
+    parts.push(
+      `## ${op}`,
+      renderOpSpec(op),
+      `mutationOneOf: ${JSON.stringify(D365FO_FILE_OP_SPECS[op].mutationOneOf ?? null)}`,
+      '',
+    );
+  }
+  return parts.join('\n');
+}
+
+describe('modify operation registry', () => {
   it('publishes the same op-spec text for every table operation', async () => {
-    const parts: string[] = [
-      '## operation order',
-      Object.keys(D365FO_FILE_OP_SPECS).join('\n'),
-      '',
-      '## op-spec index',
-      renderOpSpecIndex(),
-      '',
-    ];
-    for (const op of TABLE_OPERATION_NAMES) {
-      // renderOpSpec renders everything in the spec except mutationOneOf, so that
-      // one is added; get_knowledge(kind="op-spec") returns renderOpSpec verbatim.
-      expect(lookupOpSpec(op)).toBe(renderOpSpec(op));
-      parts.push(
-        `## ${op}`,
-        renderOpSpec(op),
-        `mutationOneOf: ${JSON.stringify(D365FO_FILE_OP_SPECS[op].mutationOneOf ?? null)}`,
-        '',
-      );
-    }
-    await expect(parts.join('\n')).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.tableOpSpecs.txt');
+    await expect(renderPublishedSpecs(TABLE_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.tableOpSpecs.txt');
   });
 
-  it('registers exactly the table operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
-    expect([...MODIFY_OPERATIONS.keys()]).toEqual(TABLE_OPERATION_NAMES);
+  it('publishes the same op-spec text for every form operation', async () => {
+    await expect(renderPublishedSpecs(FORM_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.formOpSpecs.txt');
+  });
+
+  it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...FORM_OPERATION_NAMES]);
     for (const [name, op] of MODIFY_OPERATIONS) {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);
