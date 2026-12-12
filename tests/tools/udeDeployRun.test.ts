@@ -23,6 +23,7 @@ vi.mock('../../src/utils/operationLocks.js', () => ({
   },
 }));
 import { deployModelToUde } from '../../src/tools/sdlc/udeDeploy';
+import { emptySyncLists } from '../../src/tools/sdlc/udeProjectSync';
 
 const DATAVERSE = { url: 'https://contoso-dev.crm.dynamics.com', clientId: 'c', tenant: 'organizations' };
 const UPLOAD = 'Upload Finance and Operations Module ContosoExt_1_0_0_1_managed.zip';
@@ -161,6 +162,45 @@ describe('deployModelToUde', () => {
     expect(result.section).toContain('Host Platform Version: 7.0.100.1');
     expect(result.section).toContain(path.join(root, 'build.deploy.operationlogs.zip'));
     expect(requests).toHaveLength(2);
+  });
+
+  describe('with a project that deploys and syncs on build', () => {
+    const projectSync = {
+      project: 'ContosoProject',
+      lists: { ...emptySyncLists(), Tables: ['ContosoRentEquipmentTable'], TableExtensions: ['VendTable.ContosoExt'] },
+      addedRoots: [],
+    };
+    const run = (extra: object) => deployModelToUde({
+      modelName: 'ContosoExt', customPackagesPath: packages, microsoftPackagesPath: path.join(root, 'microsoft'),
+      dataverse: DATAVERSE, logFile: path.join(root, 'deploy.log'), tempDir: root,
+      syncStateFile: path.join(root, 'state.json'), ...extra,
+    });
+
+    it('sends a Dev package with an incremental sync of the project\'s objects', async () => {
+      const result = await run({ fullSync: undefined, projectSync });
+      expect(result.failed).toBe(false);
+      expect(m.requests[0]).toMatchObject({ packageType: 'Dev', syncKind: 'Incremental' });
+      expect(JSON.parse(m.requests[0].syncArguments)).toEqual(projectSync.lists);
+      expect(result.section).toContain('incremental database sync of 2 object(s) of project ContosoProject');
+      expect(result.section).toContain('Tables: ContosoRentEquipmentTable; TableExtensions: VendTable.ContosoExt');
+      expect(result.section).toContain('outside the project were deployed but not synced');
+      expect(result.section).not.toContain('No database sync ran');
+      // Only part of the model was synced: the next automatic choice must not treat it as a full sync.
+      const state = JSON.parse(readFileSync(path.join(root, 'state.json'), 'utf-8'));
+      expect(Object.keys(state).every(k => k.startsWith('deploy|'))).toBe(true);
+    });
+
+    it.each([[true, 'Release', 'Full'], [false, 'Dev', 'None']])(
+      'lets an explicit dbSync (%s) win over the project', async (fullSync, packageType, syncKind) => {
+        await run({ fullSync, projectSync });
+        expect(m.requests[0]).toMatchObject({ packageType, syncKind, syncArguments: '' });
+      });
+
+    it('runs no sync when the project holds nothing a sync covers', async () => {
+      const result = await run({ fullSync: undefined, projectSync: { ...projectSync, lists: emptySyncLists() } });
+      expect(m.requests[0]).toMatchObject({ packageType: 'Dev', syncKind: 'None', syncArguments: '' });
+      expect(result.section).toContain('holds no object a sync covers');
+    });
   });
 
   it('removes the junction and its folder, leaving the package', async () => {

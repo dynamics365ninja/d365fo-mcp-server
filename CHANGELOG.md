@@ -29,6 +29,22 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **On UDE, `build_d365fo_project(deploy: true)` syncs only the project's objects when the
+  project asks for it, the way Visual Studio does.** Until now a deployment without `dbSync`
+  either skipped the sync or, when a table, view, data entity, EDT or enum had changed,
+  synced the whole database as a Release package, about 20 minutes even for one new field.
+  Visual Studio instead sends a Dev package with an incremental sync of the project's own
+  objects. Now, when no `dbSync` is given and the project's `.rnrproj` has both
+  `DeployOnline` and `DBSyncInBuild` set to `True` (*Deploy changes to online environment*
+  and *Synchronize database on build* in the project properties), the server does the same:
+  tables, views, data entities, table extensions, security objects, menu items, forms and
+  reports of the project, plus the inheritance root of a derived table, in the lists Visual
+  Studio sends. Objects of the model outside the project, such as a discarded prototype
+  table, are deployed as code but not synced. On a test environment this took 5 to 7
+  minutes. Nothing changes for `dbSync: true` (full sync) or `dbSync: false`, for a
+  project without both settings, for a project of another model, or on a development VM,
+  where the database is local. The project is the workspace's project, the one
+  `get_workspace_info` reports.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
