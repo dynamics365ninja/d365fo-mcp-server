@@ -3476,7 +3476,7 @@ select salesTable where salesTable.ShippingDateRequested == cutoffDate;`,
       'Cannot wrap constructors; new parameterless public methods on extension class become the extension\'s own constructor',
       'Extension class shape: [ExtensionOf(<Str>(...))] final class <Target>_Extension — MUST be final',
       '[Hookable(false)] blocks CoC entirely. [Wrappable(false)] blocks wrapping; final methods need [Wrappable(true)] to allow wrapping',
-      'Form-nested wrapping uses formdatasourcestr, formdatafieldstr, formControlStr. Cannot ADD new methods via CoC — only wrap existing ones (init, validateWrite, clicked, …)',
+      'Form-nested wrapping uses formdatasourcestr, formdatafieldstr, formControlStr. Cannot ADD new methods via CoC — only wrap existing ones (init, validateWrite, clicked, …). Only KERNEL methods of these nested types can be wrapped: a wrapper on a method the form itself adds in X++ compiles and never runs (Learn method-wrapping-coc — see extension-runtime-semantics)',
       'Wrappers can read/call protected members of the augmented class (PU9+); cannot reach private',
       'Pre-processing: call business logic before next. Post-processing: call next first, then business logic. Wrap: call next inside the logic',
       `Use ${READ_METHOD_OPTIONS} to get exact parameter types before writing the wrapper`,
@@ -3553,7 +3553,7 @@ public void post()
       'NO C# property syntax — the accessor-pair convention is the parm method: public FromDate parmFromDate(FromDate _v = fromDate) { fromDate = _v; return fromDate; }',
       'NO generics, NO lambdas/anonymous methods — .NET-only features; generic types are reachable only through .NET interop',
       'Local (nested) functions may be declared anywhere in a method body — before or after statements — and see the locals declared above them; legacy feature, prefer private methods',
-      'Static constructor: static void TypeNew() runs once on first use of the class — the supported place for one-time static-state init',
+      'Static constructor: static void TypeNew() runs once on first use of the class — the supported place for one-time static-state init. "Once" means once per USER SESSION: static fields are not shared between sessions, so they are no AOS-wide cache (Learn xpp-static-classes — see static-state-scope)',
       'Interfaces: implement a comma-separated list; interface members are implicitly public; name prefix convention is I',
     ],
     related: ['coc-authoring', 'coc', 'class-inheritance', 'xpp-declarations'],
@@ -5964,6 +5964,175 @@ final class MyRentalForm_Extension
       'classFactory (a global instance of ClassFactory) is the extension point behind formRunClass()/queryRunClass(); code that must swap an implementation goes through SysExtension instead',
     ],
     related: ['error-handling', 'telemetry', 'sysoperation', 'global-class-statics'],
+  },
+
+  // ── Language-reference semantics (Learn X++ language reference, refreshed 2026-12) ──
+  // Each rule names the Learn page it comes from (dev-ref/xpp-data/<page> or
+  // dev-ref/<page>, extensibility/<page>). Where a probe on a UDE answered
+  // differently from the page, the rule says both and which one to code against.
+  {
+    id: 'set-based-fallback',
+    title: 'When insert_recordset / update_recordset / delete_from fall back to row by row (the Learn table)',
+    keywords: ['set-based fallback', 'row by row', 'record by record', 'record-by-record', 'fallback',
+               'downgrade', 'insert_recordset', 'update_recordset', 'delete_from', 'recordinsertlist',
+               'recordsortedlist', 'skipdatamethods', 'skipdatabaselog', 'skipevents', 'skipdeleteactions',
+               'database log', 'alerts', 'delete actions', 'validtimestatefieldtype', 'non-sql table'],
+    summary:
+      'A set-based statement is one SQL statement only while nothing on the table needs per-row X++. ' +
+      'Learn (xpp-data-perf, "Conversion of operations from set-based to record-by-record") lists the ' +
+      'situations that turn it into a hidden while-select loop, per statement, and which skip* flag ' +
+      'can prevent each. Once a statement has fallen back, every skip* flag is ignored.',
+    rules: [
+      'Fallback table (Learn xpp-data-perf). Columns: delete_from | update_recordset | insert_recordset | RecordInsertList and RecordSortedList | flag that prevents it',
+      'Non-SQL table (InMemory temporary table): Yes | Yes | Yes | Yes | none, cannot be overridden',
+      'Delete actions on the table: Yes | No | No | No | skipDeleteActions',
+      'Database log enabled for the table: Yes | Yes | Yes | No | skipDatabaseLog',
+      'insert / update / delete method overridden on the table: Yes | Yes | Yes | Yes | skipDataMethods',
+      'Alerts set up for the table: Yes | Yes | Yes | No | skipEvents',
+      'ValidTimeStateFieldType other than None (date-effective table): Yes | Yes | Yes | Yes | none, cannot be overridden',
+      'The skip* flag only prevents the fallback when it is set BEFORE the statement and no other row of the table applies. Learn: "If the previously mentioned SQL operations downgrade to record-by-record operations, all the skip* settings are ignored" — so on a date-effective or InMemory table, skipDataMethods(true) does NOT stop the overridden insert/update/delete from running',
+      'Learn xpp-update and xpp-delete say the same for the single statements: an overridden update() turns update_recordset into a loop that updates one row at a time, and an overridden delete() makes delete_from call delete() once per row. That loop is also why the statement still works on temporary and whole-table-cached tables',
+      'A fallback is not an error and nothing reports it. Before relying on set-based speed on a table you do not own, check the table for the six situations above (including the database log and alerts configuration in the target environment, which code review cannot see)',
+      'Read this with set-based (when to use each statement and what skipDataMethods versus skipEvents switches off) and temp-tables (why InMemory tables always fall back)',
+    ],
+    related: ['set-based', 'temp-tables', 'date-effective', 'data-access-semantics'],
+  },
+  {
+    id: 'data-access-semantics',
+    title: 'Data-access semantics the compiler does not check: outer join defaults, do* methods, duplicate keys, tts scope, SQL timeouts',
+    keywords: ['outer join', 'outer join where', 'on clause', 'default values', 'doinsert', 'doupdate',
+               'dodelete', 'bypass', 'duplicatekeyexception', 'duplicate key', 'insert_recordset exception',
+               'ttslevel', 'ttslevel check', 'forupdate check', 'forupdate', 'ttsabort', 'rollback',
+               'timeout', 'sql timeout', 'statement timeout', 'querytimeout', '30 minutes', '3 hours'],
+    summary:
+      'Rules from the Learn data-access pages (xpp-select-statement, xpp-insert, xpp-update, xpp-delete, ' +
+      'xpp-transaction, xpp-data-home-page, xpp-exceptions) that change what a correct-looking statement ' +
+      'does at run time: how the where of an outer join filters, what doInsert really skips, which ' +
+      'exceptions a transaction can catch, and how long a statement may run.',
+    rules: [
+      'OUTER JOIN: the where clause of the outer-joined buffer acts like a SQL ON condition, not a filter on the result. A parent row with no matching child, or whose child fails that where, is STILL returned, and the child buffer holds default values: 0 for numbers, an empty string for strings, a zero RecId. X++ has no null, so never test the child for null (Learn xpp-select-statement, "outer keyword": its example puts Quantity == 66 in the outer join where and still returns order 2 with Quantity 0)',
+      'To drop parents whose child does not match, test the child after the fetch (child.RecId != 0), or use a plain join or exists join. To keep only parents WITHOUT a child, use notexists join, not outer join plus a test',
+      'doInsert / doUpdate / doDelete skip ALL table logic: the overridden insert()/update()/delete(), every Chain of Command wrapper on them, AND the data events (onInserting/onInserted, onUpdating/onUpdated, onDeleting/onDeleted). Learn (xpp-insert, xpp-update) calls them bad practice and says not to use them. They write the system fields (RecId and the rest) and nothing else, so an extension that validates or audits in a CoC wrapper or a data-event handler never sees the row',
+      'DuplicateKeyException: a duplicate key from a single insert() inside a transaction CAN be caught there, with catch (the DuplicateKeyException value of the Exception enum) named explicitly — a catch-all does not catch it inside tts. A duplicate key raised by a SET-BASED statement such as insert_recordset can NOT be caught in the transaction (Learn xpp-insert, "Handling DuplicateKeyException exceptions"; xpp-exceptions, "Exceptions inside transactions")',
+      'ttsLevel check: a record can be updated or deleted only in the SAME transaction scope in which it was selected forUpdate. Selecting forUpdate in one ttsbegin/ttscommit block and calling update() in a later block fails the check at run time even though both blocks are balanced (Learn xpp-transaction, "Example of code that the ttsLevel check rejects"). Select again inside the transaction that writes',
+      'forUpdate check: update()/delete() on a buffer that was not selected forUpdate (or with selectForUpdate(true)) is rejected — the select and the write belong in the same transaction',
+      'ttsAbort rolls back the WHOLE transaction, every nesting level, not only the innermost ttsbegin block (Learn xpp-transaction). A throw does the same automatically, which is why Learn prefers exception handling over an explicit ttsAbort',
+      'SQL statement timeout: every statement has one, set by the session type — 30 minutes in an interactive session, 3 hours in non-interactive sessions (batch, services, OData). On expiry the kernel throws the Timeout value of the Exception enum with the message "A time-out occurred in the database while the query was executing." (Learn xpp-data-home-page, "SQL statement timeout"). Override it per buffer with the queryTimeout API (Common.queryTimeout) only after fixing the query or the blocking',
+      'Catching the Timeout: xpp-data-home-page says X++ can handle it and retry. xpp-exceptions narrows that: it cannot be caught INSIDE a transaction, so the catch and the retry belong outside the outermost ttsbegin, with a retry counter like any other retry (see error-handling)',
+    ],
+    examples: [
+      {
+        label: 'Outer join: the child where does not remove the parent',
+        code: `MyOrder     myOrder;
+MyOrderLine myOrderLine;
+
+while select myOrder
+    outer join myOrderLine
+    where myOrderLine.OrderId  == myOrder.OrderId
+       && myOrderLine.Quantity == 66
+{
+    // Every order is returned. Orders without a line of quantity 66 come back
+    // with myOrderLine.RecId == 0 and myOrderLine.Quantity == 0, never null.
+    if (myOrderLine.RecId)
+    {
+        info(strFmt("%1 %2", myOrder.OrderId, myOrderLine.Quantity));
+    }
+}`,
+      },
+      {
+        label: 'ttsLevel check: select forUpdate and update in the same transaction',
+        code: `MyTable myTable;
+
+// WRONG: selected in one transaction, updated in another — rejected at run time
+ttsbegin;
+select forupdate myTable where myTable.MyKey == 'A';
+ttscommit;
+
+ttsbegin;
+myTable.MyField = 'x';
+myTable.update();   // fails the ttsLevel check
+ttscommit;
+
+// RIGHT: select and write in one transaction
+ttsbegin;
+select forupdate myTable where myTable.MyKey == 'A';
+myTable.MyField = 'x';
+myTable.update();
+ttscommit;`,
+      },
+    ],
+    related: ['select-statement', 'query-patterns', 'transactions', 'error-handling', 'set-based-fallback'],
+  },
+  {
+    id: 'extension-runtime-semantics',
+    title: 'What CoC and event handlers do at run time: form-nested limits, call order, Hookable, protected internal, extension constructors',
+    keywords: ['coc order', 'wrapper order', 'chain of command order', 'execution order', 'handler order',
+               'subscribesto order', 'delegate order', 'form nested', 'form data source coc', 'form control coc',
+               'formdatasourcestr', 'formdatafieldstr', 'formcontrolstr', 'hookable', 'hookable true',
+               'hookable false', 'wrappable', 'protected internal', 'extension constructor',
+               'extension class new', 'never runs', 'compiles but'],
+    summary:
+      'Extension rules from Learn (method-wrapping-coc, xpp-events, extensibility-attributes) that the ' +
+      'compiler does not enforce. Two of them compile cleanly and then do nothing or do it in an ' +
+      'unexpected order: CoC on a custom method of a form data source or control, and code that ' +
+      'depends on which wrapper or handler runs first.',
+    rules: [
+      'FORM-NESTED CoC: on a form data source, data field or control you can wrap only the methods the KERNEL type defines (init, validateWrite, active, validate, clicked, modified, …). A CoC wrapper on a method that the form itself adds to the data source or control in X++ COMPILES and is NEVER invoked at run time (Learn method-wrapping-coc, "Methods on types nested within forms can be wrapped in Platform update 16 and later": "the code compiles, but the extension methods aren\'t invoked at runtime"). Learn extensible-forms says the same for form data source methods. From the extension you may CALL such a method if it is public or protected, just not wrap it',
+      'To change what a custom form-nested method does, wrap the kernel method that calls it, wrap a root-level method of the form, or move the logic into a class the form calls and wrap that',
+      'CoC WRAPPER ORDER is not guaranteed: when several extensions wrap one method, the runtime picks the next wrapper in the chain in no defined order ("the system randomly runs one of these methods", Learn method-wrapping-coc). Learn xpp-events: "The execution order of independent wrappers isn\'t guaranteed". Never write a wrapper that relies on running before or after another model\'s wrapper',
+      'Attribute-bound HANDLERS (SubscribesTo on a delegate, PreHandlerFor/PostHandlerFor, data-event handlers) have no defined order either: "Because the binding between the publisher and subscribers is done through attributes, you can\'t specify the sequence in which subscribers are called" (Learn xpp-events)',
+      'Handlers added at run time with += eventhandler(...) DO have an order: the delegate calls them in the order they were added, one after the other (Learn xpp-events, "Call a delegate"). When order matters, own the subscription in code rather than relying on attributes',
+      'Hookable is ASYMMETRIC. Hookable(false) on a public method blocks pre/post handlers AND Chain of Command. Hookable(true) only opts a private or protected method IN to pre/post handlers — it does not make anything wrappable (Learn method-wrapping-coc, "The Hookable attribute": "Hookable(true) only applies to pre- and post-handlers and doesn\'t influence chain of command wrapping")',
+      'Default extensibility by access modifier (Learn extensibility-attributes): private — not hookable, not wrappable. protected — wrappable unless final, not hookable unless Hookable(true). public — hookable and wrappable unless final. internal — neither, signature may change. protected internal — wrappable from Platform update 25, not hookable, accessible from the class, derived classes and classes in the same model',
+      'Wrappable(false) opts a public or protected method out of CoC; Wrappable(true) opts a FINAL method in. Private methods can never be opted in. Replaceable needs the method to be wrappable and lets the wrapper skip next',
+      'A new() on an extension class is the constructor of the EXTENSION class itself, not a hook on the augmented class constructor — constructors cannot be wrapped. It must be public and take no arguments (Learn method-wrapping-coc, "Extensions of constructors"). Initialise extension state there, never expect it to receive the augmented object\'s constructor arguments',
+    ],
+    related: ['coc', 'coc-authoring', 'event-handlers', 'form-event-handlers', 'xpp-class-rules'],
+  },
+  {
+    id: 'static-state-scope',
+    title: 'Static fields and the static constructor (TypeNew) are per user session, not per AOS',
+    keywords: ['static field', 'static fields', 'static state', 'static constructor', 'typenew',
+               'singleton', 'per session', 'session scope', 'static class', 'aos cache', 'global cache',
+               'sysglobalobjectcache'],
+    summary:
+      'X++ static fields and the static constructor are scoped to the USER SESSION (Learn ' +
+      'xpp-static-classes, xpp-data-composite). They are not shared between users, batch tasks or ' +
+      'AOS instances, so a static field is neither a cross-user cache nor a global lock.',
+    rules: [
+      'Static state is scoped to the user\'s session: "Two sessions don\'t share the values of static fields" (Learn xpp-static-classes, "Static fields")',
+      'static void TypeNew() is the static constructor. The compiler guarantees it runs exactly once per session, before the first static or instance call on the class. It takes no parameters and is never called explicitly (Learn xpp-static-classes, "Static constructors")',
+      'A singleton built on a static field and TypeNew is a singleton PER SESSION. Every user, every batch task and every OData or service session builds its own instance',
+      'For a value shared by all sessions on an AOS use SysGlobalObjectCache (with its scope and key), or a table with caching — see the caching topic. For data that must be consistent across AOS instances, use the database',
+      'Mark a class static (static class MyHelper) when it only has static members — it cannot be instantiated (Learn xpp-static-classes, "Static classes")',
+    ],
+    related: ['caching', 'xpp-class-rules', 'feature-management'],
+  },
+  {
+    id: 'type-conversion-traps',
+    title: 'Silent conversions and 1-based indexes: real to int, str N, str2Guid, as between tables, arrays, .NET generics',
+    keywords: ['real to int', 'implicit conversion', 'precision warning', 'truncate', 'truncation',
+               'str length', 'str 20', 'string size', 'str2guid', 'guid format', 'empty guid', 'as operator',
+               'as table', 'is operator', 'downcast', 'array index', 'array zero', 'index 0', 'one-based',
+               '1-based', 'zero-based', '.net array', 'generic', 'generics', 'list<real>', 'system.decimal',
+               'conpeek 0'],
+    summary:
+      'Conversions and indexes that compile and then lose data quietly. Each rule names the Learn ' +
+      'page (xpp-data-primitive, xpp-data-composite, xpp-operators, xpp-variables-data-types) and, ' +
+      'where a UDE probe of 2026-12-12 (xppc 7.0.8358.21, platform 10.0.2919.42) was run, what it ' +
+      'answered.',
+    rules: [
+      'real → int: Learn xpp-data-primitive says a real "is automatically converted" to int. xppc accepts the assignment with a precision WARNING, not an error (this overrides the older "compile ERROR" claim in operators-precedence), and the fraction is cut off at run time (xppc- and runtime-verified 2026-12-12). Convert explicitly with real2int, round or decRound so the intent is visible and the warning goes away',
+      'str N: a declared length truncates every assignment to that length without a run-time error — str 20 s = 25 characters keeps the first 20 (Learn xpp-data-primitive, "String truncation"). The compiler may report a possible loss of data, but nothing stops it at run time. EDT string sizes on table fields truncate the same way. Use subStr when truncation is intended',
+      'str2Guid: Learn xpp-data-primitive defines a valid GUID string as 32 hex digits with dashes at 8-4-4-4-12, braces optional. A string with the dashes in other places does not raise an error: str2Guid returned the EMPTY GUID (all zeros) in the 2026-12-12 runtime probe. Test the result (an empty GUID is false) before using it as a key',
+      'as between two TABLE types: Learn xpp-operators says an invalid downcast among tables leaves "an unusable non-null entity" that stops the program when dereferenced, while the general rule (xpp-variables-data-types, as keyword) is that as returns null. The 2026-12-12 runtime probe on an EMPTY buffer returned null. Code against both: test with is first, then cast with as, and never rely on a null check alone for table buffers',
+      'X++ arrays are 1-based. Index [0] is not an element: assigning a value to arr[0] RESETS EVERY ELEMENT of the array to its default value (Learn xpp-data-composite, "Array"). Containers are 1-based too, and conPeek(c, 0) returns an empty value without an error (runtime-verified 2026-12-12, see xpp-collections). .NET arrays created with new System.String[5]() are 0-based (Learn xpp-variables-data-types, ".NET arrays") — the index base changes at the interop boundary',
+      'Assigning one X++ array to another copies the REFERENCE, not the values (Learn xpp-data-composite)',
+      '.NET generics: X++ can declare and instantiate closed .NET generic types such as System.Collections.Generic.List<int> or Dictionary<str, int> (Learn xpp-variables-data-types, ".NET types"), but it cannot declare its own generic classes or methods, cannot call generic .NET METHODS and cannot derive an X++ class from a generic .NET class. The compiler does not check generic type arguments on method calls, so a wrong value fails at run time with a conversion exception',
+      'List<real>: Learn (as of March 2026) says real cannot be a generic type argument and to use System.Decimal. The 2026-12-12 runtime probe ran a List<real> without error. Prefer System.Decimal in new code — it is what real is underneath (Learn xpp-data-primitive) and it is what Learn supports',
+      'To assign a generic collection to a generic interface variable, assign it to a CLRObject variable first (Learn xpp-variables-data-types)',
+    ],
+    related: ['xpp-data-types', 'operators-precedence', 'xpp-collections', 'dotnet-interop', 'class-inheritance'],
   },
 ];
 

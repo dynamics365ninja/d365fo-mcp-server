@@ -29,6 +29,27 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **Five knowledge topics from the refreshed X++ language reference.** Each rule names the
+  Microsoft Learn page it comes from. `set-based-fallback` is the Learn table of when
+  `insert_recordset`, `update_recordset`, `delete_from` and `RecordInsertList` run row by row
+  (non-SQL tables, delete actions, database log, overridden methods, alerts, date-effective
+  tables), which `skip*` flag prevents each, and that the flags are ignored once a statement has
+  fallen back. `data-access-semantics` covers the where of an outer join acting like an ON
+  condition (the parent row stays, with default values, never null), `doInsert`/`doUpdate`/
+  `doDelete` skipping the override, Chain of Command and the data events, `DuplicateKeyException`
+  being catchable for `insert()` but never for `insert_recordset`, the ttsLevel check and
+  `ttsAbort`, and the SQL statement timeout (30 minutes interactive, 3 hours for batch, services
+  and OData). `extension-runtime-semantics` says that CoC on a custom X++ method of a form data
+  source, data field or control compiles and never runs, that CoC wrapper and attribute-bound
+  handler order is not guaranteed while `+= eventhandler` handlers run in the order added, that
+  `Hookable(false)` blocks CoC but `Hookable(true)` only enables pre/post handlers, how each
+  access modifier (`protected internal` included) defaults, and what `new` on an extension class
+  is. `static-state-scope` says static fields and `TypeNew` are per user session, not an AOS-wide
+  cache. `type-conversion-traps` covers real to int, `str N` truncation, `str2Guid` on a
+  malformed string, `as` between table types, array index `[0]`, 1-based X++ against 0-based
+  .NET arrays, and what X++ can do with .NET generics. Where a UDE probe of 2026-12-12 answered
+  differently from Learn (`as` on an empty table buffer returned null, `List<real>` ran), the
+  rule states both.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
