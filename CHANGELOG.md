@@ -29,6 +29,13 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`validate_code(mode="syntax")` catches C-family operators X++ does not have.** New
+  rule OP002 (error, `src/tools/analysis/operatorRules.ts`): `%` and `%=` ("Invalid token
+  '%'", X++ writes `mod` and `div`), and `++`/`--` used as a value (`x = y++`, `f(y++)`,
+  in a condition, after `return`), since X++ has them as statements only. Macro parameters
+  (`%1`), #define lines and macro bodies are never read. Zero findings over the 109,171
+  shipped files. The validator rule inventory test now also counts ids in the `*Rules.ts`
+  modules beside `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and

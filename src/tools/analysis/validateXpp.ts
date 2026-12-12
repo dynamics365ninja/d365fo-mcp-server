@@ -53,6 +53,9 @@
  *   KW001   a variable named after a reserved word
  *   INT001  an interface method declared with ";" instead of an empty body
  *
+ * Operators X++ does not have in that form (xppc 7.0.8358.21, operatorRules.ts):
+ *   OP002   % or %= (X++ writes mod), and ++/-- used as a value inside an expression
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -73,6 +76,7 @@ import {
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import { checkOperators } from './operatorRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -2862,6 +2866,7 @@ const XPP_RULES = [
   checkDocCommentXml,
   checkSetBasedWithoutWhere,
   checkMixedBooleanOperators,
+  checkOperators,
   checkForceLiterals,
   checkCrossCompanyPlacement,
   checkNestedWhileSelect,
