@@ -180,7 +180,9 @@ describe('layer direction', () => {
     // work is in write/dataEntityOps.ts and xml/entityUnmappedField.ts).
     // Lowered 4,850 -> 4,110 when the table operations moved to the operation registry in
     // write/ops/table/ (4,822 -> 4,103 lines). The next family that moves lowers it again.
-    expect(src.split('\n').length).toBeLessThan(4110);
+    // Lowered 4,110 -> 4,050 when the security operations moved to write/ops/security/
+    // (4,108 -> 4,042 lines).
+    expect(src.split('\n').length).toBeLessThan(4050);
   });
 
   it('keeps each module of the modify operation registry small', () => {

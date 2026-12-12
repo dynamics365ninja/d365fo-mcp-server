@@ -14,6 +14,7 @@
 
 // Specs of the operations that moved to the registry (write/ops/), spliced in below in place.
 import { TABLE_OP_SPECS } from '../write/ops/table/specs.js';
+import { SECURITY_OP_SPECS } from '../write/ops/security/specs.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
 export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description: string }> = {
@@ -912,78 +913,12 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       + '(modify-property Visible=No on a control extension). Emptying a <Controls> collection '
       + 'collapses it to <Controls />, the spelling the serializer uses.',
   },
-  'add-entry-point': {
-    required: ['entryPointObjectName', 'entryPointObjectType'],
-    optional: ['entryPointName', 'accessLevel'],
-    note:
-      'objectType="security-privilege". Adds one <AxSecurityEntryPointReference> — the block that ' +
-      'grants a menu item or service operation through this privilege. create takes only ONE entry ' +
-      'point (properties.targetObject), so this is how a privilege gets a second: without it the only ' +
-      'route was create(overwrite=true, xmlContent=...), i.e. hand-authored XML. ' +
-      'entryPointObjectType is a CLOSED enum (MenuItemDisplay | MenuItemAction | MenuItemOutput | ' +
-      'ServiceOperation | None) — an unknown value deserializes to nothing, so the privilege would ' +
-      'build clean, pass BP and grant access to no object at all. ' +
-      'entryPointName defaults to entryPointObjectName (they are equal in 910 of the 1036 shipped ' +
-      'entry points). accessLevel is "view"/"read" (Read) or "maintain" (Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation); ' +
-      'it defaults to "view", so pass "maintain" explicitly for a maintain privilege. ' +
-      'Idempotent on the entry point <Name>.',
-  },
-  'remove-entry-point': {
-    required: [],
-    optional: ['entryPointName', 'entryPointObjectName', 'entryPointObjectType'],
-    mutationOneOf: ['entryPointName', 'entryPointObjectName'],
-    note:
-      'objectType="security-privilege". Removes one <AxSecurityEntryPointReference> — the block that '
-      + 'grants a menu item through this privilege. Identify it by entryPointName, or by '
-      + 'entryPointObjectName (+ entryPointObjectType when the same object is referenced through two '
-      + 'entry-point types). Two matches are REFUSED rather than resolved: removing the wrong entry '
-      + 'point revokes access to a different object, builds clean, and only surfaces as a user losing '
-      + 'a form. Removing the last one collapses <EntryPoints> to <EntryPoints />. '
-      + 'A privilege left with no entry points and no data-entity permissions grants nothing — delete '
-      + 'it with d365fo_file(action="delete") and drop its BP suppression entry.',
-  },
-  'add-duty': {
-    required: ['dutyName'],
-    optional: [],
-    note:
-      'objectType="security-role" or "security-role-extension". Appends one <AxSecurityDutyReference> to ' +
-      '<Duties>. To a STANDARD role, add through a security-role-extension ("<BaseRole>.<Prefix>Extension"). ' +
-      'Idempotent, case-insensitively: a duty already listed is SKIPPED and reported. Checked against the ' +
-      'symbol index: a name that exists only as a privilege is REFUSED (use add-privilege); an unknown name ' +
-      'is WARNED about and still written, because it may come later in the same batch or not be indexed ' +
-      'yet. On an extension, a duty the base role already references is warned about and still written.',
-  },
-  'remove-duty': {
-    required: ['dutyName'],
-    optional: [],
-    note:
-      'objectType="security-role" or "security-role-extension". Removes one <AxSecurityDutyReference>. A ' +
-      'name that is not listed comes back with the list that is there; a name listed twice is REFUSED ' +
-      'rather than guessed. Removing the last one collapses the list to <Duties />. An extension lists ' +
-      'only what it adds: a duty of the base role cannot be removed through it.',
-  },
-  'add-privilege': {
-    required: ['privilegeName'],
-    optional: [],
-    note:
-      'objectType="security-role", "security-duty", "security-role-extension" or "security-duty-extension". ' +
-      'Appends one <AxSecurityPrivilegeReference> to <Privileges>. To a STANDARD role or duty, add through ' +
-      'its extension ("<Base>.<Prefix>Extension"). Idempotent, case-insensitively: a privilege already ' +
-      'listed is SKIPPED and reported. Checked against the symbol index: a name that exists only as a duty ' +
-      'is REFUSED (a role takes it through add-duty); an unknown name is WARNED about and still written, ' +
-      'because it may come later in the same batch or not be indexed yet. On an extension, a privilege the ' +
-      'base object already references is warned about and still written.',
-  },
-  'remove-privilege': {
-    required: ['privilegeName'],
-    optional: [],
-    note:
-      'objectType="security-role", "security-duty", "security-role-extension" or "security-duty-extension". ' +
-      'Removes one <AxSecurityPrivilegeReference>. A name that is not listed comes back with the list that ' +
-      'is there; a name listed twice is REFUSED rather than guessed. Removing the last one collapses the ' +
-      'list to <Privileges />. An extension lists only what it adds: a privilege of the base object cannot ' +
-      'be removed through it.',
-  },
+  'add-entry-point': SECURITY_OP_SPECS['add-entry-point'],
+  'remove-entry-point': SECURITY_OP_SPECS['remove-entry-point'],
+  'add-duty': SECURITY_OP_SPECS['add-duty'],
+  'remove-duty': SECURITY_OP_SPECS['remove-duty'],
+  'add-privilege': SECURITY_OP_SPECS['add-privilege'],
+  'remove-privilege': SECURITY_OP_SPECS['remove-privilege'],
   'remove-diagnostic-suppression': {
     required: ['diagnosticPath'],
     optional: ['diagnosticMoniker'],

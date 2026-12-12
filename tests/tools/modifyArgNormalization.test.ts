@@ -163,8 +163,9 @@ vi.mock('../../src/utils/modelClassifier', () => ({
 }));
 
 import {
-  modifyD365FileTool, normalizeModifyArgs, baseObjectNameCandidates, resetRepeatedNoteMemory,
+  modifyD365FileTool, normalizeModifyArgs, resetRepeatedNoteMemory,
 } from '../../src/tools/write/modifyD365File';
+import { baseObjectNameCandidates } from '../../src/tools/write/baseObjectNames';
 import { deriveExtensionInfix } from '../../src/utils/modelClassifier';
 import * as fs from 'fs/promises';
 
