@@ -361,4 +361,6 @@ export const ENTITY_AND_FIELD_ZOD_PARAMS = {
   dataSourceReadOnly: z.boolean().optional().describe('add-data-source on a data-entity: write IsReadOnly=Yes on the new datasource.'),
   dataSources: z.array(z.string()).optional().describe('add-query-field: several data sources of ONE query, all-or-nothing (e.g. every union branch).'),
   fieldAlias: z.string().optional().describe('add-query-field: <Name> of the new field entry; defaults to fieldName.'),
+  useRelations: z.boolean().optional().describe('add-data-source on a query-extension: true writes UseRelations=Yes and no relation (instead of joinField + relatedField or relationName).'),
+  dynamicFields: z.boolean().optional().describe('add-data-source on a query-extension: false selects no fields (list them with add-query-field); default DynamicFields=Yes.'),
 };

@@ -29,6 +29,28 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **Query extensions can be created and filled: a joined data source, a field or a range on
+  a standard query.** `d365fo_file` could index and read `AxQuerySimpleExtension` files but
+  not write one: `create` had no `query-extension` object type, `add-query-field` took an
+  `AxQuery` only and `add-data-source` / `add-query-range` no query at all, while the
+  cross-model guard sends an agent that wants to change a standard query to a
+  `query-extension`. Now `create` takes `objectType="query-extension"`
+  (`"<BaseQuery>.<Suffix>"`) and writes the empty extension in the layout Visual Studio
+  writes (into `AxQuerySimpleExtension`, listed under "Simple Query Extensions" in the
+  project). `modify` on it takes `add-data-source` (joined to a data source of the base
+  query, by default its only root, or nested under one the extension adds; the join is
+  `joinField` + `relatedField`, `relationName`, or new `useRelations=true`; `linkType` is the
+  join mode; new `dynamicFields=false` leaves the field list for `add-query-field`),
+  `add-query-field` and `add-query-range` (`rangeValue` optional: without one the user fills
+  the range in). The writer follows the 19 shipped and 40 Visual Studio-written query
+  extensions: an addition to a base data source is a root entry with its `<Parent>`, one to
+  a data source the extension adds goes inside it, and relations are named
+  `Relation<Suffix><n>`. It reads the base query from the index or, without an index entry,
+  from any package folder, checks every data source name against it and every field
+  against the index (or, when the index lists no columns of the table, against the table's
+  XML and its extensions), refuses a duplicate name and a join that is missing (a cross join),
+  and skips what is already there. When the base query is found nowhere it refuses and
+  writes nothing, because an unknown `<Parent>` only fails at build. No bridge change.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
