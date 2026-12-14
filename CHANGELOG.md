@@ -167,6 +167,13 @@ those are called out explicitly below.
   pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
   your own copy of these files, rename the variable there too, then run the platform and the
   custom pipeline with extraction once to restore the metadata.
+- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
+  Without `CUSTOM_MODELS` in the variable group it found custom models only by
+  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
+  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
+  when the variable is not set, also models outside the prefix. The run fails when no model
+  was extracted, whatever the parameter. If the Git source contains models that should not
+  be indexed as custom, list yours in `CUSTOM_MODELS`.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met

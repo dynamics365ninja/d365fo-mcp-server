@@ -193,9 +193,7 @@ stages:
           # Skipped when skipExtraction=true
 
           - script: |
-              if [ "${{ parameters.customModels }}" != "all" ]; then
-                export CUSTOM_MODELS="${{ parameters.customModels }}"
-              fi
+              set -e
               # 'all' mode: extract only custom (standard already downloaded from blob)
               # 'custom' mode: extract only custom models
               # 'standard' mode: extract only standard models
@@ -204,7 +202,19 @@ stages:
               else
                 export EXTRACT_MODE="${{ parameters.extractionMode }}"
               fi
+              # customModels=all: CUSTOM_MODELS from the variable group, or every model in the Git source
+              if [ -n "${{ parameters.customModels }}" ] && [ "${{ parameters.customModels }}" != "all" ]; then
+                export CUSTOM_MODELS="${{ parameters.customModels }}"
+              elif [ "$EXTRACT_MODE" = "custom" ]; then
+                export CUSTOM_MODELS="${CUSTOM_MODELS:-*}"
+              fi
+              touch "$AGENT_TEMPDIRECTORY/extract-start"
               npm run extract-metadata
+              # extract-metadata succeeds even when no model matched
+              if [ -z "$(find "$METADATA_PATH" -mindepth 2 -name '*.json' -newer "$AGENT_TEMPDIRECTORY/extract-start" -print -quit)" ]; then
+                echo "##vso[task.logissue type=error]No model was extracted from $D365FO_PACKAGE_PATH (CUSTOM_MODELS=$CUSTOM_MODELS)."
+                exit 1
+              fi
             displayName: 'Extract models from Git source'
             condition: eq('${{ parameters.skipExtraction }}', false)
             workingDirectory: '$(MCP_SERVER_PATH)'
@@ -251,8 +261,11 @@ stages:
           # Skipped when skipExtraction=true (no new custom metadata was extracted)
 
           - script: |
-              if [ "${{ parameters.customModels }}" != "all" ]; then
+              # Same models as the extraction step; METADATA_PATH holds only what it wrote
+              if [ -n "${{ parameters.customModels }}" ] && [ "${{ parameters.customModels }}" != "all" ]; then
                 export CUSTOM_MODELS="${{ parameters.customModels }}"
+              else
+                export CUSTOM_MODELS="${CUSTOM_MODELS:-*}"
               fi
               npm run blob-manager upload-custom
             displayName: 'Upload custom metadata'
