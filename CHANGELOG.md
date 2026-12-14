@@ -159,6 +159,21 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
+- **The Azure DevOps data pipelines extract the models again.** The custom, platform and
+  platform-upgrade pipelines passed the packages folder as `PACKAGES_PATH`, which
+  `extract-metadata` does not read. It scanned for a packages root that a hosted agent does
+  not have, extracted 0 files and still succeeded, and the custom pipeline had already
+  deleted the old custom metadata from blob. They now set `D365FO_PACKAGE_PATH`. The custom
+  pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
+  your own copy of these files, rename the variable there too, then run the platform and the
+  custom pipeline with extraction once to restore the metadata.
+- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
+  Without `CUSTOM_MODELS` in the variable group it found custom models only by
+  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
+  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
+  when the variable is not set, also models outside the prefix. The run fails when no model
+  was extracted, whatever the parameter. If the Git source contains models that should not
+  be indexed as custom, list yours in `CUSTOM_MODELS`.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
