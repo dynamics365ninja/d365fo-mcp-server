@@ -46,8 +46,8 @@ variables:
     value: './database/xpp-metadata.db'
   - name: LABELS_DB_PATH
     value: './database/xpp-metadata-labels.db'
-  - name: PACKAGES_PATH
-    value: '$(Build.SourcesDirectory)/your/path/to/metadata' // Path to the metadata files from the Git repository
+  - name: D365FO_PACKAGE_PATH
+    value: '$(Build.SourcesDirectory)/your/path/to/metadata' # Path to the metadata files from the Git repository
   - name: MCP_SERVER_PATH
     value: '$(Pipeline.Workspace)/mcp-server'
 
@@ -209,12 +209,12 @@ stages:
             condition: eq('${{ parameters.skipExtraction }}', false)
             workingDirectory: '$(MCP_SERVER_PATH)'
             env:
-              PACKAGES_PATH: $(PACKAGES_PATH)
+              D365FO_PACKAGE_PATH: $(D365FO_PACKAGE_PATH)
               METADATA_PATH: $(METADATA_PATH)
               EXTENSION_PREFIX: $(EXTENSION_PREFIX)
 
           # ========== Step 4b: Download Existing Labels DB (skipExtraction only) ==========
-          # When skipExtraction=true, PACKAGES_PATH (Git source) is not available so labels
+          # When skipExtraction=true, D365FO_PACKAGE_PATH (Git source) is not available so labels
           # cannot be re-indexed. Download the previously built labels DB from blob instead.
 
           - script: npm run blob-manager download-database
@@ -236,7 +236,7 @@ stages:
               METADATA_PATH: $(METADATA_PATH)
               DB_PATH: $(DB_PATH)
               LABELS_DB_PATH: $(LABELS_DB_PATH)
-              PACKAGES_PATH: $(PACKAGES_PATH)
+              D365FO_PACKAGE_PATH: $(D365FO_PACKAGE_PATH)
               EXTRACT_MODE: '${{ parameters.extractionMode }}'
               ${{ if parameters.skipExtraction }}:
                 INCLUDE_LABELS: 'false'
