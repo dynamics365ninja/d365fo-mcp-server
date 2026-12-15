@@ -19,7 +19,6 @@ import { getConfigManager, extractModelFromFilePath } from '../../utils/configMa
 import { isStandardModel, resolveRegularObjectPrefixToken } from '../../utils/modelClassifier.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
 import { findBaseObjectXml, findBaseFormXml } from '../../utils/baseObjectXml.js';
-import { fitAddedGridColumnFor } from '../../utils/gridColumnDisplayHeight.js';
 import { describeTableAlreadyBound } from './formDataSourceNote.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
@@ -39,18 +38,14 @@ import {
   renderPreservationNote,
 } from './preserveMetadataElements.js';
 import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
-import { heuristicEdtBaseType, resolveEdtBaseType, isEnumName, resolveEdtEnumType } from '../smart/generateSmartTable.js';
-import { getFieldControlMap } from '../../utils/fieldControlTypes.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
   entityAddDataSource, ENTITY_AND_FIELD_ZOD_PARAMS, skipGroupPromptLabel,
 } from './dataEntityOps.js';
-import { formStructureOp, FORM_STRUCTURE_ZOD_PARAMS } from './formStructureOps.js';
-import { bridgeAddFormControl, pickAddControlType } from './referenceGroupControl.js';
+import { FORM_STRUCTURE_ZOD_PARAMS } from './formStructureOps.js';
 import {
   describeFieldGroupRendering, describeUnrenderedFieldGroup, warnBaseFieldGroupUnrendered, baseObjectDefinesFieldGroup,
 } from './fieldGroupRenderProbe.js';
-import { resolveChildControlTypes } from './addControlChildren.js';
 import {
   upsertFormExtensionControlProperty, resolveControlPropertyTarget,
 } from '../../utils/formExtensionControlModifications.js';
@@ -97,14 +92,10 @@ import {
   directXmlAddMenuItemToMenuExtension,
   directXmlAddSubmenu,
   viaXmlFallback,
-  directXmlAddControl,
   directXmlClearEmptyProperty,
   directXmlAddQueryRange,
   directXmlRemoveQueryRange,
   DELETE_ACTION_TYPES,
-  directXmlRemoveControl,
-  directXmlRenameControl,
-  addBaseFormControl,
   addControlMovesExisting,
   directXmlRemoveDiagnosticSuppression,
   directXmlAddDiagnosticSuppression,
@@ -117,7 +108,7 @@ import { INDEX_FIELD_SCHEMA } from './ops/table/indexes.js';
 import { noteAutoCorrection, describeBridgeFallbackReason } from './ops/operation.js';
 import { readForMatching } from './ops/fileText.js';
 import { assertSingleMethodSource, countTopLevelMethodBodies, extractMethodNameFromSource, splitTopLevelMethodBodies } from './ops/methods/methodSource.js';
-import { generateDisplayMethodSource, generateTableMethodSource, resolveFieldEdt } from './ops/methods/tableMethodSource.js';
+import { generateDisplayMethodSource, generateTableMethodSource } from './ops/methods/tableMethodSource.js';
 import { preflightReplaceCode, type ReplaceCodeVerdict } from './ops/methods/replaceCode.js';
 import { addReportParameter, refreshReportDataset } from './reportDesignXml.js';
 import { addReportColumn, fixReportLabelIds } from './reportRdlXml.js';
@@ -1861,97 +1852,6 @@ async function runModify(
         }
         break;
       }
-      case 'add-control': {
-        if ((args as any).controlName && (args as any).parentControl) {
-          // A surrogate foreign key gets the designer's reference group (referenceGroupControl.ts).
-          const { controlType: resolvedControlType, note: controlTypeNote } = await pickAddControlType(
-            args as any, objectType, objectName, actualFilePath, symbolIndex,
-            (args as any).controlType
-              ?? resolveControlTypeForField((args as any).controlDataSource, (args as any).controlDataField, symbolIndex?.getReadDb?.())
-              ?? 'String');
-          addControlNote += controlTypeNote;
-          // The bridge's AddControl resolves its target via _provider.Forms, which
-          // never contains a form EXTENSION (keyed "Base.Suffix" in FormExtensions).
-          // Calling it would always fail with 'Form "<ext>" not found' and log a
-          // bridge error for a call that cannot succeed, so extensions go straight
-          // to the XML writer. Metadata-root freshness is not a factor either way.
-          const isFormExtension = objectType === 'form-extension';
-
-          // Nested creation and patterns are written by the form-extension XML writer; the bridge's
-          // AddControl on a plain form takes one control and no pattern, and would drop the rest in silence.
-          if (!isFormExtension && ((args as any).controlChildren?.length || (args as any).controlPattern || (args as any).controlPatternVersion)) {
-            return {
-              content: [{
-                type: 'text',
-                text:
-                  `❌ controlChildren / controlPattern / controlPatternVersion are supported on objectType="form-extension" only — ` +
-                  `nothing was written. On a form, call add-control once per control (parent first).`,
-              }],
-              isError: true,
-            };
-          }
-          if (isFormExtension && (args as any).controlChildren?.length) {
-            (args as any).controlChildren = resolveChildControlTypes((args as any).controlChildren, (ds, field) =>
-            resolveControlTypeForField(ds, field, symbolIndex?.getReadDb?.()));
-          }
-
-          if (!isFormExtension) {
-            // The bridge appends; addBaseFormControl moves the control to previousSibling/positionType.
-            bridgeResult = await addBaseFormControl(actualFilePath, args as any, () => bridgeAddFormControl(
-              context.bridge, actualFilePath, objectName, args as any, resolvedControlType));
-          }
-
-          if (isFormExtension && (!bridgeResult || !bridgeResult.success)) {
-            const xmlFallbackResult = await directXmlAddControl(
-              actualFilePath,
-              (args as any).controlName,
-              (args as any).parentControl,
-              resolvedControlType,
-              (args as any).controlDataSource,
-              (args as any).controlDataField,
-              (args as any).controlLabel,
-              (args as any).previousSibling,
-              (args as any).positionType,
-              args as any,
-            );
-            if (xmlFallbackResult) bridgeResult = viaXmlFallback(xmlFallbackResult);
-          }
-          // A String column that would render multi-line in a grid gets DisplayHeight=1 / Fixed.
-          if (bridgeResult?.success) addControlNote += await fitAddedGridColumnFor(actualFilePath, args as any, resolvedControlType, objectName, symbolIndex);
-        }
-        break;
-      }
-      case 'remove-control': {
-        // No bridge op exists for control removal (neither form nor extension) —
-        // this is the only path, so the XML writer is called directly rather than
-        // as a fallback behind a bridge attempt that cannot exist.
-        if ((args as any).controlName) {
-          bridgeResult = viaXmlFallback(await directXmlRemoveControl(
-            actualFilePath,
-            (args as any).controlName,
-            (args as any).removeSeparator,
-          ));
-        }
-        break;
-      }
-      case 'rename-control': {
-        // XML only: no bridge operation exists, and only a form EXTENSION's own controls are renamed here.
-        if (objectType !== 'form-extension') {
-          bridgeResult = {
-            success: false,
-            message:
-              `rename-control applies to controls a form-extension defines. On a form, X++ and other controls refer ` +
-              `to a control by name, so replace it instead: remove-control, then add-control with the new name.`,
-          };
-        } else if ((args as any).controlName && (args as any).newControlName) {
-          bridgeResult = viaXmlFallback(await directXmlRenameControl(
-            actualFilePath,
-            (args as any).controlName,
-            (args as any).newControlName,
-          ));
-        }
-        break;
-      }
       case 'remove-diagnostic-suppression': {
         // Not an AOT object at all — no bridge write path exists (see the writer).
         const diagnosticPath = (args as any).diagnosticPath;
@@ -2164,7 +2064,6 @@ async function runModify(
         }
         break;
       }
-      case 'move-control': case 'wrap-controls': bridgeResult = await formStructureOp(operation, objectType, actualFilePath, args as any); break;
       case 'add-submenu': {
         // No C# op adds a submenu: XML only, on a menu and a menu extension alike.
         if ((args as any).submenuName) bridgeResult = viaXmlFallback(await directXmlAddSubmenu(actualFilePath, args as any, symbolIndex));
@@ -2177,6 +2076,7 @@ async function runModify(
         const ran = await registered.run({ operation, objectType, objectName, modelName, actualFilePath, args, bridge: context.bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName, outcome });
         if ('content' in ran) return ran;
         bridgeResult = ran.bridgeResult;
+        if (ran.note) addControlNote += ran.note;
         if (ran.generationNote !== undefined) generationNote = ran.generationNote;
         if (ran.replaceCodeBefore !== undefined) replaceCodeBefore = ran.replaceCodeBefore;
       }
@@ -3264,83 +3164,6 @@ async function resolveParentControl(
 // src/server/toolSchemas/, one file per published tool, aggregated by
 // toolSchemas/index.ts. It is NOT in mcpServer.ts; that file only spreads
 // the aggregated array into the ListTools response.
-
-/**
- * The form control type to bind to a table field: ComboBox for an enum, the
- * EDT's base type otherwise.
- *
- * This used to be `heuristicEdtBaseType(fieldName)` — a guess from the field's
- * NAME, with a comment saying an index lookup was out of scope because it would
- * mean resolving the data source back to its table. It costs one query:
- * resolveFieldEdt() already answers "what type is field F of table T", and a
- * form data source is conventionally named after its table, which is the case
- * the fallbacks below cover when it is not.
- *
- * The gap it left was enums. A name heuristic has nothing to match on, so an
- * enum field got the String default and became an AxFormStringControl — a text
- * box over an enum. Recovering from that took an undo, a re-create and a
- * re-modify, because a control's type cannot be changed in place.
- */
-export function resolveControlTypeForField(
-  dataSource: string | undefined,
-  dataField: string | undefined,
-  db: any,
-): string | undefined {
-  if (!dataField) return undefined;
-
-  // The field's own AxTableField type is the one thing that cannot be wrong. The EDT chain cannot tell a
-  // root Real/Date EDT from a String one (the index stores no primitive for it), so a Real-based EDT used
-  // to fall through to the String default and fail the build with "Data type mismatch". Strings and enums
-  // stay with the paths below (an enum's control depends on WHICH enum).
-  const own = dataSource && db ? getFieldControlMap(db, dataSource).get(dataField.toLowerCase()) : undefined;
-  if (own && own.typeValue !== 'String' && own.typeValue !== 'ComboBox' && own.typeValue !== 'CheckBox') return own.typeValue;
-
-  // The field's declared EDT or enum type, via the data source's table. Form
-  // data sources are conventionally named after the table they bind.
-  const declared = dataSource && db ? resolveFieldEdt(dataSource, dataField, db) : null;
-
-  // resolveEdtBaseType answers "Enum" for an enum-backed EDT, and "Enum" is not
-  // a form control type — left as-is it falls through to the String default and
-  // reintroduces the text-box-over-an-enum this function exists to stop.
-  const asControlType = (baseType: string | undefined): string | undefined =>
-    baseType === 'Enum' ? 'ComboBox' : baseType;
-
-  if (declared && db) {
-    if (isEnumName(declared, db)) return enumControlType(declared);
-    // Which enum, not just "an enum": a NoYes-backed EDT (the overwhelmingly
-    // common flag field) is a CheckBox everywhere in the product, and a ComboBox
-    // over it compiles fine but reads as a two-item dropdown the designer would
-    // never have produced.
-    const enumType = resolveEdtEnumType(declared, db);
-    if (enumType) return enumControlType(enumType);
-    const base = asControlType(resolveEdtBaseType(declared, db));
-    if (base) return base;
-  }
-
-  // No data source, no index, or an unindexed field: the field name itself is
-  // conventionally the EDT or enum name in X++, so try it directly before
-  // falling back to the pure name heuristic.
-  if (db) {
-    if (isEnumName(dataField, db)) return enumControlType(dataField);
-    const enumType = resolveEdtEnumType(dataField, db);
-    if (enumType) return enumControlType(enumType);
-    const base = asControlType(resolveEdtBaseType(dataField, db));
-    if (base) return base;
-  }
-  return asControlType(heuristicEdtBaseType(dataField));
-}
-
-/**
- * The form control an enum binds to. Every enum is a ComboBox EXCEPT the boolean
- * ones: D365FO renders NoYes / NoYesId as a CheckBox, and the VS designer emits
- * AxFormCheckBoxControl for such a field. NoYesCombo is deliberately absent — it
- * is the enum you pick precisely when you DO want the dropdown.
- */
-const BOOLEAN_ENUMS = new Set(['noyes', 'noyesid']);
-
-function enumControlType(enumName: string): string {
-  return BOOLEAN_ENUMS.has(enumName.toLowerCase()) ? 'CheckBox' : 'ComboBox';
-}
 
 // The once-per-session advisory memory moved to src/utils/repeatedNotes.ts so
 // createD365File can share it — the layering guard forbids the two write tools

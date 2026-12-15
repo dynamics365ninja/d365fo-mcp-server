@@ -3,8 +3,8 @@
  *
  * The table operations moved out of modifyD365File.ts's switch into
  * write/ops/table/, each as `{ name, spec, run }`, and their parameter specs moved
- * with them; the enum, method and security operations followed into write/ops/enum/,
- * write/ops/methods/ and write/ops/security/.
+ * with them; the enum, method, security and form control operations followed into
+ * write/ops/enum/, write/ops/methods/, write/ops/security/ and write/ops/form/.
  * Nothing a caller sees was meant to change, so this pins it:
  *
  *   - the published op-spec text of every moved operation (the error-path
@@ -40,6 +40,9 @@ const SECURITY_OPERATION_NAMES = [
   'add-entry-point', 'remove-entry-point',
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
 ];
+const FORM_OPERATION_NAMES = [
+  'add-control', 'rename-control', 'remove-control', 'move-control', 'wrap-controls',
+];
 
 /** The published op-spec text of `ops`, plus the operation order and the op-spec index. */
 function renderPublishedSpecs(ops: string[]): string {
@@ -74,8 +77,12 @@ describe('modify operation registry', () => {
     await expect(renderPublishedSpecs(SECURITY_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.securityOpSpecs.txt');
   });
 
+  it('publishes the same op-spec text for every form operation', async () => {
+    await expect(renderPublishedSpecs(FORM_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.formOpSpecs.txt');
+  });
+
   it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
-    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES]);
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES, ...FORM_OPERATION_NAMES]);
     for (const [name, op] of MODIFY_OPERATIONS) {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);

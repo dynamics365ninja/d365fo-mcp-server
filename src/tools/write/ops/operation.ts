@@ -33,6 +33,8 @@ export type ModifyOpNoChange = { content: Array<{ type: 'text'; text: string }> 
 export type ModifyOpResult =
   | {
     bridgeResult: ModifyBridgeResult | null;
+    /** Appended to the reply after the file line (add-control's notes). */
+    note?: string;
     /** Rendered into the success reply, e.g. that a method stub was generated. */
     generationNote?: string;
     /** The file before a replace-code, for the changed-lines note of the reply. */

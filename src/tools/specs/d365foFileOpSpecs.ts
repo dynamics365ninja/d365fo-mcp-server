@@ -17,6 +17,7 @@ import { TABLE_OP_SPECS } from '../write/ops/table/specs.js';
 import { METHOD_OP_SPECS } from '../write/ops/methods/specs.js';
 import { ENUM_OP_SPECS } from '../write/ops/enum/specs.js';
 import { SECURITY_OP_SPECS } from '../write/ops/security/specs.js';
+import { FORM_OP_SPECS } from '../write/ops/form/specs.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
 export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description: string }> = {
@@ -851,76 +852,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'rangeName from the <Ranges> the named data source OWNS — a same-named range on a joined data ' +
       'source is left alone. Collapses <Ranges> to <Ranges /> when empty. Idempotent.',
   },
-  'add-control': {
-    required: ['controlName', 'parentControl'],
-    optional: [
-      'controlDataSource', 'controlDataField', 'controlType', 'controlLabel',
-      'positionType', 'previousSibling', 'baseFormName',
-      'controlPattern', 'controlPatternVersion', 'controlChildren',
-    ],
-    note: 'objectType="form": parentControl="Design" adds the control at the TOP LEVEL of the '
-      + 'form design — use it for the first control on a form whose design is still empty. '
-      + 'Otherwise pass the exact name of an existing container (Tab, TabPage, Group, Grid). '
-      + 'objectType="form-extension": parentControl may name a base-form container OR a container '
-      + 'the extension itself defines — the writer picks the right XML shape from which it is, so '
-      + 'just pass the name. Under a BASE-FORM parent bound to a table field group via <DataGroup>, a '
-      + 'field that group lists is REFUSED: the compiler generates the group\'s members, so an explicit '
-      + 'control collides — adding the field to the group is all it takes. A field outside the group is '
-      + 'written (still refused when the membership cannot be read). On an EXTENSION-OWNED <DataGroup> '
-      + 'parent the control IS written, with a warning: '
-      + 'nothing tops that group up, so the explicit control is what puts the field on the form, and '
-      + 'the field group entry is needed as well so a later designer Refresh does not discard it. '
-      + 'previousSibling / positionType (Begin, End) place the control: on objectType="form" and under an '
-      + 'extension-defined parent by its order among the children of the parent, under a base-form parent as '
-      + '<PositionType>AfterItem</PositionType> + <PreviousSibling>. On a control the file ALREADY defines, '
-      + 'add-control with previousSibling or positionType MOVES it there (same parent only; to change parent, '
-      + 'move-control) — the way to put a field next to another after creating it. '
-      + 'Without controlType, a surrogate foreign key (an Int64 field whose EDT derives from RefRecId, related '
-      + 'to RecId of a table that has a replacement key, e.g. SalesTable.WorkerSalesTaker) gets a reference group '
-      + 'bound by ReferenceField, the control the form designer adds; pass controlType="Int64" for a plain one. '
-      + 'Set a reference group\'s ReplacementFieldGroup afterwards with modify-property. '
-      + 'NEW TAB PAGE with a group and a bound field, with explicit names, in one call (form-extension): '
-      + 'parentControl = the Tab control (base form or extension), controlType="TabPage", controlName="<Prefix>FooTab", '
-      + 'controlLabel="@MyModel:Foo", controlChildren=[{controlName:"<Prefix>FooGroup", controlType:"Group", '
-      + 'controlChildren:[{controlName:"<Prefix>FooField", controlDataSource:"PurchTable", controlDataField:"<Prefix>Foo"}]}]. '
-      + 'The same structure can be built step by step in one operations[] batch: the TabPage first, then add-control '
-      + 'with parentControl set to the name of the page, then the field with parentControl set to the name of the group. '
-      + 'A TabPage is written as an AxFormExtensionControl envelope around an AxFormTabPageControl (Pattern '
-      + 'FieldsFieldGroups, PatternVersion 1.1 unless controlPattern says otherwise) whose nested <Controls> hold the '
-      + 'group and the field, the shape Visual Studio saves. A Tab holds only TabPages; a TabPage goes only into a Tab. '
-      + 'NAMES: always pass an explicit controlName. The designer defaults (FormTabPageControl1, FormGroupControl1) '
-      + 'say nothing about the control and are flagged. The AxFormExtensionControl wrapper is named "<controlName>Extension" '
-      + '(numbered when taken), the same on every run; rename-control changes names later. '
-      + 'A BASE-FORM parent is refused only when that parent control (or an ancestor) itself carries <DataGroup> '
-      + 'in the base form XML. A group that is merely NAMED like a table field group is fine.',
-  },
-  'rename-control': {
-    required: ['controlName', 'newControlName'],
-    optional: [],
-    note:
-      'objectType="form-extension". Renames a control THE EXTENSION defines: its <Name>, its wrapper ' +
-      '<AxFormExtensionControl> name (when that is the generated "<control>Extension" or FormExtensionControl<random> ' +
-      'kind; a hand-chosen wrapper name is kept) and every <Parent> / <PreviousSibling> in the same extension that ' +
-      'points at it. A control of the BASE form cannot be renamed from an extension, and a new name the base form ' +
-      'already uses is refused. Other occurrences left in the extension file are counted, as is AutoDeclaration=Yes; ' +
-      'X++ in other objects (formControlStr / element.<name> in CoC classes) is NOT searched or rewritten: check it ' +
-      'with find_references. ' +
-      'Idempotent: a second run, finding only the new name, changes nothing. This is the operation that ' +
-      'modify-property on a control Name points to.',
-  },
-  'remove-control': {
-    required: ['controlName'],
-    optional: ['removeSeparator'],
-    note:
-      'objectType="form" or "form-extension". Removes the control WHEREVER it sits in the design — '
-      + 'controls nest (ActionPane → ButtonGroup → Button), so no parentControl is needed. '
-      + 'On a form-extension the whole <AxFormExtensionControl> envelope goes, not just its '
-      + '<FormControl>: an envelope without its control is a <Parent> reference to nothing. '
-      + 'A control the form SHOWS but does not DEFINE belongs to the base form and is reported as '
-      + 'not found — a form extension cannot delete a base control, only hide it '
-      + '(modify-property Visible=No on a control extension). Emptying a <Controls> collection '
-      + 'collapses it to <Controls />, the spelling the serializer uses.',
-  },
+  'add-control': FORM_OP_SPECS['add-control'],
+  'rename-control': FORM_OP_SPECS['rename-control'],
+  'remove-control': FORM_OP_SPECS['remove-control'],
   'add-entry-point': SECURITY_OP_SPECS['add-entry-point'],
   'remove-entry-point': SECURITY_OP_SPECS['remove-entry-point'],
   'add-duty': SECURITY_OP_SPECS['add-duty'],
@@ -1020,30 +954,8 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'name): one that exists elsewhere is refused, the same one under the same parent again is skipped. ' +
       'Then fill it with add-menu-item-to-menu, parentMenuElement=<submenuName>.',
   },
-  'move-control': {
-    required: ['controlName'],
-    optional: ['parentControl', 'previousSibling', 'positionType'],
-    note:
-      'objectType="form" (a form of your own model). Moves an existing control, with everything under it, ' +
-      'to parentControl (a Group/Tab/TabPage/Grid/… that has <Controls>; omitted or "Design" = the design ' +
-      'itself) — after previousSibling, or positionType "Begin"/"End" (default End). The control\'s XML is ' +
-      'kept byte for byte, only re-indented. A move into the control\'s own subtree, or into a control ' +
-      'with no <Controls>, or a non-TabPage into a Tab, is refused; a control already there is skipped. To convert a form to a pattern: ' +
-      'wrap-controls builds the containers, move-control fills them, modify-property sets the design\'s ' +
-      'Pattern and PatternVersion (both, in one operations[] call).',
-  },
-  'wrap-controls': {
-    required: ['controlNames', 'containerName'],
-    optional: ['containerType', 'containerPattern', 'containerPatternVersion', 'containerCaption', 'containerStyle'],
-    note:
-      'objectType="form". Puts existing controls (controlNames, all children of ONE parent) into a NEW ' +
-      'container where the first of them was, in their current order. containerType Group (default), ' +
-      'TabPage or Tab (a Tab holds TabPages only). containerPattern (e.g. FieldsFieldGroups, ToolbarList) ' +
-      'gets containerPatternVersion, default the newest the pattern catalogue knows. containerCaption (label ' +
-      'id), containerStyle (e.g. FastTabs on a Tab). Written in shipped element order (Pattern before ' +
-      '<Controls>, Caption and Style after it); a property the type never carries (Caption on a Tab) is ' +
-      'refused. FastTabs: wrap each group in a TabPage, then the pages in a Tab with containerStyle=FastTabs.',
-  },
+  'move-control': FORM_OP_SPECS['move-control'],
+  'wrap-controls': FORM_OP_SPECS['wrap-controls'],
   'modify-property': {
     required: ['propertyPath', 'propertyValue'],
     optional: ['controlName', 'dataSourceName', 'tagsMode'],

@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { resolveControlTypeForField } from '../../src/tools/write/modifyD365File';
+import { resolveControlTypeForField } from '../../src/tools/write/fieldControlType';
 
 interface Row { [k: string]: unknown }
 
