@@ -902,8 +902,10 @@ export async function indexOneFile(
           VALUES (?, ?, ?, ?, ?)
         `);
         for (const ep of privData.entryPoints ?? []) {
-          if (!ep.name) continue;
-          insertEntry.run(privData.name ?? objectName, ep.name, ep.objectType ?? null, ep.accessLevel ?? null, model);
+          // Keyed by the object granted (ObjectName), as the full build stores it.
+          const target = ep.objectName || ep.name;
+          if (!target) continue;
+          insertEntry.run(privData.name ?? objectName, target, ep.objectType ?? null, ep.accessLevel ?? null, model);
           insertedCount++;
         }
       } else {

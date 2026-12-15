@@ -447,6 +447,7 @@ These items had no home anywhere else and would otherwise have gone with it:
 
 **Rules rejected on measurement** (do not re-propose without new evidence):
 
+- **TTS004** (`catch (Exception::DuplicateKeyException)` around set-based statements only) — held back: needs a runtime probe of a duplicate key in insert_recordset; Microsoft ships the shape 7 times.
 - **RPT003** — 31 shipped classes would have fired, roughly half the category it
   judged.
 - ~~**`add-column` on `report-design`**~~ — was rejected because placing a column edits

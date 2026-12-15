@@ -607,6 +607,33 @@ describe('update_symbol_index security object re-indexing populates coverage tab
     expect(insertCall!.args).toEqual(['MyPrivilege', 'MyMenuItem', 'MenuItemDisplay', 'Read:Allow', 'MyModel']);
   });
 
+  it('stores an entry point under its ObjectName when the reference Name differs', async () => {
+    const filePath = 'K:\\PackagesLocalDirectory\\ContosoCore\\ContosoCore\\AxSecurityPrivilege\\ContosoRecurrenceInvoicePost.xml';
+    existsSyncMock.mockReturnValue(true);
+    readFilePromiseMock.mockResolvedValue(`<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityPrivilege xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+  <Name>ContosoRecurrenceInvoicePost</Name>
+  <EntryPoints>
+    <AxSecurityEntryPointReference>
+      <Name>ContosoRecurrenceInvoicePostRef</Name>
+      <Grant><Invoke>Allow</Invoke></Grant>
+      <ObjectName>ContosoRecurrInvoicePostServiceOperation</ObjectName>
+      <ObjectType>MenuItemAction</ObjectType>
+      <Forms />
+    </AxSecurityEntryPointReference>
+  </EntryPoints>
+</AxSecurityPrivilege>`);
+
+    const result = await updateSymbolIndexTool({ filePath }, context);
+
+    expect(result.isError).toBeFalsy();
+    const insertCall = recording.calls.find(c =>
+      c.sql.includes('INSERT OR IGNORE INTO security_privilege_entries'));
+    expect(insertCall!.args).toEqual([
+      'ContosoRecurrenceInvoicePost', 'ContosoRecurrInvoicePostServiceOperation', 'MenuItemAction', 'Invoke:Allow', 'ContosoCore',
+    ]);
+  });
+
   it('populates security_duty_privileges from a security-duty file', async () => {
     const filePath = 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxSecurityDuty\\MyDuty.xml';
     existsSyncMock.mockReturnValue(true);

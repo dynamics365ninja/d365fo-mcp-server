@@ -28,7 +28,6 @@ import { recheckWrittenForm } from './formDataMethodGate.js';
 import {
   bridgeValidateAfterWrite, canBridgeModify,
   bridgeSetProperty,
-  bridgeAddEnumValue, bridgeModifyEnumValue, bridgeRemoveEnumValue,
   bridgeAddDataSource,
   bridgeAddMenuItemToMenu,
   bridgeRefreshProvider,
@@ -79,7 +78,7 @@ import {
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
 import { runAddQueryField } from './queryFieldOp.js';
-import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
+import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal } from './tagsApply.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
 import { decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
 import {
@@ -91,7 +90,6 @@ import {
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
 import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js';
 import { isRawLabelText } from '../../utils/labelReference.js';
-import { nextEnumValue } from '../../utils/axEnumProperties.js';
 // The direct-XML writers moved to their own module; this file dispatches to them.
 import {
   directXmlModifyProperty, directXmlSetBpAccessProperty, directXmlSetEdtTableReference,
@@ -116,7 +114,8 @@ import {
   directXmlRemoveModuleReference,
   directXmlModifyControlProperty, directXmlSetFormDataSourceInsertIfEmpty, directXmlModifyFormDataSourceProperty,
 } from './directXmlWriters.js';
-import { MODIFY_OPERATIONS } from './ops/registry.js';
+import { MODIFY_OPERATIONS, typedModifyOperation } from './ops/registry.js';
+import { INDEX_FIELD_SCHEMA } from './ops/table/indexes.js';
 import { noteAutoCorrection, describeBridgeFallbackReason } from './ops/operation.js';
 import { readForMatching } from './ops/fileText.js';
 import { assertSingleMethodSource, countTopLevelMethodBodies, extractMethodNameFromSource, splitTopLevelMethodBodies } from './ops/methods/methodSource.js';
@@ -264,7 +263,7 @@ export const ModifyD365FileArgsSchema = z.object({
   objectType: z.enum([
     'class', 'table', 'form', 'enum', 'query', 'view', 'edt', 'data-entity', 'report',
     'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-    'data-entity-extension',
+    'data-entity-extension', 'query-extension',
     'menu-item-display', 'menu-item-action', 'menu-item-output',
     'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
     'menu', 'menu-extension',
@@ -420,8 +419,8 @@ export const ModifyD365FileArgsSchema = z.object({
     'On a control the file already defines, add-control MOVES it there.'
   ),
   baseFormName: z.string().optional().describe(
-    'Base form name used for auto-resolving parentControl when the extension name does not contain it. ' +
-    'E.g. if objectName="SalesOrder.MyExt" the base form is auto-detected as "SalesOrder". ' +
+    'Base form of a form extension, for resolving parentControl (add-control) and checking the DataSourceQuery ' +
+    '(add-data-source). E.g. if objectName="SalesOrder.MyExt" the base form is auto-detected as "SalesOrder". ' +
     'Pass this only when auto-detection fails (e.g. the extension has a non-standard name).'
   ),
   
@@ -489,10 +488,7 @@ export const ModifyD365FileArgsSchema = z.object({
 
   // For add-index / remove-index (table, table-extension)
   indexName: z.string().optional().describe('Index name for add-index / remove-index.'),
-  indexFields: z.array(z.object({
-    fieldName: z.string(),
-    direction: z.enum(['Asc', 'Desc']).optional(),
-  })).optional().describe('Fields that make up the index. Required for add-index.'),
+  indexFields: z.array(INDEX_FIELD_SCHEMA).optional().describe('Fields that make up the index. Required for add-index.'),
   // Accept the XML spelling too: the AxTable element value is No/Yes, so callers
   // naturally pass "Yes"/"No" and used to get a bare "expected boolean" (#27).
   indexAllowDuplicates: z.union([z.boolean(), z.string()]).optional().describe(
@@ -1741,8 +1737,8 @@ async function runModify(
     const bridgeStartedAt = Date.now();
     _bridgeRetry: do {
       bridgeResult = null;
-
-    switch (operation) {
+      const typedOp = typedModifyOperation(objectType, operation); // an object type's own module wins over the switch arm
+    switch (typedOp ? '' : operation) {
       case 'modify-property': {
         if (args.propertyPath && args.propertyValue !== undefined) {
           const tagsWrite = await modifyObjectTagsProperty(actualFilePath, args as any);
@@ -1864,44 +1860,6 @@ async function runModify(
               bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}\n${cleared.message}` };
             }
           }
-        }
-        break;
-      }
-      case 'add-enum-value': {
-        if ((args as any).enumValueName !== undefined) {
-          bridgeResult = await bridgeAddEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
-            (args as any).enumValueInt ?? (objectType === 'enum' ? nextEnumValue(await readForMatching(actualFilePath)) : 0),
-            (args as any).enumValueLabel,
-            (args as any).enumValueCountryRegionCodes,
-          );
-        }
-        break;
-      }
-      case 'modify-enum-value': {
-        if ((args as any).enumValueName) {
-          const evProps: Record<string, string> = {};
-          if ((args as any).enumValueNewName) evProps.name = (args as any).enumValueNewName;
-          if ((args as any).enumValueLabel) evProps.label = (args as any).enumValueLabel;
-          if ((args as any).enumValueInt !== undefined) evProps.value = String((args as any).enumValueInt);
-          bridgeResult = (await tagsOnlyResult(actualFilePath, operation, args as any)) ?? await bridgeModifyEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
-            Object.keys(evProps).length > 0 ? evProps : undefined,
-          );
-        }
-        break;
-      }
-      case 'remove-enum-value': {
-        if ((args as any).enumValueName) {
-          bridgeResult = await bridgeRemoveEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
-          );
         }
         break;
       }
@@ -2250,7 +2208,7 @@ async function runModify(
       }
       default: {
         // Operations that moved to the registry (write/ops/) run here; the steps before and after are shared.
-        const registered = MODIFY_OPERATIONS.get(operation);
+        const registered = typedOp ?? MODIFY_OPERATIONS.get(operation);
         if (!registered) throw new Error(`Unsupported operation: ${operation}`);
         const ran = await registered.run({ operation, objectType, objectName, actualFilePath, args, bridge: context.bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName, outcome });
         if ('content' in ran) return ran;
