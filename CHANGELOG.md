@@ -174,17 +174,21 @@ those are called out explicitly below.
   fields (`[CustAccount] included: [Amount]`); before, it showed them as key fields.
 
 ### Fixed
-- **The knowledge base no longer says shipped tables never use included columns.** The
-  `bp-rules` topic claimed "IncludedColumns on an index has ZERO occurrences in the 18,377
-  shipped tables" and steered agents away from covering indexes. The census looked for an
-  element that does not exist: the property is `IncludedColumn`, on each index field. In the
-  10.0.2645 packages it is set on 1,912 fields in 971 indexes of 643 tables. The rule now
-  gives those numbers and how to write it.
-- **`generate_object(mode="find-methods")` no longer fails on a table read through the C#
-  bridge.** The bridge sends each index field as `{dataField, includedColumn}`, and the key
-  detection treated those objects as field names: without `keyFields` it threw
-  `fieldName.toLowerCase is not a function`. It now uses the index's key fields and leaves
-  its included columns out of `find()` and `exists()`.
+- **The Azure DevOps data pipelines extract the models again.** The custom, platform and
+  platform-upgrade pipelines passed the packages folder as `PACKAGES_PATH`, which
+  `extract-metadata` does not read. It scanned for a packages root that a hosted agent does
+  not have, extracted 0 files and still succeeded, and the custom pipeline had already
+  deleted the old custom metadata from blob. They now set `D365FO_PACKAGE_PATH`. The custom
+  pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
+  your own copy of these files, rename the variable there too, then run the platform and the
+  custom pipeline with extraction once to restore the metadata.
+- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
+  Without `CUSTOM_MODELS` in the variable group it found custom models only by
+  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
+  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
+  when the variable is not set, also models outside the prefix. The run fails when no model
+  was extracted, whatever the parameter. If the Git source contains models that should not
+  be indexed as custom, list yours in `CUSTOM_MODELS`.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
@@ -218,6 +222,17 @@ those are called out explicitly below.
   field is inserted into the file directly (BOM, line endings and every other element
   untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
   is honoured and a field group the extension cannot register the field in is reported.
+- **The knowledge base no longer says shipped tables never use included columns.** The
+  `bp-rules` topic claimed "IncludedColumns on an index has ZERO occurrences in the 18,377
+  shipped tables" and steered agents away from covering indexes. The census looked for an
+  element that does not exist: the property is `IncludedColumn`, on each index field. In the
+  10.0.2645 packages it is set on 1,912 fields in 971 indexes of 643 tables. The rule now
+  gives those numbers and how to write it.
+- **`generate_object(mode="find-methods")` no longer fails on a table read through the C#
+  bridge.** The bridge sends each index field as `{dataField, includedColumn}`, and the key
+  detection treated those objects as field names: without `keyFields` it threw
+  `fieldName.toLowerCase is not a function`. It now uses the index's key fields and leaves
+  its included columns out of `find()` and `exists()`.
 
 ## [1.27.1] — 2026-12-04
 
