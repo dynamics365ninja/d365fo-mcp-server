@@ -159,14 +159,21 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
-- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) now asks for a
-  database sync when a table, view, data entity, EDT or enum was deleted.** The check reused
-  `run_bp_check`'s diff, which leaves deleted files out because there is nothing to open, so
-  a change set that only dropped a table said "Database sync: not needed" (or "Nothing to
-  check"), and the stale table stayed in the database after a deploy that skipped the sync.
-  Deletions are now read from git as paths, and a deleted object of one of those types is
-  listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
-  `run_bp_check` is unchanged.
+- **The Azure DevOps data pipelines extract the models again.** The custom, platform and
+  platform-upgrade pipelines passed the packages folder as `PACKAGES_PATH`, which
+  `extract-metadata` does not read. It scanned for a packages root that a hosted agent does
+  not have, extracted 0 files and still succeeded, and the custom pipeline had already
+  deleted the old custom metadata from blob. They now set `D365FO_PACKAGE_PATH`. The custom
+  pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
+  your own copy of these files, rename the variable there too, then run the platform and the
+  custom pipeline with extraction once to restore the metadata.
+- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
+  Without `CUSTOM_MODELS` in the variable group it found custom models only by
+  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
+  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
+  when the variable is not set, also models outside the prefix. The run fails when no model
+  was extracted, whatever the parameter. If the Git source contains models that should not
+  be indexed as custom, list yours in `CUSTOM_MODELS`.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
@@ -200,6 +207,14 @@ those are called out explicitly below.
   field is inserted into the file directly (BOM, line endings and every other element
   untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
   is honoured and a field group the extension cannot register the field in is reported.
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) now asks for a
+  database sync when a table, view, data entity, EDT or enum was deleted.** The check reused
+  `run_bp_check`'s diff, which leaves deleted files out because there is nothing to open, so
+  a change set that only dropped a table said "Database sync: not needed" (or "Nothing to
+  check"), and the stale table stayed in the database after a deploy that skipped the sync.
+  Deletions are now read from git as paths, and a deleted object of one of those types is
+  listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
+  `run_bp_check` is unchanged.
 
 ## [1.27.1] — 2026-12-04
 
