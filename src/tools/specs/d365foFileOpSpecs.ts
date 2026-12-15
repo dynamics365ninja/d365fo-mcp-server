@@ -1339,6 +1339,25 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'autoDeploy? (Yes publishes at /api/services), description?, services["MyService"] or [{name?,service?}]\n' +
     '  ⚠ CROSS-REFS (services[].service) are written VERBATIM — only objectName is prefixed. Pass the ' +
     'FINAL name or the group resolves to nothing; verbatim also lets it reference an unprefixed MS service.',
+  'workflow-category': 'label, helpText?, module? (the ModuleAxapta value the category groups under, e.g. ' +
+    'PurchaseOrder, Customer, Ledger)',
+  'workflow-type':
+    'AxWorkflowTemplate ("Workflow Type" in VS). category + document (the WorkflowDocument class) — BOTH REQUIRED, ' +
+    'the create is refused without them. label, helpText?, documentMenuItem?, submitToWorkflowMenuItem?, ' +
+    'cancelMenuItem?, startedEventHandler?, completedEventHandler?, canceledEventHandler?, ' +
+    'configDataChangeEventHandler?, configurationKey?, associationType? (Company|Global), ' +
+    'supportedElements?["MyApproval"] or [{elementName, type? (Approval|Task|AutomatedTask; default Approval), ' +
+    'name? (default <type><elementName>)}]. Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS (category, document, menu items, event handlers, elementName) are written VERBATIM — pass the ' +
+    'FINAL names.',
+  'workflow-approval':
+    'document (the WorkflowDocument class) — REQUIRED. label, helpText?, documentMenuItem?, ' +
+    'documentPreviewFieldGroup?, resubmitMenuItem?, delegateMenuItem?, approveMenuItem?, rejectMenuItem?, ' +
+    'requestChangeMenuItem? (RequestChange is enabled only with one; Deny is written disabled), ' +
+    'outcomeEventHandler? (EventHandler on every enabled outcome), startedEventHandler?, canceledEventHandler?, ' +
+    'workItemsCreatedEventHandler?, configurationKey?. Approve and Reject need their action menu items before the ' +
+    'build. Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS are written VERBATIM — pass the FINAL names.',
 };
 
 /**

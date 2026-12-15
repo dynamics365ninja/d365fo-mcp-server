@@ -26,8 +26,7 @@ export const d365foFileTool = {
 • delete → remove an object's XML from disk AND un-register it from every .rnrproj listing it. IRREVERSIBLE — confirm with the user first.
 • undo → roll back \`filePath\`: git-tracked → git checkout HEAD, which discards ALL uncommitted changes to that file, not just the last edit; untracked/outside git → deleted only if created this session.
 • generate → XML as TEXT only, no write (Azure/Linux fallback). Try create first. The rest need Windows.
-📖 Parameters are NOT inlined here: get_knowledge(kind="op-spec", topic="<operation>"|"<objectType>") returns its contract — pass its values nested in \`params\` (modify) / \`properties\` (create), along with any packageName/packagePath/solutionPath/workspacePath override.
-Model + prefix auto-applied.`,
+📖 Parameters are NOT inlined here: get_knowledge(kind="op-spec", topic="<operation>"|"<objectType>") returns its contract — pass its values nested in \`params\` (modify) / \`properties\` (create), along with any packageName/packagePath/solutionPath/workspacePath override.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -49,6 +48,7 @@ Model + prefix auto-applied.`,
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
+            'workflow-category', 'workflow-type', 'workflow-approval',
           ],
           description:
             'Each security/menu-item type is its own AOT folder — NEVER use security-privilege for duty or role. ' +
@@ -56,7 +56,7 @@ Model + prefix auto-applied.`,
         },
         objectName: {
           type: 'string',
-          description: 'Base name WITHOUT model prefix — the tool prepends it. Extension classes: "{Base}_Extension".'
+          description: 'Base name WITHOUT model prefix. Extension classes: "{Base}_Extension".'
         },
         modelName: {
           type: 'string',
@@ -77,7 +77,7 @@ Model + prefix auto-applied.`,
           description: 'Path to .rnrproj; auto-detected if omitted.',
         },
         xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
-        overwrite: { type: 'boolean', description: 'Allow overwriting — never rewrite via PowerShell.', default: false },
+        overwrite: { type: 'boolean', description: 'Allow overwriting.', default: false },
         groundingToken: {
           type: 'string',
           description: 'From prepare(change/create). Required for *-extension when GROUNDING_ENFORCE=true; object-bound.',
