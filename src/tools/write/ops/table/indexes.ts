@@ -8,7 +8,7 @@
 
 import * as fs from 'fs/promises';
 import { bridgeAddFullTextIndex, bridgeAddIndex, bridgeAddTableMapping, bridgeRemoveFullTextIndex, bridgeRemoveIndex, bridgeRemoveTableMapping } from '../../../../bridge/index.js';
-import { coerceNoYesFlag, directXmlAddIndex, directXmlClearRemovedIndexRoles, directXmlSetIndexValidTimeState, viaXmlFallback } from '../../directXmlWriters.js';
+import { coerceNoYesFlag, directXmlAddIndex, directXmlClearRemovedIndexRoles, directXmlModifyIndex, directXmlSetIndexValidTimeState, viaXmlFallback } from '../../directXmlWriters.js';
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
 import { hasTagsToWrite } from '../../tagsApply.js';
 import { TABLE_OP_SPECS } from './specs.js';
@@ -126,6 +126,31 @@ ${roles.message}` };
       }
     }
     return { bridgeResult };
+  },
+};
+
+export const modifyIndex: ModifyOperation = {
+  name: 'modify-index',
+  spec: TABLE_OP_SPECS['modify-index'],
+  async run({ objectName, actualFilePath, args }) {
+    if (!(args as any).indexName) return { bridgeResult: { success: false, message: '❌ modify-index: indexName is required.' } };
+    const allowDuplicates = coerceNoYesFlag((args as any).indexAllowDuplicates);
+    const alternateKey = coerceNoYesFlag((args as any).indexAlternateKey);
+    const result = await directXmlModifyIndex(
+      actualFilePath,
+      (args as any).indexName,
+      allowDuplicates,
+      alternateKey,
+    );
+    if (!result) {
+      return {
+        bridgeResult: {
+          success: false,
+          message: `❌ modify-index: '${objectName}' is not a table or table-extension — nothing was written.`,
+        },
+      };
+    }
+    return { bridgeResult: viaXmlFallback(result) };
   },
 };
 

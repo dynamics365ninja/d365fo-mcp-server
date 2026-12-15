@@ -1324,6 +1324,150 @@ export const directXmlAddIndex = serializedOnFile(async (
 });
 
 /**
+ * Direct XML writer for modify-index on a TABLE or TABLE-EXTENSION.
+ *
+ * The C# bridge has no ModifyIndex operation. The workaround of remove-index +
+ * add-index drops the table's PrimaryIndex back-reference, requiring a follow-up
+ * modify-property call to restore it. This writer patches only the two boolean
+ * flags on the existing index block, leaving the field list and every other
+ * element untouched.
+ *
+ * Returns null when the file is not an AxTable / AxTableExtension so the caller
+ * can surface the right error. A missing index returns a failure (not null) so
+ * the dispatcher does NOT retry as a missing-parameter case.
+ */
+export const directXmlModifyIndex = serializedOnFile(async (
+  filePath: string,
+  indexName: string,
+  allowDuplicates: boolean | undefined,
+  alternateKey: boolean | undefined,
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
+  if (allowDuplicates === undefined && alternateKey === undefined) return null;
+
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+
+    if (!/<AxTable\b/.test(content) && !/<AxTableExtension\b/.test(content)) return null;
+
+    // Locate the AxTableIndex block matching the caller's name.
+    const blockRe = /<AxTableIndex>[\s\S]*?<\/AxTableIndex>/g;
+    let m: RegExpExecArray | null;
+    let targetStart = -1;
+    let targetEnd = -1;
+    let targetBlock = '';
+
+    while ((m = blockRe.exec(content)) !== null) {
+      const block = m[0];
+      const nameMatch = /<Name>\s*([^<]*?)\s*<\/Name>/.exec(block);
+      if (nameMatch && nameMatch[1].toLowerCase() === indexName.trim().toLowerCase()) {
+        targetStart = m.index;
+        targetEnd = m.index + block.length;
+        targetBlock = block;
+        break;
+      }
+    }
+
+    if (targetStart === -1) {
+      return {
+        success: false,
+        message:
+          `❌ Index '${indexName}' not found in ${filePath} — nothing was written. ` +
+          `Use add-index to create it.`,
+      };
+    }
+
+    let patchedBlock = targetBlock;
+    const changes: string[] = [];
+
+    // Patch AllowDuplicates.
+    if (allowDuplicates !== undefined) {
+      const newValue = allowDuplicates ? 'Yes' : 'No';
+      const adRe = /<AllowDuplicates>\s*(Yes|No)\s*<\/AllowDuplicates>/i;
+      const existing = adRe.exec(patchedBlock)?.[1];
+      if (existing && existing.toLowerCase() === newValue.toLowerCase()) {
+        changes.push(`AllowDuplicates already ${existing}`);
+      } else if (existing) {
+        patchedBlock = patchedBlock.replace(adRe, `<AllowDuplicates>${newValue}</AllowDuplicates>`);
+        changes.push(`AllowDuplicates=${newValue} (was ${existing})`);
+      } else {
+        // No AllowDuplicates element — malformed or non-standard index XML; fail explicitly.
+        return {
+          success: false,
+          message:
+            `❌ Index '${indexName}': <AllowDuplicates> element is absent in the index XML — ` +
+            `cannot set it. The index block may be malformed. File: ${filePath}`,
+        };
+      }
+    }
+
+    // Patch AlternateKey. The D365FO serializer omits the element when it is No
+    // (the default), so presence means Yes and absence means No.
+    if (alternateKey !== undefined) {
+      const akRe = /<AlternateKey>\s*(Yes|No)\s*<\/AlternateKey>/i;
+      const existingMatch = akRe.exec(patchedBlock);
+      const existingValue = existingMatch?.[1];
+
+      if (alternateKey) {
+        if (existingValue?.toLowerCase() === 'yes') {
+          changes.push('AlternateKey already Yes');
+        } else if (existingValue) {
+          // Explicit <AlternateKey>No</AlternateKey> — replace with Yes.
+          patchedBlock = patchedBlock.replace(akRe, '<AlternateKey>Yes</AlternateKey>');
+          changes.push(`AlternateKey=Yes (was ${existingValue})`);
+        } else {
+          // Element absent — insert after <AllowDuplicates> when present, else before closing tag.
+          const beforeInsert = patchedBlock;
+          patchedBlock = patchedBlock.replace(
+            /(<AllowDuplicates>[^<]*<\/AllowDuplicates>)/,
+            `$1\n\t\t\t<AlternateKey>Yes</AlternateKey>`,
+          );
+          if (patchedBlock === beforeInsert) {
+            // No <AllowDuplicates> anchor — insert before the closing tag.
+            patchedBlock = patchedBlock.replace(
+              /(<\/AxTableIndex>)/,
+              `\t\t\t<AlternateKey>Yes</AlternateKey>\n$1`,
+            );
+          }
+          changes.push('AlternateKey=Yes (added)');
+        }
+      } else {
+        if (!existingValue || existingValue.toLowerCase() === 'no') {
+          // Already absent or already No — already the correct state.
+          changes.push('AlternateKey already No/absent');
+        } else {
+          // Remove the element (and its leading newline+indent) so the serialiser's
+          // default (absent = No) is what readers see, matching what the bridge writes.
+          patchedBlock = patchedBlock.replace(/\n[\t ]*<AlternateKey>[^<]*<\/AlternateKey>/i, '');
+          changes.push(`AlternateKey removed (was ${existingValue})`);
+        }
+      }
+    }
+
+    if (patchedBlock === targetBlock) {
+      return {
+        success: true,
+        skipped: true,
+        message:
+          `ℹ️ Index '${indexName}' already has the requested values (${changes.join(', ')}) — ` +
+          `nothing written. File: ${filePath}`,
+      };
+    }
+
+    const updated = content.slice(0, targetStart) + patchedBlock + content.slice(targetEnd);
+    await writeFileAtomic(filePath, normalizeD365Xml(updated));
+    console.error(`[modify_d365fo_file] ✅ directXmlModifyIndex: modified '${indexName}' in ${filePath}`);
+    return {
+      success: true,
+      message: `✅ Index '${indexName}': ${changes.join(', ')}. File: ${filePath}`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlModifyIndex failed: ${err}`);
+    return { success: false, message: `❌ modify-index failed: ${err}` };
+  }
+});
+
+/**
  * The two element names a data source can carry inside a query's <DataSources>:
  * the root of the query, and a joined child. A child is NOT a nested
  * <AxQuerySimpleRootDataSource> — that element never nests — so both names have

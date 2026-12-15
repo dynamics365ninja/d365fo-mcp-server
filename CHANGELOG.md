@@ -29,6 +29,17 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **New `modify-index` operation for `d365fo_file` on table and table-extension objects.**
+  Changes `AlternateKey` and/or `AllowDuplicates` on an existing index without touching its
+  field list or any other property. The previous workaround — `remove-index` + `add-index` —
+  silently drops the table's `PrimaryIndex` back-reference, requiring a repair `modify-property`
+  call afterwards. `modify-index` patches only the named flag(s) in the `<AxTableIndex>` block
+  in place. At least one of `indexAlternateKey` or `indexAllowDuplicates` is required; a
+  missing index is a failure, not a skip.
+  Example: `d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable",
+  operation="modify-index", indexName="StagingIdx", params={"indexAlternateKey": true})`.
+
+
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and

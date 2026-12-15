@@ -756,6 +756,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'tableMethodType (+ tableKeyField for find/exist) to auto-generate INSTEAD of methodName+sourceCode.',
   },
   'add-index': TABLE_OP_SPECS['add-index'],
+  'modify-index': TABLE_OP_SPECS['modify-index'],
   'remove-index': TABLE_OP_SPECS['remove-index'],
   'add-full-text-index': TABLE_OP_SPECS['add-full-text-index'],
   'remove-full-text-index': TABLE_OP_SPECS['remove-full-text-index'],
