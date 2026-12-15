@@ -37,7 +37,7 @@ import { upsertAxTableProperty, upsertAxTableSubscriberAccessLevel, AX_TABLE_NON
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
 import { bpAccessPropertyOf, isBpAccessObjectType, setBpAccessProperty } from '../xml/bpAccessPropertyModify.js';
-import { readRelationOnDelete, relationDefinitionMismatch, setRelationOnDelete, setRelationValidate } from '../xml/tableBpDefaults.js';
+import { insertTableRelation, readRelationOnDelete, relationDefinitionMismatch, setRelationOnDelete, setRelationValidate, type InsertTableRelationSpec } from '../xml/tableBpDefaults.js';
 import { isEdtReferenceFieldProperty, setEdtTableReference } from '../xml/edtTableReferenceEdit.js';
 import { upsertMenuProperty } from '../xml/menuPropertyUpsert.js';
 import { upsertFormControlProperty } from '../../utils/formControlPropertyXml.js';
@@ -4267,6 +4267,29 @@ export const directXmlMakeEntityFieldComputed = serializedOnFile(async (
     console.error(`[modify_d365fo_file] directXmlMakeEntityFieldComputed failed: ${err}`);
     return null;
   }
+});
+
+/**
+ * add-relation on a table that has not been compiled yet: writes the relation
+ * directly to the XML file when the bridge cannot find the table in its metadata.
+ * Validates constraint fields against the table's own `<Fields>` section.
+ */
+export const directXmlAddTableRelation = serializedOnFile(async (
+  filePath: string,
+  tableName: string,
+  spec: InsertTableRelationSpec,
+): Promise<{ success: boolean; message: string } | null> => {
+  let before: string;
+  try { before = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, ''); } catch { return null; }
+  const result = insertTableRelation(before, tableName, spec);
+  if (!result.ok) return { success: false, message: `❌ ${result.message} — nothing was written.` };
+  await writeFileAtomic(filePath, normalizeD365Xml(result.xml));
+  return {
+    success: true,
+    message:
+      `✅ Relation '${spec.name}' added to '${tableName}' via direct XML ` +
+      `(table not yet in compiled metadata — build the model to register it). File: ${filePath}`,
+  };
 });
 
 /** add-relation on a data-entity: one AxDataEntityViewRelation (the bridge writes table relations only). */

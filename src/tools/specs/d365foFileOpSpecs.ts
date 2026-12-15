@@ -146,6 +146,10 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'boolean',
     description: 'modify-field: false writes <AllowEdit>No</AllowEdit> (e.g. staging key fields).',
   },
+  fieldAllowEditOnCreate: {
+    type: 'boolean',
+    description: 'modify-field: false writes <AllowEditOnCreate>No</AllowEditOnCreate> (e.g. staging key fields that must not be editable on create).',
+  },
   fieldIgnoreEdtRelation: {
     type: 'boolean',
     description: 'modify-field: true writes <IgnoreEDTRelation>Yes</IgnoreEDTRelation> (EDT with a relation).',
@@ -262,7 +266,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   baseFormName: {
     type: 'string',
     description:
-      'Base form name for resolving parentControl — pass only when auto-detection from the extension name fails.',
+      'Base form of a form extension, for resolving parentControl (add-control) and checking the form\'s ' +
+      'DataSourceQuery (add-data-source) — pass only when auto-detection from the extension name fails.',
   },
   // table methods / display methods
   tableMethodType: {
@@ -786,11 +791,17 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     required: ['dataSourceName', 'dataSourceTable'],
     optional: [
       'joinSource', 'linkType', 'joinField', 'relatedField', 'dataSourceReadOnly', 'insertIfEmpty',
-      'relationName', 'useRelations', 'dynamicFields',
+      'baseFormName', 'relationName', 'useRelations', 'dynamicFields',
     ],
     note:
       'form-extension: adds a data source to the extension; insertIfEmpty=false writes InsertIfEmpty=No ' +
       '(what the VS designer writes for a new one, and what a joined read-only source wants). ' +
+      'REFUSED, writing nothing, when the base form takes its data sources from a query (<DataSourceQuery>, ' +
+      'e.g. every list page): the form would fail when it opens. Such a data source belongs in a query ' +
+      'extension of that query (AxQuerySimpleExtension, Parent = the query data source to join to, JoinMode ' +
+      'and Enabled set there), and the extension\'s controls bind to it by name. When the base form cannot ' +
+      'be read the data source is written with a warning (baseFormName names the form when the extension\'s ' +
+      'name does not start with it). ' +
       'data-entity: adds an embedded QUERY datasource with its join relation to the entity\'s ' +
       'ViewMetadata — dataSourceName/dataSourceTable name it, joinSource is the datasource to nest under ' +
       '(default: the root), linkType is the join mode (default InnerJoin; OuterJoin for optional ' +
