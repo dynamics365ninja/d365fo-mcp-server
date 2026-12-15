@@ -117,7 +117,7 @@ Objects and added elements can carry a \`<Tags>\` value. Never hand-edit XML for
 ### Builds are user-triggered
 **NEVER run \`build_d365fo_project()\` automatically** — builds block the user. Run it only on explicit request ("build", "compile", "check errors"); then fix any X++ errors via \`d365fo_file(action="modify")\` and rebuild until clean.
 
-**UDE: tests run against DEPLOYED code.** \`run_systest_class\` runs in the environment's cloud runtime, so a change counts only once deployed. Before running a test whose code changed since the last deployment, call \`build_d365fo_project(deploy: true)\` — the request to run the test covers it, no separate confirmation (~3 min, no DB sync). After a table/view/data-entity/enum/EDT change add \`dbSync: true\` (~20 min) and say so first. Never report a test result as covering code that was not deployed.
+**UDE: tests run against DEPLOYED code.** \`run_systest_class\` runs in the environment's cloud runtime, so a change counts only once deployed. Before running a test whose code changed since the last deployment, call \`build_d365fo_project(deploy: true)\` — the request to run the test covers it, no separate confirmation (~3 min, no DB sync). After a table/view/data-entity/enum/EDT change add \`dbSync: true\` (~20 min) and say so first, unless the project's \`.rnrproj\` has \`DeployOnline\` and \`DBSyncInBuild\` \`True\`: then leave dbSync out, and the deployment syncs the project's objects only (~5-7 min), as Visual Studio does. Never report a test result as covering code that was not deployed.
 
 ### Scope discipline
 - **Surface ambiguity, do not pick silently.** If the request has several plausible readings (which object, which extension mechanism, which model), name them and ask; state any assumption you do make.
@@ -140,11 +140,11 @@ If \`tfvc\` is published, the model is under TFVC: fetch its contract first. Che
 ## Non-Negotiable Code Rules (always enforced)
 
 - \`today()\` → \`DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())\`
-- \`forceLiterals\` is FORBIDDEN — SQL injection risk
-- No function calls in \`where\` — assign to a local variable first
+- Avoid \`forceLiterals\` (validate_code SEL002 warns): it exposes the where values to SQL injection — never with user input
+- Prefer assigning a function result to a local before using it in \`where\` (it compiles either way; the local is evaluated once and is readable)
 - No nested \`while select\` — use \`join\` or pre-load to \`Map\`/temp table
 - \`crossCompany\` goes on the OUTER (driving) buffer only
-- CoC: NEVER copy default parameter values into the wrapper signature; \`next\` at first-level statement scope; extension class \`final\` + \`[ExtensionOf(...)]\`, ${classFormatsActive()
+- CoC: NEVER copy default parameter values into the wrapper signature; \`next\` called exactly once and unconditionally, at first-level statement scope or inside try/catch/finally (PU21+), never inside if/while/for; extension class \`final\` + \`[ExtensionOf(...)]\`, ${classFormatsActive()
   ? 'named by the configured class name format — pass the base name and the [ExtensionOf] (its kind picks the format); with no format for the case the tool asks for the name'
   : isAsGivenNamingMode()
   ? 'named by the project\'s instruction file — the server renames nothing (naming.prefixSource=as-given); the name must end in `_Extension`'

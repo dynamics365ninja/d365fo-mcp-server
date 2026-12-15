@@ -8,6 +8,7 @@ import { dataRoot, paths } from './context.js';
 import { Instance, listInstances } from './instances.js';
 import { openInstanceStore, openStore, type SettingsStore } from './settingsStore.js';
 import { askSelect } from './ui.js';
+import { bridgeBinPathFor } from './xppConfig.js';
 
 export interface Target {
   /** 'root' or the instance name */
@@ -48,6 +49,20 @@ export function instanceTarget(inst: Instance): Target {
     port: inst.port,
     instance: inst,
   };
+}
+
+/**
+ * The D365 bin folder the bridge must be built against, from the first target
+ * (root, then instances) configured as UDE. One bridge serves the whole
+ * installation, so the first UDE target decides.
+ */
+export function bridgeBinPath(): string | null {
+  const targets = [rootTarget(), ...listInstances().map(instanceTarget)];
+  for (const target of targets) {
+    const bin = bridgeBinPathFor(target.store);
+    if (bin) return bin;
+  }
+  return null;
 }
 
 /**
