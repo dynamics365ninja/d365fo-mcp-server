@@ -161,6 +161,15 @@ those are called out explicitly below.
   the refreshed language reference (2026-12-09) now agrees with, and `%`/`%=`, `x = y++`,
   `while select` with a local in the where, `sum` over no rows, catch inside tts, `retry` and
   `conPeek(c, 0)` carry their evidence.
+- **OP001 reads the whole condition, not one line.** `checkMixedBooleanOperators` read
+  each line on its own, so `|| (b && c` with its `)` on the next line looked
+  unparenthesised, and a real `a ||` / `&& c` mix split over two lines went unseen. It now
+  scans the masked source with a parenthesis stack: an operator groups only with
+  operators of the same parenthesis, up to a `,`, `?`, `:` at that level, a statement
+  edge, a select clause edge (`where`, `join`, `order by`, `group by`, `index`) or a macro.
+  The finding sits on the line of the `||`. Over the shipped code: 252 findings before,
+  284 after. 217 of the old ones were parenthesised groups that span lines and are gone.
+  249 new ones are real mixes whose `&&` sits on a later line.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
