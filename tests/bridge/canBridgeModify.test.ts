@@ -23,6 +23,14 @@ describe('canBridgeModify', () => {
     expect(canBridgeModify('menu-extension', 'add-method')).toBe(false);
   });
 
+  it('accepts the three query-extension operations (XML writer), and nothing else on one', () => {
+    for (const op of ['add-data-source', 'add-query-field', 'add-query-range']) {
+      expect(canBridgeModify('query-extension', op)).toBe(true);
+    }
+    expect(canBridgeModify('query-extension', 'add-method')).toBe(false);
+    expect(canBridgeModify('query-extension', 'remove-query-range')).toBe(false);
+  });
+
   it('accepts the common type/operation combinations', () => {
     expect(canBridgeModify('table', 'add-index')).toBe(true);
     expect(canBridgeModify('table', 'add-relation')).toBe(true);

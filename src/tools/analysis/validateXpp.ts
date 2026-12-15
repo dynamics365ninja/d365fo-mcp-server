@@ -2660,6 +2660,36 @@ function checkDocCommentXml(code: string): ValidationViolation[] {
   return violations;
 }
 
+/** Words that may stand between update_recordset/delete_from and the buffer. */
+const SET_BASED_HINT = /^(?:firstonly\d*|crosscompany|forupdate|skipdatamethods|nofetch|forceliterals|forceplaceholders|forceselectorder|forcenestedloop)$/i;
+
+/** The buffer a set-based statement (starting at its keyword) works on. */
+function setBasedTarget(statement: string): string | undefined {
+  const words = statement.replace(/^\w+/, '').match(/[A-Za-z_]\w*/g) ?? [];
+  let i = 0;
+  while (i < words.length && SET_BASED_HINT.test(words[i])) {
+    // `crosscompany : container` names its companies after a colon.
+    i += /^crosscompany$/i.test(words[i]) && /^\s*crosscompany\s*:/i.test(statement.replace(/^\w+\s+/, '')) ? 2 : 1;
+  }
+  return words[i];
+}
+
+const TEMP_NAME = /tmp|temp/i;
+
+/** Is the buffer a temp table, by its declared type, a setTmp-style call, or (undeclared) its name? */
+function isTempBuffer(masked: string, buffer: string | undefined): boolean {
+  if (!buffer || /^this$/i.test(buffer)) return false;
+  const name = buffer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(String.raw`\b${name}\s*\.\s*(?:setTmp|setTempDB|linkPhysicalTableInstance)\s*\(`, 'i').test(masked)) {
+    return true;
+  }
+  const declared = [...masked.matchAll(new RegExp(String.raw`\b([A-Za-z_]\w*)\s+${name}\s*(?:[;,=)]|$)`, 'gim'))]
+    .map(d => d[1])
+    .filter(t => !/^(?:delete_from|update_recordset|select|join|from|exists|notexists|outer|firstonly\d*|crosscompany|forupdate|skipdatamethods|nofetch|return|new)$/i.test(t));
+  if (declared.length) return declared.some(t => TEMP_NAME.test(t));
+  return TEMP_NAME.test(buffer);
+}
+
 /**
  * SET001 — a set-based statement with no `where`.
  *
@@ -2670,6 +2700,14 @@ function checkDocCommentXml(code: string): ValidationViolation[] {
  *
  * Warning, not error: the compiler accepts it and shipped code does it on purpose
  * (staging tables, temp tables), so an error would fire on correct code.
+ *
+ * Left alone: a temp buffer, where emptying the whole table is the normal way to
+ * reset it (two thirds of the 2,227 shipped-code findings before this check), and
+ * the `Query::delete_from(…)` / `Query::update_recordset(…)` methods, which are
+ * calls, not statements. A buffer is temp when the code declares it with a type
+ * whose name says Tmp or Temp, or calls setTmp(), setTempDB() or
+ * linkPhysicalTableInstance() on it. When the code does not declare it (a form data
+ * source, a class member), its own name decides, by the same Tmp/Temp convention.
  */
 function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
@@ -2677,11 +2715,14 @@ function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
   const re = /\b(update_recordset|delete_from)\b/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(masked)) !== null) {
+    // `Query::delete_from(q)` is a method call, not the statement.
+    if (/(?:::|\.)\s*$/.test(masked.slice(Math.max(0, m.index - 8), m.index))) continue;
     // The statement runs to its terminating semicolon; `where` may follow
     // `setting …` or a `join …`, so the whole statement has to be read.
     const end = masked.indexOf(';', m.index);
     const statement = masked.slice(m.index, end < 0 ? masked.length : end);
     if (/\bwhere\b/i.test(statement)) continue;
+    if (isTempBuffer(masked, setBasedTarget(statement))) continue;
     violations.push({
       rule: 'SET001',
       severity: 'warning',
@@ -2712,42 +2753,73 @@ function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
  * half of them on the `&&`-first order that means the same thing in every
  * language — noise that trains a reader to skip the rule that matters.
  */
+/** A word that starts a new clause of a select statement. */
+const SELECT_CLAUSE_EDGE = /^(?:where|join|order|group|index)\b/i;
+
 function checkMixedBooleanOperators(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
+  if (!masked.includes('&&') || !masked.includes('||')) return [];
   const violations: ValidationViolation[] = [];
-  const lines = masked.split('\n');
   const original = code.split('\n');
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line.includes('&&') || !line.includes('||')) continue;
-
-    // Only unparenthesised mixing matters. Blank out every parenthesised group,
-    // innermost first, and see whether both operators survive at the top level.
-    let flat = line;
-    for (let pass = 0; pass < 8; pass++) {
-      const next = flat.replace(/\([^()]*\)/g, group => ' '.repeat(group.length));
-      if (next === flat) break;
-      flat = next;
+  // Read the whole source, not line by line: a condition whose parentheses span
+  // lines (`|| (b && c` with the `)` on the next line) is still parenthesised.
+  // Each operator belongs to the innermost open parenthesis around it; an
+  // operator only groups with operators of that same parenthesis, up to the next
+  // `,` `?` `:` at its level or the end of the statement.
+  // Per open group: the offset of the first `||` not yet followed by `&&`.
+  const stack: Array<{ firstOr: number }> = [{ firstOr: -1 }];
+  const reported = new Set<number>();
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i];
+    const top = stack[stack.length - 1];
+    if (ch === '(' || ch === '[') {
+      stack.push({ firstOr: -1 });
+    } else if (ch === ')' || ch === ']') {
+      if (stack.length > 1) stack.pop();
+    } else if (
+      ch === ';' ||
+      ch === '{' ||
+      ch === '}' ||
+      ch === '#' ||
+      (/[a-z]/i.test(ch) && !/\w/.test(masked[i - 1] ?? ' ') && SELECT_CLAUSE_EDGE.test(masked.slice(i, i + 6)))
+    ) {
+      // A statement edge closes everything: an unbalanced parenthesis must not
+      // carry one statement's operators into the next. So does a select clause
+      // edge (`join`, `where`, `order by`, `group by`, `index`): each join has its
+      // own where, and `|| a` in one and `&& b` in the next are not one
+      // expression. A macro (`#name`) can expand to anything, so it ends the scan too.
+      stack.length = 1;
+      stack[0].firstOr = -1;
+    } else if (ch === ',' || ch === '?' || (ch === ':' && masked[i + 1] !== ':' && masked[i - 1] !== ':')) {
+      top.firstOr = -1;
+    } else if (ch === '|' && masked[i + 1] === '|') {
+      if (top.firstOr < 0) top.firstOr = i;
+      i++;
+    } else if (ch === '&' && masked[i + 1] === '&') {
+      // Only `||` BEFORE `&&` reads differently in X++ than in C#. The reverse
+      // order groups identically in both, so it is not worth a word.
+      if (top.firstOr >= 0) {
+        const line = lineNumber(masked, top.firstOr);
+        if (!reported.has(line)) {
+          reported.add(line);
+          violations.push({
+            rule: 'OP001',
+            severity: 'warning',
+            line,
+            excerpt: original[line - 1]?.trim().slice(0, 120) ?? '',
+            fix:
+              '&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, ' +
+              'where && binds tighter. So "a || b && c" is (a || b) && c HERE and a || (b && c) almost ' +
+              'everywhere else, and the line reads correct under both. Parenthesise the intended grouping ' +
+              'so it means the same thing to the compiler and to the next reader. ' +
+              '("a && b || c" needs nothing — that order groups the same in every language.)',
+          });
+        }
+        top.firstOr = -1;
+      }
+      i++;
     }
-    // Only `||` BEFORE `&&` reads differently in X++ than in C#. The reverse
-    // order groups identically in both, so it is not worth a word.
-    const firstOr = flat.indexOf('||');
-    const lastAnd = flat.lastIndexOf('&&');
-    if (firstOr < 0 || lastAnd < 0 || firstOr > lastAnd) continue;
-
-    violations.push({
-      rule: 'OP001',
-      severity: 'warning',
-      line: i + 1,
-      excerpt: original[i]?.trim().slice(0, 120) ?? line.trim(),
-      fix:
-        '&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, ' +
-        'where && binds tighter. So "a || b && c" is (a || b) && c HERE and a || (b && c) almost ' +
-        'everywhere else, and the line reads correct under both. Parenthesise the intended grouping ' +
-        'so it means the same thing to the compiler and to the next reader. ' +
-        '("a && b || c" needs nothing — that order groups the same in every language.)',
-    });
   }
   return violations;
 }

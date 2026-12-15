@@ -217,8 +217,12 @@ function formatTable(
   out += `\n## Indexes (${t.indexes.length})\n\n`;
   for (const idx of t.indexes) {
     const unique = !idx.allowDuplicates ? ' **(unique)**' : '';
-    const fieldNames = idx.fields.map((f: any) => typeof f === 'string' ? f : f.dataField ?? f.name).join(', ');
-    out += `- **${idx.name}**: [${fieldNames}]${unique}\n`;
+    const nameOf = (f: any) => typeof f === 'string' ? f : f.dataField ?? f.name;
+    const isIncluded = (f: any) => typeof f !== 'string' && f?.includedColumn === true;
+    const fieldNames = idx.fields.filter((f: any) => !isIncluded(f)).map(nameOf).join(', ');
+    const included = idx.fields.filter(isIncluded).map(nameOf);
+    const includedText = included.length ? ` included: [${included.join(', ')}]` : '';
+    out += `- **${idx.name}**: [${fieldNames}]${includedText}${unique}\n`;
   }
 
   // Relations — the single largest block on a Microsoft table (CustTable: 75 of
@@ -1667,6 +1671,11 @@ const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   // agent to create could not be filled at all.
   'add-menu-item-to-menu': new Set(['menu-extension']),
   'add-submenu': new Set(['menu-extension']),
+  // No C# op writes an AxQuerySimpleExtension; the cross-model guard sends an agent that
+  // wants to change a standard query to one. Served by write/ops/query/extension.ts.
+  'add-data-source': new Set(['query-extension']),
+  'add-query-field': new Set(['query-extension']),
+  'add-query-range': new Set(['query-extension']),
 };
 
 /**
