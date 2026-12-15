@@ -37,7 +37,7 @@ const METHOD_OPERATION_NAMES = [
 const ENUM_OPERATION_NAMES = ['add-enum-value', 'modify-enum-value', 'remove-enum-value'];
 
 const SECURITY_OPERATION_NAMES = [
-  'add-entry-point', 'remove-entry-point',
+  'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
 ];
 const FORM_OPERATION_NAMES = [

@@ -28,6 +28,18 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
+  data entity to an existing security privilege.** Until now the only route was
+  `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a
+  single `properties.dataEntity`. The operation (`objectType="security-privilege"`) appends
+  one `<AxSecurityDataEntityPermission>` to `<DataEntityPermissions>` in the shipped element
+  order (Grant, Name, Fields, Methods; 4,260 shipped permissions measured). Required
+  `dataEntityName`; optional `accessLevel` (`view`/`read` = Read only, `maintain` =
+  Correct+Create+Delete+Read+Update, default `view`; any other value is refused, not
+  degraded to Read). Idempotent on the entity name, case-insensitively. It writes the XML
+  directly, like `add-entry-point`: security objects have no bridge write path.
+
 ### Fixed
 - **Tags are no longer written on classes.** `modify-property propertyPath="Tags"` and `create` with
   `properties.tags` / `D365FO_DEFAULT_TAG` put a `<Tags>` element into AxClass XML (classes, class

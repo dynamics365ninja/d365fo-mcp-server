@@ -546,9 +546,15 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   accessLevel: {
     type: 'string (view | read | maintain)',
     description:
-      'add-entry-point: permissions the <Grant> carries. "view"/"read" grant Read; "maintain" grants ' +
+      'add-entry-point / add-data-entity-permission: permissions the <Grant> carries. "view"/"read" grant Read; "maintain" grants ' +
       'Correct+Create+Delete+Read+Update (plus Invoke on a ServiceOperation). DEFAULTS to "view", so a maintain privilege must say so explicitly. ' +
       'Nothing else is accepted — "full"/"edit" used to be taken and silently degraded to Read-only.',
+  },
+  dataEntityName: {
+    type: 'string',
+    description:
+      'add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to ' +
+      '(e.g. "ContosoVendReceiptLineV2Entity"). Matched case-insensitively for idempotency.',
   },
   // security role/duty references
   dutyName: {
@@ -859,6 +865,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   'remove-control': FORM_OP_SPECS['remove-control'],
   'add-entry-point': SECURITY_OP_SPECS['add-entry-point'],
   'remove-entry-point': SECURITY_OP_SPECS['remove-entry-point'],
+  'add-data-entity-permission': SECURITY_OP_SPECS['add-data-entity-permission'],
   'add-duty': SECURITY_OP_SPECS['add-duty'],
   'remove-duty': SECURITY_OP_SPECS['remove-duty'],
   'add-privilege': SECURITY_OP_SPECS['add-privilege'],

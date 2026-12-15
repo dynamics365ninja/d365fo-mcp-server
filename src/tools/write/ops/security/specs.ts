@@ -40,6 +40,18 @@ export const SECURITY_OP_SPECS = {
       + 'A privilege left with no entry points and no data-entity permissions grants nothing — delete '
       + 'it with d365fo_file(action="delete") and drop its BP suppression entry.',
   },
+  'add-data-entity-permission': {
+    required: ['dataEntityName'],
+    optional: ['accessLevel'],
+    note:
+      'objectType="security-privilege". Adds one <AxSecurityDataEntityPermission> block to ' +
+      '<DataEntityPermissions>. create takes only ONE data entity (properties.dataEntity), so this is ' +
+      'how a privilege gets a second; without it the only route was create(overwrite=true, xmlContent=…), ' +
+      'i.e. hand-authored XML. ' +
+      'accessLevel is "view"/"read" (Read only) or "maintain" (Correct+Create+Delete+Read+Update); ' +
+      'anything else is refused. Defaults to "view", so pass "maintain" explicitly for a maintain privilege. ' +
+      'Idempotent on the entity name (case-insensitive).',
+  },
   'add-duty': {
     required: ['dutyName'],
     optional: [],

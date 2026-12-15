@@ -253,6 +253,112 @@ export function removeSecurityEntryPoint(
   };
 }
 
+export type AddDataEntityPermissionResult =
+  | { kind: 'added'; xml: string; added: { entityName: string } }
+  /** An AxSecurityDataEntityPermission for that entity name is already there — idempotent no-op. */
+  | { kind: 'already-present'; existing: { entityName: string } }
+  /** No <DataEntityPermissions> collection to insert into. */
+  | { kind: 'no-collection' }
+  /** accessLevel is outside view | read | maintain — refused, never degraded to Read. */
+  | { kind: 'bad-access-level'; given: string }
+  /** Not an AxSecurityPrivilege; the caller declines. */
+  | { kind: 'unsupported' };
+
+/**
+ * Every <AxSecurityDataEntityPermission> in the privilege, with its byte range.
+ *
+ * <Name> here is the entity name, not the privilege name or an entry-point name.
+ * The match is non-greedy on the element to avoid merging two permissions into one.
+ */
+function scanDataEntityPermissions(xml: string): Array<{ entityName: string; from: number; to: number }> {
+  const found: Array<{ entityName: string; from: number; to: number }> = [];
+  const re = /[\t ]*<AxSecurityDataEntityPermission>[\s\S]*?<\/AxSecurityDataEntityPermission>\n?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    const block = m[0];
+    found.push({
+      entityName: childText(block, 'Name'),
+      from: m.index,
+      to: m.index + block.length,
+    });
+  }
+  return found;
+}
+
+/**
+ * Add one <AxSecurityDataEntityPermission> to an AxSecurityPrivilege.
+ *
+ * The `create` path takes only ONE data entity (the scalar `properties.dataEntity`),
+ * so a privilege granting two entities required `create(overwrite=true, xmlContent=…)` —
+ * hand-authored XML. This is the first-class operation that removes that gap.
+ *
+ * Shape measured against ApplicationCommon's shipped AgentFeedEntityMaintain.xml and
+ * AgentFeedEntityView.xml:
+ *   - element order inside the permission: Grant, Name, Fields, Methods
+ *     (Grant FIRST — unlike AxSecurityEntryPointReference, which is Name-first)
+ *   - <Grant> CRUD elements are alphabetical: Correct, Create, Delete, Read, Update
+ *   - <Fields /> and <Methods /> always present (self-closing)
+ *
+ * accessLevel maps to the same grant shape `buildGrantXml` already emits for the
+ * create path, so the two cannot drift.
+ *
+ * Idempotent on the entity name (case-insensitive).
+ */
+export function addDataEntityPermission(
+  xml: string,
+  spec: { entityName: string; accessLevel?: string },
+): AddDataEntityPermissionResult {
+  if (!/<AxSecurityPrivilege\b/.test(xml)) return { kind: 'unsupported' };
+
+  const entityName = String(spec.entityName).trim();
+
+  const existing = scanDataEntityPermissions(xml).find(
+    p => p.entityName.toLowerCase() === entityName.toLowerCase(),
+  );
+  if (existing) return { kind: 'already-present', existing: { entityName: existing.entityName } };
+
+  // Closed enum, like create's accessLevel: 'full'/'edit' must not degrade silently to Read.
+  const rawAccess = String(spec.accessLevel ?? 'view').trim().toLowerCase();
+  if (!(ACCESS_LEVELS as readonly string[]).includes(rawAccess)) {
+    return { kind: 'bad-access-level', given: String(spec.accessLevel) };
+  }
+  const al = rawAccess as AccessLevel;
+
+  const grantXml = buildGrantXml(al);
+  // Grant BEFORE Name — the data-entity permission shape, opposite of entry-point.
+  const block =
+    `\t\t<AxSecurityDataEntityPermission>\n` +
+    `\t\t\t<Grant>\n${grantXml}\n\t\t\t</Grant>\n` +
+    `\t\t\t<Name>${escapeXml(entityName)}</Name>\n` +
+    `\t\t\t<Fields />\n` +
+    `\t\t\t<Methods />\n` +
+    `\t\t</AxSecurityDataEntityPermission>\n`;
+
+  // Handle both empty spellings: the builder emits the paired form for a privilege
+  // created without dataEntity; hand-written and Microsoft files may use self-closing.
+  const empty = /<DataEntityPermissions>\s*<\/DataEntityPermissions>|<DataEntityPermissions\s*\/>/;
+  if (empty.test(xml)) {
+    return {
+      kind: 'added',
+      xml: xml.replace(empty, `<DataEntityPermissions>\n${block}\t</DataEntityPermissions>`),
+      added: { entityName },
+    };
+  }
+
+  const close = xml.indexOf('</DataEntityPermissions>');
+  if (close < 0) return { kind: 'no-collection' };
+
+  // Insert before the closing tag, consuming the whitespace run that is that
+  // tag's own indent so the appended block is not indented on top of it.
+  let from = close;
+  while (from > 0 && /\s/.test(xml[from - 1])) from--;
+  return {
+    kind: 'added',
+    xml: `${xml.slice(0, from)}\n${block}\t${xml.slice(close)}`,
+    added: { entityName },
+  };
+}
+
 export type AddEntryPointResult =
   | { kind: 'added'; xml: string; added: SecurityEntryPointRef }
   /** An entry point with that <Name> is already there — idempotent no-op. */
