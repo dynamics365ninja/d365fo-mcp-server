@@ -69,12 +69,14 @@ import { buildAxSecurityPrivilegeXml } from './securityPrivilegeXml.js';
 import { buildAxDataEntityXml, assertDataEntityIsFunctional } from './dataEntityXml.js';
 import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
+import { buildWorkflowXml } from './workflowXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
 import { buildAxMapXml } from './mapXml.js';
 import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
 import { buildAxDataEntityViewExtensionXml } from './dataEntityViewExtensionXml.js';
 import { buildAxMenuItemExtensionXml, type AxMenuItemExtensionRootElement } from './menuItemExtensionXml.js';
 import { buildAxServiceXml, buildAxServiceGroupXml } from './serviceXml.js';
+import { queryExtensionTemplate } from './queryExtensionXml.js';
 
 /**
  * Index of the '(' that opens a method's parameter list in the text before its
@@ -1358,6 +1360,8 @@ ${defaultParamGroupXml}
         return this.generateAxMenuXml(objectName, properties);
       case 'menu-extension':
         return this.generateAxMenuExtensionXml(objectName);
+      case 'query-extension':
+        return queryExtensionTemplate(objectName);
       case 'security-privilege':
         return this.generateAxSecurityPrivilegeXml(objectName, properties);
       case 'security-duty':
@@ -1388,6 +1392,10 @@ ${defaultParamGroupXml}
         return XmlTemplateGenerator.generateAxAggregateMeasurementXml(objectName, properties);
       case 'license-code':
         return XmlTemplateGenerator.generateAxLicenseCodeXml(objectName, properties);
+      case 'workflow-category':
+      case 'workflow-type':
+      case 'workflow-approval':
+        return buildWorkflowXml(objectType, objectName, properties);
       default:
         throw new Error(`Unsupported object type: ${objectType}`);
     }

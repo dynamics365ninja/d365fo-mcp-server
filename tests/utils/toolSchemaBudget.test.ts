@@ -256,6 +256,12 @@ const CHARS_PER_TOKEN = 4;
 // the plural form already implies, and `options` no longer says it applies to every objects[]
 // entry (the plural form's own `options` text says so) to make room for the path/moniker
 // filters. The ceiling holds.
+//
+// d365fo_file's objectType enum gained workflow-category, workflow-type and
+// workflow-approval (+56), the create path for workflow metadata that agents used to
+// hand-write. Paid for in the same schema: objectName and modelName no longer restate
+// the description's "Model + prefix auto-applied." Measured payload after: 45_093. The
+// ceiling holds.
 const TOTAL_BUDGET = 45_100;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

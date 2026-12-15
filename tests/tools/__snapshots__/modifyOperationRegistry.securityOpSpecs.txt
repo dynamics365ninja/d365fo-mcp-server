@@ -1,0 +1,124 @@
+## operation order
+add-method
+remove-method
+replace-code
+add-field
+modify-field
+rename-field
+remove-field
+replace-all-fields
+add-display-method
+add-table-method
+add-index
+modify-index
+remove-index
+add-full-text-index
+remove-full-text-index
+add-table-mapping
+remove-table-mapping
+add-relation
+remove-relation
+add-delete-action
+remove-delete-action
+add-field-group
+remove-field-group
+remove-field-from-field-group
+add-field-to-field-group
+add-field-modification
+add-data-source
+report-design
+add-query-range
+add-query-field
+remove-query-range
+add-control
+rename-control
+remove-control
+add-entry-point
+remove-entry-point
+add-duty
+remove-duty
+add-privilege
+remove-privilege
+remove-diagnostic-suppression
+add-diagnostic-suppression
+add-module-reference
+remove-module-reference
+add-enum-value
+modify-enum-value
+remove-enum-value
+add-menu-item-to-menu
+add-submenu
+move-control
+wrap-controls
+modify-property
+rename-object
+
+## op-spec index
+Op-spec lookup — get_knowledge(kind="op-spec", topic="<one of these>"):
+
+d365fo_file(action="modify") operations:
+  add-method, remove-method, replace-code, add-field, modify-field, rename-field, remove-field, replace-all-fields, add-display-method, add-table-method, add-index, modify-index, remove-index, add-full-text-index, remove-full-text-index, add-table-mapping, remove-table-mapping, add-relation, remove-relation, add-delete-action, remove-delete-action, add-field-group, remove-field-group, remove-field-from-field-group, add-field-to-field-group, add-field-modification, add-data-source, report-design, add-query-range, add-query-field, remove-query-range, add-control, rename-control, remove-control, add-entry-point, remove-entry-point, add-duty, remove-duty, add-privilege, remove-privilege, remove-diagnostic-suppression, add-diagnostic-suppression, add-module-reference, remove-module-reference, add-enum-value, modify-enum-value, remove-enum-value, add-menu-item-to-menu, add-submenu, move-control, wrap-controls, modify-property, rename-object
+
+d365fo_file(action="create") objectTypes (the `properties` contract):
+  class, table, enum, form, query, view, data-entity, report, edt, table-extension, class-extension, form-extension, enum-extension, edt-extension, data-entity-extension, query-extension, menu-item-display-extension, menu-item-action-extension, menu-item-output-extension, menu-extension, menu-item-display, menu-item-action, menu-item-output, menu, security-privilege, security-duty, security-role, security-duty-extension, security-role-extension, ignore-diagnostic-list, model-descriptor, business-event, tile, kpi, map, service, service-group, macro, configuration-key, security-policy, aggregate-measurement, license-code, workflow-category, workflow-type, workflow-approval
+
+generate_object modes:
+  pattern, scaffold, scaffold:table, scaffold:form, scaffold:report, find-methods, relation-xpp, fields, table-relation
+
+d365fo_file(action="delete") — the contract for removing an object (topic="delete").
+d365fo_file(action="project") — VS project ops: create, delete, add-to-solution, add-object, remove-object (topic="project").
+Models — create, edit, delete, list (objectType="model-descriptor"; topic="model").
+
+d365fo_file resolution overrides (any action, nested in `params`):
+  packageName: Package name — auto-resolved from modelName; pass only if they differ.
+  packagePath: Base package path (default: auto-detected PackagesLocalDirectory).
+  solutionPath: VS solution directory — used to find the .rnrproj when projectPath is unset.
+  workspacePath: [modify] Workspace path used to locate the object file.
+  bpCheck: [create|modify] true = run the best-practice check on the object in THIS call, instead of spending a round trip on run_bp_check afterwards. Off by default: xppbp needs the compiler and takes seconds, which is the wrong trade for the common case. The write result already carries an on-disk + .rnrproj verification without it.
+
+build / verify / run_bp_check resolution overrides (topic="sdlc-overrides", passed flat):
+  packagePath, packageName, projectPath, targetFilter, targetElementType
+
+labels write plumbing and exact search (topic="labels", nested in `params`):
+  packageName, packagePath, projectPath, solutionPath, addToProject, createIfMissing, createLabelFileIfMissing, sortLabels, languages, defaultComment, description, force, searchPaths, updateIndex, allowExtensionLabelFile, idPrefix, comment, missingLanguage, offset, exact, maxMatches, texts
+
+## add-entry-point
+Parameter spec for operation 'add-entry-point' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-entry-point").
+  REQUIRED entryPointObjectName (string): <ObjectName> of the entry point — the menu item or service operation it grants access to. Use instead of entryPointName when the entry point carries a different <Name> than its target.
+  REQUIRED entryPointObjectType (string (MenuItemDisplay | MenuItemAction | MenuItemOutput | ServiceOperation | None)): <ObjectType> (EntryPointType) of the entry point. REQUIRED on add-entry-point; on remove-entry-point only needed to disambiguate one ObjectName referenced through two entry-point types — two matches are refused, never guessed. A value outside the enum deserializes to nothing, so it is rejected rather than written.
+  optional entryPointName (string): <Name> of the AxSecurityEntryPointReference to remove — conventionally the menu item name. This is the entry point ON the privilege, not the privilege itself (that is objectName).
+  optional accessLevel (string (view | read | maintain)): add-entry-point: permissions the <Grant> carries. "view"/"read" grant Read; "maintain" grants Correct+Create+Delete+Read+Update (plus Invoke on a ServiceOperation). DEFAULTS to "view", so a maintain privilege must say so explicitly. Nothing else is accepted — "full"/"edit" used to be taken and silently degraded to Read-only.
+Note: objectType="security-privilege". Adds one <AxSecurityEntryPointReference> — the block that grants a menu item or service operation through this privilege. create takes only ONE entry point (properties.targetObject), so this is how a privilege gets a second: without it the only route was create(overwrite=true, xmlContent=...), i.e. hand-authored XML. entryPointObjectType is a CLOSED enum (MenuItemDisplay | MenuItemAction | MenuItemOutput | ServiceOperation | None) — an unknown value deserializes to nothing, so the privilege would build clean, pass BP and grant access to no object at all. entryPointName defaults to entryPointObjectName (they are equal in 910 of the 1036 shipped entry points). accessLevel is "view"/"read" (Read) or "maintain" (Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation); it defaults to "view", so pass "maintain" explicitly for a maintain privilege. Idempotent on the entry point <Name>.
+mutationOneOf: null
+
+## remove-entry-point
+Parameter spec for operation 'remove-entry-point' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-entry-point").
+  optional entryPointName (string): <Name> of the AxSecurityEntryPointReference to remove — conventionally the menu item name. This is the entry point ON the privilege, not the privilege itself (that is objectName).
+  optional entryPointObjectName (string): <ObjectName> of the entry point — the menu item or service operation it grants access to. Use instead of entryPointName when the entry point carries a different <Name> than its target.
+  optional entryPointObjectType (string (MenuItemDisplay | MenuItemAction | MenuItemOutput | ServiceOperation | None)): <ObjectType> (EntryPointType) of the entry point. REQUIRED on add-entry-point; on remove-entry-point only needed to disambiguate one ObjectName referenced through two entry-point types — two matches are refused, never guessed. A value outside the enum deserializes to nothing, so it is rejected rather than written.
+Note: objectType="security-privilege". Removes one <AxSecurityEntryPointReference> — the block that grants a menu item through this privilege. Identify it by entryPointName, or by entryPointObjectName (+ entryPointObjectType when the same object is referenced through two entry-point types). Two matches are REFUSED rather than resolved: removing the wrong entry point revokes access to a different object, builds clean, and only surfaces as a user losing a form. Removing the last one collapses <EntryPoints> to <EntryPoints />. A privilege left with no entry points and no data-entity permissions grants nothing — delete it with d365fo_file(action="delete") and drop its BP suppression entry.
+mutationOneOf: ["entryPointName","entryPointObjectName"]
+
+## add-duty
+Parameter spec for operation 'add-duty' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-duty").
+  REQUIRED dutyName (string): add-duty / remove-duty: REQUIRED — AOT name of the AxSecurityDuty to reference. ONE name; send several as operations[] entries. Matched case-insensitively.
+Note: objectType="security-role" or "security-role-extension". Appends one <AxSecurityDutyReference> to <Duties>. To a STANDARD role, add through a security-role-extension ("<BaseRole>.<Prefix>Extension"). Idempotent, case-insensitively: a duty already listed is SKIPPED and reported. Checked against the symbol index: a name that exists only as a privilege is REFUSED (use add-privilege); an unknown name is WARNED about and still written, because it may come later in the same batch or not be indexed yet. On an extension, a duty the base role already references is warned about and still written.
+mutationOneOf: null
+
+## remove-duty
+Parameter spec for operation 'remove-duty' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-duty").
+  REQUIRED dutyName (string): add-duty / remove-duty: REQUIRED — AOT name of the AxSecurityDuty to reference. ONE name; send several as operations[] entries. Matched case-insensitively.
+Note: objectType="security-role" or "security-role-extension". Removes one <AxSecurityDutyReference>. A name that is not listed comes back with the list that is there; a name listed twice is REFUSED rather than guessed. Removing the last one collapses the list to <Duties />. An extension lists only what it adds: a duty of the base role cannot be removed through it.
+mutationOneOf: null
+
+## add-privilege
+Parameter spec for operation 'add-privilege' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-privilege").
+  REQUIRED privilegeName (string): add-privilege / remove-privilege: REQUIRED — AOT name of the AxSecurityPrivilege to reference. ONE name; send several as operations[] entries. Matched case-insensitively.
+Note: objectType="security-role", "security-duty", "security-role-extension" or "security-duty-extension". Appends one <AxSecurityPrivilegeReference> to <Privileges>. To a STANDARD role or duty, add through its extension ("<Base>.<Prefix>Extension"). Idempotent, case-insensitively: a privilege already listed is SKIPPED and reported. Checked against the symbol index: a name that exists only as a duty is REFUSED (a role takes it through add-duty); an unknown name is WARNED about and still written, because it may come later in the same batch or not be indexed yet. On an extension, a privilege the base object already references is warned about and still written.
+mutationOneOf: null
+
+## remove-privilege
+Parameter spec for operation 'remove-privilege' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-privilege").
+  REQUIRED privilegeName (string): add-privilege / remove-privilege: REQUIRED — AOT name of the AxSecurityPrivilege to reference. ONE name; send several as operations[] entries. Matched case-insensitively.
+Note: objectType="security-role", "security-duty", "security-role-extension" or "security-duty-extension". Removes one <AxSecurityPrivilegeReference>. A name that is not listed comes back with the list that is there; a name listed twice is REFUSED rather than guessed. Removing the last one collapses the list to <Privileges />. An extension lists only what it adds: a privilege of the base object cannot be removed through it.
+mutationOneOf: null

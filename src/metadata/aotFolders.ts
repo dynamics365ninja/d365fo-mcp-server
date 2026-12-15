@@ -26,6 +26,7 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   form: 'AxForm',
   'form-extension': 'AxFormExtension',
   query: 'AxQuery',
+  'query-extension': 'AxQuerySimpleExtension',
   view: 'AxView',
   map: 'AxMap',
   'data-entity': 'AxDataEntityView',
@@ -54,6 +55,10 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   'license-code': 'AxLicenseCode',
   'aggregate-measurement': 'AxAggregateMeasurement',
   'ignore-diagnostic-list': 'AxIgnoreDiagnosticList',
+  'workflow-category': 'AxWorkflowCategory',
+  // Visual Studio calls it "Workflow Type"; the AOT folder and root element are AxWorkflowTemplate.
+  'workflow-type': 'AxWorkflowTemplate',
+  'workflow-approval': 'AxWorkflowApproval',
 };
 
 /** The Ax* folder of an object type, or undefined for a type that has none. */

@@ -180,10 +180,10 @@ describe('layer direction', () => {
     // work is in write/dataEntityOps.ts and xml/entityUnmappedField.ts).
     // Lowered 4,850 -> 4,110 when the table operations moved to the operation registry in
     // write/ops/table/ (4,822 -> 4,103 lines). The next family that moves lowers it again.
-    // Raised 4,110 -> 4,111 for rename-object (4,109 -> 4,110 lines): the operation lives in
-    // write/renameObject.ts and is dispatched from d365foFile.ts, so what landed here is the enum
-    // value on an existing line and ONE line declaring its two parameters for the op-spec parity check.
-    expect(src.split('\n').length).toBeLessThan(4111);
+    // Lowered 4,110 -> 3,187 when the enum, method, security and form control operations moved to write/ops/
+    // (3,184 lines), then raised by one line for rename-object (3,185 lines): the operation lives in
+    // write/renameObject.ts and is dispatched from d365foFile.ts.
+    expect(src.split('\n').length).toBeLessThan(3187);
   });
 
   it('keeps each module of the modify operation registry small', () => {

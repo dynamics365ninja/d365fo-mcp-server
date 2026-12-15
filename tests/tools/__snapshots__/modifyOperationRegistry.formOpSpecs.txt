@@ -1,0 +1,135 @@
+## operation order
+add-method
+remove-method
+replace-code
+add-field
+modify-field
+rename-field
+remove-field
+replace-all-fields
+add-display-method
+add-table-method
+add-index
+modify-index
+remove-index
+add-full-text-index
+remove-full-text-index
+add-table-mapping
+remove-table-mapping
+add-relation
+remove-relation
+add-delete-action
+remove-delete-action
+add-field-group
+remove-field-group
+remove-field-from-field-group
+add-field-to-field-group
+add-field-modification
+add-data-source
+report-design
+add-query-range
+add-query-field
+remove-query-range
+add-control
+rename-control
+remove-control
+add-entry-point
+remove-entry-point
+add-duty
+remove-duty
+add-privilege
+remove-privilege
+remove-diagnostic-suppression
+add-diagnostic-suppression
+add-module-reference
+remove-module-reference
+add-enum-value
+modify-enum-value
+remove-enum-value
+add-menu-item-to-menu
+add-submenu
+move-control
+wrap-controls
+modify-property
+rename-object
+
+## op-spec index
+Op-spec lookup — get_knowledge(kind="op-spec", topic="<one of these>"):
+
+d365fo_file(action="modify") operations:
+  add-method, remove-method, replace-code, add-field, modify-field, rename-field, remove-field, replace-all-fields, add-display-method, add-table-method, add-index, modify-index, remove-index, add-full-text-index, remove-full-text-index, add-table-mapping, remove-table-mapping, add-relation, remove-relation, add-delete-action, remove-delete-action, add-field-group, remove-field-group, remove-field-from-field-group, add-field-to-field-group, add-field-modification, add-data-source, report-design, add-query-range, add-query-field, remove-query-range, add-control, rename-control, remove-control, add-entry-point, remove-entry-point, add-duty, remove-duty, add-privilege, remove-privilege, remove-diagnostic-suppression, add-diagnostic-suppression, add-module-reference, remove-module-reference, add-enum-value, modify-enum-value, remove-enum-value, add-menu-item-to-menu, add-submenu, move-control, wrap-controls, modify-property, rename-object
+
+d365fo_file(action="create") objectTypes (the `properties` contract):
+  class, table, enum, form, query, view, data-entity, report, edt, table-extension, class-extension, form-extension, enum-extension, edt-extension, data-entity-extension, query-extension, menu-item-display-extension, menu-item-action-extension, menu-item-output-extension, menu-extension, menu-item-display, menu-item-action, menu-item-output, menu, security-privilege, security-duty, security-role, security-duty-extension, security-role-extension, ignore-diagnostic-list, model-descriptor, business-event, tile, kpi, map, service, service-group, macro, configuration-key, security-policy, aggregate-measurement, license-code, workflow-category, workflow-type, workflow-approval
+
+generate_object modes:
+  pattern, scaffold, scaffold:table, scaffold:form, scaffold:report, find-methods, relation-xpp, fields, table-relation
+
+d365fo_file(action="delete") — the contract for removing an object (topic="delete").
+d365fo_file(action="project") — VS project ops: create, delete, add-to-solution, add-object, remove-object (topic="project").
+Models — create, edit, delete, list (objectType="model-descriptor"; topic="model").
+
+d365fo_file resolution overrides (any action, nested in `params`):
+  packageName: Package name — auto-resolved from modelName; pass only if they differ.
+  packagePath: Base package path (default: auto-detected PackagesLocalDirectory).
+  solutionPath: VS solution directory — used to find the .rnrproj when projectPath is unset.
+  workspacePath: [modify] Workspace path used to locate the object file.
+  bpCheck: [create|modify] true = run the best-practice check on the object in THIS call, instead of spending a round trip on run_bp_check afterwards. Off by default: xppbp needs the compiler and takes seconds, which is the wrong trade for the common case. The write result already carries an on-disk + .rnrproj verification without it.
+
+build / verify / run_bp_check resolution overrides (topic="sdlc-overrides", passed flat):
+  packagePath, packageName, projectPath, targetFilter, targetElementType
+
+labels write plumbing and exact search (topic="labels", nested in `params`):
+  packageName, packagePath, projectPath, solutionPath, addToProject, createIfMissing, createLabelFileIfMissing, sortLabels, languages, defaultComment, description, force, searchPaths, updateIndex, allowExtensionLabelFile, idPrefix, comment, missingLanguage, offset, exact, maxMatches, texts
+
+## add-control
+Parameter spec for operation 'add-control' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-control").
+  REQUIRED controlName (string): add-control: name of the new form control — MUST match the field name in the table extension so the binding works. remove-control: <Name> of the existing control to delete, at any depth in the design.
+  REQUIRED parentControl (string) (alias: parent): Existing parent tab/group in the base form (e.g. "TabGeneral"). Fuzzy names are auto-resolved against the base form; find the exact name via get_object_info(objectType="form", options={searchControl:"…"}).
+  optional controlDataSource (string): Data source name for the control binding (e.g. "CustTable").
+  optional controlDataField (string): Data field for the binding — must already exist in the table/table extension.
+  optional controlType (string): String (default), Integer, Real, CheckBox (NoYes/boolean), ComboBox (enums), Date, DateTime, Int64, Group, TabPage (parent must be a Tab control), Button, CommandButton, MenuFunctionButton, ReferenceGroup (controlDataField becomes its ReferenceField). Auto-picked from the EDT base type when controlDataField is provided, and ReferenceGroup for a surrogate foreign key, as the form designer does. Any other type is refused.
+  optional controlLabel (string): Optional label (caption) for the new control — a label id such as "@MyModel:MyCaption".
+  optional positionType (string): AfterItem (needs previousSibling) | Begin | End. Omit to append at the end of the parent. These are the values D365FO form-extension metadata actually carries; anything else is refused.
+  optional previousSibling (string) (alias: after): Name of the sibling control to position after. Implies positionType=AfterItem when that is omitted.
+  optional baseFormName (string): Base form of a form extension, for resolving parentControl (add-control) and checking the form's DataSourceQuery (add-data-source) — pass only when auto-detection from the extension name fails.
+  optional controlPattern (string): form-extension: <Pattern> of a new Group or TabPage, e.g. "FieldsFieldGroups". A TabPage defaults to FieldsFieldGroups 1.1 (what the form designer writes); "none" writes no pattern.
+  optional controlPatternVersion (string): form-extension: <PatternVersion> to go with controlPattern. Defaults to "1.1" for FieldsFieldGroups.
+  optional controlChildren (array of { controlName, controlType?, controlDataSource?, controlDataField?, controlLabel?, controlPattern?, controlPatternVersion?, controlChildren? }): form-extension: controls to create INSIDE the new one in the same write, nested the way the designer nests them. controlName is required on every entry (an explicit, meaningful name, never FormGroupControl1). An entry with controlChildren and no controlType is a Group; one with only a controlDataField gets the control type of that field.
+Note: objectType="form": parentControl="Design" adds the control at the TOP LEVEL of the form design — use it for the first control on a form whose design is still empty. Otherwise pass the exact name of an existing container (Tab, TabPage, Group, Grid). objectType="form-extension": parentControl may name a base-form container OR a container the extension itself defines — the writer picks the right XML shape from which it is, so just pass the name. Under a BASE-FORM parent bound to a table field group via <DataGroup>, a field that group lists is REFUSED: the compiler generates the group's members, so an explicit control collides — adding the field to the group is all it takes. A field outside the group is written (still refused when the membership cannot be read). On an EXTENSION-OWNED <DataGroup> parent the control IS written, with a warning: nothing tops that group up, so the explicit control is what puts the field on the form, and the field group entry is needed as well so a later designer Refresh does not discard it. previousSibling / positionType (Begin, End) place the control: on objectType="form" and under an extension-defined parent by its order among the children of the parent, under a base-form parent as <PositionType>AfterItem</PositionType> + <PreviousSibling>. On a control the file ALREADY defines, add-control with previousSibling or positionType MOVES it there (same parent only; to change parent, move-control) — the way to put a field next to another after creating it. Without controlType, a surrogate foreign key (an Int64 field whose EDT derives from RefRecId, related to RecId of a table that has a replacement key, e.g. SalesTable.WorkerSalesTaker) gets a reference group bound by ReferenceField, the control the form designer adds; pass controlType="Int64" for a plain one. Set a reference group's ReplacementFieldGroup afterwards with modify-property. NEW TAB PAGE with a group and a bound field, with explicit names, in one call (form-extension): parentControl = the Tab control (base form or extension), controlType="TabPage", controlName="<Prefix>FooTab", controlLabel="@MyModel:Foo", controlChildren=[{controlName:"<Prefix>FooGroup", controlType:"Group", controlChildren:[{controlName:"<Prefix>FooField", controlDataSource:"PurchTable", controlDataField:"<Prefix>Foo"}]}]. The same structure can be built step by step in one operations[] batch: the TabPage first, then add-control with parentControl set to the name of the page, then the field with parentControl set to the name of the group. A TabPage is written as an AxFormExtensionControl envelope around an AxFormTabPageControl (Pattern FieldsFieldGroups, PatternVersion 1.1 unless controlPattern says otherwise) whose nested <Controls> hold the group and the field, the shape Visual Studio saves. A Tab holds only TabPages; a TabPage goes only into a Tab. NAMES: always pass an explicit controlName. The designer defaults (FormTabPageControl1, FormGroupControl1) say nothing about the control and are flagged. The AxFormExtensionControl wrapper is named "<controlName>Extension" (numbered when taken), the same on every run; rename-control changes names later. A BASE-FORM parent is refused only when that parent control (or an ancestor) itself carries <DataGroup> in the base form XML. A group that is merely NAMED like a table field group is fine.
+mutationOneOf: null
+
+## rename-control
+Parameter spec for operation 'rename-control' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="rename-control").
+  REQUIRED controlName (string): add-control: name of the new form control — MUST match the field name in the table extension so the binding works. remove-control: <Name> of the existing control to delete, at any depth in the design.
+  REQUIRED newControlName (string): rename-control: the new name of the control (controlName is the current one).
+Note: objectType="form-extension". Renames a control THE EXTENSION defines: its <Name>, its wrapper <AxFormExtensionControl> name (when that is the generated "<control>Extension" or FormExtensionControl<random> kind; a hand-chosen wrapper name is kept) and every <Parent> / <PreviousSibling> in the same extension that points at it. A control of the BASE form cannot be renamed from an extension, and a new name the base form already uses is refused. Other occurrences left in the extension file are counted, as is AutoDeclaration=Yes; X++ in other objects (formControlStr / element.<name> in CoC classes) is NOT searched or rewritten: check it with find_references. Idempotent: a second run, finding only the new name, changes nothing. This is the operation that modify-property on a control Name points to.
+mutationOneOf: null
+
+## remove-control
+Parameter spec for operation 'remove-control' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-control").
+  REQUIRED controlName (string): add-control: name of the new form control — MUST match the field name in the table extension so the binding works. remove-control: <Name> of the existing control to delete, at any depth in the design.
+  optional removeSeparator (boolean (default false)): remove-control: also delete the adjacent AxFormButtonSeparatorControl — the sibling after the control, else the one before it. Removing a toolbar button usually orphans its separator, which then shows as a stray divider. Opt-in: a separator between two REMAINING buttons is load-bearing.
+Note: objectType="form" or "form-extension". Removes the control WHEREVER it sits in the design — controls nest (ActionPane → ButtonGroup → Button), so no parentControl is needed. On a form-extension the whole <AxFormExtensionControl> envelope goes, not just its <FormControl>: an envelope without its control is a <Parent> reference to nothing. A control the form SHOWS but does not DEFINE belongs to the base form and is reported as not found — a form extension cannot delete a base control, only hide it (modify-property Visible=No on a control extension). Emptying a <Controls> collection collapses it to <Controls />, the spelling the serializer uses.
+mutationOneOf: null
+
+## move-control
+Parameter spec for operation 'move-control' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="move-control").
+  REQUIRED controlName (string): add-control: name of the new form control — MUST match the field name in the table extension so the binding works. remove-control: <Name> of the existing control to delete, at any depth in the design.
+  optional parentControl (string) (alias: parent): Existing parent tab/group in the base form (e.g. "TabGeneral"). Fuzzy names are auto-resolved against the base form; find the exact name via get_object_info(objectType="form", options={searchControl:"…"}).
+  optional previousSibling (string) (alias: after): Name of the sibling control to position after. Implies positionType=AfterItem when that is omitted.
+  optional positionType (string): AfterItem (needs previousSibling) | Begin | End. Omit to append at the end of the parent. These are the values D365FO form-extension metadata actually carries; anything else is refused.
+Note: objectType="form" (a form of your own model). Moves an existing control, with everything under it, to parentControl (a Group/Tab/TabPage/Grid/… that has <Controls>; omitted or "Design" = the design itself) — after previousSibling, or positionType "Begin"/"End" (default End). The control's XML is kept byte for byte, only re-indented. A move into the control's own subtree, or into a control with no <Controls>, or a non-TabPage into a Tab, is refused; a control already there is skipped. To convert a form to a pattern: wrap-controls builds the containers, move-control fills them, modify-property sets the design's Pattern and PatternVersion (both, in one operations[] call).
+mutationOneOf: null
+
+## wrap-controls
+Parameter spec for operation 'wrap-controls' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="wrap-controls").
+  REQUIRED controlNames (string[]): Existing controls to wrap, all children of one parent (e.g. ["ClaimId","Description"]).
+  REQUIRED containerName (string): Name of the new container control (unique on the form).
+  optional containerType (string): Group (default), TabPage or Tab.
+  optional containerPattern (string): Pattern of the new container (e.g. "FieldsFieldGroups", "ToolbarList").
+  optional containerPatternVersion (string): PatternVersion; default = newest version the pattern catalogue knows.
+  optional containerCaption (string): Caption label id of the new container (e.g. "@MyModel:General").
+  optional containerStyle (string): Style of the new container (e.g. "FastTabs" on a Tab).
+Note: objectType="form". Puts existing controls (controlNames, all children of ONE parent) into a NEW container where the first of them was, in their current order. containerType Group (default), TabPage or Tab (a Tab holds TabPages only). containerPattern (e.g. FieldsFieldGroups, ToolbarList) gets containerPatternVersion, default the newest the pattern catalogue knows. containerCaption (label id), containerStyle (e.g. FastTabs on a Tab). Written in shipped element order (Pattern before <Controls>, Caption and Style after it); a property the type never carries (Caption on a Tab) is refused. FastTabs: wrap each group in a TabPage, then the pages in a Tab with containerStyle=FastTabs.
+mutationOneOf: null
