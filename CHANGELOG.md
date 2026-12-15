@@ -170,6 +170,14 @@ those are called out explicitly below.
   The finding sits on the line of the `||`. Over the shipped code: 252 findings before,
   284 after. 217 of the old ones were parenthesised groups that span lines and are gone.
   249 new ones are real mixes whose `&&` sits on a later line.
+- **SET001 leaves temp buffers and the Query methods alone.** Emptying a temp table with
+  `delete_from tmp;` is the normal way to reset it, and `Query::delete_from(q)` /
+  `Query::update_recordset(map, q)` are method calls, not statements. A buffer counts as
+  temp when the code declares it with a type whose name says Tmp or Temp, or calls
+  `setTmp()`, `setTempDB()` or `linkPhysicalTableInstance()` on it. When the code does
+  not declare it (a form data source, a class member), its own name decides. Over the
+  shipped code: 2,227 findings before, 842 after, the rest being whole-table updates and
+  deletes of regular tables (caches, parameters, upgrade scripts).
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only

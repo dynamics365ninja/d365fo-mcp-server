@@ -2650,6 +2650,36 @@ function checkDocCommentXml(code: string): ValidationViolation[] {
   return violations;
 }
 
+/** Words that may stand between update_recordset/delete_from and the buffer. */
+const SET_BASED_HINT = /^(?:firstonly\d*|crosscompany|forupdate|skipdatamethods|nofetch|forceliterals|forceplaceholders|forceselectorder|forcenestedloop)$/i;
+
+/** The buffer a set-based statement (starting at its keyword) works on. */
+function setBasedTarget(statement: string): string | undefined {
+  const words = statement.replace(/^\w+/, '').match(/[A-Za-z_]\w*/g) ?? [];
+  let i = 0;
+  while (i < words.length && SET_BASED_HINT.test(words[i])) {
+    // `crosscompany : container` names its companies after a colon.
+    i += /^crosscompany$/i.test(words[i]) && /^\s*crosscompany\s*:/i.test(statement.replace(/^\w+\s+/, '')) ? 2 : 1;
+  }
+  return words[i];
+}
+
+const TEMP_NAME = /tmp|temp/i;
+
+/** Is the buffer a temp table, by its declared type, a setTmp-style call, or (undeclared) its name? */
+function isTempBuffer(masked: string, buffer: string | undefined): boolean {
+  if (!buffer || /^this$/i.test(buffer)) return false;
+  const name = buffer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(String.raw`\b${name}\s*\.\s*(?:setTmp|setTempDB|linkPhysicalTableInstance)\s*\(`, 'i').test(masked)) {
+    return true;
+  }
+  const declared = [...masked.matchAll(new RegExp(String.raw`\b([A-Za-z_]\w*)\s+${name}\s*(?:[;,=)]|$)`, 'gim'))]
+    .map(d => d[1])
+    .filter(t => !/^(?:delete_from|update_recordset|select|join|from|exists|notexists|outer|firstonly\d*|crosscompany|forupdate|skipdatamethods|nofetch|return|new)$/i.test(t));
+  if (declared.length) return declared.some(t => TEMP_NAME.test(t));
+  return TEMP_NAME.test(buffer);
+}
+
 /**
  * SET001 — a set-based statement with no `where`.
  *
@@ -2660,6 +2690,14 @@ function checkDocCommentXml(code: string): ValidationViolation[] {
  *
  * Warning, not error: the compiler accepts it and shipped code does it on purpose
  * (staging tables, temp tables), so an error would fire on correct code.
+ *
+ * Left alone: a temp buffer, where emptying the whole table is the normal way to
+ * reset it (two thirds of the 2,227 shipped-code findings before this check), and
+ * the `Query::delete_from(…)` / `Query::update_recordset(…)` methods, which are
+ * calls, not statements. A buffer is temp when the code declares it with a type
+ * whose name says Tmp or Temp, or calls setTmp(), setTempDB() or
+ * linkPhysicalTableInstance() on it. When the code does not declare it (a form data
+ * source, a class member), its own name decides, by the same Tmp/Temp convention.
  */
 function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
@@ -2667,11 +2705,14 @@ function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
   const re = /\b(update_recordset|delete_from)\b/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(masked)) !== null) {
+    // `Query::delete_from(q)` is a method call, not the statement.
+    if (/(?:::|\.)\s*$/.test(masked.slice(Math.max(0, m.index - 8), m.index))) continue;
     // The statement runs to its terminating semicolon; `where` may follow
     // `setting …` or a `join …`, so the whole statement has to be read.
     const end = masked.indexOf(';', m.index);
     const statement = masked.slice(m.index, end < 0 ? masked.length : end);
     if (/\bwhere\b/i.test(statement)) continue;
+    if (isTempBuffer(masked, setBasedTarget(statement))) continue;
     violations.push({
       rule: 'SET001',
       severity: 'warning',
