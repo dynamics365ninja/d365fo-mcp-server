@@ -478,6 +478,18 @@ those are called out explicitly below.
   errors: over the 109,171 shipped files they find nothing. The validator rule inventory
   test now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
   `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) follows more entry
+  points through security than menu items.** The security column only covered menu items,
+  so a changed menu item extension, service or public data entity showed `–` there, and a
+  service operation or an OData entity no role could reach passed as wired. The column,
+  now "Security (entry points)", also covers: a menu item extension, through the
+  privileges, duties and roles of the item it extends (model files and index), every
+  operation of a changed service (each one needs a `ServiceOperation` grant, the first
+  that does not reach a role is reported as `❌ operation <name>: ...`), and a data entity
+  with `IsPublic` Yes, through the `DataEntityPermissions` of a privilege. The service and
+  entity grants are read from the model's own privilege files, because the index keeps
+  neither the service of an operation nor entity permissions. Their duties and roles come
+  from the model files and the index, as for menu items.
 
 ## [1.27.1] — 2026-12-04
 
