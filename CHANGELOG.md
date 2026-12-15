@@ -513,6 +513,20 @@ those are called out explicitly below.
   Types and Workflow Approvals, and `project add-object` finds them. Parameters:
   `get_knowledge(kind="op-spec", topic="workflow-type")` (and the other two). Workflow tasks
   are not covered yet.
+- **`d365fo_file` renames a class, table, EDT or enum with its references (`operation:
+  "rename-object"`).** An agent used to rename by hand: create a copy, edit every reference
+  with replace-code, delete the old file, and often forget the project entry. The new modify
+  operation takes `newObjectName` and is a dry run unless `dryRun: false`: the reply lists
+  every planned edit by file and line. It renames the file and its root `<Name>`, moves the
+  `<Content Include>` in every project of the owning model that lists it, and rewrites the
+  references in the X++ and metadata of the workspace models, read from the files on disk.
+  Only references that can only mean this object are rewritten: exact-case identifiers that
+  are not a member, a string or a comment, and the elements that name an object of that
+  kind (`<Table>` / `<RelatedTable>` for a table, `<ExtendedDataType>` for an EDT, …), so a
+  field, data source or form named after the object stays as it is. Other occurrences are
+  listed for review. Labels are not touched. Refused for objects of a standard model or of a
+  model the workspace does not develop, for objects extended from such a model, and for
+  objects with a metadata extension (`Name.Suffix`). Applied all or nothing.
 
 ## [1.27.1] — 2026-12-04
 

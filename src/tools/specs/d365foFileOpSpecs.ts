@@ -256,6 +256,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'control type of that field.',
   },
   newControlName: { type: 'string', description: 'rename-control: the new name of the control (controlName is the current one).' },
+  newObjectName: { type: 'string', description: 'rename-object: the new name of the object (objectName is the current one), as written: no prefix is added.' },
+  dryRun: { type: 'boolean', description: 'rename-object: true (default) only lists the planned edits, false applies them.' },
   positionType: {
     type: 'string',
     description:
@@ -998,6 +1000,20 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'Company + Read. model-descriptor: propertyPath is one of Description, DisplayName, Publisher, Layer (name ' +
       'or number), Version ("1.2.0.0") or VersionMajor/Minor/Build/Revision; Name, ModelModule and Id are the ' +
       'model\'s identity and are refused (topic="model" says why). Action menu item on a class NoAccess, Display on a class any right Allow. No hint for a menu item on a form or report: xppbp decides from its data sources (all Local, i.e. TempDB, gives Local + NoAccess, otherwise Read).',
+  },
+  'rename-object': {
+    required: ['newObjectName'],
+    optional: ['dryRun'],
+    note:
+      'objectType class | table | edt | enum, in a model this workspace develops. A DRY RUN unless dryRun:false: ' +
+      'the reply lists every planned edit, so run it once, check the list, then repeat with dryRun:false. ' +
+      'Renames the file and its root <Name>, the <Content Include> in every project of the model that lists ' +
+      'it, and the references in the X++ and metadata of the workspace models: exact-case identifiers that ' +
+      'are not a member, a string or a comment, and elements naming an object of this kind (<Table>, ' +
+      '<ExtendedDataType>, <EnumType>, …). Other occurrences (strings, comments, a field or data source with ' +
+      'the same name) are listed, not changed. Labels are not touched. Refused for standard objects, for ' +
+      'objects extended from a model the workspace does not develop, and for objects with a metadata ' +
+      'extension (Name.Suffix). Single operation, not in operations[] with others. Build afterwards.',
   },
 };
 

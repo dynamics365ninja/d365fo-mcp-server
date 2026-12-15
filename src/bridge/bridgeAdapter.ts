@@ -1612,6 +1612,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   // dispatch gate is checked FIRST — an op absent here is refused as unknown
   // before the pair table is ever consulted.
   'report-design',
+  // Never reaches the bridge: d365foFile.ts hands it to write/renameObject.ts (files, projects, references).
+  'rename-object',
 ]);
 
 /**
