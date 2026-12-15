@@ -2079,6 +2079,196 @@ describe('modify_d365fo_file', () => {
     expect(writtenMenu[1]).toMatch(/<Name>ContosoSetup<\/Name>\r?\n\t\t\t<Elements>\r?\n\t\t\t\t<AxMenuElement xmlns="" i:type="AxMenuElementMenuItem">/);
   });
 
+  describe('query-extension', () => {
+    // No C# op writes an AxQuerySimpleExtension: the three operations run from
+    // write/ops/query/extension.ts, checked against the base query.
+    const extPath = 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxQuerySimpleExtension\\CustTableListPage.ContosoExtension.xml';
+    const basePath = 'K:\\PackagesLocalDirectory\\ApplicationSuite\\Foundation\\AxQuery\\CustTableListPage.xml';
+    const extXml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<AxQuerySimpleExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">',
+      '\t<Name>CustTableListPage.ContosoExtension</Name>',
+      '\t<DataSources />', '\t<Fields />', '\t<OrderByFields />', '\t<PropertyModifications />',
+      '\t<RangeModifications />', '\t<Ranges />', '\t<Relations />', '\t<RootDataSources />',
+      '</AxQuerySimpleExtension>',
+    ].join('\r\n');
+    const baseXml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<AxQuery xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="" i:type="AxQuerySimple">',
+      '\t<Name>CustTableListPage</Name>',
+      '\t<DataSources>',
+      '\t\t<AxQuerySimpleRootDataSource>',
+      '\t\t\t<Name>CustTable</Name>', '\t\t\t<Table>CustTable</Table>',
+      '\t\t\t<DataSources />', '\t\t\t<DerivedDataSources />', '\t\t\t<Fields />', '\t\t\t<Ranges />',
+      '\t\t</AxQuerySimpleRootDataSource>',
+      '\t</DataSources>',
+      '</AxQuery>',
+    ].join('\r\n');
+
+    const custTableXml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">',
+      '\t<Name>CustTable</Name>',
+      '\t<FieldGroups>', '\t\t<AxTableFieldGroup>', '\t\t\t<Name>Overview</Name>', '\t\t\t<Fields>',
+      '\t\t\t\t<AxTableFieldGroupField><DataField>AccountNum</DataField></AxTableFieldGroupField>',
+      '\t\t\t</Fields>', '\t\t</AxTableFieldGroup>', '\t</FieldGroups>',
+      '\t<Fields>',
+      '\t\t<AxTableField xmlns="" i:type="AxTableFieldString"><Name>AccountNum</Name></AxTableField>',
+      '\t\t<AxTableField xmlns="" i:type="AxTableFieldString"><Name>CustGroup</Name></AxTableField>',
+      '\t</Fields>',
+      '</AxTable>',
+    ].join('\r\n');
+    const custTableExtXml = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<AxTableExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">',
+      '\t<Name>CustTable.ContosoExt</Name>',
+      '\t<Fields>',
+      '\t\t<AxTableField xmlns="" i:type="AxTableFieldString"><Name>ContosoRentCode</Name></AxTableField>',
+      '\t</Fields>',
+      '</AxTableExtension>',
+    ].join('\r\n');
+
+    /** Where the base query is: in the index (default), only in a package folder, or nowhere. */
+    type BaseAt = 'index' | 'package-folder' | 'nowhere';
+
+    async function modify(args: Record<string, unknown>, baseAt: BaseAt = 'index') {
+      const fsMod = await import('fs/promises');
+      const { resetPackageFolderCache } = await import('../../src/utils/objectFileLookup');
+      resetPackageFolderCache();
+      (fsMod.writeFile as any).mockClear();
+      const model = 'K:\\PackagesLocalDirectory\\ApplicationSuite\\Foundation';
+      (fsMod.readFile as any).mockImplementation(async (p: string) => {
+        const at = p.replace(/\//g, '\\');
+        if (at.includes('AxQuerySimpleExtension')) return extXml;
+        if (baseAt !== 'nowhere' && at === basePath) return baseXml;
+        if (baseAt === 'package-folder' && at === `${model}\\AxTable\\CustTable.xml`) return custTableXml;
+        if (baseAt === 'package-folder' && at === `${model}\\AxTableExtension\\CustTable.ContosoExt.xml`) return custTableExtXml;
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      });
+      // One package folder, ApplicationSuite\Foundation, holding the base query, the
+      // table of its root data source and an extension of that table.
+      const dir = (name: string) => ({ name, isDirectory: () => true, isSymbolicLink: () => false });
+      (fsMod.readdir as any).mockImplementation(async (p: string) => {
+        if (baseAt !== 'package-folder') return [];
+        const at = p.replace(/\//g, '\\');
+        if (at === 'K:\\PackagesLocalDirectory') return [dir('ApplicationSuite')];
+        if (at === 'K:\\PackagesLocalDirectory\\ApplicationSuite') return [dir('Foundation')];
+        if (at === `${model}\\AxQuery`) return ['CustTableListPage.xml'];
+        if (at === `${model}\\AxTable`) return ['CustTable.xml'];
+        if (at === `${model}\\AxTableExtension`) return ['CustTable.ContosoExt.xml'];
+        return [];
+      });
+      (ctx.symbolIndex as any).db.stmt.get.mockImplementation((type: string, name: string) =>
+        baseAt === 'index' && type === 'query' && name === 'CustTableListPage' ? { file_path: basePath } : undefined);
+      const bridge = { isReady: true, metadataAvailable: true, addDataSource: vi.fn(), refreshProvider: vi.fn() };
+      (ctx as any).bridge = bridge;
+      const result = await modifyD365FileTool(req('modify_d365fo_file', {
+        objectType: 'query-extension', objectName: 'CustTableListPage.ContosoExtension', filePath: extPath, ...args,
+      }), ctx);
+      const write = (fsMod.writeFile as any).mock.calls.find((c: any[]) => c[0].includes('CustTableListPage.ContosoExtension.xml'));
+      return { result, bridge, written: write?.[1] as string | undefined };
+    }
+
+    it('create writes the empty extension into AxQuerySimpleExtension under the dot-notation name', async () => {
+      const result = await handleCreateD365File(req('create_d365fo_file', {
+        objectType: 'query-extension',
+        objectName: 'CustTableListPage',
+        modelName: 'Contoso',
+        packageName: 'Contoso',
+        packagePath: 'K:\\PackagesLocalDirectory',
+        addToProject: false,
+      }));
+      expect((result as any).isError).not.toBe(true);
+      const fsMod = await import('fs/promises');
+      const write = (fsMod.writeFile as any).mock.calls.find((c: any[]) => /AxQuerySimpleExtension[\\/]CustTableListPage\.[^\\/]*\.xml/.test(c[0]));
+      expect(write).toBeDefined();
+      expect(write[1]).toContain('<AxQuerySimpleExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">');
+      expect(write[1]).toContain('\t<Fields />\r\n\t<OrderByFields />\r\n\t<PropertyModifications />');
+    });
+
+    it('add-data-source joins a data source to the base root without the bridge', async () => {
+      const { result, bridge, written } = await modify({
+        operation: 'add-data-source', dataSourceName: 'CustTrans', dataSourceTable: 'CustTrans',
+        linkType: 'OuterJoin', useRelations: true,
+      });
+      expect(result.isError, result.content[0].text).toBeFalsy();
+      expect(bridge.addDataSource).not.toHaveBeenCalled();
+      expect(result.content[0].text).toContain("joined to 'CustTable'");
+      expect(result.content[0].text).not.toContain('could not be read');
+      expect(written).toContain('\t\t<AxQueryExtensionEmbeddedDataSource>\r\n\t\t\t<Parent>CustTable</Parent>');
+      expect(written).toContain('<JoinMode>OuterJoin</JoinMode>\r\n\t\t\t\t<UseRelations>Yes</UseRelations>');
+    });
+
+    it('add-query-field and add-query-range write root entries with their Parent', async () => {
+      const field = await modify({ operation: 'add-query-field', dataSource: 'CustTable', fieldName: 'CustGroup' });
+      expect(field.result.isError).toBeFalsy();
+      expect(field.written).toContain('<AxQueryExtensionQueryDataSourceField>\r\n\t\t\t<Parent>CustTable</Parent>');
+
+      const range = await modify({ operation: 'add-query-range', dataSourceName: 'CustTable', rangeField: 'CustGroup' });
+      expect(range.result.isError).toBeFalsy();
+      expect(range.written).toContain('<AxQueryExtensionQueryDataSourceRange>\r\n\t\t\t<Parent>CustTable</Parent>');
+      expect(range.written).not.toContain('<Value>');
+    });
+
+    it('refuses a data source the base query does not have, and form-only parameters, writing nothing', async () => {
+      const unknown = await modify({ operation: 'add-query-field', dataSource: 'VendTable', fieldName: 'AccountNum' });
+      expect(unknown.result.isError).toBe(true);
+      expect(unknown.result.content[0].text).toContain('base query: CustTable');
+      expect(unknown.written).toBeUndefined();
+
+      const form = await modify({
+        operation: 'add-data-source', dataSourceName: 'CustTrans', dataSourceTable: 'CustTrans', useRelations: true, insertIfEmpty: false,
+      });
+      expect(form.result.isError).toBe(true);
+      expect(form.written).toBeUndefined();
+    });
+
+    it('reads a base query the index does not know from a package folder, and checks against it', async () => {
+      // Regression: with an empty index only the configured model was searched, so a
+      // shipped base query was never read and any data source name was written.
+      const ok = await modify({ operation: 'add-query-field', dataSource: 'CustTable', fieldName: 'CustGroup' }, 'package-folder');
+      expect(ok.result.isError, ok.result.content[0].text).toBeFalsy();
+      expect(ok.written).toContain('<Parent>CustTable</Parent>');
+
+      const unknown = await modify({ operation: 'add-query-field', dataSource: 'NoSuchDs', fieldName: 'Name' }, 'package-folder');
+      expect(unknown.result.isError).toBe(true);
+      expect(unknown.result.content[0].text).toContain('base query: CustTable');
+      expect(unknown.written).toBeUndefined();
+    });
+
+    it('checks fields against the table XML and its extensions when the index lists no columns', async () => {
+      // Regression: an index that cannot judge the table let any field name through.
+      for (const [fieldName, ok] of [
+        ['CustGroup', true], ['ContosoRentCode', true], ['RecId', true], ['NoSuchField', false],
+      ] as const) {
+        const { result, written } = await modify({ operation: 'add-query-field', dataSource: 'CustTable', fieldName }, 'package-folder');
+        expect(!result.isError, `${fieldName}: ${result.content[0].text}`).toBe(ok);
+        if (!ok) {
+          expect(result.content[0].text).toContain("'NoSuchField' is not a field of 'CustTable'");
+          expect(written).toBeUndefined();
+        }
+      }
+      const range = await modify({ operation: 'add-query-range', dataSourceName: 'CustTable', rangeField: 'NoSuchField' }, 'package-folder');
+      expect(range.result.isError).toBe(true);
+      // A field group's <Fields> (DataField entries) is not the table's field list.
+      const group = await modify({ operation: 'add-query-field', dataSource: 'CustTable', fieldName: 'Overview' }, 'package-folder');
+      expect(group.result.isError).toBe(true);
+    });
+
+    it('refuses every operation when the base query is found nowhere, writing nothing', async () => {
+      for (const args of [
+        { operation: 'add-query-field', dataSource: 'CustTable', fieldName: 'CustGroup' },
+        { operation: 'add-query-range', dataSourceName: 'CustTable', rangeField: 'CustGroup' },
+        { operation: 'add-data-source', dataSourceName: 'CustTrans', dataSourceTable: 'CustTrans', useRelations: true },
+      ]) {
+        const { result, written } = await modify(args, 'nowhere');
+        expect(result.isError, args.operation).toBe(true);
+        expect(result.content[0].text).toContain("base query 'CustTableListPage' was found neither in the index nor in any package folder");
+        expect(written).toBeUndefined();
+      }
+    });
+  });
+
   it('wrap-controls and move-control on a form go to the XML writer, and refuse a form extension', async () => {
     const fsMod = await import('fs/promises');
     const formXml =

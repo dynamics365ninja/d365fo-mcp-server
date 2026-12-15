@@ -156,6 +156,33 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
     expect((await run(['git:main'])).text).toContain('Database sync: needed on the next deploy (schema changed: ContosoTable)');
   });
 
+  it('says a deleted table or enum needs a sync, and a deleted class does not', async () => {
+    model('AxTable/ContosoGoneTable.xml', '<AxTable><Name>ContosoGoneTable</Name></AxTable>');
+    model('AxEnum/ContosoGoneEnum.xml', '<AxEnum><Name>ContosoGoneEnum</Name></AxEnum>');
+    git(ws.repo, 'add', '.');
+    git(ws.repo, 'commit', '-q', '-m', 'schema');
+
+    // A deleted class alone changes no schema.
+    fs.rmSync(nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', 'AxClass', 'ContosoOld.xml'));
+    expect((await run(['git:HEAD'])).text).toContain('Nothing to check');
+
+    // Only deletions, nothing left to open: still a sync.
+    fs.rmSync(nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', 'AxTable', 'ContosoGoneTable.xml'));
+    fs.rmSync(nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', 'AxEnum', 'ContosoGoneEnum.xml'));
+    const uncommitted = (await run(['git:HEAD'])).text;
+    expect(uncommitted).toContain('Database sync: needed on the next deploy');
+    expect(uncommitted).toContain('ContosoGoneTable (deleted)');
+    expect(uncommitted).toContain('ContosoGoneEnum (deleted)');
+
+    // Committed deletions next to an unrelated change count the same way.
+    git(ws.repo, 'add', '-A');
+    git(ws.repo, 'commit', '-q', '-m', 'drop');
+    model('AxClass/ContosoHelper.xml', '<AxClass><Name>ContosoHelper</Name></AxClass>');
+    const committed = (await run(['git:HEAD~1'])).text;
+    expect(committed).toContain('Database sync: needed on the next deploy (schema changed: ContosoGoneEnum (deleted), ContosoGoneTable (deleted))');
+    expect(row(committed, 'ContosoGoneTable')).toBe('');
+  });
+
   it('takes the entry with an objectType too, and reports a bad ref as an error', async () => {
     expect((await run([{ objectType: 'class', objectName: 'git:main' }])).text).toContain('Nothing to check');
     const bad = await run(['git:no-such-ref']);

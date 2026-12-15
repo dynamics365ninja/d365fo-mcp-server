@@ -242,12 +242,14 @@ export const DOTNET_MISSING =
  * that puts the output outside the package; printing the bare command would
  * put the binary somewhere the next update deletes.
  */
-export function bridgeBuildCommand(): string {
+export function bridgeBuildCommand(binPath?: string | null): string {
   // One invocation on the project's absolute path, never `cd … && …`: Windows
   // PowerShell 5.1 — the default shell on D365FO VMs — rejects `&&` as a
   // statement separator, so the old form failed exactly where it is printed.
   const out = paths.bridgeOutDir ? ` -o "${paths.bridgeOutDir}"` : '';
-  return `dotnet build "${paths.bridgeProject}" -c Release${out}`;
+  // Whole argument quoted: PowerShell strips quotes around only the value.
+  const bin = binPath ? ` "-p:D365BinPath=${binPath}"` : '';
+  return `dotnet build "${paths.bridgeProject}" -c Release${out}${bin}`;
 }
 
 /**
