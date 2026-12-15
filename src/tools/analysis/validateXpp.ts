@@ -79,6 +79,12 @@
  * Collections (collectionMutationRules.ts):
  *   COL002  a collection changed inside the while (en.moveNext()) loop that enumerates it
  *
+ * Compile errors in set-based statements and select expressions (xppc 7.0.8358.21,
+ * setBasedCompileRules.ts):
+ *   SEL013  delete_from with a join that is not exists/notexists join
+ *   SEL014  a number or string literal in the field list that feeds insert_recordset
+ *   SEL015  a select expression ((select … ).Field) that joins another table
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -104,6 +110,7 @@ import { checkVarAndConstDeclarations } from './declarationRules.js';
 import { checkOperators } from './operatorRules.js';
 import { checkDirectSqlConcatenation } from './directSqlRules.js';
 import { checkCollectionChangedWhileEnumerating } from './collectionMutationRules.js';
+import { checkDeleteFromJoin, checkInsertRecordsetLiteral, checkSelectExpressionJoin } from './setBasedCompileRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -3450,6 +3457,9 @@ const XPP_RULES = [
   checkInOperatorLiteral,
   checkSelectExpressionAndValidTimeState,
   checkDateArithmetic,
+  checkDeleteFromJoin,
+  checkInsertRecordsetLiteral,
+  checkSelectExpressionJoin,
   checkAttributeArguments,
   checkExtensionMethodClassShape,
   checkInterfaceMethodBody,

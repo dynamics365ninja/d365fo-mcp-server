@@ -450,6 +450,16 @@ those are called out explicitly below.
   over the 109,171 shipped files. The validator rule inventory test now also counts ids
   in the `*Rules.ts` modules beside `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists
   ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` catches three set-based and select-expression shapes
+  that do not compile.** New module `src/tools/analysis/setBasedCompileRules.ts`, each
+  shape rejected by xppc 7.0.8358.21, each finding ending with its Learn page: SEL013
+  `delete_from` whose first join is a plain or outer join ("Only exists or notexists joins
+  are allowed"; joins nested under an `exists join` are fine and stay quiet); SEL014 a
+  number or string literal in the field list of the select that feeds `insert_recordset`;
+  SEL015 a select expression (`(select … ).Field`) that joins another table. All three are
+  errors: over the 109,171 shipped files they find nothing. The validator rule inventory
+  test now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
 
 ## [1.27.1] — 2026-12-04
 
