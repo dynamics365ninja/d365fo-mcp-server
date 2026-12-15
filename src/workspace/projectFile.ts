@@ -341,6 +341,8 @@ export class ProjectFileManager {
       enum: 'Base Enums',
       form: 'Forms',
       query: 'Queries',
+      // VS spells it after the AxQuerySimpleExtension folder.
+      'query-extension': 'Simple Query Extensions',
       view: 'Views',
       'data-entity': 'Data Entities',
       'table-extension': 'Table Extensions',
@@ -378,6 +380,9 @@ export class ProjectFileManager {
       'aggregate-measurement': 'Aggregate Measurements',
       'license-code': 'License Codes',
       'ignore-diagnostic-list': 'Ignore Diagnostic Lists',
+      'workflow-category': 'Workflow Categories',
+      'workflow-type': 'Workflow Types',
+      'workflow-approval': 'Workflow Approvals',
     };
     return folderMap[objectType] || 'Classes';
   }

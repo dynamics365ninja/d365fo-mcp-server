@@ -5,13 +5,14 @@
 
 import * as fs from 'fs/promises';
 import { aotFolderFor } from '../../metadata/aotFolders.js';
-import { directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
+import { directXmlSetIndexFields, directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
 import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
 import { describesFormDesign, formSourceMethods, unappliedFormProperties, withFormDataSource } from '../xml/formXml.js';
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
+import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { fieldPropertiesFromSpecs, applyFieldPropertyPatches } from '../xml/tableFieldPropertyEdit.js';
@@ -292,7 +293,7 @@ const CreateD365FileArgsSchema = z.object({
     .enum([
       'class', 'class-extension', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
       'edt', 'edt-extension',
-      'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension',
+      'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension', 'query-extension',
       'menu-item-display', 'menu-item-action', 'menu-item-output',
       'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
       'menu', 'menu-extension',
@@ -301,6 +302,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
+      'workflow-category', 'workflow-type', 'workflow-approval',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -440,6 +442,33 @@ async function stampIndexValidTimeState(filePath: string, props: any): Promise<s
       coerceNoYesFlag(idx.validTimeStateKey),
       idx.validTimeStateMode,
     );
+    if (r) {
+      notes.push(r.success
+        ? `🔧 Written after the create (the bridge's AddIndex dropped it): ${r.message.replace(/^✅ /, '')}`
+        : `❌ ${r.message}`);
+    }
+  }
+  return notes.length ? `\n${notes.join('\n')}` : '';
+}
+
+/**
+ * `properties.indexes[].fields[].includedColumn` is dropped by the bridge as well (its index
+ * fields are plain names), so stamp IncludedColumn onto each such index after the create.
+ */
+async function stampIndexIncludedColumns(filePath: string, props: any): Promise<string> {
+  const indexes = Array.isArray(props?.indexes) ? props.indexes : [];
+  const notes: string[] = [];
+  for (const idx of indexes) {
+    const name = idx?.name ?? idx?.indexName;
+    const raw = idx?.fields ?? idx?.indexFields;
+    if (!name || !Array.isArray(raw)) continue;
+    const fields = raw
+      .map((f: any) => (typeof f === 'string'
+        ? { fieldName: f, includedColumn: false }
+        : { fieldName: f?.fieldName ?? f?.name ?? f?.dataField, includedColumn: coerceNoYesFlag(f?.includedColumn) === true }))
+      .filter((f: { fieldName: unknown }) => typeof f.fieldName === 'string' && f.fieldName !== '');
+    if (!fields.some((f: { includedColumn: boolean }) => f.includedColumn)) continue;
+    const r = await directXmlSetIndexFields(filePath, String(name), fields);
     if (r) {
       notes.push(r.success
         ? `🔧 Written after the create (the bridge's AddIndex dropped it): ${r.message.replace(/^✅ /, '')}`
@@ -715,6 +744,16 @@ function tileCreateNotes(objectType: string, properties: unknown, tileName: stri
       : `\n⚠️ ${tileName} has no <Label>. A tile is user-facing: delete it (d365fo_file action="delete") ` +
         `and create it again with properties.label = a label id.`)
   );
+}
+
+/** Note for a workflow category/type/approval create: the `properties` keys it did not read. */
+function workflowCreateNotes(objectType: string, properties: unknown): string {
+  if (!isWorkflowObjectType(objectType)) return '';
+  const ignored = findIgnoredWorkflowProperties(objectType, properties as Record<string, any> | undefined);
+  return ignored.length
+    ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the ${objectType} generator does not read: ` +
+      `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="${objectType}").`
+    : '';
 }
 
 /**
@@ -1867,7 +1906,8 @@ export async function handleCreateD365File(
                 smartResult.filePath,
                 args.properties,
                 readDbOf(context),
-              ) + await stampIndexValidTimeState(smartResult.filePath, args.properties);
+              ) + await stampIndexValidTimeState(smartResult.filePath, args.properties)
+                + await stampIndexIncludedColumns(smartResult.filePath, args.properties);
 
               // Schedule (do not await) the provider rebuild that makes the new object
               // resolvable to subsequent bridge calls. Awaiting it serialized a full
@@ -2003,6 +2043,7 @@ export async function handleCreateD365File(
           const honestyReport = args.objectType === 'table'
             ? await reconcileCreatedTableProperties(bridgeResult.filePath, args.properties, readDbOf(context))
               + await stampIndexValidTimeState(bridgeResult.filePath, args.properties)
+              + await stampIndexIncludedColumns(bridgeResult.filePath, args.properties)
             : args.objectType === 'table-extension'
               ? await applyCreatedExtensionGroupPrompts(bridgeResult.filePath, args.properties)
             : menuItemKindOf(args.objectType)
@@ -2594,6 +2635,7 @@ export async function handleCreateD365File(
             extensibleEnumOrderingWarning(args.objectType, args.properties, finalObjectName) +
             dataEntityCreateNotes(args.objectType, args.properties) +
             (args.xmlContent ? '' : tileCreateNotes(args.objectType, args.properties, finalObjectName)) +
+            (args.xmlContent ? '' : workflowCreateNotes(args.objectType, args.properties)) +
             stagingNote +
             (menuItemKindOf(args.objectType) ? await menuItemFormRefHint(diskPath) : '') +
             projectMessage +

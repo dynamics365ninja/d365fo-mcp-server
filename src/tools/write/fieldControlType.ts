@@ -1,32 +1,11 @@
 /**
- * Field type lookups shared by add-control (the control type a field binds to) and
- * add-table-method (the parameter type of a generated find/exist). Moved out of
- * modifyD365File.ts so the operation modules under ops/ can use them without
- * importing the write tool.
+ * The control type a field binds to, for add-control. Moved out of modifyD365File.ts so
+ * the operation modules under ops/ can use it without importing the write tool.
  */
 
 import { heuristicEdtBaseType, resolveEdtBaseType, isEnumName, resolveEdtEnumType } from '../smart/generateSmartTable.js';
 import { getFieldControlMap } from '../../utils/fieldControlTypes.js';
-import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
-
-/**
- * Resolve the EDT/type of a table field from the symbol index so generated
- * find/exist signatures use the correct parameter type. The field's `signature`
- * column stores its EDT name. Returns null when the field is not indexed.
- */
-/** Metadata base-type keywords (the stripped i:type, e.g. AxTableFieldString → "String").
- *  These are NOT valid X++ parameter types — a field's signature in the index stores
- *  the base type, not its EDT, so a resolved value matching one of these must be
- *  discarded in favour of the field name (D365 fields are conventionally named after
- *  their EDT, e.g. field ItemId uses EDT ItemId). */
-const METADATA_BASE_TYPE_KEYWORDS = new Set([
-  'string', 'integer', 'int', 'int64', 'real', 'date', 'time', 'datetime',
-  'utcdatetime', 'guid', 'container', 'enum', 'boolean', 'memo',
-]);
-
-function isMetadataBaseTypeKeyword(t: string): boolean {
-  return METADATA_BASE_TYPE_KEYWORDS.has(t.trim().toLowerCase());
-}
+import { resolveFieldEdt } from './ops/methods/tableMethodSource.js';
 
 /**
  * The form control type to bind to a table field: ComboBox for an enum, the
@@ -103,25 +82,4 @@ const BOOLEAN_ENUMS = new Set(['noyes', 'noyesid']);
 
 function enumControlType(enumName: string): string {
   return BOOLEAN_ENUMS.has(enumName.toLowerCase()) ? 'CheckBox' : 'ComboBox';
-}
-
-export function resolveFieldEdt(tableName: string, fieldName: string, db: any): string | null {
-  try {
-    // Canonicalize the parent — `parent_name = ? COLLATE NOCASE` cannot use
-    // idx_parent_type_name and scans all 360k field rows (180 s cold). NOCASE
-    // on the field name is fine inside the indexed parent+type range.
-    const canonical = lookupSymbolNocase(db, tableName)?.name ?? tableName;
-    const row = db.prepare(
-      `SELECT signature FROM symbols WHERE type = 'field' AND parent_name = ? AND name = ? COLLATE NOCASE LIMIT 1`
-    ).get(canonical, fieldName) as { signature: string | null } | undefined;
-    const sig = row?.signature?.trim();
-    // The signature is the field's EDT/EnumType, but it is a BASE TYPE (e.g. "String") for
-    // a field that has neither, and for every field in an index built before the full build
-    // stored the EDT. A base-type keyword is not a usable X++ parameter type, so treat it as
-    // unresolved — the caller then falls back to the field name, which is conventionally the EDT.
-    if (!sig || isMetadataBaseTypeKeyword(sig)) return null;
-    return sig;
-  } catch {
-    return null;
-  }
 }
