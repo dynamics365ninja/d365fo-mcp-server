@@ -67,6 +67,24 @@
  * 7.0.8358.21, typeOperandRules.ts):
  *   TYP001  utcdatetime + int, or date + date
  *
+ * Declaration forms that do not compile (xppc 7.0.8358.21, declarationRules.ts):
+ *   VAR001  var declared without a value; const initialised from a method call
+ *
+ * Operators X++ does not have in that form (xppc 7.0.8358.21, operatorRules.ts):
+ *   OP002   % or %= (X++ writes mod), and ++/-- used as a value inside an expression
+ *
+ * Direct SQL (directSqlRules.ts):
+ *   SEL018  Statement.executeQuery/executeUpdate on SQL built with + or strFmt from variable parts
+ *
+ * Collections (collectionMutationRules.ts):
+ *   COL002  a collection changed inside the while (en.moveNext()) loop that enumerates it
+ *
+ * Compile errors in set-based statements and select expressions (xppc 7.0.8358.21,
+ * setBasedCompileRules.ts):
+ *   SEL013  delete_from with a join that is not exists/notexists join
+ *   SEL014  a number or string literal in the field list that feeds insert_recordset
+ *   SEL015  a select expression ((select … ).Field) that joins another table
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -88,6 +106,11 @@ import {
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
 import { checkDateArithmetic } from './typeOperandRules.js';
+import { checkVarAndConstDeclarations } from './declarationRules.js';
+import { checkOperators } from './operatorRules.js';
+import { checkDirectSqlConcatenation } from './directSqlRules.js';
+import { checkCollectionChangedWhileEnumerating } from './collectionMutationRules.js';
+import { checkDeleteFromJoin, checkInsertRecordsetLiteral, checkSelectExpressionJoin } from './setBasedCompileRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -3399,10 +3422,13 @@ const XPP_RULES = [
   checkCollectionConstructor,
   checkDelegateShape,
   checkUpdateWithoutForUpdate,
+  checkCollectionChangedWhileEnumerating,
   checkDocCommentXml,
   checkSetBasedWithoutWhere,
   checkMixedBooleanOperators,
+  checkOperators,
   checkForceLiterals,
+  checkDirectSqlConcatenation,
   checkCrossCompanyPlacement,
   checkNestedWhileSelect,
   checkFunctionInWhere,
@@ -3431,6 +3457,9 @@ const XPP_RULES = [
   checkInOperatorLiteral,
   checkSelectExpressionAndValidTimeState,
   checkDateArithmetic,
+  checkDeleteFromJoin,
+  checkInsertRecordsetLiteral,
+  checkSelectExpressionJoin,
   checkAttributeArguments,
   checkExtensionMethodClassShape,
   checkInterfaceMethodBody,
@@ -3439,6 +3468,7 @@ const XPP_RULES = [
   checkTestMethodWithoutBase,
   checkTestMethodWithoutAssert,
   checkReservedIdentifiers,
+  checkVarAndConstDeclarations,
 ];
 
 const REPORT_XML_RULES = [

@@ -14,6 +14,10 @@
 
 // Specs of the operations that moved to the registry (write/ops/), spliced in below in place.
 import { TABLE_OP_SPECS } from '../write/ops/table/specs.js';
+import { METHOD_OP_SPECS } from '../write/ops/methods/specs.js';
+import { ENUM_OP_SPECS } from '../write/ops/enum/specs.js';
+import { SECURITY_OP_SPECS } from '../write/ops/security/specs.js';
+import { FORM_OP_SPECS } from '../write/ops/form/specs.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
 export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description: string }> = {
@@ -252,6 +256,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'control type of that field.',
   },
   newControlName: { type: 'string', description: 'rename-control: the new name of the control (controlName is the current one).' },
+  newObjectName: { type: 'string', description: 'rename-object: the new name of the object (objectName is the current one), as written: no prefix is added.' },
+  dryRun: { type: 'boolean', description: 'rename-object: true (default) only lists the planned edits, false applies them.' },
   positionType: {
     type: 'string',
     description:
@@ -540,18 +546,15 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   accessLevel: {
     type: 'string (view | read | maintain)',
     description:
-      'add-entry-point / add-data-entity-permission: permissions the <Grant> carries. "view"/"read" grant Read; ' +
-      '"maintain" grants Correct+Create+Delete+Read+Update (plus Invoke on a ServiceOperation entry point). ' +
-      'DEFAULTS to "view", so a maintain privilege must say so explicitly. ' +
+      'add-entry-point / add-data-entity-permission: permissions the <Grant> carries. "view"/"read" grant Read; "maintain" grants ' +
+      'Correct+Create+Delete+Read+Update (plus Invoke on a ServiceOperation). DEFAULTS to "view", so a maintain privilege must say so explicitly. ' +
       'Nothing else is accepted — "full"/"edit" used to be taken and silently degraded to Read-only.',
   },
   dataEntityName: {
     type: 'string',
     description:
       'add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to ' +
-      '(e.g. "ContosoVendReceiptLineV2Entity"). A second entity on the same privilege is the ' +
-      'primary use case; a first entity is handled by create\'s properties.dataEntity. ' +
-      'Matched case-insensitively for idempotency.',
+      '(e.g. "ContosoVendReceiptLineV2Entity"). Matched case-insensitively for idempotency.',
   },
   // security role/duty references
   dutyName: {
@@ -740,50 +743,18 @@ export function canonicalParamForAlias(operation: string, key: string): string |
 
 /** Per-operation parameter specs for ALL d365fo_file [modify] operations. */
 export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
-  'add-method': {
-    required: ['methodName', 'sourceCode'],
-    optional: ['methodModifiers', 'methodReturnType', 'methodParameters', 'tags', 'tagsMode'],
-    note:
-      'Adds OR updates in place when the method name exists (position preserved). methodName is derived ' +
-      'from the source signature when omitted. sourceCode may carry several methods at once. ' +
-      'Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" adds that override; ' +
-      'one that exists already (LineDs.init, OkButton.clicked) has its source replaced in place.',
-  },
-  'remove-method': {
-    required: ['methodName'],
-    optional: [],
-    note:
-      'Forms: methodName="DataSource.method" or "Control.method" removes that data source or control method ' +
-      '(the last override of a control also removes its holder; a data source keeps an empty <Methods />). ' +
-      'A data source FIELD method ("DS.Field.method") is refused: change it with replace-code.',
-  },
-  'replace-code': {
-    required: ['oldCode', 'newCode'],
-    optional: ['methodName'],
-    note:
-      'Surgical oldCode→newCode replacement — NOT sourceCode/methodCode. Preferred for rewriting a known ' +
-      'method. Form control overrides: methodName="ControlName.methodName".',
-  },
+  'add-method': METHOD_OP_SPECS['add-method'],
+  'remove-method': METHOD_OP_SPECS['remove-method'],
+  'replace-code': METHOD_OP_SPECS['replace-code'],
   'add-field': TABLE_OP_SPECS['add-field'],
   'modify-field': TABLE_OP_SPECS['modify-field'],
   'rename-field': TABLE_OP_SPECS['rename-field'],
   'remove-field': TABLE_OP_SPECS['remove-field'],
   'replace-all-fields': TABLE_OP_SPECS['replace-all-fields'],
-  'add-display-method': {
-    required: ['methodName', 'sourceCode'],
-    optional: ['displayMethodReturnEdt', 'tags', 'tagsMode'],
-    note:
-      'Display method with [SysClientCacheDataMethodAttribute]. Pass methodName + displayMethodReturnEdt ' +
-      'to auto-generate a stub INSTEAD of sourceCode, or methodName + sourceCode for a custom body.',
-  },
-  'add-table-method': {
-    required: ['methodName', 'sourceCode'],
-    optional: ['tableMethodType', 'tableKeyField', 'tags', 'tagsMode'],
-    note:
-      'Canonical find/exist/findByRecId/validateWrite/validateDelete/initValue boilerplate. Pass ' +
-      'tableMethodType (+ tableKeyField for find/exist) to auto-generate INSTEAD of methodName+sourceCode.',
-  },
+  'add-display-method': METHOD_OP_SPECS['add-display-method'],
+  'add-table-method': METHOD_OP_SPECS['add-table-method'],
   'add-index': TABLE_OP_SPECS['add-index'],
+  'modify-index': TABLE_OP_SPECS['modify-index'],
   'remove-index': TABLE_OP_SPECS['remove-index'],
   'add-full-text-index': TABLE_OP_SPECS['add-full-text-index'],
   'remove-full-text-index': TABLE_OP_SPECS['remove-full-text-index'],
@@ -889,160 +860,16 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'rangeName from the <Ranges> the named data source OWNS — a same-named range on a joined data ' +
       'source is left alone. Collapses <Ranges> to <Ranges /> when empty. Idempotent.',
   },
-  'add-control': {
-    required: ['controlName', 'parentControl'],
-    optional: [
-      'controlDataSource', 'controlDataField', 'controlType', 'controlLabel',
-      'positionType', 'previousSibling', 'baseFormName',
-      'controlPattern', 'controlPatternVersion', 'controlChildren',
-    ],
-    note: 'objectType="form": parentControl="Design" adds the control at the TOP LEVEL of the '
-      + 'form design — use it for the first control on a form whose design is still empty. '
-      + 'Otherwise pass the exact name of an existing container (Tab, TabPage, Group, Grid). '
-      + 'objectType="form-extension": parentControl may name a base-form container OR a container '
-      + 'the extension itself defines — the writer picks the right XML shape from which it is, so '
-      + 'just pass the name. Under a BASE-FORM parent bound to a table field group via <DataGroup>, a '
-      + 'field that group lists is REFUSED: the compiler generates the group\'s members, so an explicit '
-      + 'control collides — adding the field to the group is all it takes. A field outside the group is '
-      + 'written (still refused when the membership cannot be read). On an EXTENSION-OWNED <DataGroup> '
-      + 'parent the control IS written, with a warning: '
-      + 'nothing tops that group up, so the explicit control is what puts the field on the form, and '
-      + 'the field group entry is needed as well so a later designer Refresh does not discard it. '
-      + 'previousSibling / positionType (Begin, End) place the control: on objectType="form" and under an '
-      + 'extension-defined parent by its order among the children of the parent, under a base-form parent as '
-      + '<PositionType>AfterItem</PositionType> + <PreviousSibling>. On a control the file ALREADY defines, '
-      + 'add-control with previousSibling or positionType MOVES it there (same parent only; to change parent, '
-      + 'move-control) — the way to put a field next to another after creating it. '
-      + 'Without controlType, a surrogate foreign key (an Int64 field whose EDT derives from RefRecId, related '
-      + 'to RecId of a table that has a replacement key, e.g. SalesTable.WorkerSalesTaker) gets a reference group '
-      + 'bound by ReferenceField, the control the form designer adds; pass controlType="Int64" for a plain one. '
-      + 'Set a reference group\'s ReplacementFieldGroup afterwards with modify-property. '
-      + 'NEW TAB PAGE with a group and a bound field, with explicit names, in one call (form-extension): '
-      + 'parentControl = the Tab control (base form or extension), controlType="TabPage", controlName="<Prefix>FooTab", '
-      + 'controlLabel="@MyModel:Foo", controlChildren=[{controlName:"<Prefix>FooGroup", controlType:"Group", '
-      + 'controlChildren:[{controlName:"<Prefix>FooField", controlDataSource:"PurchTable", controlDataField:"<Prefix>Foo"}]}]. '
-      + 'The same structure can be built step by step in one operations[] batch: the TabPage first, then add-control '
-      + 'with parentControl set to the name of the page, then the field with parentControl set to the name of the group. '
-      + 'A TabPage is written as an AxFormExtensionControl envelope around an AxFormTabPageControl (Pattern '
-      + 'FieldsFieldGroups, PatternVersion 1.1 unless controlPattern says otherwise) whose nested <Controls> hold the '
-      + 'group and the field, the shape Visual Studio saves. A Tab holds only TabPages; a TabPage goes only into a Tab. '
-      + 'NAMES: always pass an explicit controlName. The designer defaults (FormTabPageControl1, FormGroupControl1) '
-      + 'say nothing about the control and are flagged. The AxFormExtensionControl wrapper is named "<controlName>Extension" '
-      + '(numbered when taken), the same on every run; rename-control changes names later. '
-      + 'A BASE-FORM parent is refused only when that parent control (or an ancestor) itself carries <DataGroup> '
-      + 'in the base form XML. A group that is merely NAMED like a table field group is fine.',
-  },
-  'rename-control': {
-    required: ['controlName', 'newControlName'],
-    optional: [],
-    note:
-      'objectType="form-extension". Renames a control THE EXTENSION defines: its <Name>, its wrapper ' +
-      '<AxFormExtensionControl> name (when that is the generated "<control>Extension" or FormExtensionControl<random> ' +
-      'kind; a hand-chosen wrapper name is kept) and every <Parent> / <PreviousSibling> in the same extension that ' +
-      'points at it. A control of the BASE form cannot be renamed from an extension, and a new name the base form ' +
-      'already uses is refused. Other occurrences left in the extension file are counted, as is AutoDeclaration=Yes; ' +
-      'X++ in other objects (formControlStr / element.<name> in CoC classes) is NOT searched or rewritten: check it ' +
-      'with find_references. ' +
-      'Idempotent: a second run, finding only the new name, changes nothing. This is the operation that ' +
-      'modify-property on a control Name points to.',
-  },
-  'remove-control': {
-    required: ['controlName'],
-    optional: ['removeSeparator'],
-    note:
-      'objectType="form" or "form-extension". Removes the control WHEREVER it sits in the design — '
-      + 'controls nest (ActionPane → ButtonGroup → Button), so no parentControl is needed. '
-      + 'On a form-extension the whole <AxFormExtensionControl> envelope goes, not just its '
-      + '<FormControl>: an envelope without its control is a <Parent> reference to nothing. '
-      + 'A control the form SHOWS but does not DEFINE belongs to the base form and is reported as '
-      + 'not found — a form extension cannot delete a base control, only hide it '
-      + '(modify-property Visible=No on a control extension). Emptying a <Controls> collection '
-      + 'collapses it to <Controls />, the spelling the serializer uses.',
-  },
-  'add-entry-point': {
-    required: ['entryPointObjectName', 'entryPointObjectType'],
-    optional: ['entryPointName', 'accessLevel'],
-    note:
-      'objectType="security-privilege". Adds one <AxSecurityEntryPointReference> — the block that ' +
-      'grants a menu item or service operation through this privilege. create takes only ONE entry ' +
-      'point (properties.targetObject), so this is how a privilege gets a second: without it the only ' +
-      'route was create(overwrite=true, xmlContent=...), i.e. hand-authored XML. ' +
-      'entryPointObjectType is a CLOSED enum (MenuItemDisplay | MenuItemAction | MenuItemOutput | ' +
-      'ServiceOperation | None) — an unknown value deserializes to nothing, so the privilege would ' +
-      'build clean, pass BP and grant access to no object at all. ' +
-      'entryPointName defaults to entryPointObjectName (they are equal in 910 of the 1036 shipped ' +
-      'entry points). accessLevel is "view"/"read" (Read) or "maintain" (Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation); ' +
-      'it defaults to "view", so pass "maintain" explicitly for a maintain privilege. ' +
-      'Idempotent on the entry point <Name>.',
-  },
-  'remove-entry-point': {
-    required: [],
-    optional: ['entryPointName', 'entryPointObjectName', 'entryPointObjectType'],
-    mutationOneOf: ['entryPointName', 'entryPointObjectName'],
-    note:
-      'objectType="security-privilege". Removes one <AxSecurityEntryPointReference> — the block that '
-      + 'grants a menu item through this privilege. Identify it by entryPointName, or by '
-      + 'entryPointObjectName (+ entryPointObjectType when the same object is referenced through two '
-      + 'entry-point types). Two matches are REFUSED rather than resolved: removing the wrong entry '
-      + 'point revokes access to a different object, builds clean, and only surfaces as a user losing '
-      + 'a form. Removing the last one collapses <EntryPoints> to <EntryPoints />. '
-      + 'A privilege left with no entry points and no data-entity permissions grants nothing — delete '
-      + 'it with d365fo_file(action="delete") and drop its BP suppression entry.',
-  },
-  'add-data-entity-permission': {
-    required: ['dataEntityName'],
-    optional: ['accessLevel'],
-    note:
-      'objectType="security-privilege". Adds one <AxSecurityDataEntityPermission> block to ' +
-      '<DataEntityPermissions>. create takes only ONE data entity (properties.dataEntity), so this is ' +
-      'how a privilege gets a second; without it the only route was create(overwrite=true, xmlContent=…), ' +
-      'i.e. hand-authored XML. ' +
-      'accessLevel is "view"/"read" (Read only) or "maintain" (Correct+Create+Delete+Read+Update). ' +
-      'Defaults to "view", so pass "maintain" explicitly for a maintain privilege. ' +
-      'Idempotent on the entity name (case-insensitive).',
-  },
-  'add-duty': {
-    required: ['dutyName'],
-    optional: [],
-    note:
-      'objectType="security-role" or "security-role-extension". Appends one <AxSecurityDutyReference> to ' +
-      '<Duties>. To a STANDARD role, add through a security-role-extension ("<BaseRole>.<Prefix>Extension"). ' +
-      'Idempotent, case-insensitively: a duty already listed is SKIPPED and reported. Checked against the ' +
-      'symbol index: a name that exists only as a privilege is REFUSED (use add-privilege); an unknown name ' +
-      'is WARNED about and still written, because it may come later in the same batch or not be indexed ' +
-      'yet. On an extension, a duty the base role already references is warned about and still written.',
-  },
-  'remove-duty': {
-    required: ['dutyName'],
-    optional: [],
-    note:
-      'objectType="security-role" or "security-role-extension". Removes one <AxSecurityDutyReference>. A ' +
-      'name that is not listed comes back with the list that is there; a name listed twice is REFUSED ' +
-      'rather than guessed. Removing the last one collapses the list to <Duties />. An extension lists ' +
-      'only what it adds: a duty of the base role cannot be removed through it.',
-  },
-  'add-privilege': {
-    required: ['privilegeName'],
-    optional: [],
-    note:
-      'objectType="security-role", "security-duty", "security-role-extension" or "security-duty-extension". ' +
-      'Appends one <AxSecurityPrivilegeReference> to <Privileges>. To a STANDARD role or duty, add through ' +
-      'its extension ("<Base>.<Prefix>Extension"). Idempotent, case-insensitively: a privilege already ' +
-      'listed is SKIPPED and reported. Checked against the symbol index: a name that exists only as a duty ' +
-      'is REFUSED (a role takes it through add-duty); an unknown name is WARNED about and still written, ' +
-      'because it may come later in the same batch or not be indexed yet. On an extension, a privilege the ' +
-      'base object already references is warned about and still written.',
-  },
-  'remove-privilege': {
-    required: ['privilegeName'],
-    optional: [],
-    note:
-      'objectType="security-role", "security-duty", "security-role-extension" or "security-duty-extension". ' +
-      'Removes one <AxSecurityPrivilegeReference>. A name that is not listed comes back with the list that ' +
-      'is there; a name listed twice is REFUSED rather than guessed. Removing the last one collapses the ' +
-      'list to <Privileges />. An extension lists only what it adds: a privilege of the base object cannot ' +
-      'be removed through it.',
-  },
+  'add-control': FORM_OP_SPECS['add-control'],
+  'rename-control': FORM_OP_SPECS['rename-control'],
+  'remove-control': FORM_OP_SPECS['remove-control'],
+  'add-entry-point': SECURITY_OP_SPECS['add-entry-point'],
+  'remove-entry-point': SECURITY_OP_SPECS['remove-entry-point'],
+  'add-data-entity-permission': SECURITY_OP_SPECS['add-data-entity-permission'],
+  'add-duty': SECURITY_OP_SPECS['add-duty'],
+  'remove-duty': SECURITY_OP_SPECS['remove-duty'],
+  'add-privilege': SECURITY_OP_SPECS['add-privilege'],
+  'remove-privilege': SECURITY_OP_SPECS['remove-privilege'],
   'remove-diagnostic-suppression': {
     required: ['diagnosticPath'],
     optional: ['diagnosticMoniker'],
@@ -1110,16 +937,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'a silent success. Removing the last entry collapses the element to the self-closing ' +
       '<ModuleReferences /> a model that references nothing ships with.',
   },
-  'add-enum-value': {
-    required: ['enumValueName'],
-    optional: ['enumValueLabel', 'enumValueHelpText', 'enumValueInt', 'enumValueCountryRegionCodes', 'tags', 'tagsMode'],
-  },
-  'modify-enum-value': {
-    required: ['enumValueName'],
-    optional: ['enumValueNewName', 'enumValueLabel', 'enumValueInt', 'tags', 'tagsMode'],
-    mutationOneOf: ['enumValueNewName', 'enumValueLabel', 'enumValueInt', 'tags'],
-  },
-  'remove-enum-value': { required: ['enumValueName'], optional: [] },
+  'add-enum-value': ENUM_OP_SPECS['add-enum-value'],
+  'modify-enum-value': ENUM_OP_SPECS['modify-enum-value'],
+  'remove-enum-value': ENUM_OP_SPECS['remove-enum-value'],
   'add-menu-item-to-menu': {
     required: ['menuItemToAdd'],
     optional: ['menuItemToAddType', 'parentMenuElement'],
@@ -1143,30 +963,8 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'name): one that exists elsewhere is refused, the same one under the same parent again is skipped. ' +
       'Then fill it with add-menu-item-to-menu, parentMenuElement=<submenuName>.',
   },
-  'move-control': {
-    required: ['controlName'],
-    optional: ['parentControl', 'previousSibling', 'positionType'],
-    note:
-      'objectType="form" (a form of your own model). Moves an existing control, with everything under it, ' +
-      'to parentControl (a Group/Tab/TabPage/Grid/… that has <Controls>; omitted or "Design" = the design ' +
-      'itself) — after previousSibling, or positionType "Begin"/"End" (default End). The control\'s XML is ' +
-      'kept byte for byte, only re-indented. A move into the control\'s own subtree, or into a control ' +
-      'with no <Controls>, or a non-TabPage into a Tab, is refused; a control already there is skipped. To convert a form to a pattern: ' +
-      'wrap-controls builds the containers, move-control fills them, modify-property sets the design\'s ' +
-      'Pattern and PatternVersion (both, in one operations[] call).',
-  },
-  'wrap-controls': {
-    required: ['controlNames', 'containerName'],
-    optional: ['containerType', 'containerPattern', 'containerPatternVersion', 'containerCaption', 'containerStyle'],
-    note:
-      'objectType="form". Puts existing controls (controlNames, all children of ONE parent) into a NEW ' +
-      'container where the first of them was, in their current order. containerType Group (default), ' +
-      'TabPage or Tab (a Tab holds TabPages only). containerPattern (e.g. FieldsFieldGroups, ToolbarList) ' +
-      'gets containerPatternVersion, default the newest the pattern catalogue knows. containerCaption (label ' +
-      'id), containerStyle (e.g. FastTabs on a Tab). Written in shipped element order (Pattern before ' +
-      '<Controls>, Caption and Style after it); a property the type never carries (Caption on a Tab) is ' +
-      'refused. FastTabs: wrap each group in a TabPage, then the pages in a Tab with containerStyle=FastTabs.',
-  },
+  'move-control': FORM_OP_SPECS['move-control'],
+  'wrap-controls': FORM_OP_SPECS['wrap-controls'],
   'modify-property': {
     required: ['propertyPath', 'propertyValue'],
     optional: ['controlName', 'dataSourceName', 'tagsMode'],
@@ -1209,6 +1007,20 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'Company + Read. model-descriptor: propertyPath is one of Description, DisplayName, Publisher, Layer (name ' +
       'or number), Version ("1.2.0.0") or VersionMajor/Minor/Build/Revision; Name, ModelModule and Id are the ' +
       'model\'s identity and are refused (topic="model" says why). Action menu item on a class NoAccess, Display on a class any right Allow. No hint for a menu item on a form or report: xppbp decides from its data sources (all Local, i.e. TempDB, gives Local + NoAccess, otherwise Read).',
+  },
+  'rename-object': {
+    required: ['newObjectName'],
+    optional: ['dryRun'],
+    note:
+      'objectType class | table | edt | enum, in a model this workspace develops. A DRY RUN unless dryRun:false: ' +
+      'the reply lists every planned edit, so run it once, check the list, then repeat with dryRun:false. ' +
+      'Renames the file and its root <Name>, the <Content Include> in every project of the model that lists ' +
+      'it, and the references in the X++ and metadata of the workspace models: exact-case identifiers that ' +
+      'are not a member, a string or a comment, and elements naming an object of this kind (<Table>, ' +
+      '<ExtendedDataType>, <EnumType>, …). Other occurrences (strings, comments, a field or data source with ' +
+      'the same name) are listed, not changed. Labels are not touched. Refused for standard objects, for ' +
+      'objects extended from a model the workspace does not develop, and for objects with a metadata ' +
+      'extension (Name.Suffix). Single operation, not in operations[] with others. Build afterwards.',
   },
 };
 
@@ -1359,6 +1171,25 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'autoDeploy? (Yes publishes at /api/services), description?, services["MyService"] or [{name?,service?}]\n' +
     '  ⚠ CROSS-REFS (services[].service) are written VERBATIM — only objectName is prefixed. Pass the ' +
     'FINAL name or the group resolves to nothing; verbatim also lets it reference an unprefixed MS service.',
+  'workflow-category': 'label, helpText?, module? (the ModuleAxapta value the category groups under, e.g. ' +
+    'PurchaseOrder, Customer, Ledger)',
+  'workflow-type':
+    'AxWorkflowTemplate ("Workflow Type" in VS). category + document (the WorkflowDocument class) — BOTH REQUIRED, ' +
+    'the create is refused without them. label, helpText?, documentMenuItem?, submitToWorkflowMenuItem?, ' +
+    'cancelMenuItem?, startedEventHandler?, completedEventHandler?, canceledEventHandler?, ' +
+    'configDataChangeEventHandler?, configurationKey?, associationType? (Company|Global), ' +
+    'supportedElements?["MyApproval"] or [{elementName, type? (Approval|Task|AutomatedTask; default Approval), ' +
+    'name? (default <type><elementName>)}]. Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS (category, document, menu items, event handlers, elementName) are written VERBATIM — pass the ' +
+    'FINAL names.',
+  'workflow-approval':
+    'document (the WorkflowDocument class) — REQUIRED. label, helpText?, documentMenuItem?, ' +
+    'documentPreviewFieldGroup?, resubmitMenuItem?, delegateMenuItem?, approveMenuItem?, rejectMenuItem?, ' +
+    'requestChangeMenuItem? (RequestChange is enabled only with one; Deny is written disabled), ' +
+    'outcomeEventHandler? (EventHandler on every enabled outcome), startedEventHandler?, canceledEventHandler?, ' +
+    'workItemsCreatedEventHandler?, configurationKey?. Approve and Reject need their action menu items before the ' +
+    'build. Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS are written VERBATIM — pass the FINAL names.',
 };
 
 /**

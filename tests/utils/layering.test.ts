@@ -180,7 +180,12 @@ describe('layer direction', () => {
     // work is in write/dataEntityOps.ts and xml/entityUnmappedField.ts).
     // Lowered 4,850 -> 4,110 when the table operations moved to the operation registry in
     // write/ops/table/ (4,822 -> 4,103 lines). The next family that moves lowers it again.
-    expect(src.split('\n').length).toBeLessThan(4110);
+    // Lowered 4,110 -> 3,187 when the enum, method, security and form control operations moved to write/ops/
+    // (3,184 lines), then raised by one line for rename-object (3,185 lines): the operation lives in
+    // write/renameObject.ts and is dispatched from d365foFile.ts.
+    // Raised 3,187 -> 3,188 for add-data-entity-permission: ONE schema line (dataEntityName); the
+    // operation itself lives in write/ops/security/entryPoints.ts.
+    expect(src.split('\n').length).toBeLessThan(3188);
   });
 
   it('keeps each module of the modify operation registry small', () => {

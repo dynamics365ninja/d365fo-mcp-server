@@ -648,6 +648,17 @@ describe('addDataEntityPermission', () => {
     if (twice.kind === 'already-present') expect(twice.existing.entityName).toBe('MyEntity');
   });
 
+  it('accepts read as Read only and REFUSES anything outside view | read | maintain', () => {
+    const r = added(addDataEntityPermission(empty(), { entityName: 'MyEntity', accessLevel: 'read' }));
+    expect(grantOps(r.xml.slice(r.xml.indexOf('<AxSecurityDataEntityPermission>')))).toEqual(['Read']);
+    // 'full' / 'edit' must not degrade silently to Read-only — a privilege that builds clean, passes BP
+    // and grants the wrong permissions is the one failure a security object must not have.
+    for (const bad of ['full', 'edit', 'update']) {
+      const refused = addDataEntityPermission(empty(), { entityName: 'MyEntity', accessLevel: bad });
+      expect(refused).toEqual({ kind: 'bad-access-level', given: bad });
+    }
+  });
+
   it('declines a document that is not a privilege', () => {
     const r = addDataEntityPermission(
       '<AxSecurityDuty><Name>MyDuty</Name></AxSecurityDuty>',

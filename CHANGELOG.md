@@ -29,13 +29,16 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
-- **`d365fo_file(action="modify", operation="add-data-entity-permission")` for `objectType="security-privilege"`.**
-  Previously, adding a second `<AxSecurityDataEntityPermission>` to an existing privilege had no supported
-  path — the only route was `create(overwrite=true, xmlContent=…)`, i.e. hand-authored XML. The new
-  operation appends the block idempotently (entity name matched case-insensitively). Required param:
-  `dataEntityName` (the entity AOT name). Optional: `accessLevel` ("view"/"read" → `<Read>Allow</Read>`
-  only; "maintain" → full Correct+Create+Delete+Read+Update). Writes directly to the XML file, like
-  `add-entry-point` — security objects have no bridge write path.
+- **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
+  data entity to an existing security privilege.** Until now the only route was
+  `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a
+  single `properties.dataEntity`. The operation (`objectType="security-privilege"`) appends
+  one `<AxSecurityDataEntityPermission>` to `<DataEntityPermissions>` in the shipped element
+  order (Grant, Name, Fields, Methods; 4,260 shipped permissions measured). Required
+  `dataEntityName`; optional `accessLevel` (`view`/`read` = Read only, `maintain` =
+  Correct+Create+Delete+Read+Update, default `view`; any other value is refused, not
+  degraded to Read). Idempotent on the entity name, case-insensitively. It writes the XML
+  directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
 - **`d365fo_file(action="modify", xmlContent=…)` now returns a clear, actionable error.**
@@ -187,6 +190,14 @@ those are called out explicitly below.
   not declare it (a form data source, a class member), its own name decides. Over the
   shipped code: 2,227 findings before, 842 after, the rest being whole-table updates and
   deletes of regular tables (caches, parameters, upgrade scripts).
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) now asks for a
+  database sync when a table, view, data entity, EDT or enum was deleted.** The check reused
+  `run_bp_check`'s diff, which leaves deleted files out because there is nothing to open, so
+  a change set that only dropped a table said "Database sync: not needed" (or "Nothing to
+  check"), and the stale table stayed in the database after a deploy that skipped the sync.
+  Deletions are now read from git as paths, and a deleted object of one of those types is
+  listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
+  `run_bp_check` is unchanged.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
@@ -263,6 +274,16 @@ those are called out explicitly below.
   project check per object. Security is read from the model's own files and the index, so a
   privilege written a minute ago counts. It is the same `git:<ref>` entry `run_bp_check`
   takes. No new parameter.
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) also checks legacy
+  label ids like `@SYS12345`.** Only `@File:Id` references were checked, so a mistyped
+  `@SYS` or `@GLS` id in a changed object passed as wired. Legacy ids (the 27 AX-era label
+  files of the standard packages, `@` and 2 to 4 letters and digits, in metadata and in X++
+  source) are now looked up in the label index. An id its file does not have is reported as
+  missing (an error), and an id of a file the index does not hold at all (labels not
+  indexed, or that package left out) as "not in the label index" (a warning). A sweep of
+  63,000 distinct legacy ids in the ApplicationSuite Foundation tables, classes, forms, EDTs
+  and display menu items found 9 not in any label file, all real dangling references in
+  the shipped code (8 `HelpText` values and one XML doc comment).
 - **`labels(action="delete-file")` deletes a whole label file in one call.** Removing every
   label left the `AxLabelFile` descriptors and empty `.label.txt` files behind, to be cleaned
   up outside the server. The action removes both for every language, takes their entries out
@@ -421,6 +442,114 @@ those are called out explicitly below.
   call. Zero findings over the 109,171 shipped files. The validator rule inventory test
   now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
   `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` catches declarations that do not compile.** New rule
+  VAR001 (error, `src/tools/analysis/declarationRules.ts`): `var x;` with no value to
+  infer the type from, and a `const` whose initializer is a method call or a `new`
+  (xppc 7.0.8358.21 rejects both; Learn: a const needs a constant expression). Zero
+  findings over the 109,171 shipped files, after narrowing the const check to an
+  initializer that IS the call (WHSTests ships `const container c = [a, obj.m()];` in a
+  method, and it compiles). A local redeclared in a nested block is left to the compiler:
+  it needs scope (DECL001 in `docs/BACKLOG.md`). The validator rule inventory test now
+  also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` catches C-family operators X++ does not have.** New
+  rule OP002 (error, `src/tools/analysis/operatorRules.ts`): `%` and `%=` ("Invalid token
+  '%'", X++ writes `mod` and `div`), and `++`/`--` used as a value (`x = y++`, `f(y++)`,
+  in a condition, after `return`), since X++ has them as statements only. Macro parameters
+  (`%1`), #define lines and macro bodies are never read. Zero findings over the 109,171
+  shipped files. The validator rule inventory test now also counts ids in the `*Rules.ts`
+  modules beside `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` warns about direct SQL built from strings.** New rule
+  SEL018 (warning, `src/tools/analysis/directSqlRules.ts`): `Statement.executeQuery` or
+  `executeUpdate` given SQL text built with `+` or `strFmt` from variable parts, directly
+  or through a local assigned in the same method. The fix points to
+  `executeQueryWithParameters` / `executeUpdateWithParameters` (10.0.17 and later, the
+  methods without parameters are obsolete). Parts escaped with `sqlLiteral` or
+  `comparisonLiteral`, dictionary names (`DbBackend::Sql`, `getPhysicalTableName`,
+  `tableStr`, `fieldStr`) and numbers turned into text count as fixed. 97 findings over
+  the 109,171 shipped files, all real concatenation, most in upgrade and setup code.
+  The validator rule inventory test now also counts ids in the `*Rules.ts` modules beside
+  `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` warns when a collection changes while it is being
+  enumerated.** New rule COL002 (warning, `src/tools/analysis/collectionMutationRules.ts`):
+  `coll.add/addEnd/addStart/remove/removeAll/removeAt(…)` inside `while (en.moveNext())`
+  when `en = coll.getEnumerator()` is the enumerator's last assignment before the loop.
+  Learn: an enumerator or iterator is invalid once its collection gains or loses elements.
+  A change in a block that then breaks or returns, a loop that takes a fresh enumerator,
+  and `Map.insert` (a MapIterator stays valid after insert) are left alone. 3 findings
+  over the 109,171 shipped files. The validator rule inventory test now also counts ids
+  in the `*Rules.ts` modules beside `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists
+  ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` catches three set-based and select-expression shapes
+  that do not compile.** New module `src/tools/analysis/setBasedCompileRules.ts`, each
+  shape rejected by xppc 7.0.8358.21, each finding ending with its Learn page: SEL013
+  `delete_from` whose first join is a plain or outer join ("Only exists or notexists joins
+  are allowed"; joins nested under an `exists join` are fine and stay quiet); SEL014 a
+  number or string literal in the field list of the select that feeds `insert_recordset`;
+  SEL015 a select expression (`(select … ).Field`) that joins another table. All three are
+  errors: over the 109,171 shipped files they find nothing. The validator rule inventory
+  test now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) follows more entry
+  points through security than menu items.** The security column only covered menu items,
+  so a changed menu item extension, service or public data entity showed `–` there, and a
+  service operation or an OData entity no role could reach passed as wired. The column,
+  now "Security (entry points)", also covers: a menu item extension, through the
+  privileges, duties and roles of the item it extends (model files and index), every
+  operation of a changed service (each one needs a `ServiceOperation` grant, the first
+  that does not reach a role is reported as `❌ operation <name>: ...`), and a data entity
+  with `IsPublic` Yes, through the `DataEntityPermissions` of a privilege. The service and
+  entity grants are read from the model's own privilege files, because the index keeps
+  neither the service of an operation nor entity permissions. Their duties and roles come
+  from the model files and the index, as for menu items.
+- **New `modify-index` operation for `d365fo_file` on table and table-extension objects.**
+  Changes `AlternateKey` and/or `AllowDuplicates` on an existing index without touching its
+  field list or any other property. The previous workaround — `remove-index` + `add-index` —
+  silently drops the table's `PrimaryIndex` back-reference, requiring a repair `modify-property`
+  call afterwards. `modify-index` patches only the named flag(s) in the `<AxTableIndex>` block
+  in place. At least one of `indexAlternateKey` or `indexAllowDuplicates` is required; a
+  missing index is a failure, not a skip.
+  Example: `d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable",
+  operation="modify-index", indexName="StagingIdx", params={"indexAlternateKey": true})`.
+- **`d365fo_file(action="create")` writes workflow categories, workflow types and workflow
+  approvals.** New objectTypes `workflow-category` (AxWorkflowCategory), `workflow-type`
+  (AxWorkflowTemplate, "Workflow Type" in Visual Studio) and `workflow-approval`
+  (AxWorkflowApproval). The server had no writer for workflow metadata, so an agent asked
+  for an approval workflow wrote the XML by hand. The shapes follow the files shipped in
+  PackagesLocalDirectory, and the platform's metadata reader writes each one back unchanged.
+  A workflow type needs `category` and `document`, an approval needs `document`, and the
+  create is refused without them. A type lists its approvals and tasks in
+  `supportedElements`. An approval takes the action menu items of its outcomes, with Deny
+  written disabled and RequestChange enabled only when it has a menu item. Cross-references
+  are written verbatim. The objects go in the project folders Workflow Categories, Workflow
+  Types and Workflow Approvals, and `project add-object` finds them. Parameters:
+  `get_knowledge(kind="op-spec", topic="workflow-type")` (and the other two). Workflow tasks
+  are not covered yet.
+- **`d365fo_file` renames a class, table, EDT or enum with its references (`operation:
+  "rename-object"`).** An agent used to rename by hand: create a copy, edit every reference
+  with replace-code, delete the old file, and often forget the project entry. The new modify
+  operation takes `newObjectName` and is a dry run unless `dryRun: false`: the reply lists
+  every planned edit by file and line. It renames the file and its root `<Name>`, moves the
+  `<Content Include>` in every project of the owning model that lists it, and rewrites the
+  references in the X++ and metadata of the workspace models, read from the files on disk.
+  Only references that can only mean this object are rewritten: exact-case identifiers that
+  are not a member, a string or a comment, and the elements that name an object of that
+  kind (`<Table>` / `<RelatedTable>` for a table, `<ExtendedDataType>` for an EDT, …), so a
+  field, data source or form named after the object stays as it is. Other occurrences are
+  listed for review. Labels are not touched. Refused for objects of a standard model or of a
+  model the workspace does not develop, for objects extended from such a model, and for
+  objects with a metadata extension (`Name.Suffix`). Applied all or nothing.
+- **Knowledge entries can record where their rules were verified (#1425).** `KnowledgeEntry`
+  has an optional `sources` field: an xppc compile probe (`version`, `date`), a runtime probe
+  (`platform`, `date`), a Learn page (`url`, `msDate` as read from its `ms.date`) or a file of
+  this repo that enforces the rule (`path`). It is for maintainers and the audit only: no
+  `get_knowledge` formatter renders it, so it costs the model no tokens. `npm run
+  eval:knowledge-audit` now fails a new entry without sources and checks each source's shape
+  (Learn URLs on `https://learn.microsoft.com/`, ISO dates, code paths that exist). The 100
+  existing entries without sources are grandfathered in
+  `eval/knowledge-sources.grandfathered.json`, a sorted list that may only shrink: an id that
+  gains sources or no longer exists must leave it. `operators-precedence`, `reserved-words` and
+  `intrinsic-functions` carry sources from day one.
 
 ## [1.27.1] — 2026-12-04
 

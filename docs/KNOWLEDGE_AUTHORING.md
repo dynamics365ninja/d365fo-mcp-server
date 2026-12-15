@@ -11,7 +11,7 @@ does not exist in the AOT, a "deprecated" `curExt()` whose stated replacement
 called `curExt()` itself, and `related:` ids pointing at topics that were never
 written.
 
-Three CI gates now stand behind this file. This document is how to get a topic
+Four CI gates now stand behind this file: three on shape and content, one on provenance. This document is how to get a topic
 through them, and what makes a topic worth adding at all.
 
 ---
@@ -45,6 +45,9 @@ attention. Prefer extending an existing topic over creating a near-duplicate.
   rules: [ 'Imperative one-liners. The payload the agent actually reads.' ],
   examples: [ { label: '…', code: '…' } ],  // detailed mode only
   related: ['sysextension', 'labels'],       // MUST resolve to real ids
+  sources: [                                 // where the rules were verified, never rendered
+    { kind: 'code', path: 'src/tools/write/createD365File.ts' },
+  ],
 }
 ```
 
@@ -70,8 +73,29 @@ Field-by-field:
   formatter — the default — prints the raw ids without resolving them, so a
   dangling id is presented to the agent as a queryable topic and costs a wasted
   round trip.
+- **`sources`** — where the rules were verified. Required for a new entry
+  (the provenance gate in section 3). Never rendered: no formatter prints it, so it costs no tokens and
+  exists for the next maintainer who has to decide whether a rule is still
+  true. Four kinds, strongest first:
+  - `{ kind: 'xppc', version, date, note? }` — a compile probe. `version` is
+    the xppc version, `date` the day it ran (`YYYY-MM-DD`).
+  - `{ kind: 'runtime', platform, date, note? }` — the code ran on an
+    environment of that platform version.
+  - `{ kind: 'learn', url, msDate? }` — a Learn page says so. `msDate` is the
+    page's `<meta name="ms.date">` when you read it, so a later docs refresh
+    shows which entries to re-check. A Learn source records only that the page
+    says it, not that it is right: where the page and the compiler disagree,
+    the compiler wins and the rule says so.
+  - `{ kind: 'code', path }` — a file of this repo enforces or generates the
+    rule (a validator rule, a generator, a catalog captured from the compiler).
+    Repo-relative, forward slashes.
 
-## 3. The three gates
+  Sources are per entry, not per rule, so `rules: string[]` stays as it is. Use
+  `note` to say which rule a probe covers when it does not cover all of them.
+  Record only evidence you have: a probe you ran, a page you read, a file that
+  exists.
+
+## 3. The gates
 
 Run all of them with `npx vitest run tests/knowledge`.
 
@@ -132,6 +156,23 @@ and .NET interop types — and it applies to the live mode only, not to the
 snapshot comparison. Its own header says it: *"Do NOT add an entry to silence a
 defect — a hallucinated type is not a kernel type."*
 
+### `npm run eval:knowledge-audit` — provenance
+
+The same command (and `tests/knowledge/entrySources.test.ts`) runs
+`src/eval/audit/knowledgeSources.ts` over every entry:
+
+- an entry with no `sources` fails, unless its id is in
+  `eval/knowledge-sources.grandfathered.json` — the entries written before the
+  field existed;
+- that list only shrinks: an id that gains sources, or no longer exists, fails
+  until you remove it. Keep it sorted;
+- every source is checked for shape: a known `kind`, version numbers such as
+  `7.0.8358.21`, real ISO dates, Learn URLs on `https://learn.microsoft.com/`,
+  and code paths that exist in the repo.
+
+Never add an id to the grandfather list. When you touch a grandfathered entry
+and can back its rules, add `sources` and take the id out.
+
 ## 4. Do not contradict another topic
 
 The knowledge base is read one topic at a time, so a contradiction between two
@@ -170,4 +211,6 @@ Two specific traps:
 - [ ] Real AOT names either already in the snapshot for this entry, or the
       snapshot re-captured on the VM.
 - [ ] No contradiction with any other topic (grep the API name file-wide).
+- [ ] `sources` names the probe, page or code behind the rules, and
+      `npm run eval:knowledge-audit` passes.
 - [ ] `npx vitest run tests/knowledge tests/tools/xpp-knowledge.test.ts` green.

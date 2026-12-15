@@ -23,6 +23,7 @@ import type { XppServerContext } from '../types/context.js';
 import { handleGenerateD365Xml } from './xml/generateD365Xml.js';
 import { handleCreateD365File, type CreateOutcome } from './write/createD365File.js';
 import { handleDeleteD365File } from './write/deleteD365File.js';
+import { handleRenameObject } from './write/renameObject.js';
 import { handleProject } from './write/projectAction.js';
 import { modifyD365FileTool, type ModifyOutcome } from './write/modifyD365File.js';
 import { undoLastModificationTool } from './sdlc/undoLastModification.js';
@@ -220,6 +221,9 @@ async function modifyWithExtensionAutoCreate(
   if (isModelDescriptorType(args.objectType) && args.operation === 'modify-property') {
     return handleModelProperty(args);
   }
+  // Renames the file, its project entries and references in other files: not an edit of one object.
+  if (args.operation === 'rename-object') return handleRenameObject(args, context);
+
   // add-data-source on an extension of a query-backed form: refused before the extension
   // is created, backed up or touched (write/formDataSourceQueryGate.ts).
   const dsq = await dataSourceQueryVerdictFor(args, context.symbolIndex);

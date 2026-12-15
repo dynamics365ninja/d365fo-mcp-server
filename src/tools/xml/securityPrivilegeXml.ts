@@ -259,6 +259,8 @@ export type AddDataEntityPermissionResult =
   | { kind: 'already-present'; existing: { entityName: string } }
   /** No <DataEntityPermissions> collection to insert into. */
   | { kind: 'no-collection' }
+  /** accessLevel is outside view | read | maintain — refused, never degraded to Read. */
+  | { kind: 'bad-access-level'; given: string }
   /** Not an AxSecurityPrivilege; the caller declines. */
   | { kind: 'unsupported' };
 
@@ -315,8 +317,12 @@ export function addDataEntityPermission(
   );
   if (existing) return { kind: 'already-present', existing: { entityName: existing.entityName } };
 
+  // Closed enum, like create's accessLevel: 'full'/'edit' must not degrade silently to Read.
   const rawAccess = String(spec.accessLevel ?? 'view').trim().toLowerCase();
-  const al: AccessLevel = rawAccess === 'maintain' ? 'maintain' : 'view';
+  if (!(ACCESS_LEVELS as readonly string[]).includes(rawAccess)) {
+    return { kind: 'bad-access-level', given: String(spec.accessLevel) };
+  }
+  const al = rawAccess as AccessLevel;
 
   const grantXml = buildGrantXml(al);
   // Grant BEFORE Name — the data-entity permission shape, opposite of entry-point.

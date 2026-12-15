@@ -1563,7 +1563,7 @@ const BRIDGE_CREATE_TYPES = new Set([
 const BRIDGE_MODIFY_OPS = new Set([
   'add-method', 'remove-method', 'replace-code',
   'add-field', 'modify-field', 'rename-field', 'replace-all-fields', 'remove-field',
-  'add-index', 'remove-index',
+  'add-index', 'modify-index', 'remove-index',
   'add-full-text-index', 'remove-full-text-index',
   'add-table-mapping', 'remove-table-mapping',
   'add-relation', 'remove-relation',
@@ -1585,7 +1585,7 @@ const BRIDGE_MODIFY_OPS = new Set([
   // whole feature was unreachable from the tool surface — dead code behind a ✅
   // schema. Both this set AND XML_ONLY_MODIFY_PAIRS have to name it; either alone
   // still returns false. (eval case L2-object-delete-and-entry-point-cleanup)
-  'remove-control', 'add-entry-point', 'remove-entry-point',
+  'remove-control', 'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
   // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
   'rename-control',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
@@ -1612,6 +1612,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   // dispatch gate is checked FIRST — an op absent here is refused as unknown
   // before the pair table is ever consulted.
   'report-design',
+  // Never reaches the bridge: d365foFile.ts hands it to write/renameObject.ts (files, projects, references).
+  'rename-object',
 ]);
 
 /**
@@ -1645,6 +1647,7 @@ const BRIDGE_MODIFY_TYPES = new Set([
 const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   'add-entry-point': new Set(['security-privilege']),
   'remove-entry-point': new Set(['security-privilege']),
+  'add-data-entity-permission': new Set(['security-privilege']),
   'add-duty': new Set(['security-role', 'security-role-extension']),
   'remove-duty': new Set(['security-role', 'security-role-extension']),
   'add-privilege': new Set(['security-role', 'security-role-extension', 'security-duty', 'security-duty-extension']),
@@ -1671,6 +1674,8 @@ const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   // agent to create could not be filled at all.
   'add-menu-item-to-menu': new Set(['menu-extension']),
   'add-submenu': new Set(['menu-extension']),
+  // No C# ModifyIndex method — served entirely by directXmlModifyIndex.
+  'modify-index': new Set(['table', 'table-extension']),
   // No C# op writes an AxQuerySimpleExtension; the cross-model guard sends an agent that
   // wants to change a standard query to one. Served by write/ops/query/extension.ts.
   'add-data-source': new Set(['query-extension']),

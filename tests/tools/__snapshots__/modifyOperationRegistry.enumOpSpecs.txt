@@ -1,0 +1,25 @@
+## add-enum-value
+Parameter spec for operation 'add-enum-value' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-enum-value").
+  REQUIRED enumValueName (string): Enum value name (e.g. "Approved").
+  optional enumValueLabel (string): Label reference (e.g. "@MyModel:Approved").
+  optional enumValueHelpText (string): NOT WRITABLE — an enum value has no help text in the metamodel (AxEnumValue has no HelpText property). Kept only so passing it produces an explanation instead of a spelling suggestion. Use enumValueLabel, or set HelpText on the enum.
+  optional enumValueInt (number): Explicit integer value (omitted = next available).
+  optional enumValueCountryRegionCodes (string): ISO country/region codes, comma-separated (e.g. "CZ,SK").
+  optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
+  optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
+mutationOneOf: null
+
+## modify-enum-value
+Parameter spec for operation 'modify-enum-value' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="modify-enum-value").
+  REQUIRED enumValueName (string): Enum value name (e.g. "Approved").
+  optional enumValueNewName (string): modify-enum-value: rename the value located by enumValueName to this.
+  optional enumValueLabel (string): Label reference (e.g. "@MyModel:Approved").
+  optional enumValueInt (number): Explicit integer value (omitted = next available).
+  optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
+  optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
+mutationOneOf: ["enumValueNewName","enumValueLabel","enumValueInt","tags"]
+
+## remove-enum-value
+Parameter spec for operation 'remove-enum-value' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-enum-value").
+  REQUIRED enumValueName (string): Enum value name (e.g. "Approved").
+mutationOneOf: null
