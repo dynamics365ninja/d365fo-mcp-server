@@ -29,6 +29,14 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
+  `fieldAllowEdit` could be set via `modify-field`; `AllowEditOnCreate` was a separate XML
+  property with no MCP parameter, requiring a manual workaround. Passing
+  `fieldAllowEditOnCreate=false` writes `<AllowEditOnCreate>No</AllowEditOnCreate>` on the
+  field (staging key fields that must not be editable on create); `true` writes `Yes`. Supported
+  on tables, table-extensions, data-entities and data-entity-extensions (the two properties are
+  independent and can be set in the same call). Written by this server in canonical element order,
+  also without the bridge.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
