@@ -452,3 +452,47 @@ describe('bp-moniker search is satisfiable from the published schema', () => {
     expect(text).not.toMatch(/requires `query`/);
   });
 });
+
+describe('searchMonikers — moniker-name matching', () => {
+  const top = (q: string) => searchMonikers(q, 5).map(r => r.entry.moniker);
+
+  it.each(['strFmt', 'STRFMT', 'str fmt', 'unused strfmt', 'BPUnusedStrFmtArgument'])(
+    'finds the name-only BPUnusedStrFmtArgument for "%s"',
+    q => {
+      // Other strFmt rules share the word, so the name-only one need not be first.
+      const hit = searchMonikers(q, 10).find(r => r.entry.moniker === 'BPUnusedStrFmtArgument');
+      expect(hit).toBeDefined();
+      expect(hit!.matchedIn).toContain('moniker');
+    },
+  );
+
+  it('ranks a whole-query name hit above scattered word matches', () => {
+    expect(top('unused strfmt')[0]).toBe('BPUnusedStrFmtArgument');
+  });
+
+  it('does not match across word boundaries or inside other words', () => {
+    const names = (q: string) => searchMonikers(q, 500).map(r => r.entry.moniker);
+    expect(names('date')).not.toContain('BPCheckSelectForUpdateAbsent');
+    expect(names('tables')).not.toContain('BPErrorTableSysDeleteFieldIndex');
+    // "data" must not reach into Metadata… names; only a whole Data word (or message text) counts.
+    const viaMetadataOnly = searchMonikers('data', 500)
+      .filter(r => /Metadata/.test(r.entry.moniker) && !/(^|[a-z])Data([A-Z]|$)/.test(r.entry.moniker))
+      .filter(r => r.matchedIn.length === 1 && r.matchedIn[0] === 'moniker');
+    expect(viaMetadataOnly).toEqual([]);
+  });
+
+  it('does not flatten single-word queries to a name hit', () => {
+    const scores = new Set(searchMonikers('error', 50).map(r => r.score));
+    expect(Math.max(...scores)).toBeLessThan(100);
+  });
+
+  it('gives BPUnusedStrFmtArgument a description explaining the false-positive link', () => {
+    const entry = validateMoniker('BPUnusedStrFmtArgument').entry!;
+    expect(entry.description).toMatch(/BPErrorUnknownLabel/);
+  });
+
+  it('still answers through the get_knowledge tool', async () => {
+    const r: any = await bpMonikerHelpTool(req({ action: 'search', topic: 'strFmt' }));
+    expect(r.content[0].text).toContain('BPUnusedStrFmtArgument');
+  });
+});

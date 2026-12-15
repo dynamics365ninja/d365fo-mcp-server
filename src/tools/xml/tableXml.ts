@@ -36,6 +36,8 @@ export interface AxTableFieldSpec {
   ignoreEdtRelation?: boolean | string;
   /** Same as ignoreEdtRelation — the spelling fieldPropertiesFromSpecs also accepts. */
   ignoreEDTRelation?: boolean | string;
+  /** GroupPrompt — the caption the field shows inside a field group (a label reference). */
+  groupPrompt?: string;
 }
 
 /** X++ source already split by the caller (see XmlTemplateGenerator.parseSourceForBridge). */
@@ -121,9 +123,14 @@ export function buildAxTableFieldGroupsXml(groupSpecs: AxTableFieldGroupSpec[]):
 /** Index spec as accepted by the tool surface (same shape as the table-extension path). */
 export interface AxTableIndexSpec {
   name: string;
-  fields: Array<{ fieldName?: string; name?: string; dataField?: string; direction?: string } | string>;
+  fields: Array<{ fieldName?: string; name?: string; dataField?: string; direction?: string; includedColumn?: boolean | string } | string>;
   allowDuplicates?: boolean;
   alternateKey?: boolean;
+}
+
+/** includedColumn as true/false or the XML spelling "Yes"/"No". */
+function coerceIncludedColumn(v: unknown): boolean {
+  return v === true || (typeof v === 'string' && /^(yes|true|1)$/i.test(v.trim()));
 }
 
 /**
@@ -153,12 +160,18 @@ export function buildAxTableIndexesXml(indexSpecs: AxTableIndexSpec[]): string {
     // `fieldName` turned the string form into a literal
     // <DataField>undefined</DataField>: it deserializes, and the index points
     // at nothing.
-    const fields = (Array.isArray(idx.fields) ? idx.fields : [])
-      .map((f): { fieldName?: string; direction?: string } => (typeof f === 'string'
+    type IndexField = { fieldName: string; direction?: string; included?: boolean };
+    const listed = (Array.isArray(idx.fields) ? idx.fields : [])
+      .map((f): Partial<IndexField> => (typeof f === 'string'
         ? { fieldName: f }
-        : { fieldName: f?.fieldName ?? f?.name ?? f?.dataField, direction: f?.direction }))
-      .filter((f): f is { fieldName: string; direction?: string } =>
-        typeof f.fieldName === 'string' && f.fieldName.length > 0);
+        : {
+            fieldName: f?.fieldName ?? f?.name ?? f?.dataField,
+            direction: f?.direction,
+            included: coerceIncludedColumn(f?.includedColumn),
+          }))
+      .filter((f): f is IndexField => typeof f.fieldName === 'string' && f.fieldName.length > 0);
+    // Included columns (covering, not part of the key) after the key fields, as add-index writes them.
+    const fields = [...listed.filter(f => !f.included), ...listed.filter(f => f.included)];
 
     if (fields.length === 0) {
       xml += '\t\t\t<Fields />\n';
@@ -166,6 +179,7 @@ export function buildAxTableIndexesXml(indexSpecs: AxTableIndexSpec[]): string {
       xml += '\t\t\t<Fields>\n';
       for (const f of fields) {
         xml += `\t\t\t\t<AxTableIndexField>\n\t\t\t\t\t<DataField>${escapeXml(f.fieldName)}</DataField>\n`;
+        if (f.included) xml += '\t\t\t\t\t<IncludedColumn>Yes</IncludedColumn>\n';
         if (f.direction) xml += `\t\t\t\t\t<Direction>${escapeXml(f.direction)}</Direction>\n`;
         xml += '\t\t\t\t</AxTableIndexField>\n';
       }
@@ -189,10 +203,12 @@ export function buildAxTableFieldsXml(fieldSpecs: AxTableFieldSpec[]): string {
       ?? fieldTypeToAxType(f.type || (f.enumType ? 'Enum' : 'String'), f.edt);
     xml += `\t\t<AxTableField xmlns=""\n\t\t\ti:type="${iType}">\n`;
     xml += `\t\t\t<Name>${f.name}</Name>\n`;
-    // Order: Name, AllowEdit, ExtendedDataType, IgnoreEDTRelation, Label, Mandatory, EnumType.
+    // Order: Name, AllowEdit, ExtendedDataType, GroupPrompt, IgnoreEDTRelation, Label, Mandatory, EnumType.
     const allowEdit = yesNo(f.allowEdit);
     if (allowEdit)   xml += `\t\t\t<AllowEdit>${allowEdit}</AllowEdit>\n`;
     if (f.edt)       xml += `\t\t\t<ExtendedDataType>${f.edt}</ExtendedDataType>\n`;
+    const groupPrompt = typeof f.groupPrompt === 'string' ? f.groupPrompt.trim() : '';
+    if (groupPrompt) xml += `\t\t\t<GroupPrompt>${escapeXml(groupPrompt)}</GroupPrompt>\n`;
     const ignoreRel = yesNo(f.ignoreEdtRelation ?? f.ignoreEDTRelation);
     if (ignoreRel)   xml += `\t\t\t<IgnoreEDTRelation>${ignoreRel}</IgnoreEDTRelation>\n`;
     if (f.label)     xml += `\t\t\t<Label>${escapeXml(f.label)}</Label>\n`;

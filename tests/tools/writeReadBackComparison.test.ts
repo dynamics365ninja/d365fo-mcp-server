@@ -289,6 +289,9 @@ describe('modify: an added child that is not in the saved file', () => {
   );
 
   it('warns when add-field on a data entity extension reports success and writes nothing', async () => {
+    // No <Fields> collection: the direct writer cannot place the field, so the bridge answers.
+    const noFields = ENTITY_EXT_XML.replace('\t<Fields />\n', '');
+    files.set(ENTITY_EXT_PATH, noFields);
     mockAddField.mockResolvedValue(OK("✅ Field 'ContosoLoyaltyTier' added"));
 
     const result = await addExtensionField();
@@ -300,7 +303,7 @@ describe('modify: an added child that is not in the saved file', () => {
     expect(occurrences(text, READ_BACK)).toBe(1);
     expect(text).toContain('field "ContosoLoyaltyTier"');
     expect(text).toContain('NOT in the file');
-    expect(files.get(ENTITY_EXT_PATH)).toBe(ENTITY_EXT_XML);
+    expect(files.get(ENTITY_EXT_PATH)).toBe(noFields);
   });
 
   it('stays silent when the field is in the file', async () => {

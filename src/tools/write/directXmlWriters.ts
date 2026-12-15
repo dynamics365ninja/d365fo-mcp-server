@@ -22,6 +22,7 @@ import { insertFormExtensionControl, type FormExtensionChildSpec } from '../../u
 import { removeFormControl } from '../../utils/formControlRemoval.js';
 import { renameFormExtensionControl } from '../../utils/formExtensionControlRename.js';
 import { removeFieldFromFieldGroup } from '../../utils/tableFieldGroupFieldXml.js';
+import { type IndexFieldSpec, rewriteIndexFields } from '../../utils/tableIndexFieldsXml.js';
 import { findBaseObjectXml } from '../../utils/baseObjectXml.js';
 import { readMenuExtensions } from '../../utils/menuFiles.js';
 import { checkNewControlPosition, findFormControl, formDefinesControl, placeFormControl, type PlaceFormControlSpec } from '../../utils/formControlPlacement.js';
@@ -37,7 +38,7 @@ import { upsertAxTableProperty, upsertAxTableSubscriberAccessLevel, AX_TABLE_NON
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
 import { bpAccessPropertyOf, isBpAccessObjectType, setBpAccessProperty } from '../xml/bpAccessPropertyModify.js';
-import { setRelationOnDelete } from '../xml/tableBpDefaults.js';
+import { insertTableRelation, readRelationOnDelete, relationDefinitionMismatch, setRelationOnDelete, setRelationValidate, type InsertTableRelationSpec } from '../xml/tableBpDefaults.js';
 import { isEdtReferenceFieldProperty, setEdtTableReference } from '../xml/edtTableReferenceEdit.js';
 import { upsertMenuProperty } from '../xml/menuPropertyUpsert.js';
 import { upsertFormControlProperty } from '../../utils/formControlPropertyXml.js';
@@ -49,7 +50,7 @@ import { resolveControlPropertyTarget } from '../../utils/formExtensionControlMo
 import { buildAxDataEntityViewFieldXml } from '../xml/dataEntityViewExtensionXml.js';
 import {
   upsertDataEntityProperty, addDataEntityDataSource, addDataEntityMappedField, removeDataEntityField,
-  type EntityDataSourceSpec, type EntityMappedFieldSpec,
+  ENTITY_FIELD_ELEMENT_ORDER, type EntityDataSourceSpec, type EntityMappedFieldSpec,
 } from '../xml/dataEntityViewEdit.js';
 import { addDataEntityRelation, removeDataEntityRelation, type EntityRelationSpec } from '../xml/dataEntityRelationEdit.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
@@ -60,6 +61,7 @@ import { cleanRemovedFieldReferences, renderRemovedFieldCleanup } from '../xml/t
 import type { RestructureResult } from '../xml/formRestructure.js';
 import { convertEntityFieldToComputed, type ComputedFieldType } from '../xml/entityComputedField.js';
 import { addEntityUnmappedField, type EntityUnmappedFieldSpec } from '../xml/entityUnmappedField.js';
+import { normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
 import type { AxFieldBaseType } from '../../utils/axFieldTypes.js';
 import {
   addModuleReference, removeModuleReference, parseModuleReferences, parseInternalsVisibleTo, invalidateModelVisibility,
@@ -197,6 +199,53 @@ export const directXmlSetRelationOnDelete = serializedOnFile(async (
       ? `✅ Relation '${relationName}' on ${objectName}: OnDelete=${outcome.value}` +
         `${outcome.previous ? ` (was ${outcome.previous})` : ''}, written via direct XML in canonical element order. File: ${filePath}`
       : `ℹ️ Relation '${relationName}' on ${objectName} already has OnDelete=${outcome.value}, nothing written. File: ${filePath}`,
+  };
+});
+
+/**
+ * add-relation on a relation the table or table extension ALREADY has, with relationOnDelete,
+ * validate and/or tags: sets only those properties in place (everything else in the relation is
+ * kept) instead of adding a second relation. The tags themselves are written afterwards by
+ * applyOperationTags; this step only reports that the relation exists. Null when there is no
+ * relation of that name, so the dispatcher adds it. A failure result means nothing was written.
+ */
+export const directXmlEditExistingRelation = serializedOnFile(async (
+  filePath: string,
+  objectName: string,
+  relationName: string,
+  edit: { onDelete?: string; validate?: unknown; want?: { relatedTable?: string; constraints?: Array<{ field?: string; relatedField?: string }> } },
+): Promise<{ success: boolean; message: string; tagsOnly?: boolean } | null> => {
+  const before = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '');
+  const mismatch = edit.want ? relationDefinitionMismatch(before, relationName, edit.want) : null;
+  if (mismatch) {
+    return { success: false, message: `❌ Relation '${relationName}' on ${objectName} already exists with a different definition (${mismatch}). Nothing was written. To change the definition, remove-relation then add-relation (re-send validate / relationOnDelete / tags, which a re-add does not keep); to change only OnDelete, Validate or tags, send just those.` };
+  }
+  let xml = before;
+  const lines: string[] = [];
+  if (edit.onDelete) {
+    const o = setRelationOnDelete(xml, relationName, edit.onDelete);
+    if (!o) return null;
+    if (!o.ok) return { success: false, message: `❌ Could not set OnDelete on relation '${relationName}' of ${objectName}: ${o.error} Nothing was written.` };
+    xml = o.xml;
+    lines.push(o.changed ? `OnDelete=${o.value}${o.previous ? ` (was ${o.previous})` : ''}` : `OnDelete already ${o.value}`);
+  }
+  if (edit.validate !== undefined) {
+    const v = setRelationValidate(xml, relationName, edit.validate);
+    if (!v) return null;
+    if (!v.ok) return { success: false, message: `❌ Could not set Validate on relation '${relationName}' of ${objectName}: ${v.error} Nothing was written.` };
+    xml = v.xml;
+    lines.push(v.changed ? `Validate=${v.value}${v.previous ? ` (was ${v.previous})` : ''}` : `Validate already ${v.value}`);
+  }
+  if (lines.length === 0) {
+    // Tags only: the caller applies them; just prove the relation is there.
+    if (readRelationOnDelete(xml, relationName) === undefined) return null;
+    return { success: true, tagsOnly: true, message: `ℹ️ Relation '${relationName}' on ${objectName} already exists; only its tags are updated, nothing else changes. File: ${filePath}` };
+  }
+  if (xml !== before) await writeFileAtomic(filePath, normalizeD365Xml(xml));
+  return {
+    success: true,
+    message: `${xml !== before ? '✅' : 'ℹ️'} Relation '${relationName}' on ${objectName}: ${lines.join(', ')}; nothing else changed ` +
+      `(direct XML, canonical element order). File: ${filePath}`,
   };
 });
 
@@ -1276,6 +1325,194 @@ export const directXmlAddIndex = serializedOnFile(async (
 });
 
 /**
+ * Direct XML writer for modify-index on a TABLE or TABLE-EXTENSION.
+ *
+ * The C# bridge has no ModifyIndex operation. The workaround of remove-index +
+ * add-index drops the table's PrimaryIndex back-reference, requiring a follow-up
+ * modify-property call to restore it. This writer patches only the two boolean
+ * flags on the existing index block, leaving the field list and every other
+ * element untouched.
+ *
+ * Returns null when the file is not an AxTable / AxTableExtension so the caller
+ * can surface the right error. A missing index returns a failure (not null) so
+ * the dispatcher does NOT retry as a missing-parameter case.
+ */
+export const directXmlModifyIndex = serializedOnFile(async (
+  filePath: string,
+  indexName: string,
+  allowDuplicates: boolean | undefined,
+  alternateKey: boolean | undefined,
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
+  if (allowDuplicates === undefined && alternateKey === undefined) return null;
+
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+
+    if (!/<AxTable\b/.test(content) && !/<AxTableExtension\b/.test(content)) return null;
+
+    // Locate the AxTableIndex block matching the caller's name.
+    const blockRe = /<AxTableIndex>[\s\S]*?<\/AxTableIndex>/g;
+    let m: RegExpExecArray | null;
+    let targetStart = -1;
+    let targetEnd = -1;
+    let targetBlock = '';
+
+    while ((m = blockRe.exec(content)) !== null) {
+      const block = m[0];
+      const nameMatch = /<Name>\s*([^<]*?)\s*<\/Name>/.exec(block);
+      if (nameMatch && nameMatch[1].toLowerCase() === indexName.trim().toLowerCase()) {
+        targetStart = m.index;
+        targetEnd = m.index + block.length;
+        targetBlock = block;
+        break;
+      }
+    }
+
+    if (targetStart === -1) {
+      return {
+        success: false,
+        message:
+          `❌ Index '${indexName}' not found in ${filePath} — nothing was written. ` +
+          `Use add-index to create it.`,
+      };
+    }
+
+    let patchedBlock = targetBlock;
+    const changes: string[] = [];
+
+    // Patch AllowDuplicates. The serializer omits the element when it is No (the default;
+    // 8,872 of 15,923 shipped indexes carry none), so absence means No, and a unique
+    // index must be able to become non-unique.
+    if (allowDuplicates !== undefined) {
+      const adRe = /<AllowDuplicates>\s*(Yes|No)\s*<\/AllowDuplicates>/i;
+      const existing = adRe.exec(patchedBlock)?.[1] ?? 'No';
+      const wantsYes = allowDuplicates;
+      if (existing.toLowerCase() === (wantsYes ? 'yes' : 'no')) {
+        changes.push(`AllowDuplicates already ${wantsYes ? 'Yes' : 'No'}`);
+      } else if (wantsYes) {
+        if (adRe.test(patchedBlock)) {
+          patchedBlock = patchedBlock.replace(adRe, '<AllowDuplicates>Yes</AllowDuplicates>');
+        } else {
+          // Element absent (= No): insert it right after <Name>, the serialised position.
+          patchedBlock = patchedBlock.replace(/(<Name>[^<]*<\/Name>)/, '$1\n\t\t\t<AllowDuplicates>Yes</AllowDuplicates>');
+        }
+        changes.push(`AllowDuplicates=Yes (was ${existing})`);
+      } else {
+        // Back to the default: drop the element, as the serializer would.
+        patchedBlock = patchedBlock.replace(/\n[\t ]*<AllowDuplicates>[^<]*<\/AllowDuplicates>/i, '');
+        changes.push(`AllowDuplicates=No (was ${existing})`);
+      }
+    }
+
+    // Patch AlternateKey. The D365FO serializer omits the element when it is No
+    // (the default), so presence means Yes and absence means No.
+    if (alternateKey !== undefined) {
+      const akRe = /<AlternateKey>\s*(Yes|No)\s*<\/AlternateKey>/i;
+      const existingMatch = akRe.exec(patchedBlock);
+      const existingValue = existingMatch?.[1];
+
+      if (alternateKey) {
+        if (existingValue?.toLowerCase() === 'yes') {
+          changes.push('AlternateKey already Yes');
+        } else if (existingValue) {
+          // Explicit <AlternateKey>No</AlternateKey> — replace with Yes.
+          patchedBlock = patchedBlock.replace(akRe, '<AlternateKey>Yes</AlternateKey>');
+          changes.push(`AlternateKey=Yes (was ${existingValue})`);
+        } else {
+          // Element absent — insert after <AllowDuplicates> when present, else before closing tag.
+          const beforeInsert = patchedBlock;
+          patchedBlock = patchedBlock.replace(
+            /(<AllowDuplicates>[^<]*<\/AllowDuplicates>)/,
+            `$1\n\t\t\t<AlternateKey>Yes</AlternateKey>`,
+          );
+          if (patchedBlock === beforeInsert) {
+            // No <AllowDuplicates> anchor — insert before the closing tag.
+            patchedBlock = patchedBlock.replace(
+              /(<\/AxTableIndex>)/,
+              `\t\t\t<AlternateKey>Yes</AlternateKey>\n$1`,
+            );
+          }
+          changes.push('AlternateKey=Yes (added)');
+        }
+      } else {
+        if (!existingValue || existingValue.toLowerCase() === 'no') {
+          // Already absent or already No — already the correct state.
+          changes.push('AlternateKey already No/absent');
+        } else {
+          // Remove the element (and its leading newline+indent) so the serialiser's
+          // default (absent = No) is what readers see, matching what the bridge writes.
+          patchedBlock = patchedBlock.replace(/\n[\t ]*<AlternateKey>[^<]*<\/AlternateKey>/i, '');
+          changes.push(`AlternateKey removed (was ${existingValue})`);
+        }
+      }
+    }
+
+    if (patchedBlock === targetBlock) {
+      return {
+        success: true,
+        skipped: true,
+        message:
+          `ℹ️ Index '${indexName}' already has the requested values (${changes.join(', ')}) — ` +
+          `nothing written. File: ${filePath}`,
+      };
+    }
+
+    const updated = content.slice(0, targetStart) + patchedBlock + content.slice(targetEnd);
+    await writeFileAtomic(filePath, normalizeD365Xml(updated));
+    console.error(`[modify_d365fo_file] ✅ directXmlModifyIndex: modified '${indexName}' in ${filePath}`);
+    return {
+      success: true,
+      message: `✅ Index '${indexName}': ${changes.join(', ')}. File: ${filePath}`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlModifyIndex failed: ${err}`);
+    return { success: false, message: `❌ modify-index failed: ${err}` };
+  }
+});
+
+/**
+ * Write the key fields and included columns of an EXISTING index in place (see
+ * utils/tableIndexFieldsXml.ts). Neither the bridge's AddIndex nor any other bridge call knows
+ * <IncludedColumn>, so add-index stamps it here after the index is written, and re-sending an
+ * existing index with the same key fields but other included columns lands here directly —
+ * without the remove-index + add-index round trip, which clears the table's PrimaryIndex /
+ * ClusteredIndex / ReplacementKey references and moves the index to the end of <Indexes>.
+ */
+export const directXmlSetIndexFields = serializedOnFile(async (
+  filePath: string,
+  indexName: string,
+  fields: IndexFieldSpec[],
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+    if (!/<AxTable\b/.test(content) && !/<AxTableExtension\b/.test(content)) return null;
+    const r = rewriteIndexFields(content, indexName, fields);
+    if (r.kind === 'refused') return { success: false, message: r.message };
+    const summary =
+      `key fields [${r.keys.join(', ')}]` +
+      (r.included.length ? `, included columns [${r.included.join(', ')}]` : ', no included columns');
+    if (!r.changed) {
+      return { success: true, message: `✅ Index '${indexName}' already has ${summary} — nothing to write.` };
+    }
+    await writeFileAtomic(filePath, normalizeD365Xml(r.xml));
+    console.error(`[modify_d365fo_file] ✅ directXmlSetIndexFields: '${indexName}' in ${filePath}`);
+    const delta = [
+      r.added.length ? `added ${r.added.join(', ')}` : '',
+      r.removed.length ? `removed ${r.removed.join(', ')}` : '',
+    ].filter(Boolean).join('; ');
+    return {
+      success: true,
+      message: `✅ Index '${indexName}': ${summary}${delta ? ` (${delta})` : ''} written into the XML.`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlSetIndexFields failed: ${err}`);
+    return null;
+  }
+});
+
+/**
  * The two element names a data source can carry inside a query's <DataSources>:
  * the root of the query, and a joined child. A child is NOT a nested
  * <AxQuerySimpleRootDataSource> — that element never nests — so both names have
@@ -1284,6 +1521,7 @@ export const directXmlAddIndex = serializedOnFile(async (
 const QUERY_DATASOURCE_TAGS: readonly string[] = [
   'AxQuerySimpleRootDataSource',
   'AxQuerySimpleEmbeddedDataSource',
+  'AxQuerySimpleDerivedDataSource',
 ];
 
 /** One data source inside <ViewMetadata>: its own block bounds, element and <Name>. */
@@ -1695,6 +1933,254 @@ export const directXmlRemoveQueryRange = serializedOnFile(async (
   }
 });
 
+/** One field to append to one query data source. */
+export interface QueryFieldRequest {
+  dataSource: string;
+  fieldName: string;
+  /** <Name> of the new entry; defaults to fieldName. */
+  fieldAlias?: string;
+  /** Written as <Tags> between <Name> and <Field> (AxQuerySimpleDataSourceField order: Name, Tags, DerivedTable, Field). */
+  tags?: string;
+}
+
+/**
+ * Optional table-field probe. Returns false only when the table is known AND the
+ * field is not one of its columns; true when it is, or when nothing can be said.
+ */
+export type QueryFieldProbe = (table: string, field: string) => boolean;
+
+/** Direct child text of a data source block (`<Table>`, `<DynamicFields>`), '' when absent. */
+function dataSourceChildText(content: string, maskedContent: string, ds: QueryDataSourceBlock, child: string): string {
+  const c = findDirectChild(maskedContent.slice(ds.start, ds.end), child);
+  if (!c || c.selfClosing) return '';
+  return content.slice(ds.start + c.innerStart, ds.start + c.innerEnd).trim();
+}
+
+/** Every <AxQuerySimpleDataSourceField> in a <Fields> body, with its start/end, <Name> and <Field>. */
+function queryFieldEntries(
+  fieldsInner: string,
+  maskedInner: string,
+): Array<{ start: number; end: number; name: string; field: string; plain: boolean }> {
+  // Matched on the masked text, so a commented-out entry is not an entry; read from the real text.
+  const re = /<AxQuerySimpleDataSourceField\b[^>]*>[\s\S]*?<\/AxQuerySimpleDataSourceField>/g;
+  const out: Array<{ start: number; end: number; name: string; field: string; plain: boolean }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(maskedInner)) !== null) {
+    const text = fieldsInner.slice(m.index, m.index + m[0].length);
+    const name = /<Name>([\s\S]*?)<\/Name>/.exec(text);
+    const field = /<Field>([\s\S]*?)<\/Field>/.exec(text);
+    out.push({
+      start: m.index,
+      end: m.index + m[0].length,
+      name: name ? name[1] : '',
+      field: field ? field[1] : '',
+      // An aggregate entry (i:type="…FieldMax" and the like) selects a computed value, and an entry with a
+      // <DerivedTable> a column of a derived table (12,614 shipped entries): neither is the plain column.
+      plain: !/\bi:type\s*=/.test(text.slice(0, text.indexOf('>') + 1)) && !/<DerivedTable\b/.test(text),
+    });
+  }
+  return out;
+}
+
+/**
+ * Pure insertion of one <AxQuerySimpleDataSourceField> as the LAST entry of the named
+ * data source's own <Fields>. Nothing else in `content` is touched: BOM, indentation,
+ * line endings and every other byte survive, because the new text is spliced in, not
+ * re-serialized. A nested data source's <Fields> is never mistaken for the parent's.
+ */
+export function insertQueryDataSourceField(
+  content: string,
+  req: QueryFieldRequest,
+  probe?: QueryFieldProbe,
+): { ok: true; content: string; changed: boolean; message: string; kind?: 'present' | 'dynamic' } | { ok: false; message: string } {
+  const { dataSource, fieldName } = req;
+  const alias = req.fieldAlias || fieldName;
+  const bad = [['dataSource', dataSource], ['fieldName', fieldName], ['fieldAlias', alias]]
+    .find(([, v]) => nonIdentifierName(v));
+  if (bad) {
+    return {
+      ok: false,
+      message: `${bad[0]} '${bad[1]}' is not a valid AOT name — letters, digits and underscore only, not starting with a digit.`,
+    };
+  }
+
+  const masked = maskXmlNonMarkup(content);
+  const blocks = findQueryDataSourceBlocks(content, masked);
+  const names = blocks.map(b => b.name).filter(Boolean);
+  const matches = blocks.filter(b => b.name === dataSource);
+  if (matches.length === 0) {
+    return {
+      ok: false,
+      message: `data source '${dataSource}' not found. Data sources in this query: ${names.length ? names.join(', ') : '(none)'}.`,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      message:
+        `'${dataSource}' names more than one data source (${matches.length}) — refusing to guess which one to write. ` +
+        `Data sources in this query: ${names.join(', ')}. Rename one of them, or edit this query in Visual Studio.`,
+    };
+  }
+
+  const ds = matches[0];
+  if (/^yes$/i.test(dataSourceChildText(content, masked, ds, 'DynamicFields'))) {
+    return {
+      ok: true,
+      content,
+      changed: false,
+      kind: 'dynamic',
+      message: `data source '${dataSource}' has DynamicFields=Yes — '${fieldName}' is selected dynamically, nothing written.`,
+    };
+  }
+
+  const fields = findDirectChild(masked.slice(ds.start, ds.end), 'Fields');
+  if (!fields) {
+    return {
+      ok: false,
+      message: `data source '${dataSource}' has no <Fields> collection of its own — the query structure is not the expected layout.`,
+    };
+  }
+
+  const table = dataSourceChildText(content, masked, ds, 'Table');
+  if (probe && table && !probe(table, fieldName)) {
+    return {
+      ok: false,
+      message:
+        `'${fieldName}' is not a field of '${table}' (data source '${dataSource}') according to the index — ` +
+        `check the spelling, and update the index if the field was only just added.`,
+    };
+  }
+
+  const fieldsStart = ds.start + fields.start;
+  const fieldsEnd = ds.start + fields.end;
+  const innerStart = fields.selfClosing ? 0 : ds.start + fields.innerStart;
+  const inner = fields.selfClosing ? '' : content.slice(innerStart, ds.start + fields.innerEnd);
+  const entries = queryFieldEntries(inner, fields.selfClosing ? '' : maskXmlNonMarkup(inner));
+
+  // Only a plain entry counts as "selected": an aggregate of the column (Max, Sum, …) is a different select.
+  // Without an explicit alias, the same column under any plain name is already selected.
+  const present = entries.find(e => e.plain && e.field === fieldName && (e.name === alias || !req.fieldAlias));
+  if (present) {
+    return {
+      ok: true,
+      content,
+      changed: false,
+      kind: 'present',
+      message:
+        `'${fieldName}' is already selected in data source '${dataSource}'` +
+        `${present.name !== fieldName ? ` (as '${present.name}')` : ''} — skipped (idempotent).`,
+    };
+  }
+  const clash = entries.find(e => e.name === alias);
+  if (clash) {
+    return {
+      ok: false,
+      message:
+        `data source '${dataSource}' already has an entry named '${alias}' selecting '${clash.field}'. ` +
+        `Pass fieldAlias to give the new entry another name.`,
+    };
+  }
+
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const fieldsIndent = lineIndentAt(content, fieldsStart);
+  const found = entries.length ? lineIndentAt(content, innerStart + entries[0].start) : '';
+  const unit = fieldsIndent.includes(' ') && !fieldsIndent.includes('\t') ? '    ' : '\t';
+  const entryIndent = found || fieldsIndent + unit;
+  const sub = found.startsWith(fieldsIndent) && found.length > fieldsIndent.length
+    ? found.slice(fieldsIndent.length)
+    : unit;
+  const entry =
+    `${entryIndent}<AxQuerySimpleDataSourceField>${eol}` +
+    `${entryIndent}${sub}<Name>${escapeXml(alias)}</Name>${eol}` +
+    (req.tags ? `${entryIndent}${sub}<Tags>${escapeXml(req.tags)}</Tags>${eol}` : '') +
+    `${entryIndent}${sub}<Field>${escapeXml(fieldName)}</Field>${eol}` +
+    `${entryIndent}</AxQuerySimpleDataSourceField>`;
+
+  let updated: string;
+  if (fields.selfClosing) {
+    updated =
+      content.slice(0, fieldsStart) +
+      `<Fields>${eol}${entry}${eol}${fieldsIndent}</Fields>` +
+      content.slice(fieldsEnd);
+  } else if (entries.length === 0) {
+    updated =
+      content.slice(0, innerStart) + eol + entry + (inner.includes('\n') ? '' : eol + fieldsIndent) +
+      content.slice(innerStart);
+  } else {
+    const at = innerStart + entries[entries.length - 1].end;
+    updated = content.slice(0, at) + eol + entry + content.slice(at);
+  }
+  return {
+    ok: true,
+    content: updated,
+    changed: true,
+    message: `'${fieldName}' appended to data source '${dataSource}'${alias !== fieldName ? ` as '${alias}'` : ''}.`,
+  };
+}
+
+/**
+ * Direct XML writer for add-query-field on an AxQuery: appends fields to the explicit
+ * <Fields> list of one or more data sources (root or embedded, any depth). All requests
+ * are applied to one in-memory copy and written once, or not at all if any fails — a
+ * union query's branches must never end up with different field lists.
+ */
+export const directXmlAddQueryField = serializedOnFile(async (
+  filePath: string,
+  requests: QueryFieldRequest[],
+  probe?: QueryFieldProbe,
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    // Raw read, no BOM/EOL normalization: the file is only ever spliced.
+    const raw = await fs.readFile(filePath, 'utf-8');
+    if (!/<AxQuery\b/.test(raw)) {
+      return {
+        success: false,
+        message: `❌ add-query-field: '${filePath}' is not an AxQuery — nothing was written. Use objectType="query".`,
+      };
+    }
+    let current = raw;
+    const lines: string[] = [];
+    let changed = 0;
+    const alreadyThere: string[] = [];
+    for (const req of requests) {
+      const r = insertQueryDataSourceField(current, req, probe);
+      if (!r.ok) {
+        return {
+          success: false,
+          message:
+            `❌ add-query-field: ${r.message} Nothing was written` +
+            `${requests.length > 1 ? ' (all-or-nothing across data sources)' : ''}.`,
+        };
+      }
+      current = r.content;
+      if (r.changed) changed++;
+      if (r.kind === 'present') alreadyThere.push(req.dataSource);
+      lines.push(`${r.changed ? '✅' : '⏭️'} ${r.message}`);
+    }
+    // A union needs the same column order in every branch: appending last in some branches while
+    // others already carry the field elsewhere would leave them out of step.
+    if (changed > 0 && alreadyThere.length > 0) {
+      return {
+        success: false,
+        message:
+          `❌ add-query-field: '${alreadyThere.join("', '")}' already select(s) the field, the other data ` +
+          `source(s) do not — appending it last in only some of them would put the branches' columns out of ` +
+          `order. Nothing was written. Align the branches in Visual Studio, or add the field to the missing ` +
+          `data sources only (dataSources=[...]) if their column order already matches.`,
+      };
+    }
+    if (changed > 0) {
+      await writeFileAtomic(filePath, current);
+      console.error(`[modify_d365fo_file] ✅ directXmlAddQueryField: ${changed} field(s) added in ${filePath}`);
+    }
+    return { success: true, message: `${lines.join('\n')}${changed > 0 ? `\nFile: ${filePath}` : ''}` };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlAddQueryField failed: ${err}`);
+    return null;
+  }
+});
+
 /**
  * Locates ONE top-level collection element inside a root element's body, e.g.
  * `<Fields>` directly under `<AxDataEntityViewExtension>`.
@@ -1806,6 +2292,73 @@ function upsertDataEntityFieldGroupExtension(
 }
 
 /**
+ * Writes the LF-normalised text derived from rawOriginal back with the original's BOM and
+ * line endings, so an insertion leaves every other byte of the file as it was.
+ */
+async function writeKeepingFormat(filePath: string, rawOriginal: string, updatedLf: string): Promise<void> {
+  const bom = rawOriginal.charCodeAt(0) === 0xFEFF ? '﻿' : '';
+  const crlf = rawOriginal.includes('\r\n');
+  await writeFileAtomic(filePath, bom + (crlf ? updatedLf.replace(/\n/g, '\r\n') : updatedLf));
+}
+
+/**
+ * Element order inside an AxDataEntityViewField (mapped and unmapped alike), up to the binding, as the
+ * metamodel serializes it. Tags sits AFTER Mandatory; an element written before an earlier sibling is
+ * dropped by the platform's reader without an error.
+ */
+const ENTITY_FIELD_PROP_ORDER: readonly string[] =
+  ENTITY_FIELD_ELEMENT_ORDER.slice(1, ENTITY_FIELD_ELEMENT_ORDER.indexOf('Tags') + 1);
+
+/**
+ * modify-field on a data-entity-extension: sets Label / HelpText / Mandatory / AllowEdit of a
+ * mapped field already in the file. An existing element is replaced in place; a missing one is
+ * inserted in serializer order. Nothing else in the file is touched. Returns null when the
+ * file is not a data-entity extension.
+ */
+export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
+  filePath: string,
+  fieldName: string,
+  props: Record<string, string>,
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
+  let raw: string;
+  try { raw = await fs.readFile(filePath, 'utf-8'); } catch { return null; }
+  const content = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  if (!/<AxDataEntityViewExtension\b/.test(content)) return null;
+  const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fieldRe = new RegExp(
+    `<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxDataEntityViewField>`, 'i');
+  const found = fieldRe.exec(content);
+  if (!found) {
+    return { success: false, message: `❌ modify-field: the extension has no field '${fieldName}' — nothing was written.` };
+  }
+  let el = found[0];
+  const indent = /\n([ \t]*)<Name>/.exec(el)?.[1] ?? '\t\t\t';
+  for (const [prop, value] of Object.entries(props)) {
+    // An element may be empty (<Label />) or carry attributes; replace it whole, never add a second.
+    const elementOf = (tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?(?:/>|>[^<]*</${tag}>)`);
+    const existing = elementOf(prop);
+    const text = `<${prop}>${escapeXml(value)}</${prop}>`;
+    if (existing.test(el)) { el = el.replace(existing, () => text); continue; }
+    // Insert after the last element that precedes it in serializer order (else after <Name>).
+    const before = ENTITY_FIELD_PROP_ORDER.slice(0, ENTITY_FIELD_PROP_ORDER.indexOf(prop)).reverse();
+    let anchor = /<Name>[^<]*<\/Name>/.exec(el)!;
+    for (const b of before) {
+      const m = elementOf(b).exec(el);
+      if (m) { anchor = m; break; }
+    }
+    const at = anchor.index + anchor[0].length;
+    el = `${el.slice(0, at)}\n${indent}${text}${el.slice(at)}`;
+  }
+  const updated = content.slice(0, found.index) + el + content.slice(found.index + found[0].length);
+  if (updated === content) return { success: true, skipped: true, message: `✅ Field '${fieldName}' already has these values — nothing to change.` };
+  await writeKeepingFormat(filePath, raw, updated);
+  return {
+    success: true,
+    message: `✅ Field '${fieldName}' updated on the extension (${Object.keys(props).join(', ')}); everything else in the file is untouched.`,
+  };
+});
+
+/**
  * Direct XML fallback for add-field on a DATA-ENTITY-EXTENSION.
  *
  * The bridge handles this via IMetaDataEntityViewExtensionProvider; this is the
@@ -1825,7 +2378,8 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
   dataSource: string,
   label?: string,
   fieldGroupName?: string,
-): Promise<{ success: boolean; message: string } | null> => {
+  mandatory?: boolean,
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
     const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
@@ -1839,14 +2393,18 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
     // field-group name and every AxPropertyModification — a false hit there answers
     // "already present" and writes nothing.
     const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>`).test(content)) {
+    if (new RegExp(`<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>`, 'i').test(content)) {
       return {
         success: true,
+        skipped: true,
         message: `✅ Field '${fieldName}' already present in ${filePath} — skipped (idempotent).`,
       };
     }
 
-    const newElement = buildAxDataEntityViewFieldXml({ name: fieldName, dataField, dataSource, label });
+    const newElement = buildAxDataEntityViewFieldXml({
+      name: fieldName, dataField, dataSource, label,
+      ...(mandatory === undefined ? {} : { mandatory: mandatory ? 'Yes' : 'No' }),
+    });
 
     const target = findTopLevelCollection(content, 'AxDataEntityViewExtension', 'Fields');
     if (!target) return null;
@@ -1856,23 +2414,31 @@ export const directXmlAddDataEntityExtensionField = serializedOnFile(async (
       const [from, to] = target.selfClosingAt;
       updated = `${content.slice(0, from)}<Fields>\n${newElement}\n\t</Fields>${content.slice(to)}`;
     } else {
-      updated = `${content.slice(0, target.insertAt)}${newElement}\n\t${content.slice(target.insertAt)}`;
+      // insertAt sits after the tab that indents </Fields>, so the element starts one tab short.
+      updated = `${content.slice(0, target.insertAt)}${newElement.replace(/^\t/, '')}\n\t${content.slice(target.insertAt)}`;
     }
 
+    let groupNote = '';
     if (fieldGroupName) {
-      updated = upsertDataEntityFieldGroupExtension(updated, fieldGroupName, fieldName) ?? updated;
+      const grouped = upsertDataEntityFieldGroupExtension(updated, fieldGroupName, fieldName);
+      if (grouped) {
+        updated = grouped;
+        groupNote = ` and registered in field group '${fieldGroupName}'`;
+      } else {
+        groupNote = ` ⚠ NOT registered in field group '${fieldGroupName}': the extension has no <FieldGroupExtensions> element to add it to`;
+      }
     }
 
     if (updated === content) return null;
 
-    await writeFileAtomic(filePath, normalizeD365Xml(updated));
+    await writeKeepingFormat(filePath, rawContent, updated);
     console.error(`[modify_d365fo_file] ✅ directXmlAddDataEntityExtensionField: added '${fieldName}' to ${filePath}`);
     return {
       success: true,
       message:
-        `✅ Mapped field '${fieldName}' (${dataSource}.${dataField}) added via direct XML fallback ` +
-        `(the bridge could not resolve the same-session extension)` +
-        (fieldGroupName ? ` and registered in field group '${fieldGroupName}'` : '') +
+        `✅ Mapped field '${fieldName}' (${dataSource}.${dataField}) added by direct XML insertion ` +
+        `(existing elements, BOM and line endings untouched)` +
+        groupNote +
         `. File: ${filePath}`,
     };
   } catch (err) {
@@ -1964,6 +2530,122 @@ export const directXmlAddViewField = serializedOnFile(async (
     message:
       `✅ View field '${fieldName}' bound to ${boundTo}.${dataField} (AxViewFieldBound)` +
       (declared.length === 0 ? ` — the view is built on a query, so '${boundTo}' was not checked here; the build will.` : '.'),
+  };
+});
+
+/** View computed-field element suffix per base type (Integer's element is `Int`; there is no Container, Time or Guid). */
+const VIEW_COMPUTED_SUFFIX: Partial<Record<AxFieldBaseType, string>> = {
+  String: 'String', Integer: 'Int', Int64: 'Int64', Real: 'Real', Date: 'Date',
+  UtcDateTime: 'UtcDateTime', Enum: 'Enum',
+};
+
+/**
+ * add-field on a view, computed: one AxViewFieldComputed<Type> whose value comes from a static
+ * method of the view (<ViewMethod>). Members in serializer order: Name, HelpText, Label,
+ * ExtendedDataType | EnumType, ViewMethod. The method must exist on the view; `methodSource`
+ * (a full X++ method) is upserted in the same write when given. Idempotent on name + method.
+ */
+export const directXmlAddViewComputedField = serializedOnFile(async (
+  filePath: string,
+  spec: {
+    name: string; method: string; edt?: string; baseType?: string; enumType?: string;
+    label?: string; helpText?: string; stringSize?: string | number;
+  },
+  opts: { methodSource?: string | null; resolveEdtBase?: (edt: string) => AxFieldBaseType | undefined } = {},
+): Promise<{ success: boolean; message: string; skipped?: boolean }> => {
+  const fail = (why: string) => ({ success: false, message: `❌ add-field on a view (computed): ${why} — nothing was written.` });
+  const content = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  if (!/<AxView\b/.test(content)) return fail(`${filePath} is not an AxView`);
+
+  const bad = [spec.name, spec.method].find(v => !/^[A-Za-z_]\w*$/.test(v));
+  if (bad) return fail(`"${bad}" is not a valid AOT name`);
+
+  // Type: an EDT carries it; otherwise fieldBaseType / fieldEnumType say it. Never guessed.
+  const edtAsBase = spec.edt ? normalizeFieldBaseType(spec.edt) : undefined;
+  const edt = edtAsBase ? undefined : spec.edt;
+  if (edt && /^Ax\w*Field/i.test(edt)) return fail(`'${edt}' is an XML element name, not an EDT: pass the EDT name or fieldBaseType`);
+  let base = spec.baseType ? normalizeFieldBaseType(spec.baseType) : edtAsBase;
+  if (spec.baseType && !base) return fail(`fieldBaseType '${spec.baseType}' is not a field base type`);
+  if (!base && spec.enumType) base = 'Enum';
+  const edtBase = edt ? opts.resolveEdtBase?.(edt) : undefined;
+  if (base && edtBase && base !== edtBase && base !== 'Enum' && edtBase !== 'Enum') {
+    return fail(`EDT '${edt}' is a ${edtBase}, not a ${base}: drop fieldBaseType or fix it`);
+  }
+  if (!base) base = edtBase;
+  if (!base) {
+    return fail(
+      `cannot tell the type of computed view field '${spec.name}'` +
+      (edt ? ` (EDT '${edt}' is not in the index)` : '') +
+      `: pass fieldType (an EDT the index knows) or fieldBaseType (String, Integer, Int64, Real, Date, UtcDateTime, Enum)`);
+  }
+  const suffix = VIEW_COMPUTED_SUFFIX[base];
+  if (!suffix) return fail(`a view has no computed ${base} field`);
+  if (base === 'Enum' && !spec.enumType) return fail('an Enum computed field needs fieldEnumType (an EDT alone does not name the enum)');
+  if (base !== 'Enum' && spec.enumType) return fail(`fieldEnumType given but the field type is ${base}`);
+  const sizeGiven = spec.stringSize !== undefined && String(spec.stringSize) !== '';
+  if (sizeGiven && (base !== 'String' || !/^(-1|[1-9]\d*)$/.test(String(spec.stringSize)))) {
+    return fail(`fieldStringSize '${spec.stringSize}' must be a positive integer (or -1) and applies to String fields only`);
+  }
+
+  // Idempotent: same name + same method is a no-op; same name otherwise is a clash.
+  const fieldsBlock = /^[ \t]*<Fields>[\s\S]*?^[ \t]*<\/Fields>/m.exec(content)?.[0] ?? '';
+  const escapedName = spec.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const existing = new RegExp(
+    `<AxViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxViewField>`, 'i',
+  ).exec(fieldsBlock);
+  if (existing) {
+    const has = (tag: string, value: string | undefined) =>
+      value === undefined || existing[0].toLowerCase().includes(`<${tag}>${escapeXml(value)}</${tag}>`.toLowerCase());
+    return existing[0].includes(`i:type="AxViewFieldComputed${suffix}"`) &&
+      has('ViewMethod', spec.method) && has('ExtendedDataType', edt) &&
+      has('EnumType', base === 'Enum' ? spec.enumType : undefined) &&
+      has('StringSize', sizeGiven ? String(spec.stringSize) : undefined)
+      ? { success: true, skipped: true, message: `View field '${spec.name}' (computed by ${spec.method}) is already there — skipped (idempotent).` }
+      : fail(`view '${filePath}' already has a field '${spec.name}' that differs from this computed field (method, EDT, enum or size). Pick another fieldName`);
+  }
+
+  let xml = content;
+  let replacedMethod = false;
+  const hasMethod = locateSourceCodeMethods(xml)?.methodSpans
+    .some(m => m.name.toLowerCase() === spec.method.toLowerCase());
+  if (opts.methodSource == null && !hasMethod) {
+    return fail(`the view has no method '${spec.method}' and no sourceCode was given (a static method on the view returning the field's type)`);
+  }
+  if (opts.methodSource != null) {
+    // The stored method must be the one <ViewMethod> names, and static.
+    const decl = new RegExp(`\\bstatic\\b[^(){};]*\\b${spec.method}\\s*\\(`);
+    if (!decl.test(opts.methodSource)) {
+      return fail(`sourceCode must declare a static method named '${spec.method}' (computedFieldMethod)`);
+    }
+    // A view created without methods has no <SourceCode> yet; the serializer puts it right after <Name>.
+    if (!/^\t<SourceCode\b/m.test(xml)) {
+      xml = xml.replace(/^(\t<Name>[^<]*<\/Name>\n)/m, '$1\t<SourceCode>\n\t\t<Methods xmlns="" />\n\t</SourceCode>\n');
+    }
+    const m = upsertSourceCodeMethod(xml, spec.method, opts.methodSource.replace(/\r\n/g, '\n'));
+    if (!m.ok) return fail(m.message);
+    xml = m.xml;
+    replacedMethod = m.replaced;
+  }
+
+  const member = (tag: string, value?: string) => value ? `\t\t\t<${tag}>${escapeXml(value)}</${tag}>\n` : '';
+  const element =
+    `\t\t<AxViewField xmlns=""\n\t\t\ti:type="AxViewFieldComputed${suffix}">\n` +
+    member('Name', spec.name) + member('HelpText', spec.helpText) + member('Label', spec.label) +
+    member('ExtendedDataType', edt) +
+    member('ViewMethod', spec.method) + member('EnumType', base === 'Enum' ? spec.enumType : undefined) +
+    member('StringSize', sizeGiven ? String(spec.stringSize) : undefined) +
+    `\t\t</AxViewField>`;
+
+  const target = findTopLevelCollection(xml, 'AxView', 'Fields');
+  if (!target) return fail(`${filePath} has no top-level <Fields> collection`);
+  const updated = 'selfClosingAt' in target
+    ? `${xml.slice(0, target.selfClosingAt[0])}<Fields>\n${element}\n\t</Fields>${xml.slice(target.selfClosingAt[1])}`
+    : `${xml.slice(0, target.insertAt)}${element}\n\t${xml.slice(target.insertAt)}`;
+  await writeFileAtomic(filePath, normalizeD365Xml(updated));
+  return {
+    success: true,
+    message: `✅ View field '${spec.name}' added (AxViewFieldComputed${suffix}, computed by static method '${spec.method}').` +
+      (replacedMethod ? ` ⚠ An existing method '${spec.method}' on the view was replaced by sourceCode.` : ''),
   };
 });
 
@@ -3774,6 +4456,29 @@ export const directXmlMakeEntityFieldComputed = serializedOnFile(async (
     console.error(`[modify_d365fo_file] directXmlMakeEntityFieldComputed failed: ${err}`);
     return null;
   }
+});
+
+/**
+ * add-relation on a table that has not been compiled yet: writes the relation
+ * directly to the XML file when the bridge cannot find the table in its metadata.
+ * Validates constraint fields against the table's own `<Fields>` section.
+ */
+export const directXmlAddTableRelation = serializedOnFile(async (
+  filePath: string,
+  tableName: string,
+  spec: InsertTableRelationSpec,
+): Promise<{ success: boolean; message: string } | null> => {
+  let before: string;
+  try { before = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, ''); } catch { return null; }
+  const result = insertTableRelation(before, tableName, spec);
+  if (!result.ok) return { success: false, message: `❌ ${result.message} — nothing was written.` };
+  await writeFileAtomic(filePath, normalizeD365Xml(result.xml));
+  return {
+    success: true,
+    message:
+      `✅ Relation '${spec.name}' added to '${tableName}' via direct XML ` +
+      `(table not yet in compiled metadata — build the model to register it). File: ${filePath}`,
+  };
 });
 
 /** add-relation on a data-entity: one AxDataEntityViewRelation (the bridge writes table relations only). */

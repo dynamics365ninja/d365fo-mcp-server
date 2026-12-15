@@ -35,6 +35,20 @@ export const ENTITY_TOP_LEVEL_ORDER = [
 ] as const;
 
 /**
+ * Child elements of an AxDataEntityViewField (mapped and unmapped alike) in the order the metamodel
+ * serializes them; the binding (DataField / DataSource, or the unmapped field's own type) follows
+ * Tags. Shipped fields agree: `<Mandatory>…</Mandatory><Tags>…</Tags><DataField>`. An element written
+ * before an earlier sibling is dropped by the platform's reader without an error.
+ */
+export const ENTITY_FIELD_ELEMENT_ORDER = [
+  'Name', 'AccessModifier', 'AllowEdit', 'AllowEditOnCreate', 'ConfigurationKey', 'CountryRegionCodes',
+  'CountryRegionContextField', 'FeatureClass', 'GroupPrompt', 'HelpText', 'IsObsolete', 'Label',
+  'Mandatory', 'RelationContext', 'Tags',
+  'DataField', 'DataSource', 'DimensionLegalEntityContextField', 'DynamicDimensionEnumerationField',
+  'EnableDataverseSearch', 'ComputedFieldMethod', 'ExtendedDataType', 'IsComputedField', 'EnumType', 'StringSize',
+] as const;
+
+/**
  * The scalar properties upsertDataEntityProperty writes. Modules, OperationalDomain and
  * SubscriberAccessLevel are ordered above but not writable here: their values are enums or
  * structures this writer does not validate.
