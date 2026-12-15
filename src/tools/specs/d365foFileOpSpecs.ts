@@ -540,9 +540,18 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   accessLevel: {
     type: 'string (view | read | maintain)',
     description:
-      'add-entry-point: permissions the <Grant> carries. "view"/"read" grant Read; "maintain" grants ' +
-      'Correct+Create+Delete+Read+Update (plus Invoke on a ServiceOperation). DEFAULTS to "view", so a maintain privilege must say so explicitly. ' +
+      'add-entry-point / add-data-entity-permission: permissions the <Grant> carries. "view"/"read" grant Read; ' +
+      '"maintain" grants Correct+Create+Delete+Read+Update (plus Invoke on a ServiceOperation entry point). ' +
+      'DEFAULTS to "view", so a maintain privilege must say so explicitly. ' +
       'Nothing else is accepted — "full"/"edit" used to be taken and silently degraded to Read-only.',
+  },
+  dataEntityName: {
+    type: 'string',
+    description:
+      'add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to ' +
+      '(e.g. "ContosoVendReceiptLineV2Entity"). A second entity on the same privilege is the ' +
+      'primary use case; a first entity is handled by create\'s properties.dataEntity. ' +
+      'Matched case-insensitively for idempotency.',
   },
   // security role/duty references
   dutyName: {
@@ -979,6 +988,18 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       + 'a form. Removing the last one collapses <EntryPoints> to <EntryPoints />. '
       + 'A privilege left with no entry points and no data-entity permissions grants nothing — delete '
       + 'it with d365fo_file(action="delete") and drop its BP suppression entry.',
+  },
+  'add-data-entity-permission': {
+    required: ['dataEntityName'],
+    optional: ['accessLevel'],
+    note:
+      'objectType="security-privilege". Adds one <AxSecurityDataEntityPermission> block to ' +
+      '<DataEntityPermissions>. create takes only ONE data entity (properties.dataEntity), so this is ' +
+      'how a privilege gets a second; without it the only route was create(overwrite=true, xmlContent=…), ' +
+      'i.e. hand-authored XML. ' +
+      'accessLevel is "view"/"read" (Read only) or "maintain" (Correct+Create+Delete+Read+Update). ' +
+      'Defaults to "view", so pass "maintain" explicitly for a maintain privilege. ' +
+      'Idempotent on the entity name (case-insensitive).',
   },
   'add-duty': {
     required: ['dutyName'],

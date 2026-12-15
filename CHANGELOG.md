@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="modify", operation="add-data-entity-permission")` for `objectType="security-privilege"`.**
+  Previously, adding a second `<AxSecurityDataEntityPermission>` to an existing privilege had no supported
+  path — the only route was `create(overwrite=true, xmlContent=…)`, i.e. hand-authored XML. The new
+  operation appends the block idempotently (entity name matched case-insensitively). Required param:
+  `dataEntityName` (the entity AOT name). Optional: `accessLevel` ("view"/"read" → `<Read>Allow</Read>`
+  only; "maintain" → full Correct+Create+Delete+Read+Update). Writes directly to the XML file, like
+  `add-entry-point` — security objects have no bridge write path.
+
 ### Fixed
 - **`d365fo_file(action="modify", xmlContent=…)` now returns a clear, actionable error.**
   Previously, passing `xmlContent` on `action="modify"` produced a confusing internal

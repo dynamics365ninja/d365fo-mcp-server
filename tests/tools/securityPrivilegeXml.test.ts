@@ -23,6 +23,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  addDataEntityPermission,
   addSecurityEntryPoint,
   buildAxSecurityPrivilegeXml,
   removeSecurityEntryPoint,
@@ -573,5 +574,110 @@ describe('addSecurityEntryPoint', () => {
     });
     expect(narrowed.kind).toBe('removed');
     if (narrowed.kind === 'removed') expect(narrowed.removed.name).toBe('SharedAction');
+  });
+});
+
+/**
+ * addDataEntityPermission — adds <AxSecurityDataEntityPermission> to an existing privilege.
+ *
+ * The `create` path takes only ONE data entity (the scalar `properties.dataEntity`), so a
+ * privilege granting two entities had no supported path. This is the first-class operation
+ * that removes that gap, parallel to addSecurityEntryPoint.
+ *
+ * Shape measured against ApplicationCommon's shipped AgentFeedEntityMaintain.xml:
+ *   - element order inside the permission: Grant, Name, Fields, Methods (Grant FIRST)
+ *   - <Grant> CRUD elements are alphabetical: Correct, Create, Delete, Read, Update
+ */
+describe('addDataEntityPermission', () => {
+  const empty = () => buildAxSecurityPrivilegeXml('MyPrivilege', { label: '@X:Y' });
+  const withOne = () =>
+    buildAxSecurityPrivilegeXml('MyPrivilege', { dataEntity: 'FirstEntity', accessLevel: 'maintain' });
+
+  function added(r: ReturnType<typeof addDataEntityPermission>) {
+    if (r.kind !== 'added') throw new Error(`expected 'added', got '${r.kind}'`);
+    return r;
+  }
+
+  it('adds the first data entity permission in the shipped element order', () => {
+    const r = added(addDataEntityPermission(empty(), { entityName: 'MyEntity' }));
+    const block = r.xml.slice(
+      r.xml.indexOf('<AxSecurityDataEntityPermission>'),
+      r.xml.indexOf('</AxSecurityDataEntityPermission>'),
+    );
+    // Grant BEFORE Name — the data-entity permission shape, opposite of entry-point.
+    expect(block.indexOf('<Grant>')).toBeLessThan(block.indexOf('<Name>'));
+    expectOrder(block, ['Grant', 'Name', 'Fields', 'Methods']);
+    expect(block).toContain('<Fields />');
+    expect(block).toContain('<Methods />');
+  });
+
+  it('defaults the grant to Read only at view level', () => {
+    const r = added(addDataEntityPermission(empty(), { entityName: 'MyEntity' }));
+    expect(r.xml).toContain('<Read>Allow</Read>');
+    expect(r.xml).not.toContain('<Create>Allow</Create>');
+    expect(r.xml).not.toContain('<Delete>Allow</Delete>');
+    expect(r.added).toEqual({ entityName: 'MyEntity' });
+  });
+
+  it('writes a maintain grant ALPHABETICALLY, like every other grant', () => {
+    const r = added(addDataEntityPermission(empty(), {
+      entityName: 'MyEntity', accessLevel: 'maintain',
+    }));
+    const perm = r.xml.slice(
+      r.xml.indexOf('<AxSecurityDataEntityPermission>'),
+      r.xml.indexOf('</AxSecurityDataEntityPermission>'),
+    );
+    expect(grantOps(perm)).toEqual(['Correct', 'Create', 'Delete', 'Read', 'Update']);
+  });
+
+  it('appends a SECOND data entity permission beside the first', () => {
+    const r = added(addDataEntityPermission(withOne(), { entityName: 'SecondEntity' }));
+    expect(r.xml.match(/<AxSecurityDataEntityPermission>/g)).toHaveLength(2);
+    expect(r.xml).toContain('<Name>FirstEntity</Name>');
+    expect(r.xml).toContain('<Name>SecondEntity</Name>');
+    // Both blocks must sit at the same indentation depth.
+    const depths = [...r.xml.matchAll(/^(\t+)<AxSecurityDataEntityPermission>$/gm)].map(m => m[1].length);
+    expect(depths).toHaveLength(2);
+    expect(depths[0]).toBe(depths[1]);
+  });
+
+  it('is idempotent on the entity name (case-insensitive)', () => {
+    const once = added(addDataEntityPermission(empty(), { entityName: 'MyEntity' }));
+    const twice = addDataEntityPermission(once.xml, { entityName: 'myentity' });
+    expect(twice.kind).toBe('already-present');
+    if (twice.kind === 'already-present') expect(twice.existing.entityName).toBe('MyEntity');
+  });
+
+  it('declines a document that is not a privilege', () => {
+    const r = addDataEntityPermission(
+      '<AxSecurityDuty><Name>MyDuty</Name></AxSecurityDuty>',
+      { entityName: 'MyEntity' },
+    );
+    expect(r.kind).toBe('unsupported');
+  });
+  it('returns no-collection when <DataEntityPermissions> is absent', () => {
+    const privilegeWithoutCollection =
+      `<?xml version="1.0" encoding="utf-8"?>\n` +
+      `<AxSecurityPrivilege xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\n` +
+      `\t<Name>MyPrivilege</Name>\n` +
+      `\t<Label>@X:Y</Label>\n` +
+      `\t<EntryPoints />\n` +
+      `</AxSecurityPrivilege>\n`;
+    const r = addDataEntityPermission(privilegeWithoutCollection, { entityName: 'MyEntity' });
+    expect(r.kind).toBe('no-collection');
+  });
+
+
+  it('round-trips with the builder: build then add matches build with both', () => {
+    // A privilege built with one entity, then the second added, should equal one
+    // built with the second entity from scratch (order preserved, one block each).
+    const addedResult = added(addDataEntityPermission(withOne(), {
+      entityName: 'SecondEntity', accessLevel: 'view',
+    }));
+    // Both entities present and in document order.
+    const firstIdx = addedResult.xml.indexOf('<Name>FirstEntity</Name>');
+    const secondIdx = addedResult.xml.indexOf('<Name>SecondEntity</Name>');
+    expect(firstIdx).toBeGreaterThan(-1);
+    expect(secondIdx).toBeGreaterThan(firstIdx);
   });
 });

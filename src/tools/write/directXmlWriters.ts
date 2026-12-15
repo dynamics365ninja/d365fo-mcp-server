@@ -26,7 +26,7 @@ import { type IndexFieldSpec, rewriteIndexFields } from '../../utils/tableIndexF
 import { findBaseObjectXml } from '../../utils/baseObjectXml.js';
 import { readMenuExtensions } from '../../utils/menuFiles.js';
 import { checkNewControlPosition, findFormControl, formDefinesControl, placeFormControl, type PlaceFormControlSpec } from '../../utils/formControlPlacement.js';
-import { addSecurityEntryPoint, removeSecurityEntryPoint } from '../xml/securityPrivilegeXml.js';
+import { addDataEntityPermission, addSecurityEntryPoint, removeSecurityEntryPoint } from '../xml/securityPrivilegeXml.js';
 import {
   addSecurityReference, removeSecurityReference, SECURITY_REFERENCE_SHAPES, type SecurityReferenceKind,
 } from '../xml/securityDutyRoleXml.js';
@@ -3010,6 +3010,65 @@ export const directXmlAddEntryPoint = serializedOnFile(async (
     };
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlAddEntryPoint failed: ${err}`);
+    return null;
+  }
+});
+
+/**
+ * add-data-entity-permission on an AxSecurityPrivilege, written straight to the XML.
+ *
+ * The `create` path takes only ONE data entity (the scalar `properties.dataEntity`),
+ * so a privilege granting two entities had no supported path. Security objects have no
+ * bridge write path at all (they are excluded from BRIDGE_CREATE_TYPES), so this is the
+ * direct-XML implementation, parallel to directXmlAddEntryPoint.
+ */
+export const directXmlAddDataEntityPermission = serializedOnFile(async (
+  filePath: string,
+  spec: { entityName: string; accessLevel?: string },
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+
+    const outcome = addDataEntityPermission(content, spec);
+
+    switch (outcome.kind) {
+      case 'unsupported':
+        return {
+          success: false,
+          message:
+            `${filePath} is not an AxSecurityPrivilege, so it has no data entity permissions. ` +
+            `add-data-entity-permission applies to objectType="security-privilege" only.`,
+        };
+      case 'no-collection':
+        return {
+          success: false,
+          message:
+            `${filePath} has no <DataEntityPermissions> collection to add to — nothing was written. ` +
+            `A privilege written by this tool always has one; a hand-edited file may not.`,
+        };
+      case 'already-present': {
+        const { entityName } = outcome.existing;
+        return {
+          success: true,
+          message:
+            `ℹ️ Data entity permission for '${entityName}' is already on the privilege — ` +
+            `nothing written (idempotent). File: ${filePath}`,
+        };
+      }
+    }
+
+    await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+    const { entityName } = outcome.added;
+    console.error(`[modify_d365fo_file] ✅ directXmlAddDataEntityPermission: added '${entityName}' to ${filePath}`);
+    return {
+      success: true,
+      message:
+        `✅ Data entity permission for '${entityName}' added to the privilege. ` +
+        `File: ${filePath}`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlAddDataEntityPermission failed: ${err}`);
     return null;
   }
 });
