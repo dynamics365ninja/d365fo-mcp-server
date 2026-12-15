@@ -126,6 +126,17 @@ those are called out explicitly below.
   detection treated those objects as field names: without `keyFields` it threw
   `fieldName.toLowerCase is not a function`. It now uses the index's key fields and leaves
   its included columns out of `find()` and `exists()`.
+- **A privilege that grants a menu item through a differently named entry point reference is
+  found again.** The index stored a privilege's entry point under the reference's own `Name`
+  instead of its `ObjectName`, the menu item or service it grants. In shipped code about one
+  reference in ten differs (3,135 of 30,498, for example `CustFreeInvoiceCustRecurrencePost`
+  grants `CustRecurrInvoicePostServiceOperation` through a reference named
+  `CustRecurrenceInvoicePost`), so `security_info(mode="coverage")`, the security chain of a
+  menu item in `get_object_info` and the security column of the change-set wiring check
+  missed those grants. Both the full build and `update_symbol_index` now store `ObjectName`
+  (`Name` only when it is missing), and the lookups ignore case, since `ObjectName` is not
+  always spelled like the menu item. Rebuild the index (`npm run build-database`, no
+  re-extract needed) to correct existing rows. Until then those grants stay missing.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
