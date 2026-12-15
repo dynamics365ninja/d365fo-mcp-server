@@ -41,6 +41,12 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
+  The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
+  every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed
+  BP and granted only Read under a success reply. The call now returns "accessLevel ... is not
+  supported — nothing was written", the same as `create` has always done. `view`, `read` and
+  `maintain` behave as before.
 - **Tags are no longer written on classes.** `modify-property propertyPath="Tags"` and `create` with
   `properties.tags` / `D365FO_DEFAULT_TAG` put a `<Tags>` element into AxClass XML (classes, class
   extensions, business events), although Visual Studio offers no Tags property on a class and only

@@ -365,6 +365,8 @@ export type AddEntryPointResult =
   | { kind: 'already-present'; existing: SecurityEntryPointRef }
   /** objectType outside the closed EntryPointType enum. */
   | { kind: 'bad-object-type'; given: string }
+  /** accessLevel outside view | read | maintain — refused, never degraded to Read. */
+  | { kind: 'bad-access-level'; given: string }
   /** No <EntryPoints> collection to insert into. */
   | { kind: 'no-collection' }
   /** Not an AxSecurityPrivilege; the caller declines. */
@@ -405,6 +407,13 @@ export function addSecurityEntryPoint(
   );
   if (!matchedType) return { kind: 'bad-object-type', given: spec.objectType };
 
+  // Closed enum, like create's accessLevel: 'full'/'edit' must not degrade silently to Read-only.
+  const rawAccess = String(spec.accessLevel ?? 'view').trim().toLowerCase();
+  if (!(ACCESS_LEVELS as readonly string[]).includes(rawAccess)) {
+    return { kind: 'bad-access-level', given: String(spec.accessLevel) };
+  }
+  const al = rawAccess as AccessLevel;
+
   const objectName = String(spec.objectName).trim();
   const name = (spec.name ?? objectName).trim();
 
@@ -415,9 +424,6 @@ export function addSecurityEntryPoint(
       existing: { name: existing.name, objectName: existing.objectName, objectType: existing.objectType },
     };
   }
-
-  const rawAccess = String(spec.accessLevel ?? 'view').trim().toLowerCase();
-  const al: AccessLevel = rawAccess === 'maintain' ? 'maintain' : 'view';
 
   const block =
     `\t\t<AxSecurityEntryPointReference>\n` +
