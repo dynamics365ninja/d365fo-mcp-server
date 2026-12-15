@@ -412,6 +412,16 @@ those are called out explicitly below.
   call. Zero findings over the 109,171 shipped files. The validator rule inventory test
   now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
   `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` catches declarations that do not compile.** New rule
+  VAR001 (error, `src/tools/analysis/declarationRules.ts`): `var x;` with no value to
+  infer the type from, and a `const` whose initializer is a method call or a `new`
+  (xppc 7.0.8358.21 rejects both; Learn: a const needs a constant expression). Zero
+  findings over the 109,171 shipped files, after narrowing the const check to an
+  initializer that IS the call (WHSTests ships `const container c = [a, obj.m()];` in a
+  method, and it compiles). A local redeclared in a nested block is left to the compiler:
+  it needs scope (DECL001 in `docs/BACKLOG.md`). The validator rule inventory test now
+  also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
 
 ## [1.27.1] — 2026-12-04
 

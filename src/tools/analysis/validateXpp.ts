@@ -67,6 +67,9 @@
  * 7.0.8358.21, typeOperandRules.ts):
  *   TYP001  utcdatetime + int, or date + date
  *
+ * Declaration forms that do not compile (xppc 7.0.8358.21, declarationRules.ts):
+ *   VAR001  var declared without a value; const initialised from a method call
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -88,6 +91,7 @@ import {
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
 import { checkDateArithmetic } from './typeOperandRules.js';
+import { checkVarAndConstDeclarations } from './declarationRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -3439,6 +3443,7 @@ const XPP_RULES = [
   checkTestMethodWithoutBase,
   checkTestMethodWithoutAssert,
   checkReservedIdentifiers,
+  checkVarAndConstDeclarations,
 ];
 
 const REPORT_XML_RULES = [
