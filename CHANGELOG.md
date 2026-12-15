@@ -28,19 +28,174 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`d365fo_file(action="modify", xmlContent=…)` now returns a clear, actionable error.**
+  Previously, passing `xmlContent` on `action="modify"` produced a confusing internal
+  error ("Invalid option: expected one of add-method|remove-method|…") with no hint about
+  the correct approach. Now the tool immediately returns: *"xmlContent is not supported on
+  action='modify'. To rewrite an entire object's XML, use action='create' with overwrite=true."*
+- **The Azure DevOps data pipelines extract the models again.** The custom, platform and
+  platform-upgrade pipelines passed the packages folder as `PACKAGES_PATH`, which
+  `extract-metadata` does not read. It scanned for a packages root that a hosted agent does
+  not have, extracted 0 files and still succeeded, and the custom pipeline had already
+  deleted the old custom metadata from blob. They now set `D365FO_PACKAGE_PATH`. The custom
+  pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
+  your own copy of these files, rename the variable there too, then run the platform and the
+  custom pipeline with extraction once to restore the metadata.
+- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
+  Without `CUSTOM_MODELS` in the variable group it found custom models only by
+  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
+  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
+  when the variable is not set, also models outside the prefix. The run fails when no model
+  was extracted, whatever the parameter. If the Git source contains models that should not
+  be indexed as custom, list yours in `CUSTOM_MODELS`.
+- **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
+  search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
+  catalogue has no message for it and search only matched whole words, so `strfmt` never met
+  `str` + `fmt`. The query now also matches the moniker name by whole word parts,
+  case-insensitively (`strFmt`, `str fmt`, `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
+  matches. `BPUnusedStrFmtArgument` also gets a short description (it accompanies a false
+  `BPErrorUnknownLabel` when xppbp cannot read the compiled labels) so a hit explains itself.
+- **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
+  that platform never writes `Completed label compilation in … with exit code 0`. It ends with
+  `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
+  counts. A labelc that prints only its usage text still fails, and so does a summary with
+  errors or a non-zero exit code.
+- **`get_object_info` finds a not-yet-indexed object in any custom model of the workspace,
+  not only the configured one.** On an index miss the class, form, EDT, table, enum, view,
+  query and map readers look for the file on disk, but only in one model (the `modelName`
+  you pass, else the configured model). In a workspace that develops two models, an object
+  written outside the server into the second one answered "not found" until
+  `update_symbol_index` ran. Without `modelName` the readers now also try each other custom
+  model of the workspace (the models registered as custom and the `CUSTOM_MODELS` names),
+  configured model first. A `modelName` you pass is still the only model looked in.
+- **Adding a label file to a project no longer picks up the languages of a sibling file.**
+  `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
+  descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.
+- **`<Tags>` on a data-entity field is written where the platform reads it.** It was placed
+  right after `<Name>`, ahead of `<Label>`, `<Mandatory>` and the rest, but the metamodel
+  serializes `Name, …, Label, Mandatory, RelationContext, Tags`, then the binding
+  (`DataField`, `DataSource`), as shipped entities do. A field that already had a label, or got
+  one in the same call, was left with an out-of-order `<Tags>` that the reader skips. Files
+  written earlier keep the old position until the element is rewritten.
+- **`add-field` on a data-entity extension keeps the file's formatting and indentation.** The
+  field is inserted into the file directly (BOM, line endings and every other element
+  untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
+  is honoured and a field group the extension cannot register the field in is reported.
+- **`add-relation` on a table that has not been compiled yet no longer fails with
+  "table not found".** When the C# bridge cannot find the target table in compiled
+  metadata (e.g. the table was just created in this session and not yet built),
+  the tool now falls back to writing the relation directly to the on-disk XML.
+  Constraint fields are validated against the table's own `<Fields>` section so a
+  typo is still caught. If the XML file is also not found, the error now says
+  "Table 'X' has not been compiled yet — build the model first, then add the
+  relation" instead of repeating the raw bridge exception.
+- **`d365fo-mcp update` rebuilds the C# bridge on a UDE install.** On a UDE there is no
+  `AosService\PackagesLocalDirectory\bin` for the bridge project to auto-detect, and `update`
+  ran `dotnet build` without `-p:D365BinPath`, so the build failed with ~85 `CS0234` /
+  `CS0246` errors. `update` now passes the `bin` folder of the first target configured as
+  `environment.type = ude` (the FrameworkDirectory of its pinned, else newest, XPP config),
+  and the "Rebuild later with" command printed by `update` and `doctor` carries it too.
+  Traditional installs, and machines that only happen to have UDE installed, keep the
+  project's own detection.
+- **`add-data-source` on a form extension is refused when the base form takes its data
+  sources from a query.** On a base form with `<DataSourceQuery>` (every list page, e.g.
+  `EcoResProductListPage`), the form data source written into the extension built, and the
+  form failed when it opened: "The required QueryBuildDataSource was not found in the
+  associated query of FormDataSource …". The call reported success, and the data source had
+  to be removed in Visual Studio. The server now reads the base form first (from any
+  package folder, so also without a symbol index) and refuses (`isError`, no file, backup
+  or project change). The message names the query and says the
+  data source belongs in a query extension of it (`AxQuerySimpleExtension`,
+  `Parent` = the query data source to join to, `JoinMode` and `Enabled` set there). The
+  extension's controls bind to it by name, and form code can change its links or enable or
+  disable it at runtime. In `operations[]` of a `modify` or a `create`, the whole call is
+  refused before anything runs, so no operation ahead of it and no new extension are left
+  behind. When the base form cannot be read, the data source is written as before, with a
+  warning that the check did not run; `baseFormName` names the form when the extension's
+  name does not start with it. None of the 74 Microsoft extensions of such forms in 10.0.2645
+  adds a form data source.
+- **The knowledge base no longer says shipped tables never use included columns.** The
+  `bp-rules` topic claimed "IncludedColumns on an index has ZERO occurrences in the 18,377
+  shipped tables" and steered agents away from covering indexes. The census looked for an
+  element that does not exist: the property is `IncludedColumn`, on each index field. In the
+  10.0.2645 packages it is set on 1,912 fields in 971 indexes of 643 tables. The rule now
+  gives those numbers and how to write it.
+- **`generate_object(mode="find-methods")` no longer fails on a table read through the C#
+  bridge.** The bridge sends each index field as `{dataField, includedColumn}`, and the key
+  detection treated those objects as field names: without `keyFields` it threw
+  `fieldName.toLowerCase is not a function`. It now uses the index's key fields and leaves
+  its included columns out of `find()` and `exists()`.
+- **A privilege that grants a menu item through a differently named entry point reference is
+  found again.** The index stored a privilege's entry point under the reference's own `Name`
+  instead of its `ObjectName`, the menu item or service it grants. In shipped code about one
+  reference in ten differs (3,135 of 30,498, for example `CustFreeInvoiceCustRecurrencePost`
+  grants `CustRecurrInvoicePostServiceOperation` through a reference named
+  `CustRecurrenceInvoicePost`), so `security_info(mode="coverage")`, the security chain of a
+  menu item in `get_object_info` and the security column of the change-set wiring check
+  missed those grants. Both the full build and `update_symbol_index` now store `ObjectName`
+  (`Name` only when it is missing), and the lookups ignore case, since `ObjectName` is not
+  always spelled like the menu item. Rebuild the index (`npm run build-database`, no
+  re-extract needed) to correct existing rows. Until then those grants stay missing.
+- **The validation pattern in the knowledge no longer stops at the first failing check.**
+  `error-handling` taught `ret = ret && checkFailed(...)` as the way to "accumulate all
+  errors", and its `validateWrite` example used `ret = ret && cond ? true : checkFailed(...)`.
+  `&&` short-circuits, so after the first failure the later checks never ran, and `?:` binds
+  looser than `&&`, so the example posted the wrong message whenever an earlier check had
+  failed. The rule and the example now use one `if (...) { ret = checkFailed(...); }` block per
+  check. Several contradictions between topics are also resolved, with compiler and runtime
+  evidence from 2026-12-12 (xppc 7.0.8358.21, platform 10.0.2919.42, probe file
+  `scripts/oracles/probes/xpp-reference-2026-12.ts`): `anytype` can be reassigned another
+  type at run time (`xpp-data-types` said both); set-based statements fall back to row by row
+  and call the overrides, and the `skip*` flags are ignored once they fall back (`set-based`);
+  `temp-tables` drops the AX 2012 client tier and says InMemory set-based statements run row
+  by row; handlers added with `+= eventhandler(...)` may be instance methods while
+  attribute-bound ones must be static (`event-handlers`, code review prompt); several
+  attributes on a method go in one bracket, on a class separate lines also compile
+  (`attributes-authoring`); `order by` comes before the `where` of each select or join clause,
+  a function call in `where` compiles (now a preference, not a rule) and
+  `executeQueryWithParameters` is named for direct SQL only (`select-statement`). The system
+  prompt now says to avoid `forceLiterals` (SEL002 warns) instead of calling it forbidden,
+  and allows `next` inside try/catch/finally; the code review prompt no longer reads as
+  calling `next` twice. `operators-precedence`, `reserved-words` and `switch-loops` note what
+  the refreshed language reference (2026-12-09) now agrees with, and `%`/`%=`, `x = y++`,
+  `while select` with a local in the where, `sum` over no rows, catch inside tts, `retry` and
+  `conPeek(c, 0)` carry their evidence.
+- **OP001 reads the whole condition, not one line.** `checkMixedBooleanOperators` read
+  each line on its own, so `|| (b && c` with its `)` on the next line looked
+  unparenthesised, and a real `a ||` / `&& c` mix split over two lines went unseen. It now
+  scans the masked source with a parenthesis stack: an operator groups only with
+  operators of the same parenthesis, up to a `,`, `?`, `:` at that level, a statement
+  edge, a select clause edge (`where`, `join`, `order by`, `group by`, `index`) or a macro.
+  The finding sits on the line of the `||`. Over the shipped code: 252 findings before,
+  284 after. 217 of the old ones were parenthesised groups that span lines and are gone.
+  249 new ones are real mixes whose `&&` sits on a later line.
+- **SET001 leaves temp buffers and the Query methods alone.** Emptying a temp table with
+  `delete_from tmp;` is the normal way to reset it, and `Query::delete_from(q)` /
+  `Query::update_recordset(map, q)` are method calls, not statements. A buffer counts as
+  temp when the code declares it with a type whose name says Tmp or Temp, or calls
+  `setTmp()`, `setTempDB()` or `linkPhysicalTableInstance()` on it. When the code does
+  not declare it (a form data source, a class member), its own name decides. Over the
+  shipped code: 2,227 findings before, 842 after, the rest being whole-table updates and
+  deletes of regular tables (caches, parameters, upgrade scripts).
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) now asks for a
+  database sync when a table, view, data entity, EDT or enum was deleted.** The check reused
+  `run_bp_check`'s diff, which leaves deleted files out because there is nothing to open, so
+  a change set that only dropped a table said "Database sync: not needed" (or "Nothing to
+  check"), and the stale table stayed in the database after a deploy that skipped the sync.
+  Deletions are now read from git as paths, and a deleted object of one of those types is
+  listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
+  `run_bp_check` is unchanged.
+
 ### Added
-- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) follows more entry
-  points through security than menu items.** The security column only covered menu items,
-  so a changed menu item extension, service or public data entity showed `–` there, and a
-  service operation or an OData entity no role could reach passed as wired. The column,
-  now "Security (entry points)", also covers: a menu item extension, through the
-  privileges, duties and roles of the item it extends (model files and index), every
-  operation of a changed service (each one needs a `ServiceOperation` grant, the first
-  that does not reach a role is reported as `❌ operation <name>: ...`), and a data entity
-  with `IsPublic` Yes, through the `DataEntityPermissions` of a privilege. The service and
-  entity grants are read from the model's own privilege files, because the index keeps
-  neither the service of an operation nor entity permissions. Their duties and roles come
-  from the model files and the index, as for menu items.
+- **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
+  `fieldAllowEdit` could be set via `modify-field`; `AllowEditOnCreate` was a separate XML
+  property with no MCP parameter, requiring a manual workaround. Passing
+  `fieldAllowEditOnCreate=false` writes `<AllowEditOnCreate>No</AllowEditOnCreate>` on the
+  field (staging key fields that must not be editable on create); `true` writes `Yes`. Supported
+  on tables, table-extensions, data-entities and data-entity-extensions (the two properties are
+  independent and can be set in the same call). Written by this server in canonical element order,
+  also without the bridge.
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
   `<Diagnostic>` entries of a `{Model}_BPSuppressions.xml`: path, moniker, severity and
@@ -107,6 +262,16 @@ those are called out explicitly below.
   project check per object. Security is read from the model's own files and the index, so a
   privilege written a minute ago counts. It is the same `git:<ref>` entry `run_bp_check`
   takes. No new parameter.
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) also checks legacy
+  label ids like `@SYS12345`.** Only `@File:Id` references were checked, so a mistyped
+  `@SYS` or `@GLS` id in a changed object passed as wired. Legacy ids (the 27 AX-era label
+  files of the standard packages, `@` and 2 to 4 letters and digits, in metadata and in X++
+  source) are now looked up in the label index. An id its file does not have is reported as
+  missing (an error), and an id of a file the index does not hold at all (labels not
+  indexed, or that package left out) as "not in the label index" (a warning). A sweep of
+  63,000 distinct legacy ids in the ApplicationSuite Foundation tables, classes, forms, EDTs
+  and display menu items found 9 not in any label file, all real dangling references in
+  the shipped code (8 `HelpText` values and one XML doc comment).
 - **`labels(action="delete-file")` deletes a whole label file in one call.** Removing every
   label left the `AxLabelFile` descriptors and empty `.label.txt` files behind, to be cleaned
   up outside the server. The action removes both for every language, takes their entries out
@@ -169,41 +334,162 @@ those are called out explicitly below.
   `fieldHelpText`, `fieldMandatory` and `fieldAllowEdit` replace the element of a field the
   extension already has, or insert it in the order the platform serializes; everything else in
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
-
-### Fixed
-- **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
-  search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
-  catalogue has no message for it and search only matched whole words, so `strfmt` never met
-  `str` + `fmt`. The query now also matches the moniker name by whole word parts,
-  case-insensitively (`strFmt`, `str fmt`, `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
-  matches. `BPUnusedStrFmtArgument` also gets a short description (it accompanies a false
-  `BPErrorUnknownLabel` when xppbp cannot read the compiled labels) so a hit explains itself.
-- **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
-  that platform never writes `Completed label compilation in … with exit code 0`. It ends with
-  `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
-  counts. A labelc that prints only its usage text still fails, and so does a summary with
-  errors or a non-zero exit code.
-- **`get_object_info` finds a not-yet-indexed object in any custom model of the workspace,
-  not only the configured one.** On an index miss the class, form, EDT, table, enum, view,
-  query and map readers look for the file on disk, but only in one model (the `modelName`
-  you pass, else the configured model). In a workspace that develops two models, an object
-  written outside the server into the second one answered "not found" until
-  `update_symbol_index` ran. Without `modelName` the readers now also try each other custom
-  model of the workspace (the models registered as custom and the `CUSTOM_MODELS` names),
-  configured model first. A `modelName` you pass is still the only model looked in.
-- **Adding a label file to a project no longer picks up the languages of a sibling file.**
-  `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
-  descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.
-- **`<Tags>` on a data-entity field is written where the platform reads it.** It was placed
-  right after `<Name>`, ahead of `<Label>`, `<Mandatory>` and the rest, but the metamodel
-  serializes `Name, …, Label, Mandatory, RelationContext, Tags`, then the binding
-  (`DataField`, `DataSource`), as shipped entities do. A field that already had a label, or got
-  one in the same call, was left with an out-of-order `<Tags>` that the reader skips. Files
-  written earlier keep the old position until the element is rewritten.
-- **`add-field` on a data-entity extension keeps the file's formatting and indentation.** The
-  field is inserted into the file directly (BOM, line endings and every other element
-  untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
-  is honoured and a field group the extension cannot register the field in is reported.
+- **On UDE, `build_d365fo_project(deploy: true)` syncs only the project's objects when the
+  project asks for it, the way Visual Studio does.** Until now a deployment without `dbSync`
+  either skipped the sync or, when a table, view, data entity, EDT or enum had changed,
+  synced the whole database as a Release package, about 20 minutes even for one new field.
+  Visual Studio instead sends a Dev package with an incremental sync of the project's own
+  objects. Now, when no `dbSync` is given and the project's `.rnrproj` has both
+  `DeployOnline` and `DBSyncInBuild` set to `True` (*Deploy changes to online environment*
+  and *Synchronize database on build* in the project properties), the server does the same:
+  tables, views, data entities, table extensions, security objects, menu items, forms and
+  reports of the project, plus the inheritance root of a derived table, in the lists Visual
+  Studio sends. Objects of the model outside the project, such as a discarded prototype
+  table, are deployed as code but not synced. On a test environment this took 5 to 7
+  minutes. Nothing changes for `dbSync: true` (full sync) or `dbSync: false`, for a
+  project without both settings, for a project of another model, or on a development VM,
+  where the database is local. The project is the workspace's project, the one
+  `get_workspace_info` reports.
+- **Query extensions can be created and filled: a joined data source, a field or a range on
+  a standard query.** `d365fo_file` could index and read `AxQuerySimpleExtension` files but
+  not write one: `create` had no `query-extension` object type, `add-query-field` took an
+  `AxQuery` only and `add-data-source` / `add-query-range` no query at all, while the
+  cross-model guard sends an agent that wants to change a standard query to a
+  `query-extension`. Now `create` takes `objectType="query-extension"`
+  (`"<BaseQuery>.<Suffix>"`) and writes the empty extension in the layout Visual Studio
+  writes (into `AxQuerySimpleExtension`, listed under "Simple Query Extensions" in the
+  project). `modify` on it takes `add-data-source` (joined to a data source of the base
+  query, by default its only root, or nested under one the extension adds; the join is
+  `joinField` + `relatedField`, `relationName`, or new `useRelations=true`; `linkType` is the
+  join mode; new `dynamicFields=false` leaves the field list for `add-query-field`),
+  `add-query-field` and `add-query-range` (`rangeValue` optional: without one the user fills
+  the range in). The writer follows the 19 shipped and 40 Visual Studio-written query
+  extensions: an addition to a base data source is a root entry with its `<Parent>`, one to
+  a data source the extension adds goes inside it, and relations are named
+  `Relation<Suffix><n>`. It reads the base query from the index or, without an index entry,
+  from any package folder, checks every data source name against it and every field
+  against the index (or, when the index lists no columns of the table, against the table's
+  XML and its extensions), refuses a duplicate name and a join that is missing (a cross join),
+  and skips what is already there. When the base query is found nowhere it refuses and
+  writes nothing, because an unknown `<Parent>` only fails at build. No bridge change.
+- **`add-index` writes included (covering) columns, and changes them on an existing index in
+  place.** An index field takes `includedColumn: true` (or `"Yes"`) in `indexFields`, written
+  as `<IncludedColumn>Yes</IncludedColumn>`: SQL Server stores the column in the index but
+  does not key on it. Before, the flag could not be written at all, and the bridge's
+  `AddIndex` still does not know it, so the server stamps it into the XML after the add.
+  Included columns go after the key fields. Re-sending an existing index with the same key
+  fields in the same order and another set of included columns rewrites only its included
+  columns. The index keeps its other properties and its place in `<Indexes>`, and the
+  table's `PrimaryIndex`, `ClusteredIndex` and `ReplacementKey` still point at it. The
+  remove-index + add-index route clears those references. An index of included columns only
+  is refused, and so are included columns on the table's `ClusteredIndex` (SQL Server does
+  not allow them there). A create with `properties.indexes[].fields[]` as
+  `{fieldName, includedColumn}` writes them too. Calls without `includedColumn` work as before.
+  `get_object_info` on a table now lists an index's included columns apart from its key
+  fields (`[CustAccount] included: [Amount]`); before, it showed them as key fields.
+- **Five knowledge topics from the refreshed X++ language reference.** Each rule names the
+  Microsoft Learn page it comes from. `set-based-fallback` is the Learn table of when
+  `insert_recordset`, `update_recordset`, `delete_from` and `RecordInsertList` run row by row
+  (non-SQL tables, delete actions, database log, overridden methods, alerts, date-effective
+  tables), which `skip*` flag prevents each, and that the flags are ignored once a statement has
+  fallen back. `data-access-semantics` covers the where of an outer join acting like an ON
+  condition (the parent row stays, with default values, never null), `doInsert`/`doUpdate`/
+  `doDelete` skipping the override, Chain of Command and the data events, `DuplicateKeyException`
+  being catchable for `insert()` but never for `insert_recordset`, the ttsLevel check and
+  `ttsAbort`, and the SQL statement timeout (30 minutes interactive, 3 hours for batch, services
+  and OData). `extension-runtime-semantics` says that CoC on a custom X++ method of a form data
+  source, data field or control compiles and never runs, that CoC wrapper and attribute-bound
+  handler order is not guaranteed while `+= eventhandler` handlers run in the order added, that
+  `Hookable(false)` blocks CoC but `Hookable(true)` only enables pre/post handlers, how each
+  access modifier (`protected internal` included) defaults, and what `new` on an extension class
+  is. `static-state-scope` says static fields and `TypeNew` are per user session, not an AOS-wide
+  cache. `type-conversion-traps` covers real to int, `str N` truncation, `str2Guid` on a
+  malformed string, `as` between table types, array index `[0]`, 1-based X++ against 0-based
+  .NET arrays, and what X++ can do with .NET generics. Where a UDE probe of 2026-12-12 answered
+  differently from Learn (`as` on an empty table buffer returned null, `List<real>` ran), the
+  rule states both.
+- **`validate_code(mode="syntax")` catches X++ that compiles and is wrong at run time.**
+  Eight rules, each shape accepted by xppc 7.0.8358.21 and confirmed wrong on a
+  10.0.2919.42 runtime, each finding ending with its Learn page: SEL012 `next` on a
+  buffer fetched `firstOnly`; SEL016 a `while select` whose where tests no field (it
+  is evaluated once); SEL017 a `forUpdate` select and its `update()`/`delete()` in
+  different tts blocks (the ttsLevel check); EXC001 `throw Exception::Error` with
+  nothing written to the Infolog; EXC002 an empty catch; TYP002 `conPeek(c, 0)`;
+  COL001 a `Map` given one type (error); EVT003 a delegate that is not void or has a body
+  (error). All but COL001 and EVT003 are warnings. Over the 109,171 shipped files:
+  zero error-severity findings; SEL012 2, SEL016 2 and TYP002 2 hits, all real defects
+  in Microsoft's code; EXC001 105, EXC002 122, SEL017 0. Proposed and not
+  shipped: OP003 (`common as T` without `is`, 1,026 hits, all idiomatic downcasts) and
+  `Types::AnyType` in collection constructors (shipped 569 times). EVT003 is not EVT001,
+  which `docs/BACKLOG.md` keeps rejected for a different shape. TTS004 (a
+  DuplicateKeyException catch around set-based statements) waits for a runtime probe.
+- **`validate_code(mode="syntax")` catches date arithmetic that does not compile.** New
+  rule TYP001 (error, `src/tools/analysis/typeOperandRules.ts`): `utcdatetime + int` in
+  either order, and `date + date`, typed from the declarations of the same method only
+  (parameters included). xppc 7.0.8358.21 rejects both; the fix names the DateTimeUtil
+  call. Zero findings over the 109,171 shipped files. The validator rule inventory test
+  now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` catches declarations that do not compile.** New rule
+  VAR001 (error, `src/tools/analysis/declarationRules.ts`): `var x;` with no value to
+  infer the type from, and a `const` whose initializer is a method call or a `new`
+  (xppc 7.0.8358.21 rejects both; Learn: a const needs a constant expression). Zero
+  findings over the 109,171 shipped files, after narrowing the const check to an
+  initializer that IS the call (WHSTests ships `const container c = [a, obj.m()];` in a
+  method, and it compiles). A local redeclared in a nested block is left to the compiler:
+  it needs scope (DECL001 in `docs/BACKLOG.md`). The validator rule inventory test now
+  also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` catches C-family operators X++ does not have.** New
+  rule OP002 (error, `src/tools/analysis/operatorRules.ts`): `%` and `%=` ("Invalid token
+  '%'", X++ writes `mod` and `div`), and `++`/`--` used as a value (`x = y++`, `f(y++)`,
+  in a condition, after `return`), since X++ has them as statements only. Macro parameters
+  (`%1`), #define lines and macro bodies are never read. Zero findings over the 109,171
+  shipped files. The validator rule inventory test now also counts ids in the `*Rules.ts`
+  modules beside `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` warns about direct SQL built from strings.** New rule
+  SEL018 (warning, `src/tools/analysis/directSqlRules.ts`): `Statement.executeQuery` or
+  `executeUpdate` given SQL text built with `+` or `strFmt` from variable parts, directly
+  or through a local assigned in the same method. The fix points to
+  `executeQueryWithParameters` / `executeUpdateWithParameters` (10.0.17 and later, the
+  methods without parameters are obsolete). Parts escaped with `sqlLiteral` or
+  `comparisonLiteral`, dictionary names (`DbBackend::Sql`, `getPhysicalTableName`,
+  `tableStr`, `fieldStr`) and numbers turned into text count as fixed. 97 findings over
+  the 109,171 shipped files, all real concatenation, most in upgrade and setup code.
+  The validator rule inventory test now also counts ids in the `*Rules.ts` modules beside
+  `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` warns when a collection changes while it is being
+  enumerated.** New rule COL002 (warning, `src/tools/analysis/collectionMutationRules.ts`):
+  `coll.add/addEnd/addStart/remove/removeAll/removeAt(…)` inside `while (en.moveNext())`
+  when `en = coll.getEnumerator()` is the enumerator's last assignment before the loop.
+  Learn: an enumerator or iterator is invalid once its collection gains or loses elements.
+  A change in a block that then breaks or returns, a loop that takes a fresh enumerator,
+  and `Map.insert` (a MapIterator stays valid after insert) are left alone. 3 findings
+  over the 109,171 shipped files. The validator rule inventory test now also counts ids
+  in the `*Rules.ts` modules beside `validateXpp.ts`, so `docs/ARCHITECTURE.md` lists
+  ENT001 and XML011 too.
+- **`validate_code(mode="syntax")` catches three set-based and select-expression shapes
+  that do not compile.** New module `src/tools/analysis/setBasedCompileRules.ts`, each
+  shape rejected by xppc 7.0.8358.21, each finding ending with its Learn page: SEL013
+  `delete_from` whose first join is a plain or outer join ("Only exists or notexists joins
+  are allowed"; joins nested under an `exists join` are fine and stay quiet); SEL014 a
+  number or string literal in the field list of the select that feeds `insert_recordset`;
+  SEL015 a select expression (`(select … ).Field`) that joins another table. All three are
+  errors: over the 109,171 shipped files they find nothing. The validator rule inventory
+  test now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) follows more entry
+  points through security than menu items.** The security column only covered menu items,
+  so a changed menu item extension, service or public data entity showed `–` there, and a
+  service operation or an OData entity no role could reach passed as wired. The column,
+  now "Security (entry points)", also covers: a menu item extension, through the
+  privileges, duties and roles of the item it extends (model files and index), every
+  operation of a changed service (each one needs a `ServiceOperation` grant, the first
+  that does not reach a role is reported as `❌ operation <name>: ...`), and a data entity
+  with `IsPublic` Yes, through the `DataEntityPermissions` of a privilege. The service and
+  entity grants are read from the model's own privilege files, because the index keeps
+  neither the service of an operation nor entity permissions. Their duties and roles come
+  from the model files and the index, as for menu items.
 
 ## [1.27.1] — 2026-12-04
 

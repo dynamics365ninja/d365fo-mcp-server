@@ -29,6 +29,8 @@ const MENU_ITEM_FOLDERS = new Set(['axmenuitemdisplay', 'axmenuitemaction', 'axm
 const MENU_ITEM_EXTENSION_FOLDERS = new Set([...MENU_ITEM_FOLDERS].map(f => `${f}extension`));
 const SCHEMA_FOLDERS = new Set(SCHEMA_TYPES.map(t => t.toLowerCase()));
 const LABEL_REF = /(?<![\w@.])@([A-Za-z]\w*):(\w+)/g;
+/** Legacy `@SYS12345`: the 27 AX-era files of the standard packages, ids of 2-4 letters and digits. */
+const LEGACY_LABEL_REF = /(?<![\w@.:])@([A-Za-z]{2,4})(\d+)(?![\w:])/g;
 
 export interface WiringInput {
   ref: string;
@@ -41,6 +43,8 @@ export interface WiringInput {
   db?: any;
   /** symbolIndex.getLabelById, for label files of other models. */
   getLabelById?: (ref: string) => unknown[];
+  /** symbolIndex.hasLabelFileId: is any label of this file indexed? */
+  hasLabelFileId?: (labelFileId: string) => boolean;
 }
 
 /** Security references read from the model's own files: lowercased name → names. */
@@ -137,14 +141,17 @@ type Verdict = { ok: boolean; warn?: boolean; text: string };
 
 export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: string; isError?: boolean }> {
   const { ref, modelName } = input;
-  const found = await changedFilesSince(ref, input.gitCandidates);
+  const found = await changedFilesSince(ref, input.gitCandidates, { deleted: true });
   if ('error' in found) return { text: `❌ Cannot check "git:${ref}": ${found.error}`, isError: true };
 
   const changed = modelObjectFiles(found.files, modelName);
-  if (changed.length === 0) {
+  // A deleted table, view, entity, EDT or enum drops schema too: the next deploy needs a sync.
+  const deletedSchema = modelObjectFiles(found.deleted ?? [], modelName)
+    .filter(c => SCHEMA_FOLDERS.has(c.axFolder.toLowerCase())).map(c => `${c.name} (deleted)`);
+  if (changed.length === 0 && deletedSchema.length === 0) {
     return { text: `✅ Nothing to check: no object of ${modelName} differs from ${ref}.` };
   }
-  const modelDir = path.dirname(path.dirname(changed[0].file));
+  const modelDir = changed.length > 0 ? path.dirname(path.dirname(changed[0].file)) : '';
 
   // Entry points per changed object. An object with none gets '–' in the security column.
   const entryPoints = new Map<string, EntryPoints>();
@@ -165,7 +172,7 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
     }
   }
   const security = entryPoints.size > 0 ? await securityVerdicts([...entryPoints.values()], modelDir, input.db) : undefined;
-  const modelLabels = await readModelLabels(modelDir);
+  const modelLabels = modelDir ? await readModelLabels(modelDir) : new Map<string, Set<string>>();
   const projectsKnown = !!input.activeProjectPath || input.siblingProjectPaths.length > 0;
 
   let errors = 0;
@@ -193,7 +200,8 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
     let xml = '';
     try { xml = await fs.readFile(c.file, 'utf-8'); } catch { /* deleted after the diff */ }
     const refs = [...new Set([...xml.matchAll(LABEL_REF)].map(m => `@${m[1]}:${m[2]}`))];
-    if (refs.length > 0) {
+    const legacyRefs = [...new Set([...xml.matchAll(LEGACY_LABEL_REF)].map(m => `@${m[1].toUpperCase()}${m[2]}`))];
+    if (refs.length + legacyRefs.length > 0) {
       const missing: string[] = [];
       const unindexed: string[] = [];
       for (const r of refs) {
@@ -205,17 +213,27 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
           try { if (input.getLabelById(r).length === 0) unindexed.push(r); } catch { /* no label index */ }
         }
       }
+      // A legacy id is only in the index (standard packages). Missing from a file the index
+      // holds is missing; a file the index does not hold at all (labels not indexed) is unknown.
+      for (const r of legacyRefs) {
+        if (!input.getLabelById) break;
+        try {
+          if (input.getLabelById(r).length > 0) continue;
+          const fileId = /^@([A-Z]+)/.exec(r)![1];
+          if (input.hasLabelFileId?.(fileId)) missing.push(r); else unindexed.push(r);
+        } catch { /* no label index */ }
+      }
       labelCell = count(
         missing.length > 0 ? { ok: false, text: `❌ missing ${missing.join(', ')}` }
         : unindexed.length > 0 ? { ok: false, warn: true, text: `⚠️ not in the label index: ${unindexed.join(', ')}` }
-        : { ok: true, text: `✅ ${refs.length}` },
+        : { ok: true, text: `✅ ${refs.length + legacyRefs.length}` },
       );
     }
 
     rows.push(`| ${c.name} | ${c.axFolder} | ${projectCell} | ${securityCell} | ${labelCell} |`);
   }
 
-  const schema = changed.filter(c => SCHEMA_FOLDERS.has(c.axFolder.toLowerCase())).map(c => c.name);
+  const schema = [...changed.filter(c => SCHEMA_FOLDERS.has(c.axFolder.toLowerCase())).map(c => c.name), ...deletedSchema];
   const lines = [
     `## Wiring — ${changed.length} object(s) of ${modelName} changed since ${ref}`,
     '',
@@ -226,7 +244,7 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
     schema.length > 0
       ? `- Database sync: needed on the next deploy (schema changed: ${schema.slice(0, 5).join(', ')}` +
         `${schema.length > 5 ? `, +${schema.length - 5} more` : ''}).`
-      : '- Database sync: not needed (no table, view, data entity, EDT or enum changed).',
+      : '- Database sync: not needed (no table, view, data entity, EDT or enum changed or deleted).',
     errors + warnings === 0 ? '- ✅ Everything above is wired.' : `- ❌ ${errors} problem(s), ⚠️ ${warnings} warning(s).`,
     ...(projectsKnown ? [] : ['- ⚠️ No project of this model is known, so project membership was not checked. Pass projectPath.']),
   ];

@@ -183,6 +183,28 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
     expect(row(text, 'ContosoTable')).not.toContain('ContosoTableLabel');
   });
 
+  it('checks legacy @SYS-style label ids against the label index', async () => {
+    model('AxTable/ContosoTable.xml',
+      '<AxTable><Name>ContosoTable</Name><Label>@SYS12345</Label><Fields><AxTableField>' +
+      '<Label>@SYS99999999</Label></AxTableField></Fields></AxTable>');
+    model('AxEdt/ContosoEdt.xml', '<AxEdt><Name>ContosoEdt</Name><HelpText>@GLS4170035</HelpText></AxEdt>');
+    model('AxClass/ContosoHelper.xml',
+      '<AxClass><Name>ContosoHelper</Name><SourceCode><Declaration>class ContosoHelper {\n' +
+      '  str caption() { return "@sys12345"; } // mail to ops@contoso4\n}</Declaration></SourceCode></AxClass>');
+    project('ContosoA', ['AxClass\\ContosoOld', 'AxTable\\ContosoTable', 'AxClass\\ContosoHelper', 'AxEdt\\ContosoEdt']);
+    const symbolIndex = {
+      getLabelById: (r: string) => (r === '@SYS12345' ? [{ labelId: '@SYS12345' }] : []),
+      // SYS is indexed, GLS is not (as when its package is left out).
+      hasLabelFileId: (f: string) => f === 'SYS',
+    };
+
+    const { text } = await run(['git:main'], { symbolIndex });
+    expect(row(text, 'ContosoTable')).toContain('❌ missing @SYS99999999');
+    expect(row(text, 'ContosoEdt')).toContain('⚠️ not in the label index: @GLS4170035');
+    expect(row(text, 'ContosoTable')).not.toContain('@SYS12345');
+    expect(row(text, 'ContosoHelper')).toContain('✅ 1');
+  });
+
   it('flags an object listed in two projects and one listed in none', async () => {
     model('AxClass/ContosoHelper.xml', '<AxClass><Name>ContosoHelper</Name></AxClass>');
     model('AxClass/ContosoStray.xml', '<AxClass><Name>ContosoStray</Name></AxClass>');
@@ -200,6 +222,33 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
 
     model('AxTable/ContosoTable.xml', '<AxTable><Name>ContosoTable</Name></AxTable>');
     expect((await run(['git:main'])).text).toContain('Database sync: needed on the next deploy (schema changed: ContosoTable)');
+  });
+
+  it('says a deleted table or enum needs a sync, and a deleted class does not', async () => {
+    model('AxTable/ContosoGoneTable.xml', '<AxTable><Name>ContosoGoneTable</Name></AxTable>');
+    model('AxEnum/ContosoGoneEnum.xml', '<AxEnum><Name>ContosoGoneEnum</Name></AxEnum>');
+    git(ws.repo, 'add', '.');
+    git(ws.repo, 'commit', '-q', '-m', 'schema');
+
+    // A deleted class alone changes no schema.
+    fs.rmSync(nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', 'AxClass', 'ContosoOld.xml'));
+    expect((await run(['git:HEAD'])).text).toContain('Nothing to check');
+
+    // Only deletions, nothing left to open: still a sync.
+    fs.rmSync(nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', 'AxTable', 'ContosoGoneTable.xml'));
+    fs.rmSync(nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', 'AxEnum', 'ContosoGoneEnum.xml'));
+    const uncommitted = (await run(['git:HEAD'])).text;
+    expect(uncommitted).toContain('Database sync: needed on the next deploy');
+    expect(uncommitted).toContain('ContosoGoneTable (deleted)');
+    expect(uncommitted).toContain('ContosoGoneEnum (deleted)');
+
+    // Committed deletions next to an unrelated change count the same way.
+    git(ws.repo, 'add', '-A');
+    git(ws.repo, 'commit', '-q', '-m', 'drop');
+    model('AxClass/ContosoHelper.xml', '<AxClass><Name>ContosoHelper</Name></AxClass>');
+    const committed = (await run(['git:HEAD~1'])).text;
+    expect(committed).toContain('Database sync: needed on the next deploy (schema changed: ContosoGoneEnum (deleted), ContosoGoneTable (deleted))');
+    expect(row(committed, 'ContosoGoneTable')).toBe('');
   });
 
   it('takes the entry with an objectType too, and reports a bad ref as an error', async () => {
