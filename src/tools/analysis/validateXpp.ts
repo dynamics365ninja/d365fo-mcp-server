@@ -2743,42 +2743,73 @@ function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
  * half of them on the `&&`-first order that means the same thing in every
  * language — noise that trains a reader to skip the rule that matters.
  */
+/** A word that starts a new clause of a select statement. */
+const SELECT_CLAUSE_EDGE = /^(?:where|join|order|group|index)\b/i;
+
 function checkMixedBooleanOperators(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
+  if (!masked.includes('&&') || !masked.includes('||')) return [];
   const violations: ValidationViolation[] = [];
-  const lines = masked.split('\n');
   const original = code.split('\n');
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line.includes('&&') || !line.includes('||')) continue;
-
-    // Only unparenthesised mixing matters. Blank out every parenthesised group,
-    // innermost first, and see whether both operators survive at the top level.
-    let flat = line;
-    for (let pass = 0; pass < 8; pass++) {
-      const next = flat.replace(/\([^()]*\)/g, group => ' '.repeat(group.length));
-      if (next === flat) break;
-      flat = next;
+  // Read the whole source, not line by line: a condition whose parentheses span
+  // lines (`|| (b && c` with the `)` on the next line) is still parenthesised.
+  // Each operator belongs to the innermost open parenthesis around it; an
+  // operator only groups with operators of that same parenthesis, up to the next
+  // `,` `?` `:` at its level or the end of the statement.
+  // Per open group: the offset of the first `||` not yet followed by `&&`.
+  const stack: Array<{ firstOr: number }> = [{ firstOr: -1 }];
+  const reported = new Set<number>();
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i];
+    const top = stack[stack.length - 1];
+    if (ch === '(' || ch === '[') {
+      stack.push({ firstOr: -1 });
+    } else if (ch === ')' || ch === ']') {
+      if (stack.length > 1) stack.pop();
+    } else if (
+      ch === ';' ||
+      ch === '{' ||
+      ch === '}' ||
+      ch === '#' ||
+      (/[a-z]/i.test(ch) && !/\w/.test(masked[i - 1] ?? ' ') && SELECT_CLAUSE_EDGE.test(masked.slice(i, i + 6)))
+    ) {
+      // A statement edge closes everything: an unbalanced parenthesis must not
+      // carry one statement's operators into the next. So does a select clause
+      // edge (`join`, `where`, `order by`, `group by`, `index`): each join has its
+      // own where, and `|| a` in one and `&& b` in the next are not one
+      // expression. A macro (`#name`) can expand to anything, so it ends the scan too.
+      stack.length = 1;
+      stack[0].firstOr = -1;
+    } else if (ch === ',' || ch === '?' || (ch === ':' && masked[i + 1] !== ':' && masked[i - 1] !== ':')) {
+      top.firstOr = -1;
+    } else if (ch === '|' && masked[i + 1] === '|') {
+      if (top.firstOr < 0) top.firstOr = i;
+      i++;
+    } else if (ch === '&' && masked[i + 1] === '&') {
+      // Only `||` BEFORE `&&` reads differently in X++ than in C#. The reverse
+      // order groups identically in both, so it is not worth a word.
+      if (top.firstOr >= 0) {
+        const line = lineNumber(masked, top.firstOr);
+        if (!reported.has(line)) {
+          reported.add(line);
+          violations.push({
+            rule: 'OP001',
+            severity: 'warning',
+            line,
+            excerpt: original[line - 1]?.trim().slice(0, 120) ?? '',
+            fix:
+              '&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, ' +
+              'where && binds tighter. So "a || b && c" is (a || b) && c HERE and a || (b && c) almost ' +
+              'everywhere else, and the line reads correct under both. Parenthesise the intended grouping ' +
+              'so it means the same thing to the compiler and to the next reader. ' +
+              '("a && b || c" needs nothing — that order groups the same in every language.)',
+          });
+        }
+        top.firstOr = -1;
+      }
+      i++;
     }
-    // Only `||` BEFORE `&&` reads differently in X++ than in C#. The reverse
-    // order groups identically in both, so it is not worth a word.
-    const firstOr = flat.indexOf('||');
-    const lastAnd = flat.lastIndexOf('&&');
-    if (firstOr < 0 || lastAnd < 0 || firstOr > lastAnd) continue;
-
-    violations.push({
-      rule: 'OP001',
-      severity: 'warning',
-      line: i + 1,
-      excerpt: original[i]?.trim().slice(0, 120) ?? line.trim(),
-      fix:
-        '&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, ' +
-        'where && binds tighter. So "a || b && c" is (a || b) && c HERE and a || (b && c) almost ' +
-        'everywhere else, and the line reads correct under both. Parenthesise the intended grouping ' +
-        'so it means the same thing to the compiler and to the next reader. ' +
-        '("a && b || c" needs nothing — that order groups the same in every language.)',
-    });
   }
   return violations;
 }
