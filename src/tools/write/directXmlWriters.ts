@@ -3128,6 +3128,14 @@ export const directXmlAddEntryPoint = serializedOnFile(async (
             `An unknown value deserializes to nothing, so the privilege would build clean, pass BP ` +
             `and grant access to no object at all.`,
         };
+      case 'bad-access-level':
+        return {
+          success: false,
+          message:
+            `accessLevel "${outcome.given}" is not supported — nothing was written. ` +
+            `Use "maintain" for Correct+Create+Delete+Read+Update (plus Invoke on a ServiceOperation) ` +
+            `or "view"/"read" for Read only; anything else used to degrade silently to Read-only.`,
+        };
       case 'no-collection':
         return {
           success: false,

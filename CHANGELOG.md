@@ -29,6 +29,12 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+- **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
+  The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
+  every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed
+  BP and granted only Read under a success reply. The call now returns "accessLevel ... is not
+  supported — nothing was written", the same as `create` has always done. `view`, `read` and
+  `maintain` behave as before.
 - **`d365fo_file(action="modify", xmlContent=…)` now returns a clear, actionable error.**
   Previously, passing `xmlContent` on `action="modify"` produced a confusing internal
   error ("Invalid option: expected one of add-method|remove-method|…") with no hint about

@@ -466,6 +466,17 @@ describe('addSecurityEntryPoint', () => {
     return r;
   }
 
+  it('accepts read as Read only and REFUSES anything outside view | read | maintain', () => {
+    const ok = added(addSecurityEntryPoint(empty(), { objectName: 'MyMenuItem', objectType: 'MenuItemDisplay', accessLevel: 'read' }));
+    expect(grantOps(ok.xml.slice(ok.xml.indexOf('<AxSecurityEntryPointReference>')))).toEqual(['Read']);
+    // 'full' / 'edit' used to degrade silently to Read-only: a privilege that builds clean, passes BP
+    // and grants the wrong permissions.
+    for (const bad of ['full', 'edit', 'update']) {
+      const refused = addSecurityEntryPoint(empty(), { objectName: 'MyMenuItem', objectType: 'MenuItemDisplay', accessLevel: bad });
+      expect(refused).toEqual({ kind: 'bad-access-level', given: bad });
+    }
+  });
+
   it('adds the first entry point in the shipped element order', () => {
     const r = added(addSecurityEntryPoint(empty(), {
       objectName: 'MyMenuItem', objectType: 'MenuItemDisplay',
