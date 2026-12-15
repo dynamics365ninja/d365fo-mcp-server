@@ -29,6 +29,13 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+- **Tags are no longer written on classes.** `modify-property propertyPath="Tags"` and `create` with
+  `properties.tags` / `D365FO_DEFAULT_TAG` put a `<Tags>` element into AxClass XML (classes, class
+  extensions, business events), although Visual Studio offers no Tags property on a class and only
+  1 of the 66,960 shipped class files carries one. Tags on classes are not part of standard
+  development, so the call is now refused ("Tags are not supported on classes") with no file
+  change; an empty value still removes a stray element. The op-specs, the setting description and
+  the system prompt no longer say Tags works on "any object type".
 - **`d365fo_file(action="modify", xmlContent=…)` now returns a clear, actionable error.**
   Previously, passing `xmlContent` on `action="modify"` produced a confusing internal
   error ("Invalid option: expected one of add-method|remove-method|…") with no hint about

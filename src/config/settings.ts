@@ -331,7 +331,7 @@ export const SETTINGS: Setting[] = [
     type: 'string',
     label: 'Default <Tags> value for new objects and elements',
     description:
-      'Written as <Tags> on every object d365fo_file creates and on every element an add-* operation adds ' +
+      'Written as <Tags> on every object d365fo_file creates (except classes, which have no Tags property) and on every element an add-* operation adds ' +
       '(field, relation, index, field group, enum value, method) when the call passes no tags of its own. ' +
       'Never overrides a tag that is already there; a call opts out with tags="". Several: "ABC-1, ABC-2". ' +
       'Leave empty to write no tag unless a call asks for one. Set it in the .env of this server instance for the work ' +
