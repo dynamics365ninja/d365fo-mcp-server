@@ -40,7 +40,7 @@ Model + prefix auto-applied.`,
           enum: [
             'class', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report', 'edt',
             'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-            'data-entity-extension', 'menu-item-display-extension',
+            'data-entity-extension', 'query-extension', 'menu-item-display-extension',
             'menu-item-action-extension', 'menu-item-output-extension', 'menu-extension',
             'menu-item-display', 'menu-item-action', 'menu-item-output', 'menu',
             'security-privilege', 'security-duty', 'security-role',

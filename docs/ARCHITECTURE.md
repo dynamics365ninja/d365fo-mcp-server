@@ -193,7 +193,9 @@ deliberate:
   `dataEntityViewExtensionXml.ts`; `add-menu-item-to-menu` on a `menu-extension`, or into a submenu
   of a `menu`, and `add-submenu` go there directly, through `src/tools/xml/menuExtensionXml.ts` and
   `menuXml.ts`; `move-control` and `wrap-controls` on a `form` through
-  `src/tools/xml/formRestructure.ts`).
+  `src/tools/xml/formRestructure.ts`; `add-data-source`, `add-query-field` and `add-query-range` on a
+  `query-extension` through `src/tools/write/ops/query/` and `src/tools/xml/queryExtensionXml.ts`,
+  registered per object type in `TYPED_MODIFY_OPERATIONS`).
 
 > [!NOTE]
 > The distinction matters for correctness, not for safety: **every write goes through the same
