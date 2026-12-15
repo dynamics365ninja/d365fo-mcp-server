@@ -282,7 +282,7 @@ class MyProcessContract
       'flush appears 240 times across 160 files (both casings) and is not a transaction verb at all — it flushes a table CACHE. If a change is invisible after a commit, the cause is nearly always the record cache on a Found/FoundAndEmpty table, and flush is the answer; ttscommit is not',
       'ALWAYS pair ttsbegin with ttscommit — unbalanced calls cause runtime crash',
       'Inside an open transaction only TWO exceptions are catchable by a catch INSIDE the tts scope: Exception::UpdateConflict and the duplicate-key exception — and only when named EXPLICITLY; a bare catch-all inside tts does NOT catch them',
-      'Every other exception thrown inside tts aborts the transaction and transfers control to the first catch OUTSIDE the tts block — an inner catch-all is dead code',
+      'Every other exception thrown inside tts aborts the transaction and transfers control to the first catch OUTSIDE the tts block — an inner catch-all is dead code (runtime-verified on a UDE 2026-12-12: a generic catch inside ttsbegin/ttscommit did not run, the outer catch did)',
       'The NotRecovered variants (UpdateConflictNotRecovered) and Timeout cannot be caught inside a transaction at all',
       'throw inside an open transaction implicitly aborts it before unwinding; finally blocks still run',
       'Recommended pattern: try/catch OUTSIDE the tts block, catch UpdateConflict, then retry with a counter',
@@ -383,8 +383,8 @@ ttscommit; // ← will crash: tts level mismatch`,
       'delete_from: bulk delete with WHERE clause',
       'RecordInsertList: use when constructing records in code (not from another table)',
       'RecordInsertList.add() → insertDatabase() at the end — single round-trip',
-      'Set-based operations skip insert/update/delete overrides — call skipDatabaseLog, skipDataMethods, etc. only when safe',
-      'If table has overridden insert()/update()/delete(), set-based falls back to row-by-row unless you call skipDataMethods(true)',
+      'Set-based operations do NOT silently skip the overrides: when the table overrides insert()/update()/delete() (or aosValidate*), the statement falls back to row-by-row and calls them — unless you call skipDataMethods(true) on the buffer first. Call skipDataMethods, skipDatabaseLog, skipEvents etc. only when skipping that logic is safe',
+      'Some fallbacks the skip* flags cannot prevent — once the statement falls back, the flags are ignored: database log or alerts configured on the table, delete actions (delete_from), date-effective (valid time state) tables, and non-SQL temporary (InMemory) tables (Learn: xpp-data-perf, "set-based operations")',
       'BP rule: BPCheckNestedLoopinCode — NEVER nest while-select inside another while-select; use joins instead',
     ],
     examples: [
@@ -562,7 +562,7 @@ final class SalesFormLetter_MyModel_Extension
       'Data event types: Inserting, Inserted, Updating, Updated, Deleting, Deleted, ValidatedWrite, ValidatedDelete, ValidatingWrite, ValidatingDelete, etc.',
       'Custom delegates: use [SubscribesTo(classStr(X), delegateStr(X, myDelegate))]',
       'Pre/Post: use [PreHandlerFor(classStr(X), methodStr(X, myMethod))] or PostHandlerFor',
-      'Handler methods MUST be static void',
+      'Handlers bound by attribute (SubscribesTo, PreHandlerFor, PostHandlerFor and the table data-event attribute) MUST be public static void. A handler added at run time with += eventhandler(this.myHandler) may be an INSTANCE method (xppc-verified 2026-12-12)',
       'DataEventHandler signature: static void handler(Common _sender, DataEventArgs _e)',
       'Validating events: cast _e to ValidateEventArgs, call _e.parmValidateResult(false) to fail',
       'NEVER use SubscribesTo + delegateStr for standard table data events — use DataEventHandler',
@@ -698,7 +698,7 @@ final class SalesFormLetter_MyModel_Extension
     title: 'Temporary Tables (TempDB vs InMemory)',
     keywords: ['temp', 'temporary', 'tempdb', 'inmemory', 'tmp', 'report', 'ssrs'],
     summary:
-      'D365FO has two types of temp tables: TempDB (SQL Server tempdb) and InMemory (ISAM client-side). ' +
+      'D365FO has two types of temp tables: TempDB (SQL Server tempdb) and InMemory (held in memory on the AOS, spilling to a file). ' +
       'TempDB is almost always preferred. InMemory is legacy from AX 2009.',
     migration: {
       ax2012: 'Table property Temporary=Yes → InMemory temp table',
@@ -706,11 +706,11 @@ final class SalesFormLetter_MyModel_Extension
     },
     rules: [
       'TempDB: stored in SQL Server tempdb — supports efficient joins and set-based operations',
-      'InMemory: ISAM file on AOS tier — joins and set-based operations are SLOW',
+      'InMemory: held by the AOS (all X++ runs on the server in D365FO — there is no client tier to place it on) — joins with database tables and set-based statements on it are SLOW',
       'SSRS reports: ALWAYS use TempDB for report temp tables (SRSTmpTable pattern)',
       'TempDB tables: scoped to the session/method — automatically dropped when no longer referenced',
-      'TempDB supports insert_recordset, update_recordset, delete_from — InMemory does NOT',
-      'To pass TempDB data between tiers: use container or RecordSortedList',
+      'TempDB runs insert_recordset, update_recordset, delete_from as real set-based SQL. InMemory accepts the same statements but they fall back to row-by-row (Learn: xpp-data-perf) — fine for small sets, never for volume',
+      'To share one temp table\'s data with another buffer or method: pass the buffer itself, or use setTmpData() (InMemory) / linkPhysicalTableInstance() (TempDB) — not a container round-trip',
       'TableType is NOT the same as TableGroup — TableType=TempDB, TableGroup=Main/Transaction/etc.',
       'Default TableType is RegularTable (permanent) — omit from XML for regular tables',
     ],
@@ -757,10 +757,10 @@ class MyReportDP extends SrsReportDataProviderBase
       'The `using (…)` statement is ordinary X++ and heavily used — 7,030 occurrences across 2,700 files — for anything implementing System.IDisposable, which in practice means CLR streams, readers and the test framework\'s own scopes. Both `using (` and `using(` appear; the spacing is style',
       'ALWAYS use label references in info(), warning(), error() — never hardcoded strings (BPErrorLabelIsText)',
       'checkFailed(): posts error to infolog AND returns false — use in validateWrite/validateField',
-      'Return pattern: ret = ret && checkFailed("@Label:Message") — accumulates all errors before returning',
+      'Return pattern: one block per check — if (!condition) { ret = checkFailed("@Label:Message"); } — so every failing check posts its own message. Do NOT write ret = ret && checkFailed(…): && short-circuits, so once ret is false the later checks never run and never post their message. Do NOT write ret = ret && cond ? true : checkFailed(…) either: ?: binds looser than &&, so it parses as (ret && cond) ? … and posts THIS message whenever an EARLIER check failed',
       'Exception enum values include: Error, Warning, Info, Deadlock, DuplicateKeyException, UpdateConflict (+ NotRecovered variants of both), CLRError, Numeric, Internal, Break, Timeout, Sequence',
       'Catch specific exceptions — avoid bare catch without type',
-      'retry (valid only inside catch) jumps back to the START of the try block and discards infolog messages logged since try entry — ALWAYS guard it with a counter or changed state; an unguarded retry on a deterministic error loops forever',
+      'retry (valid only inside catch) jumps back to the START of the try block and discards infolog messages logged since try entry (runtime-verified on a UDE, 2026-12-12) — ALWAYS guard it with a counter or changed state; an unguarded retry on a deterministic error loops forever',
       'finally runs on every path — normal exit, caught, uncaught propagation',
       'CLR interop: catch(Exception::CLRError) then use CLRInterop::getLastException() for details',
       'Global::error() = same as error() — both post to infolog',
@@ -774,13 +774,15 @@ class MyReportDP extends SrsReportDataProviderBase
 {
     boolean ret = super();
 
-    ret = ret && this.AccountNum
-        ? true
-        : checkFailed("@MyModel:AccountNumRequired");
+    if (!this.AccountNum)
+    {
+        ret = checkFailed("@MyModel:AccountNumRequired");
+    }
 
-    ret = ret && this.CreditMax >= 0
-        ? true
-        : checkFailed("@MyModel:CreditMaxNegative");
+    if (this.CreditMax < 0)
+    {
+        ret = checkFailed("@MyModel:CreditMaxNegative");
+    }
 
     return ret;
 }`,
@@ -3393,8 +3395,8 @@ else
     title: 'X++ select Statement — Complete Grammar Reference',
     keywords: ['select', 'while select', 'findoption', 'firstonly', 'crosscompany', 'forupdate', 'join', 'outer join', 'exists join', 'notexists join', 'forceliterals', 'forceplaceholders', 'in operator', 'aggregate', 'sum', 'count', 'group by', 'validtimestate', 'index hint', 'grammar'],
     summary:
-      'Complete grammar reference for X++ select/while select. Statement order: [FindOptions] [FieldList from] tableBuffer [index] [order by / group by] [where …] [join … [where …]]. ' +
-      'FindOptions go BETWEEN "select" and the table buffer. Each joined buffer has its own where clause immediately after it.',
+      'Complete grammar reference for X++ select/while select. Statement order: [FindOptions] [FieldList from] tableBuffer [index] [order by / group by] [where …] [join … [order by / group by] [where …]]. ' +
+      'FindOptions go BETWEEN "select" and the table buffer. order by / group by come BEFORE the where of the same buffer, and each joined buffer has its own clauses.',
     rules: [
       'The aggregates, censused over the 66,754 shipped classes: sum 9,538 uses in ~1,700 files · count 2,916 · maxof 880 · minof 361 · **avg 27, in 17 files**. avg is the one to think twice about: it is legal and almost nobody uses it, because an average over a filtered set is usually wanted per group and X++ has no HAVING. Compute it from sum and count, or in the data provider where it can be tested',
       'getSQLStatement() is how you see the SQL a query object will actually run — 27 uses across 21 files, plus helpers like getSqlStatementFromQueryRun. It is the right first move when a query returns the wrong rows and reading the X++ has not settled it, and it costs nothing at runtime because you call it instead of executing',
@@ -3402,21 +3404,22 @@ else
       'firstOnly variants: firstOnly (1 row), firstOnly10, firstOnly100, firstOnly1000 — row-count hints to the plan; firstFast is a priority hint only and does NOT limit rows',
       'exists join / notexists join are semi-joins: the joined buffer fetches NO fields and cannot be read in the loop body — its conditions go in its own where clause',
       'crossCompany belongs on the OUTER (driving) buffer — never on a joined buffer. Optional container filter: select crossCompany : myContainer table …',
-      'Each joined buffer gets its own "where" clause immediately after it; order by / group by appear after the full join chain',
+      'Each joined buffer gets its own order by / group by and "where" clause, in that order, right after it. The main table\'s where may come BEFORE the first join ("select t where t.c join u where u.d" compiles, xppc-verified 2026-12-12)',
       '"in" operator is far narrower than it looks (xppc-verified): the LEFT side must be an ENUM field and the RIGHT side a container VARIABLE. A str, int64, real or date field answers "Types \'str(CustAccount)\' and \'container\' are not compatible with operator \'in\'", an inline list answers "Container literals in \'in\' expression are not supported. Declare container variable instead", and a Set or List is rejected outright. For a non-enum field write the OR chain or a QueryBuildRange',
       'forceLiterals reveals the where-clause values to the optimiser: avoid it, and never use it with values that came from user input (SQL injection). It is not forbidden — xppc accepts it and standard code uses it where the plan measurably needs the literal; use forcePlaceholders (the default for non-join selects) or omit the hint',
       'The force* FindOptions are exactly forceLiterals, forcePlaceholders, forceNestedLoop, forceSelectOrder — "forceLaterals" is NOT a keyword (xppc-verified: parsed as a buffer name, "join expected")',
-      'No function calls in WHERE — assign result to a local variable first (performance + BP compliance)',
+      'A function call in a where clause COMPILES (xppc-verified) — it is not a language rule. Prefer assigning the result to a local first anyway: it is evaluated once, readable, and the value is visible in the debugger',
       'outer join is LEFT OUTER only — no RIGHT outer, no "left" keyword; check joined buffer.RecId == 0 to detect "no match"',
       'Join criteria use "where", not "on" — X++ has no "on" keyword',
       '"index hint" requires buffer.allowIndexHint(true) to be called first; otherwise silently ignored — use only when measured',
-      'Aggregates (sum/avg/count/minof/maxof): when sum would be null X++ returns NO row — guard with "if (buffer)" after the select',
+      'Aggregates (sum/avg/count/minof/maxof): when sum would be null X++ returns NO row — guard with "if (buffer)" after the select (runtime-verified 2026-12-12: sum over no rows left the buffer false, RecId 0)',
+      'A while select where clause that compares with a LOCAL variable is evaluated ONCE, when the query is sent — changing the variable inside the loop does not stop it (runtime-verified 2026-12-12: where n < 1 with n raised in the body still iterated all 3 rows). Use break or an if in the body',
       'Non-aggregated fields in select list must appear in "group by" when aggregates are used',
       'validTimeState(dateFrom, dateTo) or validTimeState(asOf): use for date-effective tables (ValidTimeStateFieldType ≠ None). The arguments must be variables or literals — a call expression inside the parentheses is a parse error ("Invalid token \'::\'"), so assign DateTimeUtil::utcNow() to a variable first',
       'order by / group by belong BEFORE the where of the same segment: "select t order by f where c" is legal, "select t where c order by f" is a compile error ("\'join\' expected"). After a join the next segment starts over, so "… join u order by u.f where u.c" is correct',
       'A select EXPRESSION names the TABLE, not a buffer: str s = (select firstOnly CustGroup).Name; passing a declared buffer answers "Table \'cg\' is not found"',
       'doInsert/doUpdate/doDelete bypass overridden methods and event handlers — reserved for data-fix/migration scenarios only',
-      'For dynamic queries from user input: use executeQueryWithParameters API — NEVER concatenate into where clause',
+      'select where clauses take X++ variables, which become SQL parameters — never build a where clause from user text. For DIRECT SQL (Statement / SqlStatementExecutePermission) use executeQueryWithParameters / executeUpdateWithParameters, never string concatenation (see direct-sql)',
     ],
     examples: [
       {
@@ -4344,8 +4347,8 @@ select firstonly lookup
       'Set — unordered unique values: add(), in(), remove(), elements(); use it for de-duplication and membership tests instead of scanning a List',
       'Struct — a named-field record: new Struct(), add(name, value), value(name), exists(name). Prefer a real class or table buffer when the shape is fixed and known at compile time',
       'container — value semantics: assignment COPIES. Building one with `con += [x]` inside a loop reallocates every iteration; accumulate in a List and convert once at the end',
-      'container accessors are 1-based intrinsics: conLen(), conPeek(c, i), conIns(), conDel(), conFind(), conNull(). They are not methods and do not mutate — they return a new container',
-      'Cross-tier / persistence: only container (and the pack()/unpack() pattern built on it) can cross the client/server boundary or be stored in a table field. List, Map and Set implement pack()/unpack() so they can be marshalled through a container',
+      'container accessors are 1-based intrinsics: conLen(), conPeek(c, i), conIns(), conDel(), conFind(), conNull(). They are not methods and do not mutate — they return a new container. conPeek(c, 0) (or past the end) raises NO error and returns an empty value (runtime-verified 2026-12-12), so an off-by-one reads silently wrong data',
+      'Persistence / serialization: only container (and the pack()/unpack() pattern built on it) can be stored in a table field, in SysLastValue or in the packed state of a batch task. List, Map and Set implement pack()/unpack() so they can be marshalled through a container',
       'SysOperation data contracts must expose primitives or a container — never a raw List/Map property; serialize with pack()/unpack() (or List::create(packedContainer)) instead',
       'List::create(container) / Map::create(container) / list.pack() are the supported round-trip helpers; do not hand-roll a conPeek loop over a packed collection',
       'Array (kernel class) is a dynamic 1-based array of one type; the fixed-size X++ array declaration (`int values[10]`) is a different, compile-time construct',
@@ -4868,14 +4871,14 @@ public class MyPostingLimits
       'Prefix @ makes a verbatim string (backslashes literal — file paths, regex)',
       'No null for value types — the null-EQUIVALENT values are: 0, 0.0, empty string, false, 1900-01-01, time 0, enum value 0. Only class and table-buffer references can be genuinely null',
       'Conversions are FUNCTIONS, not casts: str2Int, int2Str, str2Int64, str2Num, num2Str(value, digits, decimals, sep1, sep2), str2Date(text, sequence), date2Str — the numeric format arguments are positional and easy to get wrong',
-      'anytype adopts the first type assigned and locks to it; any2Int / any2Str / any2Date / any2Real / any2Enum / any2Guid convert out — prefer a concrete type wherever possible',
+      'anytype: the first assignment decides the type the compiler sees; at run time it can be reassigned a value of another type (runtime-verified again 2026-12-12: assigned 1 then \'x\', it holds x and typeOf answers Types::String). any2Int / any2Str / any2Date / any2Real / any2Enum / any2Guid convert out — prefer a concrete type wherever possible',
       'guid: newGuid() creates one, guid2Str / str2Guid convert',
       'An EDT "extends" a primitive or another EDT in METADATA only — an EDT is not a class: is/as do not apply, and two EDTs over the same primitive assign to each other with no warning',
       'For enum ↔ text conversions see enum-conversions; for date/time formatting and time zones see datetime-timezones; for container vs collection classes see xpp-collections',
     ],
     examples: [
       {
-        label: 'Null-equivalents, truncation, anytype locking',
+        label: 'Null-equivalents, truncation, anytype conversion',
         code: `// Value types initialize to their null-EQUIVALENT, never null
 date emptyDate;          // 1900-01-01
 str  emptyText;          // ''
@@ -4884,8 +4887,8 @@ int  zero;               // 0
 // Declared-length strings truncate silently
 str 3 shortCode = 'ABCDEF';   // holds 'ABC' — no error, no warning
 
-// anytype locks to the first assignment
-anytype v = 42;          // v is now an int
+// anytype holds an int now — and could be reassigned a str later, so convert out explicitly
+anytype v = 42;
 str asText = any2Str(v);`,
       },
     ],
@@ -4948,12 +4951,12 @@ str asText = any2Str(v);`,
       'X++ operator precedence differs from C# in one dangerous place: && and || have EQUAL precedence and evaluate ' +
       'left-to-right. Casting uses is/as functions-of-the-language, and ++/-- are statements, not expressions.',
     rules: [
-      'TRAP: && and || have EQUAL precedence, evaluated left-to-right — a || b && c means (a || b) && c, NOT a || (b && c) as in C#. ALWAYS parenthesize mixed &&/|| chains',
+      'TRAP: && and || have EQUAL precedence, evaluated left-to-right — a || b && c means (a || b) && c, NOT a || (b && c) as in C#. ALWAYS parenthesize mixed &&/|| chains. Runtime-verified (true || true && false evaluates to false, UDE 2026-12-12) and documented in the refreshed Learn page xpp-operator-precedence (2026-12-09)',
       'Precedence (high→low): unary (- ~ !) → * / DIV MOD << >> & ^ → + - | → relational (< <= == != > >= like as is) → && and || (equal) → ?:',
       'DIV = integer division, MOD = remainder — keywords, not / and %: 7 DIV 2 == 3, 7 MOD 2 == 1. Plain / always divides as real, even between ints',
-      '++ and -- are STATEMENTS with no prefix/postfix value distinction — `int y = i++;` is a syntax error ("\';\' expected"); increment on its own line',
-      'Assignment operators: = += -= *= /= (xppc-verified — *= and /= do compile, contrary to the language reference, and the platform ships 59 uses). There is no %=, no <<= and no ??=',
-      'Implicit conversions are narrower than they look: int→real, int→int64, int↔enum, int↔boolean all compile, but real→int is a compile ERROR ("The type conversion from \'real\' to \'int\' loses range and precision") and so are int→str, str→int, date→int, enum→str and boolean→str. int64→int and real→int64 compile with a warning. Convert explicitly (real2int, int2Str, any2Str…)',
+      '++ and -- are STATEMENTS with no prefix/postfix value distinction — `int y = i++;` is a syntax error ("\';\' expected"), and `x = y++;` and `f(y++);` fail to compile too (xppc-verified 2026-12-12); increment on its own line',
+      'Assignment operators: = += -= *= /= — *= and /= do compile (xppc-verified; the refreshed language reference of 2026-12-09 agrees, and the platform ships 59 uses). There is no % operator and no %= (both "Invalid token \'%\'" — use MOD), no <<= and no ??=',
+      'Implicit conversions are narrower than they look: int→real, int→int64, int↔enum, int↔boolean all compile. real→int, real→int64 and int64→int compile with a precision WARNING and truncate silently at run time (int x = 3.14/3 gives 1, xppc 7.0.8358.21). int→str, str→int, date→int, enum→str and boolean→str are compile errors. Convert explicitly (real2int, int2Str, any2Str…) so the truncation is visible',
       'like matches SQL-style wildcards: * = any run, ? = one character; works in where clauses (translated to SQL LIKE) and on str values in code',
       'String concatenation is +; there is NO string interpolation ($"…" does not exist) — use strFmt("%1 / %2", a, b)',
       'is tests the runtime type; as downcasts and yields null on failure — check the result before use. Both apply to class/table hierarchies only, never to EDTs',
@@ -5037,8 +5040,8 @@ switch (status)
       '`in` is reserved but EXEMPTED: int in; compiles. Prefixing a name with @ turns a keyword into an identifier (int @index; compiles), but a plain rename (lineIndex, itemCount, groupRecord) reads better',
       'Method names are NOT restricted the same way: a method named count() compiles, and display, edit and abstract are modifiers in front of a method name',
       '`boolean` is a type name but NOT a reserved word (boolean boolean; compiles); timeOfDay is not in the set either. int, int64, real, str, date, utcdatetime, guid, container and anytype ARE reserved',
-      'The Microsoft language reference and the compiler disagree. The reference still lists pause, window and tableLock, which the compiler no longer reserves (they are removed — see switch-loops), and it omits async, await, const, finally, foreach, generateonly, having, hint, namespace, readonly, unchecked, using, var, firstonly1, client, server, index and internal. Trust this set: it is captured from xppc by reflection and follows a recapture automatically',
-      'Several reserved words are reserved WITHOUT a feature behind them (having, foreach, async, await, namespace): they are still illegal as names even though no statement uses them',
+      'The Microsoft language reference and the compiler disagree. The compiler no longer reserves pause, window and tableLock (they are removed — see switch-loops): window; and pause; fail to compile and print \'x\'; compiles but does nothing (xppc-verified 2026-12-12; the refreshed reference of 2026-12-09, xpp-statements-loops, now calls window a compile error and print/pause ignored — the compiler rejects pause too). The keyword list still omits async, await, const, finally, foreach, generateonly, having, hint, namespace, readonly, unchecked, using, var, firstonly1, client, server, index and internal. Trust this set: it is captured from xppc by reflection and follows a recapture automatically',
+      'Several reserved words are reserved WITHOUT a feature behind them (having, foreach, async, await, namespace): they are still illegal as names even though no statement uses them (async and await as variable names are rejected as an "X++ keyword", xppc-verified 2026-12-12)',
     ],
     examples: [
       {
@@ -5067,11 +5070,11 @@ switch (status)
       'An attribute class is a plain X++ class deriving from SysAttribute, applied in square brackets with ' +
       'LITERAL-only constructor arguments and read back via reflection. Instances are constructed lazily.',
     rules: [
-      'SEVERAL attributes on one METHOD go in ONE bracket, comma-separated: [DataMemberAttribute(\'SalesId\'), SysOperationLabelAttribute(\'@SYS1\')]. Two bracketed lines in a row is a PARSE error — xppc answers "Invalid token \'[\'" with a line and column and abandons the whole file, saying nothing about attributes. Compiler-verified, and it fails the same way whether you write the short name or the ...Attribute suffix',
+      'SEVERAL attributes on one METHOD go in ONE bracket, comma-separated: [DataMemberAttribute(\'SalesId\'), SysOperationLabelAttribute(\'@SYS1\')]. Two bracketed lines in a row is a PARSE error — xppc answers "Invalid token \'[\'" with a line and column, abandons the whole file and reports a fatal error that stops the model build, saying nothing about attributes. Compiler-verified (again 2026-12-12, xppc 7.0.8358.21), and it fails the same way whether you write the short name or the ...Attribute suffix',
       'On a CLASS declaration the opposite is true: stacked attribute lines are normal and 2,163 shipped AxClass files do it (feature classes stack [ExportAttribute] over the metadata attribute). The position decides, not the attribute — 0 of 760,583 shipped METHODS stack them. validate_code reports the method case as ATTR003',
       'An attribute class is a non-abstract X++ class deriving from SysAttribute; the name conventionally ends in "Attribute" and that suffix may be OMITTED at the usage site',
       'Constructor arguments at the usage site MUST be compile-time literals of primitive types (str/int/boolean/enum value/date) — a variable is "Invalid token \',\'", a call is "Invalid token \'(\'". A #define MACRO is legal, because it expands to a literal before the compiler sees it',
-      'Attributes apply to classes, interfaces, methods, class fields and table methods; several stack comma-separated in one bracket or in separate brackets',
+      'Attributes apply to classes, interfaces, methods, class fields and table methods; on a METHOD several go comma-separated in ONE bracket (separate bracket lines are a parse error that stops the whole model build, xppc-verified 2026-12-12); on a CLASS separate bracket lines also compile',
       'Attribute arguments are positional only — X++ has no named-argument syntax',
       'Instances are constructed LAZILY when reflection reads them — a throwing attribute constructor surfaces at the READER, far from the declaration site',
       'Read back via reflection: DictClass / DictMethod expose getAllAttributes, getAttribute and getAttributedClasses — see reflection-dict. Attribute scanning is the backbone of the SysExtension plug-in pattern (see sysextension)',
