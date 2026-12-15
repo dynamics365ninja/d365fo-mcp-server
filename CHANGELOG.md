@@ -192,6 +192,14 @@ those are called out explicitly below.
   field is inserted into the file directly (BOM, line endings and every other element
   untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
   is honoured and a field group the extension cannot register the field in is reported.
+- **`d365fo-mcp update` rebuilds the C# bridge on a UDE install.** On a UDE there is no
+  `AosService\PackagesLocalDirectory\bin` for the bridge project to auto-detect, and `update`
+  ran `dotnet build` without `-p:D365BinPath`, so the build failed with ~85 `CS0234` /
+  `CS0246` errors. `update` now passes the `bin` folder of the first target configured as
+  `environment.type = ude` (the FrameworkDirectory of its pinned, else newest, XPP config),
+  and the "Rebuild later with" command printed by `update` and `doctor` carries it too.
+  Traditional installs, and machines that only happen to have UDE installed, keep the
+  project's own detection.
 
 ## [1.27.1] — 2026-12-04
 
