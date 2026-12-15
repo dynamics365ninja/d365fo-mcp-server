@@ -11,7 +11,9 @@
  *     is given, so it gets a temporary folder holding one directory junction to the package;
  *   - signed in with the server's own Dataverse token (dataverseAuth.ts), passed on stdin;
  *   - by default as a Dev package with no database sync (~2-3 min); with `fullSync` as a Release
- *     package with a full sync (~20 min), which a table, view, data entity, enum or EDT change needs.
+ *     package with a full sync (~20 min), which a table, view, data entity, enum or EDT change needs;
+ *   - with `projectSync`, as a Dev package with an incremental sync of the project's objects only,
+ *     the way Visual Studio deploys a project that syncs on build (udeProjectSync.ts).
  *
  * The library does not always throw when the deployment fails — an upload error ends in a status
  * line and a normal return — so success is read from the status lines (classifyDeployOutcome).
@@ -32,6 +34,7 @@ import { withOperationLock } from '../../utils/operationLocks.js';
 import type { ProgressReporter } from '../../utils/progressReporter.js';
 import { extensionFolders, parseVswhereOutput, visualStudioInstallations } from '../../utils/visualStudio.js';
 import { decideSyncScope, recordDeploy, recordSyncedDeploy } from './udeSyncScope.js';
+import { describeSyncLists, incrementalSyncArgument, type ProjectSyncScope, syncListEntries } from './udeProjectSync.js';
 import { UDE_DEPLOY_LOADER, UDE_DEPLOY_POWERSHELL } from './udeDeployPowerShell.js';
 import {
   type DataverseClient,
@@ -425,7 +428,9 @@ export interface DeployScriptRequest {
   orgUrl: string;
   token: string;
   packageType: 'Dev' | 'Release';
-  syncKind: 'None' | 'Full';
+  syncKind: 'None' | 'Full' | 'Incremental';
+  /** An `Incremental` sync's object lists as JSON (udeProjectSync.ts); empty for the other kinds. */
+  syncArguments: string;
 }
 
 /** The powershell.exe arguments: only the constant loader, never the program or a caller value. */
@@ -494,6 +499,11 @@ export interface DeployOptions {
   dataverse: DataverseAuthSettings;
   /** Undefined: chosen from what changed since the last synced deployment (udeSyncScope.ts). */
   fullSync?: boolean;
+  /**
+   * Sync only these objects of the project, as Visual Studio does when the project syncs on build.
+   * Used only when `fullSync` is undefined (no dbSync given).
+   */
+  projectSync?: ProjectSyncScope;
   /** Where the last-sync times are kept; a file in the user's home by default. */
   syncStateFile?: string;
   /** Where the complete status log is written. */
@@ -514,6 +524,9 @@ export interface DeployResult {
 export async function deployModelToUde(options: DeployOptions): Promise<DeployResult> {
   const { modelName, dataverse } = options;
   let fullSync = options.fullSync === true;
+  const projectSync = options.fullSync === undefined ? options.projectSync : undefined;
+  const projectEntries = projectSync ? syncListEntries(projectSync.lists) : [];
+  const incremental = projectEntries.length > 0;
   let kind = '';
   const failed = (text: string): DeployResult => ({
     section: `\n\n--- Deployment (deploy) — FAILED, the build did not ---\n❌ ${text}`,
@@ -548,13 +561,24 @@ export async function deployModelToUde(options: DeployOptions): Promise<DeployRe
     const pkg = await findModelPackage(options.customPackagesPath, modelName);
     if (!pkg) return failed(`No package folder in ${options.customPackagesPath} declares model ${modelName}. Nothing was deployed.`);
     let chosen = '';
-    if (options.fullSync === undefined) {
+    if (projectSync) {
+      fullSync = false;
+      chosen = incremental
+        ? `\nProject ${projectSync.project} deploys and syncs on build (DeployOnline and DBSyncInBuild), so only its ` +
+          `objects were synced, as Visual Studio does: ${describeSyncLists(projectSync.lists)}.` +
+          (projectSync.addedRoots.length ? ` Inheritance root(s) added: ${projectSync.addedRoots.join(', ')}.` : '') +
+          ' Objects of the model outside the project were deployed but not synced. Pass dbSync: true for a full sync.'
+        : `\nProject ${projectSync.project} deploys and syncs on build, but holds no object a sync covers ` +
+          '(table, view, data entity, table extension, security object, menu item, form, report), so none ran.';
+    } else if (options.fullSync === undefined) {
       const decision = await decideSyncScope(dataverse.url, path.join(options.customPackagesPath, pkg), options.syncStateFile);
       fullSync = decision.fullSync;
       chosen = `\nSync scope chosen from what changed: ${fullSync ? 'full database sync' : 'no database sync'}. ` +
         `${decision.reason} Pass dbSync: true or false to decide yourself.`;
     }
-    kind = fullSync ? 'Release package, full database sync' : 'Dev package, no database sync';
+    kind = fullSync ? 'Release package, full database sync'
+      : incremental ? `Dev package, incremental database sync of ${projectEntries.length} object(s) of project ${projectSync!.project}`
+        : 'Dev package, no database sync';
     const toolsDirs = await findPowerPlatformToolsDirs();
     if (toolsDirs.length === 0) {
       return failed('Power Platform Tools for Visual Studio was not found in any Visual Studio installation. It is a UDE ' +
@@ -606,7 +630,8 @@ export async function deployModelToUde(options: DeployOptions): Promise<DeployRe
           orgUrl: dataverse.url,
           token,
           packageType: fullSync ? 'Release' : 'Dev',
-          syncKind: fullSync ? 'Full' : 'None',
+          syncKind: fullSync ? 'Full' : incremental ? 'Incremental' : 'None',
+          syncArguments: incremental ? incrementalSyncArgument(projectSync!.lists) : '',
         }, line => {
           lines.push(line);
           void appendFile(options.logFile, `${new Date().toISOString()} [${line.type}] ${line.message}\n`, 'utf-8').catch(() => {});
@@ -638,7 +663,7 @@ export async function deployModelToUde(options: DeployOptions): Promise<DeployRe
           section: `\n\n--- Deployment (deploy) ---\n✅ Deployed ${outcome.modules.join(', ')} to ${dataverse.url} ` +
             `(${kind}) in ${seconds}s${waited >= 5 ? `, after waiting ${waited}s for another deployment to this environment` : ''}. ` +
             'run_systest_class now runs against this build.' +
-            (fullSync ? '' : '\nNo database sync ran: after a table, view, data entity, enum or EDT change, deploy with dbSync: true.') +
+            (fullSync || projectSync ? '' : '\nNo database sync ran: after a table, view, data entity, enum or EDT change, deploy with dbSync: true.') +
             chosen +
             `\nLog: ${options.logFile}`,
           failed: false,

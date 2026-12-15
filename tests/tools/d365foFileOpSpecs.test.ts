@@ -25,7 +25,7 @@ describe('d365fo_file op-spec registry', () => {
     // Bump deliberately when an operation is added — the count is here so a new op
     // cannot slip in unnoticed, and because each one is also paid for out of the
     // ListTools token budget (tests/utils/toolSchemaBudget.test.ts).
-    expect(publishedOps).toHaveLength(51);
+    expect(publishedOps).toHaveLength(52);
   });
 
   it('every required/optional param has a param-spec entry with type and description', () => {
@@ -59,7 +59,7 @@ describe('d365fo_file op-spec registry', () => {
     const spec = renderOpSpec('add-index');
     expect(spec).toContain("operation 'add-index'");
     expect(spec).toContain('REQUIRED indexName (string)');
-    expect(spec).toContain('REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc") })');
+    expect(spec).toContain('REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc"), includedColumn? (boolean) })');
     expect(spec).toContain('optional indexAllowDuplicates (boolean)');
     expect(spec).toContain('default: false = unique');
   });

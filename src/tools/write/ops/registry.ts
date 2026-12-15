@@ -10,7 +10,22 @@
 import type { ModifyOperation } from './operation.js';
 import { TABLE_OPERATIONS } from './table/index.js';
 import { ENUM_OPERATIONS } from './enum/index.js';
+import { QUERY_EXTENSION_OPERATIONS } from './query/index.js';
 
 export const MODIFY_OPERATIONS: ReadonlyMap<string, ModifyOperation> = new Map(
   [...TABLE_OPERATIONS, ...ENUM_OPERATIONS].map(op => [op.name, op]),
 );
+
+/**
+ * objectType → operation → module, for an object type that runs an operation from its
+ * own module although the switch has an arm of that name for the other types. The
+ * dispatcher asks this first.
+ */
+export const TYPED_MODIFY_OPERATIONS: ReadonlyMap<string, ReadonlyMap<string, ModifyOperation>> = new Map([
+  ['query-extension', new Map(QUERY_EXTENSION_OPERATIONS.map(op => [op.name, op]))],
+]);
+
+/** The module `objectType` runs `operation` from, if it has its own. */
+export function typedModifyOperation(objectType: string, operation: string): ModifyOperation | undefined {
+  return TYPED_MODIFY_OPERATIONS.get(objectType)?.get(operation);
+}

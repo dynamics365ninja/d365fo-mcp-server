@@ -8,7 +8,7 @@
 
 import { bridgeAddRelation, bridgeRemoveRelation } from '../../../../bridge/index.js';
 import { checkDeleteActionRelation } from '../../deleteActionRelation.js';
-import { directXmlDeleteAction, directXmlEditExistingRelation, directXmlEnsureRelationProperties, directXmlSetRelationOnDelete, viaXmlFallback } from '../../directXmlWriters.js';
+import { directXmlAddTableRelation, directXmlDeleteAction, directXmlEditExistingRelation, directXmlEnsureRelationProperties, directXmlSetRelationOnDelete, viaXmlFallback } from '../../directXmlWriters.js';
 import { hasTagsToWrite } from '../../tagsApply.js';
 import { entityAddRelation, entityRemoveRelation } from '../../dataEntityOps.js';
 import { ignoreEdtRelationOnConstrainedFields } from '../../relationEdtIgnore.js';
@@ -57,6 +57,40 @@ export const addRelation: ModifyOperation = {
         constraints,
         relationProperties,
       );
+      // When the bridge cannot find the table (e.g. it was just created in this
+      // session and has not been compiled yet), fall back to on-disk XML. The XML
+      // writer validates constraint fields against the table's <Fields> section and
+      // writes the same element order the bridge would produce. The table must be
+      // built afterwards to register the relation in compiled metadata.
+      if (bridgeResult !== null && !bridgeResult.success &&
+          /table or table-extension .* not found/i.test(bridgeResult.message)) {
+        const xmlFallback = await directXmlAddTableRelation(actualFilePath, objectName, {
+          name: (args as any).relationName,
+          relatedTable: (args as any).relatedTable,
+          constraints: (constraints ?? []).map(c => ({ field: c.field ?? '', relatedField: c.relatedField ?? '' })).filter(c => c.field && c.relatedField),
+          cardinality: relationProperties.relationCardinality,
+          relatedTableCardinality: relationProperties.relatedTableCardinality,
+          relationshipType: relationProperties.relationshipType,
+        });
+        if (xmlFallback !== null) {
+          bridgeResult = {
+            success: xmlFallback.success,
+            skipped: false,
+            message: xmlFallback.success
+              ? xmlFallback.message
+              : `❌ Bridge: ${bridgeResult.message}; on-disk XML: ${xmlFallback.message.replace(/^❌\s*/, '')}`,
+          };
+          if (xmlFallback.success) (bridgeResult as any).propertiesWritten = true;
+        } else {
+          // XML file not on disk — give a clearer diagnostic than the raw bridge error.
+          bridgeResult = {
+            ...bridgeResult,
+            message:
+              `Table '${objectName}' has not been compiled yet — build the model first, then add the relation. ` +
+              `(Bridge: ${bridgeResult.message})`,
+          };
+        }
+      }
       // The bridge now sets Cardinality/RelatedTableCardinality/RelationshipType
       // through the provider (verified on the VM: they serialise in the SDK's own
       // element order). Dropping them is what raised

@@ -20,7 +20,7 @@ import { checkChangeSetWiring } from './changeSetWiring.js';
 const OBJECT_TYPES = [
   'class', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
   'edt', 'edt-extension',
-  'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension',
+  'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension', 'query-extension',
   'menu-item-display', 'menu-item-action', 'menu-item-output',
   'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
   'menu', 'menu-extension',
@@ -51,6 +51,7 @@ const objectFolderMap: Record<string, string> = {
   'menu-item-output-extension':   'AxMenuItemOutputExtension',
   menu:                           'AxMenu',
   'menu-extension':               'AxMenuExtension',
+  'query-extension':              'AxQuerySimpleExtension',
   'security-privilege':           'AxSecurityPrivilege',
   'security-duty':                'AxSecurityDuty',
   'security-role':                'AxSecurityRole',
@@ -198,6 +199,8 @@ export async function verifyD365ProjectTool(
         db,
         getLabelById: context?.symbolIndex?.getLabelById
           ? (r: string) => context.symbolIndex.getLabelById(r) : undefined,
+        hasLabelFileId: context?.symbolIndex?.hasLabelFileId
+          ? (f: string) => context.symbolIndex.hasLabelFileId(f) : undefined,
       });
       if (!args.objects?.length) return { content: [{ type: 'text', text: wiring.text }], isError: wiring.isError };
     }

@@ -97,7 +97,7 @@ stages:
             displayName: 'Extract standard metadata from packages'
             workingDirectory: '$(MCP_SERVER_PATH)'
             env:
-              PACKAGES_PATH: $(Pipeline.Workspace)/$(PACKAGES_DIR_NAME)
+              D365FO_PACKAGE_PATH: $(Pipeline.Workspace)/$(PACKAGES_DIR_NAME)
               METADATA_PATH: $(METADATA_PATH)
               EXTRACT_MODE: 'standard'
 
@@ -133,7 +133,7 @@ stages:
               METADATA_PATH: $(METADATA_PATH)
               DB_PATH: $(DB_PATH)
               LABELS_DB_PATH: $(LABELS_DB_PATH)
-              PACKAGES_PATH: $(Pipeline.Workspace)/$(PACKAGES_DIR_NAME)
+              D365FO_PACKAGE_PATH: $(Pipeline.Workspace)/$(PACKAGES_DIR_NAME)
               SKIP_FTS: 'true'
               INCLUDE_LABELS: 'true'
               LABEL_LANGUAGES: $(LABEL_LANGUAGES)

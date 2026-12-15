@@ -265,7 +265,7 @@ final class SalesFormLetterWHS_Extension
 
 ### Rules
 - ALWAYS call \`next methodName(...)\` with ALL original parameters preserved
-- Place \`next\` at the START for pre-processing, END for post-processing, or BOTH for wrapping
+- Call \`next\` exactly ONCE (COC004): put your code before it for pre-processing, after it for post-processing, or on both sides of that single call to wrap it
 - Use \`generate_object(mode="pattern") pattern='table-extension'\` or \`'form-handler'\` for the skeleton
 
 ---
@@ -297,7 +297,7 @@ public final class CustTableEventHandler
 \`\`\`
 
 ### Rules
-- Handler methods MUST be \`static public void\`
+- Attribute-bound handlers ([DataEventHandler], [SubscribesTo], [PreHandlerFor], [PostHandlerFor]) MUST be \`static public void\`; only a handler added at run time with \`+= eventhandler(...)\` may be an instance method
 - Standard table data events (onInserted, onUpdated, onDeleted, onValidatedWrite, etc.) → use \`[DataEventHandler(tableStr(...), DataEventType::...)]\`
 - Custom delegates only → use \`[SubscribesTo(tableStr(...), delegateStr(...))]\`
 - Table events → use \`tableStr()\`; class events → \`classStr()\`; form events → \`formStr()\`
