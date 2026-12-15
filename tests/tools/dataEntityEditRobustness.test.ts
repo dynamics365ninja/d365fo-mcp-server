@@ -49,6 +49,15 @@ describe('modify-field with a failed bridge half', () => {
     expect(bridgeModifyField).not.toHaveBeenCalled();
     expect(await fs.readFile(file, 'utf-8')).toContain('<AllowEdit>No</AllowEdit>');
   });
+  it('writes AllowEditOnCreate on its own, in serialiser order after AllowEdit', async () => {
+    const r = await modifyFieldOp({} as any, 'T', file, { fieldName: 'F', fieldAllowEdit: false, fieldAllowEditOnCreate: false });
+    expect(r?.success).toBe(true);
+    expect(bridgeModifyField).not.toHaveBeenCalled();
+    const xml = await fs.readFile(file, 'utf-8');
+    expect(xml).toContain('<AllowEditOnCreate>No</AllowEditOnCreate>');
+    expect(xml.indexOf('<AllowEdit>')).toBeLessThan(xml.indexOf('<AllowEditOnCreate>'));
+    expect(xml.indexOf('<AllowEditOnCreate>')).toBeLessThan(xml.indexOf('<ExtendedDataType>'));
+  });
   it('applies both when the bridge half succeeds', async () => {
     bridgeModifyField.mockResolvedValue({ success: true, message: 'ok' });
     const r = await modifyFieldOp({} as any, 'T', file, { fieldName: 'F', fieldLabel: '@X:L', fieldAllowEdit: false });

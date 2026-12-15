@@ -341,6 +341,8 @@ export class ProjectFileManager {
       enum: 'Base Enums',
       form: 'Forms',
       query: 'Queries',
+      // VS spells it after the AxQuerySimpleExtension folder.
+      'query-extension': 'Simple Query Extensions',
       view: 'Views',
       'data-entity': 'Data Entities',
       'table-extension': 'Table Extensions',

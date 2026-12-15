@@ -23,8 +23,10 @@ $in = [Console]::In.ReadToEnd() | ConvertFrom-Json
  * at the cost of a PAC dependency (not a UDE prerequisite) and PAC's own sign-in profiles.
  *
  * Steps, as PipelineOperation.PerformDeployOperation does them, with two differences:
- *   - the package type and sync kind are set on each module definition (PerformDeployOperation
- *     always sends a Release package with a full sync, ~20 min even for a tiny model);
+ *   - the package type, sync kind and sync argument are set on each module definition
+ *     (PerformDeployOperation always sends a Release package with a full sync, ~20 min even for
+ *     a tiny model); an `Incremental` sync's argument lists the objects to sync, as JSON in the
+ *     shape Visual Studio sends (udeProjectSync.ts);
  *   - the connection is a CrmServiceClient over an OrganizationWebProxyClient carrying the
  *     server's own Dataverse token, so there is no second sign-in. Early-bound types must be on
  *     (useStrongTypes): the upload creates an early-bound msprov_fnopackage row.
@@ -190,7 +192,7 @@ using Microsoft.Xrm.Tooling.Connector;
 public static class D365UdeDeployer
 {
     // emit is D365UdeDeployHost.Emit, which this in-memory compile cannot reference.
-    public static void Deploy(string modulesDir, string orgUrl, string token, string platformVersion, string appVersion, string packageType, string syncKind, Action<string, string> emit)
+    public static void Deploy(string modulesDir, string orgUrl, string token, string platformVersion, string appVersion, string packageType, string syncKind, string syncArguments, Action<string, string> emit)
     {
         var pipeline = new PipelineOperation();
         Dictionary<string, FnoModuleDefinition> modules = pipeline
@@ -202,7 +204,7 @@ public static class D365UdeDeployer
             module.PackageType = packageType;
             if (module.DBSync == null) module.DBSync = new DBSync();
             module.DBSync.SyncKind = syncKind;
-            module.DBSync.Arguments = "";
+            module.DBSync.Arguments = syncArguments ?? "";
             emit("module", module.Module.Name);
         }
 
@@ -226,7 +228,7 @@ public static class D365UdeDeployer
     Send-Line 'status' ('Platform ' + $platformVersion + ', application ' + $appVersion)
     # A delegate over the compiled method, never a script block: it is called on thread-pool threads.
     $emit = [Delegate]::CreateDelegate([Action[string, string]], [D365UdeDeployHost].GetMethod('Emit'))
-    [D365UdeDeployer]::Deploy($request.modulesDir, $request.orgUrl, $request.token, $platformVersion, $appVersion, $request.packageType, $request.syncKind, $emit)
+    [D365UdeDeployer]::Deploy($request.modulesDir, $request.orgUrl, $request.token, $platformVersion, $appVersion, $request.packageType, $request.syncKind, [string]$request.syncArguments, $emit)
     Send-Line 'done' ''
 }
 catch {

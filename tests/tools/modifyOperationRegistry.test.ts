@@ -18,11 +18,11 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { D365FO_FILE_OP_SPECS, renderOpSpec } from '../../src/tools/specs/d365foFileOpSpecs';
 import { lookupOpSpec, renderOpSpecIndex } from '../../src/tools/specs/opSpecs';
-import { MODIFY_OPERATIONS } from '../../src/tools/write/ops/registry';
+import { MODIFY_OPERATIONS, TYPED_MODIFY_OPERATIONS, typedModifyOperation } from '../../src/tools/write/ops/registry';
 
 const TABLE_OPERATION_NAMES = [
   'add-field', 'modify-field', 'rename-field', 'remove-field', 'replace-all-fields',
-  'add-index', 'remove-index', 'add-full-text-index', 'remove-full-text-index',
+  'add-index', 'modify-index', 'remove-index', 'add-full-text-index', 'remove-full-text-index',
   'add-table-mapping', 'remove-table-mapping',
   'add-relation', 'remove-relation', 'add-delete-action', 'remove-delete-action',
   'add-field-group', 'remove-field-group', 'remove-field-from-field-group', 'add-field-to-field-group',
@@ -59,6 +59,19 @@ describe('modify operation registry: table operations', () => {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);
     }
+  });
+
+  it('registers the query-extension operations by object type, each with its published spec', () => {
+    const ops = TYPED_MODIFY_OPERATIONS.get('query-extension')!;
+    expect([...ops.keys()]).toEqual(['add-data-source', 'add-query-field', 'add-query-range']);
+    for (const [name, op] of ops) {
+      expect(op.name).toBe(name);
+      expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);
+      expect(typedModifyOperation('query-extension', name)).toBe(op);
+    }
+    // The same names on every other object type stay with their switch arms.
+    expect(typedModifyOperation('form-extension', 'add-data-source')).toBeUndefined();
+    expect(typedModifyOperation('query', 'add-query-field')).toBeUndefined();
   });
 
   it('leaves no switch arm for a registered operation', () => {

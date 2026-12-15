@@ -40,7 +40,7 @@ Model + prefix auto-applied.`,
           enum: [
             'class', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report', 'edt',
             'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-            'data-entity-extension', 'menu-item-display-extension',
+            'data-entity-extension', 'query-extension', 'menu-item-display-extension',
             'menu-item-action-extension', 'menu-item-output-extension', 'menu-extension',
             'menu-item-display', 'menu-item-action', 'menu-item-output', 'menu',
             'security-privilege', 'security-duty', 'security-role',
@@ -61,7 +61,7 @@ Model + prefix auto-applied.`,
         },
         modelName: {
           type: 'string',
-          description: 'Target model. NEVER take it from search results (those are source models).'
+          description: 'Target model — auto-detected. NEVER from search results (source models).'
         },
         sourceCode: {
           type: 'string',
@@ -90,7 +90,7 @@ Model + prefix auto-applied.`,
             'add-method', 'remove-method', 'replace-code',
             'add-field', 'modify-field', 'rename-field', 'replace-all-fields', 'remove-field',
             'add-display-method', 'add-table-method',
-            'add-index', 'remove-index',
+            'add-index', 'modify-index', 'remove-index',
             'add-full-text-index', 'remove-full-text-index',
             'add-table-mapping', 'remove-table-mapping',
             'add-relation', 'remove-relation',
