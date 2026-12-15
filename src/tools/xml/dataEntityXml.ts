@@ -49,12 +49,11 @@
  *                                     them. When true, properties.dataManagementStagingTable
  *                                     overrides the default `${entityName}Staging` name;
  *                                     Yes without a staging table fails the build.
- * properties.standardStructure     – opt IN to the AOT-canonical entity skeleton: <SourceCode>
- *                                     (declaration + methods), the five standard <FieldGroups>,
- *                                     and empty <DeleteActions /> / <StateMachines />. Present in
- *                                     5859/5859 shipped entities but OFF by default so existing
- *                                     callers keep byte-identical output. Implied by passing any
- *                                     of declaration / methods / fieldGroups.
+ * properties.standardStructure     – opt IN to the five standard <FieldGroups> (implied by passing
+ *                                     fieldGroups). <SourceCode> (class declaration + methods) and the
+ *                                     empty <DeleteActions /> / <StateMachines /> are ALWAYS emitted:
+ *                                     an entity without the declaration compiles and reads, but
+ *                                     OData/DMF writes silently persist nothing.
  * properties.declaration           – X++ class declaration block for <SourceCode><Declaration>
  *                                     (default: `public class ${entityName} extends common {}`).
  * properties.methods               – [{ name, source }] → <SourceCode><Methods><Method>.
@@ -278,14 +277,14 @@ export function buildAxDataEntityXml(entityName: string, properties?: Record<str
     methods !== undefined ||
     fieldGroups !== undefined;
 
-  const sourceCodeXml = standardStructure
-    ? buildSourceCodeXml(entityName, declaration, methods)
-    : '';
-  const deleteActionsXml = standardStructure ? '\t<DeleteActions />\n' : '';
+  // The class declaration is always emitted: without <SourceCode><Declaration> the entity builds and reads,
+  // but OData/DMF writes silently do nothing (insert fails with "Write returned RecId 0").
+  const sourceCodeXml = buildSourceCodeXml(entityName, declaration, methods);
+  const deleteActionsXml = '\t<DeleteActions />\n';
   const fieldGroupsXml = standardStructure
     ? buildFieldGroupsXml(fieldGroups ?? STANDARD_FIELD_GROUPS)
     : '';
-  const stateMachinesXml = standardStructure ? '\t<StateMachines />\n' : '';
+  const stateMachinesXml = '\t<StateMachines />\n';
 
   // Omitted unless opted in — same NoYes-default rule as IsPublic above.
   const dataManagementXml = isYes(properties?.dataManagementEnabled)

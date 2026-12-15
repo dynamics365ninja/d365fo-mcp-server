@@ -146,6 +146,10 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'boolean',
     description: 'modify-field: false writes <AllowEdit>No</AllowEdit> (e.g. staging key fields).',
   },
+  fieldAllowEditOnCreate: {
+    type: 'boolean',
+    description: 'modify-field: false writes <AllowEditOnCreate>No</AllowEditOnCreate> (e.g. staging key fields that must not be editable on create).',
+  },
   fieldIgnoreEdtRelation: {
     type: 'boolean',
     description: 'modify-field: true writes <IgnoreEDTRelation>Yes</IgnoreEDTRelation> (EDT with a relation).',
