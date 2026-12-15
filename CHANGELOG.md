@@ -159,23 +159,21 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
-- **`add-data-source` on a form extension is refused when the base form takes its data
-  sources from a query.** On a base form with `<DataSourceQuery>` (every list page, e.g.
-  `EcoResProductListPage`), the form data source written into the extension built, and the
-  form failed when it opened: "The required QueryBuildDataSource was not found in the
-  associated query of FormDataSource …". The call reported success, and the data source had
-  to be removed in Visual Studio. The server now reads the base form first (from any
-  package folder, so also without a symbol index) and refuses (`isError`, no file, backup
-  or project change). The message names the query and says the
-  data source belongs in a query extension of it (`AxQuerySimpleExtension`,
-  `Parent` = the query data source to join to, `JoinMode` and `Enabled` set there). The
-  extension's controls bind to it by name, and form code can change its links or enable or
-  disable it at runtime. In `operations[]` of a `modify` or a `create`, the whole call is
-  refused before anything runs, so no operation ahead of it and no new extension are left
-  behind. When the base form cannot be read, the data source is written as before, with a
-  warning that the check did not run; `baseFormName` names the form when the extension's
-  name does not start with it. None of the 74 Microsoft extensions of such forms in 10.0.2645
-  adds a form data source.
+- **The Azure DevOps data pipelines extract the models again.** The custom, platform and
+  platform-upgrade pipelines passed the packages folder as `PACKAGES_PATH`, which
+  `extract-metadata` does not read. It scanned for a packages root that a hosted agent does
+  not have, extracted 0 files and still succeeded, and the custom pipeline had already
+  deleted the old custom metadata from blob. They now set `D365FO_PACKAGE_PATH`. The custom
+  pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
+  your own copy of these files, rename the variable there too, then run the platform and the
+  custom pipeline with extraction once to restore the metadata.
+- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
+  Without `CUSTOM_MODELS` in the variable group it found custom models only by
+  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
+  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
+  when the variable is not set, also models outside the prefix. The run fails when no model
+  was extracted, whatever the parameter. If the Git source contains models that should not
+  be indexed as custom, list yours in `CUSTOM_MODELS`.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
@@ -209,6 +207,23 @@ those are called out explicitly below.
   field is inserted into the file directly (BOM, line endings and every other element
   untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
   is honoured and a field group the extension cannot register the field in is reported.
+- **`add-data-source` on a form extension is refused when the base form takes its data
+  sources from a query.** On a base form with `<DataSourceQuery>` (every list page, e.g.
+  `EcoResProductListPage`), the form data source written into the extension built, and the
+  form failed when it opened: "The required QueryBuildDataSource was not found in the
+  associated query of FormDataSource …". The call reported success, and the data source had
+  to be removed in Visual Studio. The server now reads the base form first (from any
+  package folder, so also without a symbol index) and refuses (`isError`, no file, backup
+  or project change). The message names the query and says the
+  data source belongs in a query extension of it (`AxQuerySimpleExtension`,
+  `Parent` = the query data source to join to, `JoinMode` and `Enabled` set there). The
+  extension's controls bind to it by name, and form code can change its links or enable or
+  disable it at runtime. In `operations[]` of a `modify` or a `create`, the whole call is
+  refused before anything runs, so no operation ahead of it and no new extension are left
+  behind. When the base form cannot be read, the data source is written as before, with a
+  warning that the check did not run; `baseFormName` names the form when the extension's
+  name does not start with it. None of the 74 Microsoft extensions of such forms in 10.0.2645
+  adds a form data source.
 
 ## [1.27.1] — 2026-12-04
 
