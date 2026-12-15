@@ -46,8 +46,8 @@ variables:
     value: './database/xpp-metadata.db'
   - name: LABELS_DB_PATH
     value: './database/xpp-metadata-labels.db'
-  - name: PACKAGES_PATH
-    value: '$(Build.SourcesDirectory)/your/path/to/metadata' // Path to the metadata files from the Git repository
+  - name: D365FO_PACKAGE_PATH
+    value: '$(Build.SourcesDirectory)/your/path/to/metadata' # Path to the metadata files from the Git repository
   - name: MCP_SERVER_PATH
     value: '$(Pipeline.Workspace)/mcp-server'
 
@@ -193,9 +193,7 @@ stages:
           # Skipped when skipExtraction=true
 
           - script: |
-              if [ "${{ parameters.customModels }}" != "all" ]; then
-                export CUSTOM_MODELS="${{ parameters.customModels }}"
-              fi
+              set -e
               # 'all' mode: extract only custom (standard already downloaded from blob)
               # 'custom' mode: extract only custom models
               # 'standard' mode: extract only standard models
@@ -204,17 +202,29 @@ stages:
               else
                 export EXTRACT_MODE="${{ parameters.extractionMode }}"
               fi
+              # customModels=all: CUSTOM_MODELS from the variable group, or every model in the Git source
+              if [ -n "${{ parameters.customModels }}" ] && [ "${{ parameters.customModels }}" != "all" ]; then
+                export CUSTOM_MODELS="${{ parameters.customModels }}"
+              elif [ "$EXTRACT_MODE" = "custom" ]; then
+                export CUSTOM_MODELS="${CUSTOM_MODELS:-*}"
+              fi
+              touch "$AGENT_TEMPDIRECTORY/extract-start"
               npm run extract-metadata
+              # extract-metadata succeeds even when no model matched
+              if [ -z "$(find "$METADATA_PATH" -mindepth 2 -name '*.json' -newer "$AGENT_TEMPDIRECTORY/extract-start" -print -quit)" ]; then
+                echo "##vso[task.logissue type=error]No model was extracted from $D365FO_PACKAGE_PATH (CUSTOM_MODELS=$CUSTOM_MODELS)."
+                exit 1
+              fi
             displayName: 'Extract models from Git source'
             condition: eq('${{ parameters.skipExtraction }}', false)
             workingDirectory: '$(MCP_SERVER_PATH)'
             env:
-              PACKAGES_PATH: $(PACKAGES_PATH)
+              D365FO_PACKAGE_PATH: $(D365FO_PACKAGE_PATH)
               METADATA_PATH: $(METADATA_PATH)
               EXTENSION_PREFIX: $(EXTENSION_PREFIX)
 
           # ========== Step 4b: Download Existing Labels DB (skipExtraction only) ==========
-          # When skipExtraction=true, PACKAGES_PATH (Git source) is not available so labels
+          # When skipExtraction=true, D365FO_PACKAGE_PATH (Git source) is not available so labels
           # cannot be re-indexed. Download the previously built labels DB from blob instead.
 
           - script: npm run blob-manager download-database
@@ -236,7 +246,7 @@ stages:
               METADATA_PATH: $(METADATA_PATH)
               DB_PATH: $(DB_PATH)
               LABELS_DB_PATH: $(LABELS_DB_PATH)
-              PACKAGES_PATH: $(PACKAGES_PATH)
+              D365FO_PACKAGE_PATH: $(D365FO_PACKAGE_PATH)
               EXTRACT_MODE: '${{ parameters.extractionMode }}'
               ${{ if parameters.skipExtraction }}:
                 INCLUDE_LABELS: 'false'
@@ -251,8 +261,11 @@ stages:
           # Skipped when skipExtraction=true (no new custom metadata was extracted)
 
           - script: |
-              if [ "${{ parameters.customModels }}" != "all" ]; then
+              # Same models as the extraction step; METADATA_PATH holds only what it wrote
+              if [ -n "${{ parameters.customModels }}" ] && [ "${{ parameters.customModels }}" != "all" ]; then
                 export CUSTOM_MODELS="${{ parameters.customModels }}"
+              else
+                export CUSTOM_MODELS="${CUSTOM_MODELS:-*}"
               fi
               npm run blob-manager upload-custom
             displayName: 'Upload custom metadata'

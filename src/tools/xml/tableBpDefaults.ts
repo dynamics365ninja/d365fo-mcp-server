@@ -667,3 +667,98 @@ export function relationDefinitionMismatch(
   }
   return null;
 }
+
+/** Spec for inserting a new relation into an AxTable XML string. */
+export interface InsertTableRelationSpec {
+  name: string;
+  relatedTable: string;
+  constraints: Array<{ field: string; relatedField: string }>;
+  cardinality?: string;
+  relatedTableCardinality?: string;
+  relationshipType?: string;
+}
+
+/**
+ * Insert a new `<AxTableRelation>` into an AxTable XML string without the bridge.
+ *
+ * Used when the bridge cannot find the table in compiled metadata (e.g. it was
+ * just created in this session and has not been built yet). Validates that every
+ * constraint `field` exists in the table's own `<Fields>` section so a typo is
+ * caught before it silently writes a broken relation (the bridge would do the same
+ * check through the metadata provider for a compiled table).
+ *
+ * Returns `{ ok: false, message }` when:
+ *   - the XML is not an AxTable document
+ *   - no constraints were given
+ *   - the relation already exists
+ *   - a constraint `field` is not in `<Fields>`
+ *   - the table has no `<Relations>` section (create the table first)
+ */
+export function insertTableRelation(
+  xml: string,
+  tableName: string,
+  spec: InsertTableRelationSpec,
+): { ok: true; xml: string } | { ok: false; message: string } {
+  if (!/<AxTable[\s>]/.test(xml)) return { ok: false, message: 'not an AxTable document' };
+  if (!spec.constraints.length) return { ok: false, message: `relation '${spec.name}' needs at least one constraint` };
+
+  // Normalize CRLF (Windows D365FO files use it) to LF for regex matching; restore on output.
+  const crlf = /\r\n/.test(xml);
+  const x = crlf ? xml.replace(/\r\n/g, '\n') : xml;
+
+  const u = detectIndentUnit(x);
+  const { section: s, relations } = readRelations(x, u);
+  if (!s) return { ok: false, message: `table '${tableName}' has no <Relations> section` };
+
+  if (relations.some(r => r.name.toLowerCase() === spec.name.toLowerCase())) {
+    return { ok: false, message: `relation '${spec.name}' already exists on '${tableName}'` };
+  }
+
+  const tableFields = readFields(x, u);
+  const fieldSet = new Set(tableFields.map(f => f.name.toLowerCase()));
+  for (const c of spec.constraints) {
+    if (!fieldSet.has(c.field.toLowerCase())) {
+      return {
+        ok: false,
+        message:
+          `constraint field '${c.field}' is not a field of '${tableName}' ` +
+          `(available: ${tableFields.map(f => f.name).join(', ') || 'none'})`,
+      };
+    }
+  }
+
+  const cardinality = spec.cardinality ?? 'ZeroMore';
+  const relatedCardinality = spec.relatedTableCardinality ?? 'ExactlyOne';
+  const relationshipType = spec.relationshipType ?? 'Association';
+
+  const u2 = u.repeat(2);
+  const u3 = u.repeat(3);
+  const u4 = u.repeat(4);
+  const u5 = u.repeat(5);
+
+  let rel = `${u2}<AxTableRelation>\n`;
+  rel += `${u3}<Name>${escapeXml(spec.name)}</Name>\n`;
+  rel += `${u3}<Cardinality>${cardinality}</Cardinality>\n`;
+  rel += `${u3}<RelatedTable>${escapeXml(spec.relatedTable)}</RelatedTable>\n`;
+  rel += `${u3}<RelatedTableCardinality>${relatedCardinality}</RelatedTableCardinality>\n`;
+  rel += `${u3}<RelationshipType>${relationshipType}</RelationshipType>\n`;
+  rel += `${u3}<Constraints>\n`;
+  for (const c of spec.constraints) {
+    rel += `${u4}<AxTableRelationConstraint xmlns=""\n${u5}i:type="AxTableRelationConstraintField">\n`;
+    rel += `${u5}<Name>${escapeXml(c.field)}</Name>\n`;
+    rel += `${u5}<Field>${escapeXml(c.field)}</Field>\n`;
+    rel += `${u5}<RelatedField>${escapeXml(c.relatedField)}</RelatedField>\n`;
+    rel += `${u4}</AxTableRelationConstraint>\n`;
+  }
+  rel += `${u3}</Constraints>\n`;
+  rel += `${u2}</AxTableRelation>\n`;
+
+  let out: string;
+  if (s.text.trimEnd().endsWith('/>')) {
+    out = x.slice(0, s.start) + `${u}<Relations>\n${rel}${u}</Relations>\n` + x.slice(s.end);
+  } else {
+    const closeAt = s.start + s.text.lastIndexOf(`${u}</Relations>`);
+    out = x.slice(0, closeAt) + rel + x.slice(closeAt);
+  }
+  return { ok: true, xml: crlf ? out.replace(/\n/g, '\r\n') : out };
+}

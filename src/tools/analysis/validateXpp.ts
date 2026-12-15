@@ -53,6 +53,23 @@
  *   KW001   a variable named after a reserved word
  *   INT001  an interface method declared with ";" instead of an empty body
  *
+ * Runtime-only defects (compile cleanly, confirmed wrong on a runtime, Dec 2026):
+ *   SEL012  next on a buffer fetched with select firstOnly
+ *   SEL016  while select whose where tests no field of a selected buffer (evaluated once)
+ *   SEL017  forUpdate select and update()/delete() in different tts blocks (ttsLevel check)
+ *   EXC001  throw Exception::Error/Info/Warning with nothing written to the Infolog
+ *   EXC002  empty catch block
+ *   TYP002  conPeek(c, 0) — containers are 1-based
+ *   COL001  a Map constructed with one type
+ *   EVT003  delegate that is not void or has a body
+ *
+ * Operand type errors decided from one method's local declarations (xppc
+ * 7.0.8358.21, typeOperandRules.ts):
+ *   TYP001  utcdatetime + int, or date + date
+ *
+ * Declaration forms that do not compile (xppc 7.0.8358.21, declarationRules.ts):
+ *   VAR001  var declared without a value; const initialised from a method call
+ *
  * Operators X++ does not have in that form (xppc 7.0.8358.21, operatorRules.ts):
  *   OP002   % or %= (X++ writes mod), and ++/-- used as a value inside an expression
  *
@@ -76,6 +93,8 @@ import {
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import { checkDateArithmetic } from './typeOperandRules.js';
+import { checkVarAndConstDeclarations } from './declarationRules.js';
 import { checkOperators } from './operatorRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
@@ -2654,6 +2673,36 @@ function checkDocCommentXml(code: string): ValidationViolation[] {
   return violations;
 }
 
+/** Words that may stand between update_recordset/delete_from and the buffer. */
+const SET_BASED_HINT = /^(?:firstonly\d*|crosscompany|forupdate|skipdatamethods|nofetch|forceliterals|forceplaceholders|forceselectorder|forcenestedloop)$/i;
+
+/** The buffer a set-based statement (starting at its keyword) works on. */
+function setBasedTarget(statement: string): string | undefined {
+  const words = statement.replace(/^\w+/, '').match(/[A-Za-z_]\w*/g) ?? [];
+  let i = 0;
+  while (i < words.length && SET_BASED_HINT.test(words[i])) {
+    // `crosscompany : container` names its companies after a colon.
+    i += /^crosscompany$/i.test(words[i]) && /^\s*crosscompany\s*:/i.test(statement.replace(/^\w+\s+/, '')) ? 2 : 1;
+  }
+  return words[i];
+}
+
+const TEMP_NAME = /tmp|temp/i;
+
+/** Is the buffer a temp table, by its declared type, a setTmp-style call, or (undeclared) its name? */
+function isTempBuffer(masked: string, buffer: string | undefined): boolean {
+  if (!buffer || /^this$/i.test(buffer)) return false;
+  const name = buffer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(String.raw`\b${name}\s*\.\s*(?:setTmp|setTempDB|linkPhysicalTableInstance)\s*\(`, 'i').test(masked)) {
+    return true;
+  }
+  const declared = [...masked.matchAll(new RegExp(String.raw`\b([A-Za-z_]\w*)\s+${name}\s*(?:[;,=)]|$)`, 'gim'))]
+    .map(d => d[1])
+    .filter(t => !/^(?:delete_from|update_recordset|select|join|from|exists|notexists|outer|firstonly\d*|crosscompany|forupdate|skipdatamethods|nofetch|return|new)$/i.test(t));
+  if (declared.length) return declared.some(t => TEMP_NAME.test(t));
+  return TEMP_NAME.test(buffer);
+}
+
 /**
  * SET001 — a set-based statement with no `where`.
  *
@@ -2664,6 +2713,14 @@ function checkDocCommentXml(code: string): ValidationViolation[] {
  *
  * Warning, not error: the compiler accepts it and shipped code does it on purpose
  * (staging tables, temp tables), so an error would fire on correct code.
+ *
+ * Left alone: a temp buffer, where emptying the whole table is the normal way to
+ * reset it (two thirds of the 2,227 shipped-code findings before this check), and
+ * the `Query::delete_from(…)` / `Query::update_recordset(…)` methods, which are
+ * calls, not statements. A buffer is temp when the code declares it with a type
+ * whose name says Tmp or Temp, or calls setTmp(), setTempDB() or
+ * linkPhysicalTableInstance() on it. When the code does not declare it (a form data
+ * source, a class member), its own name decides, by the same Tmp/Temp convention.
  */
 function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
@@ -2671,11 +2728,14 @@ function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
   const re = /\b(update_recordset|delete_from)\b/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(masked)) !== null) {
+    // `Query::delete_from(q)` is a method call, not the statement.
+    if (/(?:::|\.)\s*$/.test(masked.slice(Math.max(0, m.index - 8), m.index))) continue;
     // The statement runs to its terminating semicolon; `where` may follow
     // `setting …` or a `join …`, so the whole statement has to be read.
     const end = masked.indexOf(';', m.index);
     const statement = masked.slice(m.index, end < 0 ? masked.length : end);
     if (/\bwhere\b/i.test(statement)) continue;
+    if (isTempBuffer(masked, setBasedTarget(statement))) continue;
     violations.push({
       rule: 'SET001',
       severity: 'warning',
@@ -2706,42 +2766,73 @@ function checkSetBasedWithoutWhere(code: string): ValidationViolation[] {
  * half of them on the `&&`-first order that means the same thing in every
  * language — noise that trains a reader to skip the rule that matters.
  */
+/** A word that starts a new clause of a select statement. */
+const SELECT_CLAUSE_EDGE = /^(?:where|join|order|group|index)\b/i;
+
 function checkMixedBooleanOperators(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
+  if (!masked.includes('&&') || !masked.includes('||')) return [];
   const violations: ValidationViolation[] = [];
-  const lines = masked.split('\n');
   const original = code.split('\n');
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line.includes('&&') || !line.includes('||')) continue;
-
-    // Only unparenthesised mixing matters. Blank out every parenthesised group,
-    // innermost first, and see whether both operators survive at the top level.
-    let flat = line;
-    for (let pass = 0; pass < 8; pass++) {
-      const next = flat.replace(/\([^()]*\)/g, group => ' '.repeat(group.length));
-      if (next === flat) break;
-      flat = next;
+  // Read the whole source, not line by line: a condition whose parentheses span
+  // lines (`|| (b && c` with the `)` on the next line) is still parenthesised.
+  // Each operator belongs to the innermost open parenthesis around it; an
+  // operator only groups with operators of that same parenthesis, up to the next
+  // `,` `?` `:` at its level or the end of the statement.
+  // Per open group: the offset of the first `||` not yet followed by `&&`.
+  const stack: Array<{ firstOr: number }> = [{ firstOr: -1 }];
+  const reported = new Set<number>();
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i];
+    const top = stack[stack.length - 1];
+    if (ch === '(' || ch === '[') {
+      stack.push({ firstOr: -1 });
+    } else if (ch === ')' || ch === ']') {
+      if (stack.length > 1) stack.pop();
+    } else if (
+      ch === ';' ||
+      ch === '{' ||
+      ch === '}' ||
+      ch === '#' ||
+      (/[a-z]/i.test(ch) && !/\w/.test(masked[i - 1] ?? ' ') && SELECT_CLAUSE_EDGE.test(masked.slice(i, i + 6)))
+    ) {
+      // A statement edge closes everything: an unbalanced parenthesis must not
+      // carry one statement's operators into the next. So does a select clause
+      // edge (`join`, `where`, `order by`, `group by`, `index`): each join has its
+      // own where, and `|| a` in one and `&& b` in the next are not one
+      // expression. A macro (`#name`) can expand to anything, so it ends the scan too.
+      stack.length = 1;
+      stack[0].firstOr = -1;
+    } else if (ch === ',' || ch === '?' || (ch === ':' && masked[i + 1] !== ':' && masked[i - 1] !== ':')) {
+      top.firstOr = -1;
+    } else if (ch === '|' && masked[i + 1] === '|') {
+      if (top.firstOr < 0) top.firstOr = i;
+      i++;
+    } else if (ch === '&' && masked[i + 1] === '&') {
+      // Only `||` BEFORE `&&` reads differently in X++ than in C#. The reverse
+      // order groups identically in both, so it is not worth a word.
+      if (top.firstOr >= 0) {
+        const line = lineNumber(masked, top.firstOr);
+        if (!reported.has(line)) {
+          reported.add(line);
+          violations.push({
+            rule: 'OP001',
+            severity: 'warning',
+            line,
+            excerpt: original[line - 1]?.trim().slice(0, 120) ?? '',
+            fix:
+              '&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, ' +
+              'where && binds tighter. So "a || b && c" is (a || b) && c HERE and a || (b && c) almost ' +
+              'everywhere else, and the line reads correct under both. Parenthesise the intended grouping ' +
+              'so it means the same thing to the compiler and to the next reader. ' +
+              '("a && b || c" needs nothing — that order groups the same in every language.)',
+          });
+        }
+        top.firstOr = -1;
+      }
+      i++;
     }
-    // Only `||` BEFORE `&&` reads differently in X++ than in C#. The reverse
-    // order groups identically in both, so it is not worth a word.
-    const firstOr = flat.indexOf('||');
-    const lastAnd = flat.lastIndexOf('&&');
-    if (firstOr < 0 || lastAnd < 0 || firstOr > lastAnd) continue;
-
-    violations.push({
-      rule: 'OP001',
-      severity: 'warning',
-      line: i + 1,
-      excerpt: original[i]?.trim().slice(0, 120) ?? line.trim(),
-      fix:
-        '&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, ' +
-        'where && binds tighter. So "a || b && c" is (a || b) && c HERE and a || (b && c) almost ' +
-        'everywhere else, and the line reads correct under both. Parenthesise the intended grouping ' +
-        'so it means the same thing to the compiler and to the next reader. ' +
-        '("a && b || c" needs nothing — that order groups the same in every language.)',
-    });
   }
   return violations;
 }
@@ -2860,8 +2951,461 @@ function checkUpdateWithoutForUpdate(code: string): ValidationViolation[] {
   return violations;
 }
 
+// Runtime-only defects: X++ that compiles cleanly and is wrong when it runs.
+//
+// Every rule in this block was confirmed twice in Dec 2026: xppc 7.0.8358.21
+// accepts the shape, and a run on a 10.0.2919.42 runtime shows the wrong
+// behaviour. Each finding ends with the Learn page that documents the rule.
+
+const LEARN_XPP = 'https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/';
+
+/**
+ * The method bodies of masked source, each with its offset in `masked`.
+ *
+ * A body is a top-level brace block. When the block belongs to a class (or an
+ * interface), as it does when a whole class is pasted, its members are the
+ * bodies instead, so a select in one method never counts for another. Source
+ * with no braces at all (a statement list) is one body.
+ */
+function methodBlocks(masked: string, base = 0): Array<{ text: string; offset: number }> {
+  const out: Array<{ text: string; offset: number }> = [];
+  let depth = 0;
+  let start = -1;
+  let headerStart = 0;
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i];
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === '}' && depth > 0) {
+      depth--;
+      if (depth > 0) continue;
+      const header = masked.slice(headerStart, start);
+      const inner = masked.slice(start + 1, i);
+      if (/\b(?:class|interface)\s+[A-Za-z_]\w*/i.test(header) && inner.includes('{')) {
+        out.push(...methodBlocks(inner, base + start + 1));
+      } else {
+        out.push({ text: masked.slice(start, i + 1), offset: base + start });
+      }
+      headerStart = i + 1;
+    }
+  }
+  if (depth > 0 && start >= 0) out.push({ text: masked.slice(start), offset: base + start });
+  if (out.length === 0) out.push({ text: masked, offset: base });
+  return out;
+}
+
+/** Offset of the `)` or `}` that closes the bracket opened at `open`, or -1. */
+function closingBracket(masked: string, open: number): number {
+  const openCh = masked[open];
+  const closeCh = openCh === '(' ? ')' : openCh === '{' ? '}' : ']';
+  let depth = 0;
+  for (let i = open; i < masked.length; i++) {
+    if (masked[i] === openCh) depth++;
+    else if (masked[i] === closeCh) {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** Top-level arguments of the call whose `(` is at `open`, or null when it never closes. */
+function callArguments(masked: string, open: number): string[] | null {
+  const close = closingBracket(masked, open);
+  if (close < 0) return null;
+  const args: string[] = [];
+  let depth = 0;
+  let from = open + 1;
+  for (let i = open + 1; i < close; i++) {
+    const ch = masked[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth--;
+    else if (ch === ',' && depth === 0) { args.push(masked.slice(from, i).trim()); from = i + 1; }
+  }
+  const last = masked.slice(from, close).trim();
+  if (last || args.length) args.push(last);
+  return args;
+}
+
+/** Is offset `index` of `masked` inside a block whose header ends with `header` (a catch, a try)? */
+function insideBlock(masked: string, index: number, header: RegExp): boolean {
+  let depth = 0;
+  for (let i = index - 1; i >= 0; i--) {
+    const ch = masked[i];
+    if (ch === '}') depth++;
+    else if (ch === '{') {
+      if (depth > 0) { depth--; continue; }
+      // The masker keeps comment delimiters: drop them so a trailing comment does not hide the header.
+      if (header.test(masked.slice(Math.max(0, i - 200), i).replace(/\/\/|\/\*|\*\//g, ' '))) return true;
+    }
+  }
+  return false;
+}
+
+const CATCH_HEADER = /\bcatch\b\s*(?:\([^()]*\))?\s*$/i;
+const TRY_HEADER = /\btry\s*$/i;
+
+/**
+ * The condition of the if that directly guards the statement at `index`
+ * (`if (c) stmt;` or `if (c) { stmt; }` with stmt first in the block), or null.
+ */
+function guardingIfCondition(masked: string, index: number): string | null {
+  const before = masked.slice(0, index).replace(/\/\/|\/\*|\*\//g, '  ').replace(/[\s{]+$/, '');
+  if (!before.endsWith(')')) return null;
+  let depth = 0;
+  for (let i = before.length - 1; i >= 0; i--) {
+    if (before[i] === ')') depth++;
+    else if (before[i] === '(') {
+      depth--;
+      if (depth === 0) return /\bif\s*$/i.test(before.slice(0, i)) ? before.slice(i + 1, -1) : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * SEL012 — `next buf` where the select that last fetched `buf` was `firstOnly`.
+ *
+ * firstOnly asks the database for one row and closes the cursor, so `next`
+ * has nothing to read: the loop runs once and the remaining rows are never
+ * seen. The compiler accepts it. firstOnly10/100/1000 keep a cursor and are fine.
+ *
+ * Warning, not error: Microsoft ships this shape twice (MCRPaymSchedCalc_Line_IB,
+ * RetailTerminalTable.updateSupportOffline), and the shipped-code sweep holds
+ * error severity to zero findings.
+ */
+function checkNextAfterFirstOnly(code: string): ValidationViolation[] {
+  const masked = maskStringsAndComments(code);
+  if (!/\bnext\s+[A-Za-z_]/i.test(masked)) return [];
+  const violations: ValidationViolation[] = [];
+  for (const block of methodBlocks(masked)) {
+    for (const m of block.text.matchAll(/\bnext\s+([A-Za-z_]\w*)\s*;/gi)) {
+      const buf = m[1].toLowerCase();
+      // Only a buffer declared in this method: a parameter or a class member may have
+      // been fetched by the caller, with a cursor this method cannot see.
+      const declared = [...block.text.matchAll(new RegExp(String.raw`\b([A-Za-z_]\w*)\s+${m[1]}\s*(?:[;,]|=(?!=))`, 'gi'))]
+        .some(d => !NOT_A_DECLARING_TYPE.has(d[1].toLowerCase()));
+      if (!declared) continue;
+      // Every select of the buffer before the next, wherever it sits: branches and loops
+      // make the textual order a poor guide to which select ran last, so one select
+      // without firstOnly is enough to stay quiet, and so is none at all.
+      const selects = [...block.text.slice(0, m.index).matchAll(/\bselect\b[^;{]*/gi)]
+        .map(s => s[0])
+        .filter(s => selectBoundBuffers(s).some(x => x.toLowerCase() === buf));
+      if (!selects.length || !selects.every(s => /\bfirstonly\b/i.test(s))) continue;
+      violations.push({
+        rule: 'SEL012',
+        severity: 'warning',
+        line: lineNumber(code, block.offset + (m.index ?? 0)),
+        excerpt: `next ${m[1]}`,
+        fix:
+          `${m[1]} was fetched with select firstOnly, which returns one row and closes the cursor, so ` +
+          `"next ${m[1]}" never reads a second row. Remove firstOnly (or use firstOnly10/100/1000), or use ` +
+          `while select to walk the rows. See ${LEARN_XPP}xpp-data/xpp-select-statement.`,
+      });
+    }
+  }
+  return violations;
+}
+
+/**
+ * SEL016 — a `while select` whose where clause tests no field of any buffer it selects.
+ *
+ * The where becomes part of the SQL statement, so a condition on local variables
+ * alone is evaluated once, before the first row. Changing the variable inside the
+ * loop does not stop it (runtime-confirmed): `while select t where !found { found
+ * = true; }` still walks every row. A where that compares a field to a local is
+ * ordinary and not flagged.
+ */
+function checkWhileSelectWithoutFieldCondition(code: string): ValidationViolation[] {
+  const masked = maskStringsAndComments(code);
+  if (!/\bwhile\s+select\b/i.test(masked)) return [];
+  const violations: ValidationViolation[] = [];
+  for (const block of methodBlocks(masked)) {
+    for (const m of block.text.matchAll(/\bwhile\s+select\b[^;{]*\{/gi)) {
+      // `crosscompany : [list]` would otherwise read as a buffer named after the list.
+      const header = m[0].replace(/:\s*\[[^\]]*\]/g, ' ');
+      // Macros and nested selects hide what the where refers to.
+      if (/#|\(\s*select\b/i.test(header)) continue;
+      const buffers = selectBoundBuffers(header).map(b => b.toLowerCase());
+      if (!buffers.length) continue;
+      // A where runs to the next clause keyword; `.Group` or `.Index` is a field, not a clause.
+      const wheres = [
+        ...header.matchAll(/\bwhere\b([\s\S]*?)(?=(?<!\.\s*)\b(?:join|order\s+by|group\s+by|index)\b|\{|$)/gi),
+      ].map(w => w[1]);
+      if (!wheres.length) continue;
+      const condition = wheres.join(' ');
+      // buf.Field, and buf.(fieldId) — the field-id form the DMF and cache code use.
+      const refs = [...condition.matchAll(/\b([A-Za-z_]\w*)\s*\.\s*[A-Za-z_(]/g)].map(r => r[1].toLowerCase());
+      if (refs.some(r => buffers.includes(r))) continue;
+      // X++ also accepts an unqualified field name in a where. A bare identifier is taken
+      // as a local only when the method declares it and it appears once in the where;
+      // `where ContainerName == containerName` (case-insensitive: the same name twice)
+      // is a field compared to a local.
+      const bare = [...condition.matchAll(/(?<![.:\w]\s*)\b([A-Za-z_]\w*)\b(?!\s*(?:[.(]|::))/g)]
+        .map(b => b[1])
+        .filter(b => !/^(?:true|false|null|like|this|element)$/i.test(b));
+      const allLocals = bare.every(name => {
+        const times = bare.filter(o => o.toLowerCase() === name.toLowerCase()).length;
+        const declared = [...block.text.matchAll(new RegExp(String.raw`\b([A-Za-z_]\w*)\s+${name}\s*(?:[;,)]|=(?!=))`, 'gi'))]
+          .some(d => !NOT_A_DECLARING_TYPE.has(d[1].toLowerCase()) && !/^(?:where|in|like)$/i.test(d[1]));
+        return times === 1 && declared;
+      });
+      if (!allLocals) continue;
+      violations.push({
+        rule: 'SEL016',
+        severity: 'warning',
+        line: lineNumber(code, block.offset + (m.index ?? 0)),
+        excerpt: m[0].replace(/\s+/g, ' ').trim().slice(0, 120),
+        fix:
+          'This where clause tests no field of the selected buffer, so it is sent to the database once, ' +
+          'before the first row. Changing those variables inside the loop does not end it. Test a field ' +
+          '(where buf.Field == value), or move the condition into the loop and leave it with break. ' +
+          `See ${LEARN_XPP}xpp-data/xpp-while-select.`,
+      });
+    }
+  }
+  return violations;
+}
+
+/**
+ * SEL017 — a buffer selected forUpdate in one ttsBegin/ttsCommit block and
+ * updated or deleted in another block of the same method.
+ *
+ * The ttsLevel check rejects it at run time: a record may only be updated in the
+ * transaction scope that selected it for update (Learn shows this exact shape).
+ * Only selects made inside a transaction count; a reselect, a reread, a
+ * selectForUpdate() or an assignment of the buffer in between clears it.
+ */
+function checkUpdateInOtherTtsBlock(code: string): ValidationViolation[] {
+  const masked = maskStringsAndComments(code);
+  if (!/\bttsbegin\b/i.test(masked) || !LOCK_HINT.test(masked)) return [];
+  const violations: ValidationViolation[] = [];
+  const eventRe =
+    /\b(ttsbegin|ttscommit|ttsabort)\b|\bselect\b[^;{]*|\b([A-Za-z_]\w*)\s*\.\s*(update|delete|reread|selectForUpdate)\s*\(|\b([A-Za-z_]\w*)\s*=(?!=)/gi;
+  for (const block of methodBlocks(masked)) {
+    let depth = 0;
+    let blockId = 0;
+    const selected = new Map<string, number>();
+    for (const e of block.text.matchAll(eventRe)) {
+      const tts = e[1]?.toLowerCase();
+      if (tts === 'ttsbegin') {
+        if (depth === 0) blockId++;
+        depth++;
+      } else if (tts === 'ttscommit') {
+        depth = Math.max(0, depth - 1);
+      } else if (tts === 'ttsabort') {
+        depth = 0;
+      } else if (e[2]) {
+        const buf = e[2].toLowerCase();
+        const op = e[3].toLowerCase();
+        if (op === 'update' || op === 'delete') {
+          const at = selected.get(buf);
+          if (at !== undefined && depth > 0 && at !== blockId) {
+            violations.push({
+              rule: 'SEL017',
+              severity: 'warning',
+              line: lineNumber(code, block.offset + (e.index ?? 0)),
+              excerpt: `${e[2]}.${e[3]}()`,
+              fix:
+                `${e[2]} was selected forUpdate in an earlier ttsBegin/ttsCommit block, and ${e[2]}.${e[3]}() runs ` +
+                'in a later one. The ttsLevel check rejects that at run time: a record can be updated only in the ' +
+                'transaction that selected it for update. Select it again (forUpdate) inside this transaction, or ' +
+                `do the select and the ${e[3]} in one block. See ${LEARN_XPP}xpp-data/xpp-transaction.`,
+            });
+          }
+        }
+        selected.delete(buf);
+      } else if (e[4]) {
+        selected.delete(e[4].toLowerCase());
+      } else {
+        // A select statement: lock hints register the buffers it binds, any other select clears them.
+        const locked = LOCK_HINT.test(e[0]);
+        for (const b of selectBoundBuffers(e[0])) {
+          if (locked && depth > 0) selected.set(b.toLowerCase(), blockId);
+          else selected.delete(b.toLowerCase());
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+/** A call that writes to the Infolog, or one that may have written there before returning false. */
+const INFOLOG_WRITE =
+  /\b(?:error|warning|info|checkFailed|setPrefix)\s*\(|\binfolog\b|\b(?:Box|Message)\s*::|\.\s*(?:validate|check|ensure|verify|confirm)\w*\s*\(|\b(?:validate|check|ensure|verify|confirm)\w*\s*\(/i;
+
+/**
+ * EXC001 — `throw Exception::Error;` (or ::Info / ::Warning) with nothing written to the Infolog.
+ *
+ * Throwing the bare enum value aborts the operation and writes no message, so the
+ * user sees the action fail with no reason given. `throw error("@Label")` writes
+ * the message and throws in one step. Quiet when the throw rethrows from a catch
+ * or jumps to a catch of the same method (it sits in a try block), when the method
+ * has already written to the Infolog or called a validate/check method that may
+ * have, and when the if that guards it calls a method (which may have logged).
+ */
+function checkThrowWithoutMessage(code: string): ValidationViolation[] {
+  const masked = maskStringsAndComments(code);
+  if (!/\bthrow\s+Exception\s*::/i.test(masked)) return [];
+  const violations: ValidationViolation[] = [];
+  for (const block of methodBlocks(masked)) {
+    for (const m of block.text.matchAll(/\bthrow\s+Exception\s*::\s*(Error|Info|Warning)\s*;/gi)) {
+      const at = block.offset + (m.index ?? 0);
+      // A rethrow from a catch, or a jump to this method's own catch.
+      if (insideBlock(masked, at, CATCH_HEADER) || insideBlock(masked, at, TRY_HEADER)) continue;
+      if (INFOLOG_WRITE.test(block.text.slice(0, m.index))) continue;
+      // `if (!this.canDo()) throw Exception::Error;` — the method called may have logged.
+      const condition = guardingIfCondition(masked, at);
+      if (condition && /[A-Za-z_]\w*\s*\(/.test(condition)) continue;
+      violations.push({
+        rule: 'EXC001',
+        severity: 'warning',
+        line: lineNumber(code, at),
+        excerpt: m[0].replace(/\s+/g, ' '),
+        fix:
+          `throw Exception::${m[1]} writes nothing to the Infolog, so the user sees the operation fail with no ` +
+          'reason. Write the message and throw in one step: throw error("@Model:LabelId"). ' +
+          `See ${LEARN_XPP}xpp-exceptions.`,
+      });
+    }
+  }
+  return violations;
+}
+
+/**
+ * EXC002 — an empty catch block.
+ *
+ * It swallows the exception and every message logged since the try began is the
+ * only trace left; the caller carries on as if the work was done. A catch that
+ * holds only a comment is taken as a documented decision and left alone.
+ */
+function checkEmptyCatch(code: string): ValidationViolation[] {
+  const masked = maskStringsAndComments(code);
+  const violations: ValidationViolation[] = [];
+  for (const m of masked.matchAll(/\bcatch\b\s*(?:\([^()]*\))?\s*\{(\s*)\}/gi)) {
+    const bodyStart = (m.index ?? 0) + m[0].length - m[1].length - 1;
+    if (/\/\/|\/\*/.test(code.slice(bodyStart, bodyStart + m[1].length + 1))) continue;
+    violations.push({
+      rule: 'EXC002',
+      severity: 'warning',
+      line: lineNumber(code, m.index ?? 0),
+      excerpt: m[0].replace(/\s+/g, ' ').trim(),
+      fix:
+        'This catch swallows the exception: the caller carries on as if the work succeeded. Handle it ' +
+        '(log with error(...) and recover, or rethrow), or, when ignoring it is right, say why in a comment ' +
+        `inside the block. See ${LEARN_XPP}xpp-exceptions.`,
+    });
+  }
+  return violations;
+}
+
+/**
+ * TYP002 — `conPeek(c, 0)`. Containers are 1-based: position 0 returns an empty
+ * value silently (runtime-confirmed), so the code reads nothing and goes on.
+ */
+function checkConPeekZero(code: string): ValidationViolation[] {
+  const masked = maskStringsAndComments(code);
+  const violations: ValidationViolation[] = [];
+  for (const m of masked.matchAll(/\bconPeek\s*\(/gi)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const args = callArguments(masked, open);
+    if (!args || args.length !== 2 || args[1] !== '0') continue;
+    violations.push({
+      rule: 'TYP002',
+      severity: 'warning',
+      line: lineNumber(code, m.index ?? 0),
+      excerpt: code.slice(m.index ?? 0, closingBracket(masked, open) + 1).replace(/\s+/g, ' '),
+      fix:
+        'Containers are 1-based: conPeek(c, 0) returns an empty value without an error. Use conPeek(c, 1) for ' +
+        `the first element. See ${LEARN_XPP}xpp-data-composite#container.`,
+    });
+  }
+  return violations;
+}
+
+/**
+ * COL001 — a Map constructed with one type.
+ *
+ * A Map needs the key type AND the value type. Given one, it compiles and fails
+ * when the map is used. (Types::AnyType as an element type was in the proposal
+ * too and is not here: Microsoft ships it 569 times, in List, Set, Array and Map
+ * values, so it is not a defect in general.)
+ */
+function checkCollectionConstructor(code: string): ValidationViolation[] {
+  const masked = maskStringsAndComments(code);
+  if (!/\bnew\s+Map\s*\(/i.test(masked)) return [];
+  const violations: ValidationViolation[] = [];
+  for (const m of masked.matchAll(/\bnew\s+(Map)\s*\(/gi)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const args = callArguments(masked, open);
+    if (!args) continue;
+    if (args.length !== 1 || !/^Types\s*::/i.test(args[0])) continue;
+    violations.push({
+      rule: 'COL001',
+      severity: 'error',
+      line: lineNumber(code, m.index ?? 0),
+      excerpt: code.slice(m.index ?? 0, closingBracket(masked, open) + 1).replace(/\s+/g, ' '),
+      fix:
+        'A Map needs two types, the key type and the value type: new Map(Types::String, Types::Integer). ' +
+        `See ${LEARN_XPP}xpp-data-collection.`,
+    });
+  }
+  return violations;
+}
+
+/**
+ * EVT003 — a delegate that is not void, or whose body is not empty.
+ *
+ * A delegate only defines the contract its subscribers share: it never returns a
+ * value (results come back through an EventHandlerResult parameter), and its body
+ * never runs. Code written there is dead.
+ */
+function checkDelegateShape(code: string): ValidationViolation[] {
+  const masked = maskStringsAndComments(code);
+  const violations: ValidationViolation[] = [];
+  for (const m of masked.matchAll(/\bdelegate\s+([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*\(/gi)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const close = closingBracket(masked, open);
+    if (close < 0) continue;
+    const braceAt = /^\s*\{/.exec(masked.slice(close + 1));
+    let bodyText = '';
+    if (braceAt) {
+      const bodyOpen = close + 1 + braceAt[0].length - 1;
+      const bodyClose = closingBracket(masked, bodyOpen);
+      // The masker keeps comment delimiters, so drop them: a comment is not code.
+      if (bodyClose > 0) bodyText = masked.slice(bodyOpen + 1, bodyClose).replace(/\/\/|\/\*|\*\//g, '').trim();
+    }
+    const notVoid = !/^void$/i.test(m[1]);
+    if (!notVoid && !bodyText) continue;
+    violations.push({
+      rule: 'EVT003',
+      severity: 'error',
+      line: lineNumber(code, m.index ?? 0),
+      excerpt: `delegate ${m[1]} ${m[2]}(…)`,
+      fix:
+        (notVoid
+          ? `A delegate never returns a value: declare it "delegate void ${m[2]}(…)" and pass an EventHandlerResult ` +
+            'parameter for subscribers to fill. '
+          : '') +
+        (bodyText ? 'A delegate body never runs: leave it empty and put the logic in a subscriber. ' : '') +
+        `See ${LEARN_XPP}xpp-data-composite#delegates-as-data-types.`,
+    });
+  }
+  return violations;
+}
+
 const XPP_RULES = [
   checkTodayDeprecated,
+  checkNextAfterFirstOnly,
+  checkWhileSelectWithoutFieldCondition,
+  checkUpdateInOtherTtsBlock,
+  checkThrowWithoutMessage,
+  checkEmptyCatch,
+  checkConPeekZero,
+  checkCollectionConstructor,
+  checkDelegateShape,
   checkUpdateWithoutForUpdate,
   checkDocCommentXml,
   checkSetBasedWithoutWhere,
@@ -2895,6 +3439,7 @@ const XPP_RULES = [
   checkSelectClauseOrder,
   checkInOperatorLiteral,
   checkSelectExpressionAndValidTimeState,
+  checkDateArithmetic,
   checkAttributeArguments,
   checkExtensionMethodClassShape,
   checkInterfaceMethodBody,
@@ -2903,6 +3448,7 @@ const XPP_RULES = [
   checkTestMethodWithoutBase,
   checkTestMethodWithoutAssert,
   checkReservedIdentifiers,
+  checkVarAndConstDeclarations,
 ];
 
 const REPORT_XML_RULES = [
