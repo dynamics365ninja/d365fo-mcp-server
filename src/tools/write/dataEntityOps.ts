@@ -178,7 +178,7 @@ export async function modifyExtensionFieldOp(filePath: string, args: Args): Prom
     return {
       success: false,
       message:
-        `❌ modify-field on a data-entity-extension supports fieldLabel, fieldHelpText, fieldMandatory and fieldAllowEdit only; ` +
+        `❌ modify-field on a data-entity-extension supports fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit and fieldAllowEditOnCreate only; ` +
         `${unsupported.join(', ')} not supported — nothing was written.`,
     };
   }
@@ -187,8 +187,9 @@ export async function modifyExtensionFieldOp(filePath: string, args: Args): Prom
   if (args.fieldHelpText) props.HelpText = String(args.fieldHelpText);
   if (args.fieldMandatory !== undefined) props.Mandatory = args.fieldMandatory ? 'Yes' : 'No';
   if (args.fieldAllowEdit !== undefined) props.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
+  if (args.fieldAllowEditOnCreate !== undefined) props.AllowEditOnCreate = args.fieldAllowEditOnCreate ? 'Yes' : 'No';
   if (!Object.keys(props).length) {
-    return { success: false, message: '❌ modify-field: nothing to change — pass fieldLabel, fieldHelpText, fieldMandatory or fieldAllowEdit.' };
+    return { success: false, message: '❌ modify-field: nothing to change — pass fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit or fieldAllowEditOnCreate.' };
   }
   return directXmlSetEntityExtensionFieldProps(filePath, String(args.fieldName), props);
 }
@@ -197,6 +198,7 @@ export async function modifyExtensionFieldOp(filePath: string, args: Args): Prom
 export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   const out: Record<string, string> = {};
   if (args.fieldAllowEdit !== undefined) out.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
+  if (args.fieldAllowEditOnCreate !== undefined) out.AllowEditOnCreate = args.fieldAllowEditOnCreate ? 'Yes' : 'No';
   if (args.fieldIgnoreEdtRelation !== undefined) out.IgnoreEDTRelation = args.fieldIgnoreEdtRelation ? 'Yes' : 'No';
   // An empty string is a value here: it removes the element.
   if (args.fieldGroupPrompt !== undefined && args.fieldGroupPrompt !== null) out.GroupPrompt = String(args.fieldGroupPrompt);
@@ -338,7 +340,7 @@ async function entityFieldToComputed(objectName: string, filePath: string, args:
     fieldName: String(args.fieldName), methodName: method, type,
     source: source === null ? null : xppMethodSourceForXml(ensureXppDocComment(source)),
   });
-  const ignored = ['fieldLabel', 'fieldHelpText', 'fieldMandatory', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation']
+  const ignored = ['fieldLabel', 'fieldHelpText', 'fieldMandatory', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldAllowEditOnCreate', 'fieldIgnoreEdtRelation']
     .filter(k => args[k] !== undefined);
   if (r?.success && ignored.length) {
     r.message += `\n⚠️ Not applied together with computedFieldMethod: ${ignored.join(', ')}. Run modify-field again for them.`;
@@ -349,6 +351,7 @@ async function entityFieldToComputed(objectName: string, filePath: string, args:
 /** Zod members for the parameters these operations add (spread into the modify schema). */
 export const ENTITY_AND_FIELD_ZOD_PARAMS = {
   fieldAllowEdit: z.boolean().optional().describe('modify-field: false writes <AllowEdit>No</AllowEdit> (staging key fields; clears BPErrorTablePrimaryKeyEditable).'),
+  fieldAllowEditOnCreate: z.boolean().optional().describe('modify-field: false writes <AllowEditOnCreate>No</AllowEditOnCreate> (staging key fields that must not be editable on create).'),
   fieldIgnoreEdtRelation: z.boolean().optional().describe('modify-field: true writes <IgnoreEDTRelation>Yes</IgnoreEDTRelation> (EDT with a relation; clears BPErrorEDTNotMigrated).'),
   joinField: z.string().optional().describe('add-data-source on a data-entity: field of the JOIN (parent) datasource the relation starts from. Required with relatedField.'),
   relatedField: z.string().optional().describe("add-data-source on a data-entity: field of the NEW datasource's table it joins to. Required with joinField."),

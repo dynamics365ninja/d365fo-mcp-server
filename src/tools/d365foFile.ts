@@ -704,6 +704,16 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     const { operations: batchOps, ...batchShared } = rest;
     const dsqRefusal = await dataSourceQueryRefusalForOperations(batchOps, batchShared, context.symbolIndex, 'modify');
     if (dsqRefusal) return { content: [{ type: 'text', text: dsqRefusal }], isError: true };
+    if (typeof rest.xmlContent === 'string') {
+      return {
+        content: [{
+          type: 'text',
+          text: `❌ d365fo_file(action="modify"): \`xmlContent\` is not supported on action="modify". ` +
+            `To rewrite an entire object's XML, use action="create" with overwrite=true.`,
+        }],
+        isError: true,
+      };
+    }
     const types = await provisionFieldTypesFor(rest, rest.operations, context);
     if (types.error) return provisionError(types);
     const modified = Array.isArray(rest.operations)
