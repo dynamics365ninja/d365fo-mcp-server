@@ -22,6 +22,7 @@ import { insertFormExtensionControl, type FormExtensionChildSpec } from '../../u
 import { removeFormControl } from '../../utils/formControlRemoval.js';
 import { renameFormExtensionControl } from '../../utils/formExtensionControlRename.js';
 import { removeFieldFromFieldGroup } from '../../utils/tableFieldGroupFieldXml.js';
+import { type IndexFieldSpec, rewriteIndexFields } from '../../utils/tableIndexFieldsXml.js';
 import { findBaseObjectXml } from '../../utils/baseObjectXml.js';
 import { readMenuExtensions } from '../../utils/menuFiles.js';
 import { checkNewControlPosition, findFormControl, formDefinesControl, placeFormControl, type PlaceFormControlSpec } from '../../utils/formControlPlacement.js';
@@ -37,7 +38,7 @@ import { upsertAxTableProperty, upsertAxTableSubscriberAccessLevel, AX_TABLE_NON
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
 import { bpAccessPropertyOf, isBpAccessObjectType, setBpAccessProperty } from '../xml/bpAccessPropertyModify.js';
-import { readRelationOnDelete, relationDefinitionMismatch, setRelationOnDelete, setRelationValidate } from '../xml/tableBpDefaults.js';
+import { insertTableRelation, readRelationOnDelete, relationDefinitionMismatch, setRelationOnDelete, setRelationValidate, type InsertTableRelationSpec } from '../xml/tableBpDefaults.js';
 import { isEdtReferenceFieldProperty, setEdtTableReference } from '../xml/edtTableReferenceEdit.js';
 import { upsertMenuProperty } from '../xml/menuPropertyUpsert.js';
 import { upsertFormControlProperty } from '../../utils/formControlPropertyXml.js';
@@ -1467,6 +1468,47 @@ export const directXmlModifyIndex = serializedOnFile(async (
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlModifyIndex failed: ${err}`);
     return { success: false, message: `❌ modify-index failed: ${err}` };
+  }
+});
+
+/**
+ * Write the key fields and included columns of an EXISTING index in place (see
+ * utils/tableIndexFieldsXml.ts). Neither the bridge's AddIndex nor any other bridge call knows
+ * <IncludedColumn>, so add-index stamps it here after the index is written, and re-sending an
+ * existing index with the same key fields but other included columns lands here directly —
+ * without the remove-index + add-index round trip, which clears the table's PrimaryIndex /
+ * ClusteredIndex / ReplacementKey references and moves the index to the end of <Indexes>.
+ */
+export const directXmlSetIndexFields = serializedOnFile(async (
+  filePath: string,
+  indexName: string,
+  fields: IndexFieldSpec[],
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+    if (!/<AxTable\b/.test(content) && !/<AxTableExtension\b/.test(content)) return null;
+    const r = rewriteIndexFields(content, indexName, fields);
+    if (r.kind === 'refused') return { success: false, message: r.message };
+    const summary =
+      `key fields [${r.keys.join(', ')}]` +
+      (r.included.length ? `, included columns [${r.included.join(', ')}]` : ', no included columns');
+    if (!r.changed) {
+      return { success: true, message: `✅ Index '${indexName}' already has ${summary} — nothing to write.` };
+    }
+    await writeFileAtomic(filePath, normalizeD365Xml(r.xml));
+    console.error(`[modify_d365fo_file] ✅ directXmlSetIndexFields: '${indexName}' in ${filePath}`);
+    const delta = [
+      r.added.length ? `added ${r.added.join(', ')}` : '',
+      r.removed.length ? `removed ${r.removed.join(', ')}` : '',
+    ].filter(Boolean).join('; ');
+    return {
+      success: true,
+      message: `✅ Index '${indexName}': ${summary}${delta ? ` (${delta})` : ''} written into the XML.`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlSetIndexFields failed: ${err}`);
+    return null;
   }
 });
 
@@ -4414,6 +4456,29 @@ export const directXmlMakeEntityFieldComputed = serializedOnFile(async (
     console.error(`[modify_d365fo_file] directXmlMakeEntityFieldComputed failed: ${err}`);
     return null;
   }
+});
+
+/**
+ * add-relation on a table that has not been compiled yet: writes the relation
+ * directly to the XML file when the bridge cannot find the table in its metadata.
+ * Validates constraint fields against the table's own `<Fields>` section.
+ */
+export const directXmlAddTableRelation = serializedOnFile(async (
+  filePath: string,
+  tableName: string,
+  spec: InsertTableRelationSpec,
+): Promise<{ success: boolean; message: string } | null> => {
+  let before: string;
+  try { before = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, ''); } catch { return null; }
+  const result = insertTableRelation(before, tableName, spec);
+  if (!result.ok) return { success: false, message: `❌ ${result.message} — nothing was written.` };
+  await writeFileAtomic(filePath, normalizeD365Xml(result.xml));
+  return {
+    success: true,
+    message:
+      `✅ Relation '${spec.name}' added to '${tableName}' via direct XML ` +
+      `(table not yet in compiled metadata — build the model to register it). File: ${filePath}`,
+  };
 });
 
 /** add-relation on a data-entity: one AxDataEntityViewRelation (the bridge writes table relations only). */

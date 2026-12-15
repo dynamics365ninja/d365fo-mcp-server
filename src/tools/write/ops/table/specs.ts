@@ -63,24 +63,25 @@ export const TABLE_OP_SPECS = {
   },
   'modify-field': {
     required: ['fieldName'],
-    optional: ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'sourceCode', 'tags', 'tagsMode'],
-    mutationOneOf: ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'tags'],
+    optional: ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldAllowEditOnCreate', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'sourceCode', 'tags', 'tagsMode'],
+    mutationOneOf: ['fieldType', 'fieldMandatory', 'fieldLabel', 'fieldHelpText', 'fieldGroupPrompt', 'fieldEnumType', 'fieldStringSize', 'fieldAllowEdit', 'fieldAllowEditOnCreate', 'fieldIgnoreEdtRelation', 'computedFieldMethod', 'tags'],
     note:
       'DATA-ENTITY: computedFieldMethod turns the entity\'s own mapped field into a computed (unmapped) ' +
       'field of the source field\'s type and EDT (fieldType overrides the EDT), in one write with its ' +
       'static method: sourceCode when given, else an existing method of that name, else a generated ' +
       'SysComputedColumn::returnField over the field it was mapped to. A key field is refused. ' +
       'fieldType (an EDT name) works on an ENUM field too — it re-types the field to that EDT; fieldLabel ' +
-      'takes a label id or raw text. fieldAllowEdit=false writes <AllowEdit>No</AllowEdit> (staging key ' +
+      'takes a label id or raw text. fieldAllowEdit=false writes <AllowEdit>No</AllowEdit> and ' +
+      'fieldAllowEditOnCreate=false writes <AllowEditOnCreate>No</AllowEditOnCreate> (staging key ' +
       'fields, BPErrorTablePrimaryKeyEditable); fieldIgnoreEdtRelation=true writes ' +
       '<IgnoreEDTRelation>Yes</IgnoreEDTRelation> (a field whose EDT has a relation, ' +
-      'BPErrorEDTNotMigrated / BPUpgradeMetadataEDTRelation). Both are written by this server in ' +
+      'BPErrorEDTNotMigrated / BPUpgradeMetadataEDTRelation). These are written by this server in ' +
       'canonical element order (also without the bridge); create accepts the same as ' +
       'fields[].allowEdit / fields[].ignoreEdtRelation. fieldGroupPrompt (table/table-extension) sets ' +
       '<GroupPrompt>, the caption inside a field group, like fieldLabel (label id or raw text); an existing value is ' +
       'replaced, an empty string removes it. Only on a field the object defines itself: a table extension cannot ' +
       'change the GroupPrompt of a BASE-table field (refused). ' +
-      'DATA-ENTITY-EXTENSION: sets fieldLabel, fieldHelpText, fieldMandatory and fieldAllowEdit on a mapped ' +
+      'DATA-ENTITY-EXTENSION: sets fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit and fieldAllowEditOnCreate on a mapped ' +
       'field that is already in the extension, by editing the file in place (an existing element is replaced, ' +
       'a missing one inserted in serializer order; everything else, BOM and line endings included, is left ' +
       'as it was). fieldType, fieldEnumType, fieldStringSize, fieldIgnoreEdtRelation and a new binding ' +
@@ -104,7 +105,7 @@ export const TABLE_OP_SPECS = {
   'add-index': {
     required: ['indexName', 'indexFields'],
     optional: ['indexAllowDuplicates', 'indexAlternateKey', 'indexEnabled', 'indexValidTimeStateKey', 'indexValidTimeStateMode', 'tags', 'tagsMode'],
-    note: 'RETAG IN PLACE: re-sending an index that already exists with the SAME fields (and the same indexAllowDuplicates / indexAlternateKey when sent) plus tags (+ tagsMode) updates only its <Tags>. A different definition is still skipped by name; remove-index + add-index changes it.',
+    note: 'RETAG IN PLACE: re-sending an index that already exists with the SAME fields (and the same indexAllowDuplicates / indexAlternateKey when sent) plus tags (+ tagsMode) updates only its <Tags>. INCLUDED COLUMNS IN PLACE: the same key fields in the same order with another set of includedColumn:true fields rewrites only the included columns (list all you keep); the index keeps its properties, position and PrimaryIndex / ReplacementKey roles. Any other different definition is still skipped by name; remove-index + add-index changes it.',
   },
   'remove-index': { required: ['indexName'], optional: [] },
   'modify-index': {

@@ -114,7 +114,8 @@ async function git(args: string[], cwd: string): Promise<string> {
 export async function changedFilesSince(
   ref: string,
   candidates: Array<string | null | undefined>,
-): Promise<{ files: string[]; repo: string } | { error: string }> {
+  opts: { deleted?: boolean } = {},
+): Promise<{ files: string[]; repo: string; deleted?: string[] } | { error: string }> {
   if (!isSafeRef(ref)) return { error: `"${ref}" is not a usable git ref.` };
   let repo: string | undefined;
   for (const dir of candidates) {
@@ -133,9 +134,13 @@ export async function changedFilesSince(
     try { base = (await git(['merge-base', ref, 'HEAD'], repo)).trim() || ref; } catch { /* unrelated histories: diff against the ref itself */ }
     const tracked = await git(['diff', '--name-only', '--diff-filter=d', base, '--'], repo);
     const untracked = await git(['ls-files', '--others', '--exclude-standard'], repo);
-    const files = [...tracked.split('\n'), ...untracked.split('\n')]
-      .map(l => l.trim()).filter(Boolean).map(f => path.join(repo!, f));
-    return { files, repo };
+    const toPaths = (out: string) => out.split('\n').map(l => l.trim()).filter(Boolean).map(f => path.join(repo!, f));
+    const files = [...toPaths(tracked), ...toPaths(untracked)];
+    if (!opts.deleted) return { files, repo };
+    // Deleted files have no file to open, only their path. No rename pairing, so a renamed
+    // object's old name is listed as deleted.
+    const deleted = toPaths(await git(['diff', '--name-only', '--no-renames', '--diff-filter=D', base, '--'], repo));
+    return { files, repo, deleted };
   } catch (e: any) {
     return { error: `git could not diff against "${ref}": ${String(e?.stderr || e?.message || e).trim().split('\n')[0]}` };
   }
