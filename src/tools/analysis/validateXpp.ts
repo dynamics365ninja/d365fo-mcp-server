@@ -70,6 +70,9 @@
  * Declaration forms that do not compile (xppc 7.0.8358.21, declarationRules.ts):
  *   VAR001  var declared without a value; const initialised from a method call
  *
+ * Operators X++ does not have in that form (xppc 7.0.8358.21, operatorRules.ts):
+ *   OP002   % or %= (X++ writes mod), and ++/-- used as a value inside an expression
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -92,6 +95,7 @@ import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
 import { checkDateArithmetic } from './typeOperandRules.js';
 import { checkVarAndConstDeclarations } from './declarationRules.js';
+import { checkOperators } from './operatorRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -3406,6 +3410,7 @@ const XPP_RULES = [
   checkDocCommentXml,
   checkSetBasedWithoutWhere,
   checkMixedBooleanOperators,
+  checkOperators,
   checkForceLiterals,
   checkCrossCompanyPlacement,
   checkNestedWhileSelect,
