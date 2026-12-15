@@ -34,6 +34,62 @@ those are called out explicitly below.
   error ("Invalid option: expected one of add-method|remove-method|…") with no hint about
   the correct approach. Now the tool immediately returns: *"xmlContent is not supported on
   action='modify'. To rewrite an entire object's XML, use action='create' with overwrite=true."*
+- **The Azure DevOps data pipelines extract the models again.** The custom, platform and
+  platform-upgrade pipelines passed the packages folder as `PACKAGES_PATH`, which
+  `extract-metadata` does not read. It scanned for a packages root that a hosted agent does
+  not have, extracted 0 files and still succeeded, and the custom pipeline had already
+  deleted the old custom metadata from blob. They now set `D365FO_PACKAGE_PATH`. The custom
+  pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
+  your own copy of these files, rename the variable there too, then run the platform and the
+  custom pipeline with extraction once to restore the metadata.
+- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
+  Without `CUSTOM_MODELS` in the variable group it found custom models only by
+  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
+  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
+  when the variable is not set, also models outside the prefix. The run fails when no model
+  was extracted, whatever the parameter. If the Git source contains models that should not
+  be indexed as custom, list yours in `CUSTOM_MODELS`.
+- **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
+  search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
+  catalogue has no message for it and search only matched whole words, so `strfmt` never met
+  `str` + `fmt`. The query now also matches the moniker name by whole word parts,
+  case-insensitively (`strFmt`, `str fmt`, `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
+  matches. `BPUnusedStrFmtArgument` also gets a short description (it accompanies a false
+  `BPErrorUnknownLabel` when xppbp cannot read the compiled labels) so a hit explains itself.
+- **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
+  that platform never writes `Completed label compilation in … with exit code 0`. It ends with
+  `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
+  counts. A labelc that prints only its usage text still fails, and so does a summary with
+  errors or a non-zero exit code.
+- **`get_object_info` finds a not-yet-indexed object in any custom model of the workspace,
+  not only the configured one.** On an index miss the class, form, EDT, table, enum, view,
+  query and map readers look for the file on disk, but only in one model (the `modelName`
+  you pass, else the configured model). In a workspace that develops two models, an object
+  written outside the server into the second one answered "not found" until
+  `update_symbol_index` ran. Without `modelName` the readers now also try each other custom
+  model of the workspace (the models registered as custom and the `CUSTOM_MODELS` names),
+  configured model first. A `modelName` you pass is still the only model looked in.
+- **Adding a label file to a project no longer picks up the languages of a sibling file.**
+  `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
+  descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.
+- **`<Tags>` on a data-entity field is written where the platform reads it.** It was placed
+  right after `<Name>`, ahead of `<Label>`, `<Mandatory>` and the rest, but the metamodel
+  serializes `Name, …, Label, Mandatory, RelationContext, Tags`, then the binding
+  (`DataField`, `DataSource`), as shipped entities do. A field that already had a label, or got
+  one in the same call, was left with an out-of-order `<Tags>` that the reader skips. Files
+  written earlier keep the old position until the element is rewritten.
+- **`add-field` on a data-entity extension keeps the file's formatting and indentation.** The
+  field is inserted into the file directly (BOM, line endings and every other element
+  untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
+  is honoured and a field group the extension cannot register the field in is reported.
+- **`add-relation` on a table that has not been compiled yet no longer fails with
+  "table not found".** When the C# bridge cannot find the target table in compiled
+  metadata (e.g. the table was just created in this session and not yet built),
+  the tool now falls back to writing the relation directly to the on-disk XML.
+  Constraint fields are validated against the table's own `<Fields>` section so a
+  typo is still caught. If the XML file is also not found, the error now says
+  "Table 'X' has not been compiled yet — build the model first, then add the
+  relation" instead of repeating the raw bridge exception.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
@@ -172,56 +228,6 @@ those are called out explicitly below.
   `fieldHelpText`, `fieldMandatory` and `fieldAllowEdit` replace the element of a field the
   extension already has, or insert it in the order the platform serializes; everything else in
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
-
-### Fixed
-- **The Azure DevOps data pipelines extract the models again.** The custom, platform and
-  platform-upgrade pipelines passed the packages folder as `PACKAGES_PATH`, which
-  `extract-metadata` does not read. It scanned for a packages root that a hosted agent does
-  not have, extracted 0 files and still succeeded, and the custom pipeline had already
-  deleted the old custom metadata from blob. They now set `D365FO_PACKAGE_PATH`. The custom
-  pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
-  your own copy of these files, rename the variable there too, then run the platform and the
-  custom pipeline with extraction once to restore the metadata.
-- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
-  Without `CUSTOM_MODELS` in the variable group it found custom models only by
-  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
-  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
-  when the variable is not set, also models outside the prefix. The run fails when no model
-  was extracted, whatever the parameter. If the Git source contains models that should not
-  be indexed as custom, list yours in `CUSTOM_MODELS`.
-- **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
-  search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
-  catalogue has no message for it and search only matched whole words, so `strfmt` never met
-  `str` + `fmt`. The query now also matches the moniker name by whole word parts,
-  case-insensitively (`strFmt`, `str fmt`, `unused strfmt`), and a query that spells out consecutive name words ranks above scattered word
-  matches. `BPUnusedStrFmtArgument` also gets a short description (it accompanies a false
-  `BPErrorUnknownLabel` when xppbp cannot read the compiled labels) so a hit explains itself.
-- **A clean label compile on platform 10.0.2919 is no longer reported as failed.** labelc of
-  that platform never writes `Completed label compilation in … with exit code 0`. It ends with
-  `Completed with 0 error(s) and 0 warning(s).` and `Exit code: 0.`, and that report now
-  counts. A labelc that prints only its usage text still fails, and so does a summary with
-  errors or a non-zero exit code.
-- **`get_object_info` finds a not-yet-indexed object in any custom model of the workspace,
-  not only the configured one.** On an index miss the class, form, EDT, table, enum, view,
-  query and map readers look for the file on disk, but only in one model (the `modelName`
-  you pass, else the configured model). In a workspace that develops two models, an object
-  written outside the server into the second one answered "not found" until
-  `update_symbol_index` ran. Without `modelName` the readers now also try each other custom
-  model of the workspace (the models registered as custom and the `CUSTOM_MODELS` names),
-  configured model first. A `modelName` you pass is still the only model looked in.
-- **Adding a label file to a project no longer picks up the languages of a sibling file.**
-  `d365fo_file(action="project", operation="add-object", objectType="label-file")` matched
-  descriptors by prefix, so `Foo` also collected `Foo_Bar_<lang>.xml`.
-- **`<Tags>` on a data-entity field is written where the platform reads it.** It was placed
-  right after `<Name>`, ahead of `<Label>`, `<Mandatory>` and the rest, but the metamodel
-  serializes `Name, …, Label, Mandatory, RelationContext, Tags`, then the binding
-  (`DataField`, `DataSource`), as shipped entities do. A field that already had a label, or got
-  one in the same call, was left with an out-of-order `<Tags>` that the reader skips. Files
-  written earlier keep the old position until the element is rewritten.
-- **`add-field` on a data-entity extension keeps the file's formatting and indentation.** The
-  field is inserted into the file directly (BOM, line endings and every other element
-  untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
-  is honoured and a field group the extension cannot register the field in is reported.
 
 ## [1.27.1] — 2026-12-04
 
