@@ -28,7 +28,6 @@ import { recheckWrittenForm } from './formDataMethodGate.js';
 import {
   bridgeValidateAfterWrite, canBridgeModify,
   bridgeSetProperty, bridgeReplaceCode,
-  bridgeAddEnumValue, bridgeModifyEnumValue, bridgeRemoveEnumValue,
   bridgeAddDataSource,
   bridgeAddMenuItemToMenu,
   bridgeRefreshProvider,
@@ -80,7 +79,7 @@ import {
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
 import { runAddQueryField } from './queryFieldOp.js';
-import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
+import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal } from './tagsApply.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
 import { decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
@@ -95,7 +94,6 @@ import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js'
 import { isRawLabelText } from '../../utils/labelReference.js';
 import { readFileEol, withEol } from '../../utils/eolUtils.js';
 import { methodScopedLines } from '../../utils/methodSourceSpans.js';
-import { nextEnumValue } from '../../utils/axEnumProperties.js';
 // The direct-XML writers moved to their own module; this file dispatches to them.
 import {
   directXmlReplaceCode,
@@ -125,6 +123,7 @@ import { addMethodWithXmlFallback, removeMethodWithXmlFallback } from './methodX
 import { MODIFY_OPERATIONS, typedModifyOperation } from './ops/registry.js';
 import { INDEX_FIELD_SCHEMA } from './ops/table/indexes.js';
 import { noteAutoCorrection } from './ops/operation.js';
+import { readForMatching } from './ops/fileText.js';
 import { addReportParameter, refreshReportDataset } from './reportDesignXml.js';
 import { addReportColumn, fixReportLabelIds } from './reportRdlXml.js';
 
@@ -308,15 +307,6 @@ export function describeBridgeFallbackReason(
     return `the bridge was reachable but declined: ${bridgeResult.message}`;
   }
   return 'the bridge was reachable but did not handle this call';
-}
-
-/** File content, CRLF- and BOM-normalised, for matching caller-supplied X++ against. */
-async function readForMatching(filePath: string): Promise<string | null> {
-  try {
-    return (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '').replace(/\r\n/g, '\n');
-  } catch {
-    return null;
-  }
 }
 
 /** 1-based line numbers at which `needle` occurs in `content`. */
@@ -2299,44 +2289,6 @@ async function runModify(
             `  newCode: ${args.newCode !== undefined ? 'provided' : '⛔ MISSING'}\n` +
             `Note: 'sourceCode' is NOT an alias for replace-code — you must use 'oldCode' and 'newCode'.\n\n` +
             renderOpSpec('replace-code')
-          );
-        }
-        break;
-      }
-      case 'add-enum-value': {
-        if ((args as any).enumValueName !== undefined) {
-          bridgeResult = await bridgeAddEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
-            (args as any).enumValueInt ?? (objectType === 'enum' ? nextEnumValue(await readForMatching(actualFilePath)) : 0),
-            (args as any).enumValueLabel,
-            (args as any).enumValueCountryRegionCodes,
-          );
-        }
-        break;
-      }
-      case 'modify-enum-value': {
-        if ((args as any).enumValueName) {
-          const evProps: Record<string, string> = {};
-          if ((args as any).enumValueNewName) evProps.name = (args as any).enumValueNewName;
-          if ((args as any).enumValueLabel) evProps.label = (args as any).enumValueLabel;
-          if ((args as any).enumValueInt !== undefined) evProps.value = String((args as any).enumValueInt);
-          bridgeResult = (await tagsOnlyResult(actualFilePath, operation, args as any)) ?? await bridgeModifyEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
-            Object.keys(evProps).length > 0 ? evProps : undefined,
-          );
-        }
-        break;
-      }
-      case 'remove-enum-value': {
-        if ((args as any).enumValueName) {
-          bridgeResult = await bridgeRemoveEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
           );
         }
         break;
