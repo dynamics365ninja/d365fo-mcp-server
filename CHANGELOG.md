@@ -28,6 +28,13 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`d365fo_file(action="modify", xmlContent=…)` now returns a clear, actionable error.**
+  Previously, passing `xmlContent` on `action="modify"` produced a confusing internal
+  error ("Invalid option: expected one of add-method|remove-method|…") with no hint about
+  the correct approach. Now the tool immediately returns: *"xmlContent is not supported on
+  action='modify'. To rewrite an entire object's XML, use action='create' with overwrite=true."*
+
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
   `fieldAllowEdit` could be set via `modify-field`; `AllowEditOnCreate` was a separate XML
