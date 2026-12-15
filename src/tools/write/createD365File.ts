@@ -292,7 +292,7 @@ const CreateD365FileArgsSchema = z.object({
     .enum([
       'class', 'class-extension', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
       'edt', 'edt-extension',
-      'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension',
+      'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension', 'query-extension',
       'menu-item-display', 'menu-item-action', 'menu-item-output',
       'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
       'menu', 'menu-extension',

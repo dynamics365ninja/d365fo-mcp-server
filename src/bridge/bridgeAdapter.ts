@@ -1671,6 +1671,11 @@ const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   // agent to create could not be filled at all.
   'add-menu-item-to-menu': new Set(['menu-extension']),
   'add-submenu': new Set(['menu-extension']),
+  // No C# op writes an AxQuerySimpleExtension; the cross-model guard sends an agent that
+  // wants to change a standard query to one. Served by write/ops/query/extension.ts.
+  'add-data-source': new Set(['query-extension']),
+  'add-query-field': new Set(['query-extension']),
+  'add-query-range': new Set(['query-extension']),
 };
 
 /**
