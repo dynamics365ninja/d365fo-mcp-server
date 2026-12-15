@@ -68,16 +68,21 @@ export function securityChainFromIndex(
   const dutiesByPrivilege = new Map<string, string[]>();
   const rolesByDuty = new Map<string, string[]>();
 
+  // X++ names are case-insensitive, and a privilege's ObjectName is not always spelled like
+  // the menu item (bicalendarBuilder for BICalendarBuilder). Match without case, key by the
+  // caller's spelling.
+  const asAsked = new Map(entryPointNames.map(n => [String(n).toLowerCase(), n]));
   const miPH = entryPointNames.map(() => '?').join(',');
   const allPrivEntries = entryPointNames.length === 0 ? [] : db.prepare(
     `SELECT DISTINCT entry_point_name, privilege_name, object_type, access_level
      FROM security_privilege_entries
-     WHERE entry_point_name IN (${miPH})
+     WHERE entry_point_name COLLATE NOCASE IN (${miPH})
      ORDER BY entry_point_name, privilege_name`
   ).all(...entryPointNames) as any[];
   for (const pe of allPrivEntries) {
-    if (!privilegesByEntryPoint.has(pe.entry_point_name)) privilegesByEntryPoint.set(pe.entry_point_name, []);
-    privilegesByEntryPoint.get(pe.entry_point_name)!.push(pe);
+    const key = asAsked.get(String(pe.entry_point_name).toLowerCase()) ?? pe.entry_point_name;
+    if (!privilegesByEntryPoint.has(key)) privilegesByEntryPoint.set(key, []);
+    privilegesByEntryPoint.get(key)!.push(pe);
   }
 
   const allPrivNames = [...new Set([...allPrivEntries.map(pe => pe.privilege_name as string), ...(also.privileges ?? [])])];

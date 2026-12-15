@@ -122,7 +122,8 @@ import {
   directXmlModifyControlProperty, directXmlSetFormDataSourceInsertIfEmpty, directXmlModifyFormDataSourceProperty,
 } from './directXmlWriters.js';
 import { addMethodWithXmlFallback, removeMethodWithXmlFallback } from './methodXmlFallback.js';
-import { MODIFY_OPERATIONS } from './ops/registry.js';
+import { MODIFY_OPERATIONS, typedModifyOperation } from './ops/registry.js';
+import { INDEX_FIELD_SCHEMA } from './ops/table/indexes.js';
 import { noteAutoCorrection } from './ops/operation.js';
 import { addReportParameter, refreshReportDataset } from './reportDesignXml.js';
 import { addReportColumn, fixReportLabelIds } from './reportRdlXml.js';
@@ -502,7 +503,7 @@ export const ModifyD365FileArgsSchema = z.object({
   objectType: z.enum([
     'class', 'table', 'form', 'enum', 'query', 'view', 'edt', 'data-entity', 'report',
     'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-    'data-entity-extension',
+    'data-entity-extension', 'query-extension',
     'menu-item-display', 'menu-item-action', 'menu-item-output',
     'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
     'menu', 'menu-extension',
@@ -658,8 +659,8 @@ export const ModifyD365FileArgsSchema = z.object({
     'On a control the file already defines, add-control MOVES it there.'
   ),
   baseFormName: z.string().optional().describe(
-    'Base form name used for auto-resolving parentControl when the extension name does not contain it. ' +
-    'E.g. if objectName="SalesOrder.MyExt" the base form is auto-detected as "SalesOrder". ' +
+    'Base form of a form extension, for resolving parentControl (add-control) and checking the DataSourceQuery ' +
+    '(add-data-source). E.g. if objectName="SalesOrder.MyExt" the base form is auto-detected as "SalesOrder". ' +
     'Pass this only when auto-detection fails (e.g. the extension has a non-standard name).'
   ),
   
@@ -727,10 +728,7 @@ export const ModifyD365FileArgsSchema = z.object({
 
   // For add-index / remove-index (table, table-extension)
   indexName: z.string().optional().describe('Index name for add-index / remove-index.'),
-  indexFields: z.array(z.object({
-    fieldName: z.string(),
-    direction: z.enum(['Asc', 'Desc']).optional(),
-  })).optional().describe('Fields that make up the index. Required for add-index.'),
+  indexFields: z.array(INDEX_FIELD_SCHEMA).optional().describe('Fields that make up the index. Required for add-index.'),
   // Accept the XML spelling too: the AxTable element value is No/Yes, so callers
   // naturally pass "Yes"/"No" and used to get a bare "expected boolean" (#27).
   indexAllowDuplicates: z.union([z.boolean(), z.string()]).optional().describe(
@@ -1981,8 +1979,8 @@ async function runModify(
     const bridgeStartedAt = Date.now();
     _bridgeRetry: do {
       bridgeResult = null;
-
-    switch (operation) {
+      const typedOp = typedModifyOperation(objectType, operation); // an object type's own module wins over the switch arm
+    switch (typedOp ? '' : operation) {
       case 'add-method': {
         // sourceCode and methodCode are aliases; sourceCode wins when both are set.
         const methodSource = args.sourceCode ?? (args as any).methodCode;
@@ -2688,7 +2686,7 @@ async function runModify(
       }
       default: {
         // Operations that moved to the registry (write/ops/) run here; the steps before and after are shared.
-        const registered = MODIFY_OPERATIONS.get(operation);
+        const registered = typedOp ?? MODIFY_OPERATIONS.get(operation);
         if (!registered) throw new Error(`Unsupported operation: ${operation}`);
         const ran = await registered.run({ operation, objectType, objectName, actualFilePath, args, bridge: context.bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName });
         if ('content' in ran) return ran;

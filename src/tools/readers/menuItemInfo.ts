@@ -102,14 +102,17 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
     const allPrivEntries = db.prepare(
       `SELECT DISTINCT entry_point_name, privilege_name, object_type, access_level
        FROM security_privilege_entries
-       WHERE entry_point_name IN (${symPH})
+       WHERE entry_point_name COLLATE NOCASE IN (${symPH})
        ORDER BY entry_point_name, privilege_name`
     ).all(...symNames) as any[];
 
+    // Matched without case (see securityChainFromIndex), keyed by the menu item's spelling.
+    const symByLower = new Map(symNames.map(n => [n.toLowerCase(), n]));
     const privilegesBySymbol = new Map<string, any[]>();
     for (const pe of allPrivEntries) {
-      if (!privilegesBySymbol.has(pe.entry_point_name)) privilegesBySymbol.set(pe.entry_point_name, []);
-      privilegesBySymbol.get(pe.entry_point_name)!.push(pe);
+      const key = symByLower.get(String(pe.entry_point_name).toLowerCase()) ?? pe.entry_point_name;
+      if (!privilegesBySymbol.has(key)) privilegesBySymbol.set(key, []);
+      privilegesBySymbol.get(key)!.push(pe);
     }
 
     const allPrivNames = [...new Set(allPrivEntries.map(pe => pe.privilege_name))];
