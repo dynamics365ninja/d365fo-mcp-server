@@ -28,6 +28,21 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`add-relation` on a table that has not been compiled yet no longer fails with
+  "table not found".** When the C# bridge cannot find the target table in compiled
+  metadata (e.g. the table was just created in this session and not yet built),
+  the tool now falls back to writing the relation directly to the on-disk XML.
+  Constraint fields are validated against the table's own `<Fields>` section so a
+  typo is still caught. If the XML file is also not found, the error now says
+  "Table 'X' has not been compiled yet — build the model first, then add the
+  relation" instead of repeating the raw bridge exception.
+- **`add-relation` on a data entity with `relatedTable` pointing at a staging
+  table (AxTable) no longer fails with "related entity not found".** The
+  constraint-field lookup for the related object now also searches the symbol
+  index as a table when it cannot find a data-entity XML, so a newly created
+  staging table whose fields are visible on disk but not yet compiled is accepted.
+
 ### Added
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
