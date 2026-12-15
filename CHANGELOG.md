@@ -98,6 +98,23 @@ those are called out explicitly below.
   and the "Rebuild later with" command printed by `update` and `doctor` carries it too.
   Traditional installs, and machines that only happen to have UDE installed, keep the
   project's own detection.
+- **`add-data-source` on a form extension is refused when the base form takes its data
+  sources from a query.** On a base form with `<DataSourceQuery>` (every list page, e.g.
+  `EcoResProductListPage`), the form data source written into the extension built, and the
+  form failed when it opened: "The required QueryBuildDataSource was not found in the
+  associated query of FormDataSource …". The call reported success, and the data source had
+  to be removed in Visual Studio. The server now reads the base form first (from any
+  package folder, so also without a symbol index) and refuses (`isError`, no file, backup
+  or project change). The message names the query and says the
+  data source belongs in a query extension of it (`AxQuerySimpleExtension`,
+  `Parent` = the query data source to join to, `JoinMode` and `Enabled` set there). The
+  extension's controls bind to it by name, and form code can change its links or enable or
+  disable it at runtime. In `operations[]` of a `modify` or a `create`, the whole call is
+  refused before anything runs, so no operation ahead of it and no new extension are left
+  behind. When the base form cannot be read, the data source is written as before, with a
+  warning that the check did not run; `baseFormName` names the form when the extension's
+  name does not start with it. None of the 74 Microsoft extensions of such forms in 10.0.2645
+  adds a form data source.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only

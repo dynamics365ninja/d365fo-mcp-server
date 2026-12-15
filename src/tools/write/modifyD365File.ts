@@ -658,8 +658,8 @@ export const ModifyD365FileArgsSchema = z.object({
     'On a control the file already defines, add-control MOVES it there.'
   ),
   baseFormName: z.string().optional().describe(
-    'Base form name used for auto-resolving parentControl when the extension name does not contain it. ' +
-    'E.g. if objectName="SalesOrder.MyExt" the base form is auto-detected as "SalesOrder". ' +
+    'Base form of a form extension, for resolving parentControl (add-control) and checking the DataSourceQuery ' +
+    '(add-data-source). E.g. if objectName="SalesOrder.MyExt" the base form is auto-detected as "SalesOrder". ' +
     'Pass this only when auto-detection fails (e.g. the extension has a non-standard name).'
   ),
   
