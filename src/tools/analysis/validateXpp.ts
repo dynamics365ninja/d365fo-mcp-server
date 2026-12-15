@@ -76,6 +76,9 @@
  * Direct SQL (directSqlRules.ts):
  *   SEL018  Statement.executeQuery/executeUpdate on SQL built with + or strFmt from variable parts
  *
+ * Collections (collectionMutationRules.ts):
+ *   COL002  a collection changed inside the while (en.moveNext()) loop that enumerates it
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -100,6 +103,7 @@ import { checkDateArithmetic } from './typeOperandRules.js';
 import { checkVarAndConstDeclarations } from './declarationRules.js';
 import { checkOperators } from './operatorRules.js';
 import { checkDirectSqlConcatenation } from './directSqlRules.js';
+import { checkCollectionChangedWhileEnumerating } from './collectionMutationRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -3411,6 +3415,7 @@ const XPP_RULES = [
   checkCollectionConstructor,
   checkDelegateShape,
   checkUpdateWithoutForUpdate,
+  checkCollectionChangedWhileEnumerating,
   checkDocCommentXml,
   checkSetBasedWithoutWhere,
   checkMixedBooleanOperators,
