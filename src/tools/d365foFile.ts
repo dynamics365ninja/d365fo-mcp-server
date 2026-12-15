@@ -35,6 +35,7 @@ import { resetRecentPrepares } from './prepare/prepare.js';
 import { testCoverageNote } from './prepare/testFirst.js';
 import { projectRulesNote } from '../workspace/projectRules.js';
 import * as debouncedRefresh from '../bridge/debouncedRefresh.js';
+import { dataSourceQueryRefusalForOperations, dataSourceQueryVerdictFor } from './write/formDataSourceQueryGate.js';
 import { truncateOnBlockBoundary } from '../utils/payloadBudget.js';
 import {
   provisionFieldTypes, renderProvisionNotes, slotFromAddField, slotsFromFieldSpecs,
@@ -219,6 +220,11 @@ async function modifyWithExtensionAutoCreate(
   if (isModelDescriptorType(args.objectType) && args.operation === 'modify-property') {
     return handleModelProperty(args);
   }
+  // add-data-source on an extension of a query-backed form: refused before the extension
+  // is created, backed up or touched (write/formDataSourceQueryGate.ts).
+  const dsq = await dataSourceQueryVerdictFor(args, context.symbolIndex);
+  if (dsq.refusal) return { content: [{ type: 'text', text: dsq.refusal }], isError: true };
+  const dsqNote = dsq.warning ?? '';
   const first = await modifyD365FileTool(subRequest('modify_d365fo_file', args), context, outcome);
   if (isModelDescriptorType(args.objectType) && args.operation === 'add-module-reference' &&
       !first?.isError && args.internalsVisibleTo === undefined && (args as any).params?.internalsVisibleTo === undefined) {
@@ -226,7 +232,7 @@ async function modifyWithExtensionAutoCreate(
       (args.modelName ?? args.objectName) as string | undefined, args.packagePath as string | undefined));
   }
   const pending = outcome.createExtensionFirst;
-  if (!pending) return first;
+  if (!pending) return dsqNote && !first?.isError ? appendToResult(first, dsqNote) : first;
   outcome.createExtensionFirst = undefined;
 
   const createOutcome: CreateOutcome = {};
@@ -287,7 +293,7 @@ async function modifyWithExtensionAutoCreate(
   return {
     content: [{
       type: 'text',
-      text: `${headline}\n📁 ${createOutcome.filePath}\n\n---\n\n${resultText(retry)}`,
+      text: `${headline}\n📁 ${createOutcome.filePath}\n\n---\n\n${resultText(retry)}${retryFailed ? '' : dsqNote}`,
     }],
     ...(retryFailed ? { isError: true } : {}),
   };
@@ -622,6 +628,9 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     // index or extra fields arrive one MCP call at a time. operations[] on create
     // applies them in the same call.
     const { operations, ...createArgs } = rest as { operations?: unknown } & Record<string, unknown>;
+    // Refused before the create, so a call that cannot finish leaves no empty extension behind.
+    const dsqRefusal = await dataSourceQueryRefusalForOperations(operations, createArgs, context.symbolIndex, 'create');
+    if (dsqRefusal) return { content: [{ type: 'text', text: dsqRefusal }], isError: true };
     const outcome: CreateOutcome = {};
     // Stamped BEFORE the create so the refresh check below can tell "the bridge
     // rebuilt the provider as part of this create" from "the last rebuild was
@@ -690,6 +699,21 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     }, createArgs.objectType);
   }
   if (action === 'modify') {
+    // Refused before the first operation runs: a batch stops at a failure, and the
+    // entries ahead of this one would otherwise stay written.
+    const { operations: batchOps, ...batchShared } = rest;
+    const dsqRefusal = await dataSourceQueryRefusalForOperations(batchOps, batchShared, context.symbolIndex, 'modify');
+    if (dsqRefusal) return { content: [{ type: 'text', text: dsqRefusal }], isError: true };
+    if (typeof rest.xmlContent === 'string') {
+      return {
+        content: [{
+          type: 'text',
+          text: `❌ d365fo_file(action="modify"): \`xmlContent\` is not supported on action="modify". ` +
+            `To rewrite an entire object's XML, use action="create" with overwrite=true.`,
+        }],
+        isError: true,
+      };
+    }
     const types = await provisionFieldTypesFor(rest, rest.operations, context);
     if (types.error) return provisionError(types);
     const modified = Array.isArray(rest.operations)

@@ -113,4 +113,52 @@ describe('d365fo_file dispatcher — params merge', () => {
     expect(r.isError).toBe(true);
     expect(modifyD365FileTool).not.toHaveBeenCalled();
   });
+
+  it('rejects xmlContent on action="modify" with an actionable error pointing to create+overwrite', async () => {
+    const r: any = await d365foFileTool(req({
+      action: 'modify',
+      objectType: 'data-entity',
+      objectName: 'ContosoRentEquipmentEntity',
+      xmlContent: '<AxDataEntityView>...</AxDataEntityView>',
+      overwrite: true,
+    }), ctx);
+    expect(r.isError).toBe(true);
+    expect(modifyD365FileTool).not.toHaveBeenCalled();
+    expect(r.content[0].text).toContain('action="create"');
+    expect(r.content[0].text).toContain('overwrite=true');
+  });
+
+  it('rejects xmlContent on action="modify" even without overwrite', async () => {
+    const r: any = await d365foFileTool(req({
+      action: 'modify',
+      objectType: 'table',
+      objectName: 'ContosoRentEquipmentTable',
+      xmlContent: '<AxTable>...</AxTable>',
+    }), ctx);
+    expect(r.isError).toBe(true);
+    expect(modifyD365FileTool).not.toHaveBeenCalled();
+    expect(r.content[0].text).toContain('action="create"');
+  });
+
+  it('rejects xmlContent nested in params on action="modify"', async () => {
+    const r: any = await d365foFileTool(req({
+      action: 'modify',
+      objectType: 'table',
+      objectName: 'ContosoRentEquipmentTable',
+      params: { xmlContent: '<AxTable>...</AxTable>' },
+    }), ctx);
+    expect(r.isError).toBe(true);
+    expect(modifyD365FileTool).not.toHaveBeenCalled();
+  });
+
+  it('rejects empty-string xmlContent on action="modify"', async () => {
+    const r: any = await d365foFileTool(req({
+      action: 'modify',
+      objectType: 'class',
+      objectName: 'ContosoMyClass',
+      xmlContent: '',
+    }), ctx);
+    expect(r.isError).toBe(true);
+    expect(modifyD365FileTool).not.toHaveBeenCalled();
+  });
 });
