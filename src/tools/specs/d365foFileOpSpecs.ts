@@ -14,6 +14,7 @@
 
 // Specs of the operations that moved to the registry (write/ops/), spliced in below in place.
 import { TABLE_OP_SPECS } from '../write/ops/table/specs.js';
+import { METHOD_OP_SPECS } from '../write/ops/methods/specs.js';
 import { ENUM_OP_SPECS } from '../write/ops/enum/specs.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
@@ -732,49 +733,16 @@ export function canonicalParamForAlias(operation: string, key: string): string |
 
 /** Per-operation parameter specs for ALL d365fo_file [modify] operations. */
 export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
-  'add-method': {
-    required: ['methodName', 'sourceCode'],
-    optional: ['methodModifiers', 'methodReturnType', 'methodParameters', 'tags', 'tagsMode'],
-    note:
-      'Adds OR updates in place when the method name exists (position preserved). methodName is derived ' +
-      'from the source signature when omitted. sourceCode may carry several methods at once. ' +
-      'Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" adds that override; ' +
-      'one that exists already (LineDs.init, OkButton.clicked) has its source replaced in place.',
-  },
-  'remove-method': {
-    required: ['methodName'],
-    optional: [],
-    note:
-      'Forms: methodName="DataSource.method" or "Control.method" removes that data source or control method ' +
-      '(the last override of a control also removes its holder; a data source keeps an empty <Methods />). ' +
-      'A data source FIELD method ("DS.Field.method") is refused: change it with replace-code.',
-  },
-  'replace-code': {
-    required: ['oldCode', 'newCode'],
-    optional: ['methodName'],
-    note:
-      'Surgical oldCode→newCode replacement — NOT sourceCode/methodCode. Preferred for rewriting a known ' +
-      'method. Form control overrides: methodName="ControlName.methodName".',
-  },
+  'add-method': METHOD_OP_SPECS['add-method'],
+  'remove-method': METHOD_OP_SPECS['remove-method'],
+  'replace-code': METHOD_OP_SPECS['replace-code'],
   'add-field': TABLE_OP_SPECS['add-field'],
   'modify-field': TABLE_OP_SPECS['modify-field'],
   'rename-field': TABLE_OP_SPECS['rename-field'],
   'remove-field': TABLE_OP_SPECS['remove-field'],
   'replace-all-fields': TABLE_OP_SPECS['replace-all-fields'],
-  'add-display-method': {
-    required: ['methodName', 'sourceCode'],
-    optional: ['displayMethodReturnEdt', 'tags', 'tagsMode'],
-    note:
-      'Display method with [SysClientCacheDataMethodAttribute]. Pass methodName + displayMethodReturnEdt ' +
-      'to auto-generate a stub INSTEAD of sourceCode, or methodName + sourceCode for a custom body.',
-  },
-  'add-table-method': {
-    required: ['methodName', 'sourceCode'],
-    optional: ['tableMethodType', 'tableKeyField', 'tags', 'tagsMode'],
-    note:
-      'Canonical find/exist/findByRecId/validateWrite/validateDelete/initValue boilerplate. Pass ' +
-      'tableMethodType (+ tableKeyField for find/exist) to auto-generate INSTEAD of methodName+sourceCode.',
-  },
+  'add-display-method': METHOD_OP_SPECS['add-display-method'],
+  'add-table-method': METHOD_OP_SPECS['add-table-method'],
   'add-index': TABLE_OP_SPECS['add-index'],
   'modify-index': TABLE_OP_SPECS['modify-index'],
   'remove-index': TABLE_OP_SPECS['remove-index'],

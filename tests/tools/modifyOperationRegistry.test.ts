@@ -3,8 +3,8 @@
  *
  * The table operations moved out of modifyD365File.ts's switch into
  * write/ops/table/, each as `{ name, spec, run }`, and their parameter specs moved
- * with them. The enum operations followed into write/ops/enum/. Nothing a caller
- * sees was meant to change, so this pins it:
+ * with them. The enum and the method operations followed into write/ops/enum/ and
+ * write/ops/methods/. Nothing a caller sees was meant to change, so this pins it:
  *
  *   - the published op-spec text of every moved operation (the error-path
  *     renderOpSpec and get_knowledge(kind="op-spec")) and the op-spec index, in a
@@ -29,6 +29,9 @@ const TABLE_OPERATION_NAMES = [
   'add-relation', 'remove-relation', 'add-delete-action', 'remove-delete-action',
   'add-field-group', 'remove-field-group', 'remove-field-from-field-group', 'add-field-to-field-group',
   'add-field-modification',
+];
+const METHOD_OPERATION_NAMES = [
+  'add-method', 'remove-method', 'replace-code', 'add-display-method', 'add-table-method',
 ];
 const ENUM_OPERATION_NAMES = ['add-enum-value', 'modify-enum-value', 'remove-enum-value'];
 
@@ -57,7 +60,7 @@ describe('modify operation registry: table operations', () => {
   });
 
   it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
-    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES]);
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES]);
     for (const [name, op] of MODIFY_OPERATIONS) {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);
@@ -99,5 +102,21 @@ describe('modify operation registry: enum operations', () => {
       );
     }
     await expect(parts.join('\n')).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.enumOpSpecs.txt');
+  });
+});
+
+describe('modify operation registry: method operations', () => {
+  it('publishes the same op-spec text for every method operation', async () => {
+    const parts: string[] = [];
+    for (const op of METHOD_OPERATION_NAMES) {
+      expect(lookupOpSpec(op)).toBe(renderOpSpec(op));
+      parts.push(
+        `## ${op}`,
+        renderOpSpec(op),
+        `mutationOneOf: ${JSON.stringify(D365FO_FILE_OP_SPECS[op].mutationOneOf ?? null)}`,
+        '',
+      );
+    }
+    await expect(parts.join('\n')).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.methodOpSpecs.txt');
   });
 });
