@@ -22,6 +22,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
 
 const VALIDATOR = path.join(REPO_ROOT, 'src', 'tools', 'analysis', 'validateXpp.ts');
+const ANALYSIS_DIR = path.dirname(VALIDATOR);
 const ARCHITECTURE = path.join(REPO_ROOT, 'docs', 'ARCHITECTURE.md');
 
 /**
@@ -34,7 +35,12 @@ const ARCHITECTURE = path.join(REPO_ROOT, 'docs', 'ARCHITECTURE.md');
  * drift with a refactor of how a violation is constructed.
  */
 function ruleIdsInValidator(): string[] {
-  const src = fs.readFileSync(VALIDATOR, 'utf8');
+  // validateXpp.ts and the rule modules beside it that it registers (`*Rules.ts`,
+  // such as entityXmlRules.ts): a rule kept in its own module still counts.
+  const modules = fs.readdirSync(ANALYSIS_DIR).filter(f => /Rules\.ts$/.test(f));
+  const src = [VALIDATOR, ...modules.map(f => path.join(ANALYSIS_DIR, f))]
+    .map(f => fs.readFileSync(f, 'utf8'))
+    .join('\n');
   return [...new Set([...src.matchAll(/'([A-Z]{2,5}\d{3})'/g)].map(m => m[1]))].sort();
 }
 

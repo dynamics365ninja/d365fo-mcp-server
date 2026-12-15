@@ -123,9 +123,14 @@ export function buildAxTableFieldGroupsXml(groupSpecs: AxTableFieldGroupSpec[]):
 /** Index spec as accepted by the tool surface (same shape as the table-extension path). */
 export interface AxTableIndexSpec {
   name: string;
-  fields: Array<{ fieldName?: string; name?: string; dataField?: string; direction?: string } | string>;
+  fields: Array<{ fieldName?: string; name?: string; dataField?: string; direction?: string; includedColumn?: boolean | string } | string>;
   allowDuplicates?: boolean;
   alternateKey?: boolean;
+}
+
+/** includedColumn as true/false or the XML spelling "Yes"/"No". */
+function coerceIncludedColumn(v: unknown): boolean {
+  return v === true || (typeof v === 'string' && /^(yes|true|1)$/i.test(v.trim()));
 }
 
 /**
@@ -155,12 +160,18 @@ export function buildAxTableIndexesXml(indexSpecs: AxTableIndexSpec[]): string {
     // `fieldName` turned the string form into a literal
     // <DataField>undefined</DataField>: it deserializes, and the index points
     // at nothing.
-    const fields = (Array.isArray(idx.fields) ? idx.fields : [])
-      .map((f): { fieldName?: string; direction?: string } => (typeof f === 'string'
+    type IndexField = { fieldName: string; direction?: string; included?: boolean };
+    const listed = (Array.isArray(idx.fields) ? idx.fields : [])
+      .map((f): Partial<IndexField> => (typeof f === 'string'
         ? { fieldName: f }
-        : { fieldName: f?.fieldName ?? f?.name ?? f?.dataField, direction: f?.direction }))
-      .filter((f): f is { fieldName: string; direction?: string } =>
-        typeof f.fieldName === 'string' && f.fieldName.length > 0);
+        : {
+            fieldName: f?.fieldName ?? f?.name ?? f?.dataField,
+            direction: f?.direction,
+            included: coerceIncludedColumn(f?.includedColumn),
+          }))
+      .filter((f): f is IndexField => typeof f.fieldName === 'string' && f.fieldName.length > 0);
+    // Included columns (covering, not part of the key) after the key fields, as add-index writes them.
+    const fields = [...listed.filter(f => !f.included), ...listed.filter(f => f.included)];
 
     if (fields.length === 0) {
       xml += '\t\t\t<Fields />\n';
@@ -168,6 +179,7 @@ export function buildAxTableIndexesXml(indexSpecs: AxTableIndexSpec[]): string {
       xml += '\t\t\t<Fields>\n';
       for (const f of fields) {
         xml += `\t\t\t\t<AxTableIndexField>\n\t\t\t\t\t<DataField>${escapeXml(f.fieldName)}</DataField>\n`;
+        if (f.included) xml += '\t\t\t\t\t<IncludedColumn>Yes</IncludedColumn>\n';
         if (f.direction) xml += `\t\t\t\t\t<Direction>${escapeXml(f.direction)}</Direction>\n`;
         xml += '\t\t\t\t</AxTableIndexField>\n';
       }
