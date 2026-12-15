@@ -398,6 +398,18 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'boolean',
     description: 'add-data-source on a data-entity: write <IsReadOnly>Yes</IsReadOnly> on the new datasource.',
   },
+  useRelations: {
+    type: 'boolean',
+    description:
+      'add-data-source on a query-extension: true writes <UseRelations>Yes</UseRelations> and no relation — ' +
+      'the kernel joins on the relation of the two tables. Instead of joinField + relatedField or relationName.',
+  },
+  dynamicFields: {
+    type: 'boolean',
+    description:
+      'add-data-source on a query-extension: false selects no fields (list them with add-query-field); ' +
+      'default true writes <DynamicFields>Yes</DynamicFields>.',
+  },
   insertIfEmpty: {
     type: 'boolean',
     description:
@@ -777,7 +789,10 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   'add-field-modification': TABLE_OP_SPECS['add-field-modification'],
   'add-data-source': {
     required: ['dataSourceName', 'dataSourceTable'],
-    optional: ['joinSource', 'linkType', 'joinField', 'relatedField', 'dataSourceReadOnly', 'insertIfEmpty', 'baseFormName'],
+    optional: [
+      'joinSource', 'linkType', 'joinField', 'relatedField', 'dataSourceReadOnly', 'insertIfEmpty',
+      'baseFormName', 'relationName', 'useRelations', 'dynamicFields',
+    ],
     note:
       'form-extension: adds a data source to the extension; insertIfEmpty=false writes InsertIfEmpty=No ' +
       '(what the VS designer writes for a new one, and what a joined read-only source wants). ' +
@@ -792,7 +807,12 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       '(default: the root), linkType is the join mode (default InnerJoin; OuterJoin for optional ' +
       'lookups), and joinField + relatedField are REQUIRED (joinField on the parent datasource, ' +
       'relatedField on the new table — DefaultDimension → DimensionSetEntity.RecId). dataSourceReadOnly=true ' +
-      'writes IsReadOnly. Map its fields afterwards with add-field (dataField + dataSource).',
+      'writes IsReadOnly. Map its fields afterwards with add-field (dataField + dataSource). ' +
+      'query-extension: joins a data source to joinSource — a data source of the base query (default: its ' +
+      'only root) or one the extension adds (nested inside it); linkType is the join mode (default ' +
+      'InnerJoin). The join is ONE of joinField + relatedField, relationName (a relation of the two tables, ' +
+      '<JoinRelationName>) or useRelations=true. dynamicFields=false leaves the field list empty for ' +
+      'add-query-field; default DynamicFields=Yes (all fields).',
   },
   'report-design': {
     required: ['reportAction'],
@@ -820,20 +840,23 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     required: ['dataSourceName', 'rangeField', 'rangeValue'],
     optional: ['rangeName'],
     note:
-      'objectType="data-entity" only. Adds an <AxQuerySimpleDataSourceRange> to the <Ranges> that the ' +
+      'objectType="data-entity" (or "query-extension", below). Adds an <AxQuerySimpleDataSourceRange> to the <Ranges> that the ' +
       'named data source OWNS inside <ViewMetadata>. dataSourceName is the <Name> of either the root ' +
       'data source (<AxQuerySimpleRootDataSource>, usually the primary table) or a joined one ' +
       '(<AxQuerySimpleEmbeddedDataSource>) — a joined data source keeps its own <Ranges>, and filtering ' +
       'the joined table is not the same query as filtering the root. ' +
       'rangeName defaults to rangeField when omitted. ' +
       'rangeValue is required (e.g. "1" to restrict to active rows); pass "" (two characters) for the ' +
-      'empty-string filter. Idempotent per data source.',
+      'empty-string filter. Idempotent per data source. ' +
+      'objectType="query-extension": dataSourceName is a data source of the base query (the range goes ' +
+      'into the extension\'s root <Ranges> with its <Parent>) or one the extension adds; rangeValue is ' +
+      'optional there — omitted, the range has no value and the user fills it in.',
   },
   'add-query-field': {
     required: ['fieldName'],
     optional: ['dataSource', 'dataSources', 'fieldAlias', 'tags'],
     note:
-      'objectType="query" (AxQuery) only. Appends <AxQuerySimpleDataSourceField> (<Name>, <Field>) as the ' +
+      'objectType="query" (AxQuery), or "query-extension" (below). Appends <AxQuerySimpleDataSourceField> (<Name>, <Field>) as the ' +
       'LAST entry of the <Fields> list that the named data source OWNS. Pass dataSource (<Name> of a root ' +
       'or embedded data source at any depth, e.g. "MyTable") or dataSources (several, one all-or-nothing ' +
       'call — use it for a union query, whose branches must keep identical field lists, so the new column ' +
@@ -843,7 +866,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'all fields already: reported, nothing written. Errors list the available data sources when one is ' +
       'unknown or its name is ambiguous, and when fieldName is not a column of the data source table per the ' +
       'index. tags writes <Tags> on the new entry (D365FO_DEFAULT_TAG is not applied to it). ' +
-      'Query extensions (AxQueryExtension) and a data entity ViewMetadata query are not covered by this operation.',
+      'objectType="query-extension": dataSource is a data source of the base query (the entry goes into ' +
+      'the extension\'s root <Fields> with its <Parent>) or one the extension adds; tags is not taken. ' +
+      'A data entity ViewMetadata query is not covered by this operation.',
   },
   'remove-query-range': {
     required: ['dataSourceName', 'rangeName'],
@@ -1274,7 +1299,15 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'title?, dataSource (root table; table also works), dataSourceName?, fields?[{name,field?}], ' +
     'dynamicFields? (default true without fields), ranges?[{field,value?,name?}] on the root data source ' +
     '(name defaults to field; value is the filter expression, e.g. "All"). Set ranges here: ' +
-    'modify add-query-range edits data entities only; add fields to an existing query with modify add-query-field',
+    'modify add-query-range edits data entities and query extensions only; add fields to an existing query with ' +
+    'modify add-query-field',
+  'query-extension':
+    'none — objectName="<BaseQuery>.<Suffix>" (create does not look the query up; the modify operations read ' +
+    'it — from the index, else any package folder — check every data source name against it, and refuse ' +
+    'when it is found nowhere; fields are checked against the index, else the table\'s XML and its ' +
+    'extensions). Writes the empty extension; fill it ' +
+    'with modify (or operations[] on this create): add-data-source (a joined data source), add-query-field, ' +
+    'add-query-range, each on a data source of the base query or on one the extension adds',
   view:
     'query (existing AxQuery), fields[{name,dataField?}], label? (omitted = no <Label>), ' +
     'dataSource? (default: the query\'s root data source)',
