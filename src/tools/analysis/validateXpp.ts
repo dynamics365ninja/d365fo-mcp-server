@@ -73,6 +73,9 @@
  * Operators X++ does not have in that form (xppc 7.0.8358.21, operatorRules.ts):
  *   OP002   % or %= (X++ writes mod), and ++/-- used as a value inside an expression
  *
+ * Direct SQL (directSqlRules.ts):
+ *   SEL018  Statement.executeQuery/executeUpdate on SQL built with + or strFmt from variable parts
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -96,6 +99,7 @@ import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXml
 import { checkDateArithmetic } from './typeOperandRules.js';
 import { checkVarAndConstDeclarations } from './declarationRules.js';
 import { checkOperators } from './operatorRules.js';
+import { checkDirectSqlConcatenation } from './directSqlRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -3412,6 +3416,7 @@ const XPP_RULES = [
   checkMixedBooleanOperators,
   checkOperators,
   checkForceLiterals,
+  checkDirectSqlConcatenation,
   checkCrossCompanyPlacement,
   checkNestedWhileSelect,
   checkFunctionInWhere,
