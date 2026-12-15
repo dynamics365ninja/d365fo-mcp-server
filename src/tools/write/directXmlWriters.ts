@@ -1380,24 +1380,27 @@ export const directXmlModifyIndex = serializedOnFile(async (
     let patchedBlock = targetBlock;
     const changes: string[] = [];
 
-    // Patch AllowDuplicates.
+    // Patch AllowDuplicates. The serializer omits the element when it is No (the default;
+    // 8,872 of 15,923 shipped indexes carry none), so absence means No, and a unique
+    // index must be able to become non-unique.
     if (allowDuplicates !== undefined) {
-      const newValue = allowDuplicates ? 'Yes' : 'No';
       const adRe = /<AllowDuplicates>\s*(Yes|No)\s*<\/AllowDuplicates>/i;
-      const existing = adRe.exec(patchedBlock)?.[1];
-      if (existing && existing.toLowerCase() === newValue.toLowerCase()) {
-        changes.push(`AllowDuplicates already ${existing}`);
-      } else if (existing) {
-        patchedBlock = patchedBlock.replace(adRe, `<AllowDuplicates>${newValue}</AllowDuplicates>`);
-        changes.push(`AllowDuplicates=${newValue} (was ${existing})`);
+      const existing = adRe.exec(patchedBlock)?.[1] ?? 'No';
+      const wantsYes = allowDuplicates;
+      if (existing.toLowerCase() === (wantsYes ? 'yes' : 'no')) {
+        changes.push(`AllowDuplicates already ${wantsYes ? 'Yes' : 'No'}`);
+      } else if (wantsYes) {
+        if (adRe.test(patchedBlock)) {
+          patchedBlock = patchedBlock.replace(adRe, '<AllowDuplicates>Yes</AllowDuplicates>');
+        } else {
+          // Element absent (= No): insert it right after <Name>, the serialised position.
+          patchedBlock = patchedBlock.replace(/(<Name>[^<]*<\/Name>)/, '$1\n\t\t\t<AllowDuplicates>Yes</AllowDuplicates>');
+        }
+        changes.push(`AllowDuplicates=Yes (was ${existing})`);
       } else {
-        // No AllowDuplicates element — malformed or non-standard index XML; fail explicitly.
-        return {
-          success: false,
-          message:
-            `❌ Index '${indexName}': <AllowDuplicates> element is absent in the index XML — ` +
-            `cannot set it. The index block may be malformed. File: ${filePath}`,
-        };
+        // Back to the default: drop the element, as the serializer would.
+        patchedBlock = patchedBlock.replace(/\n[\t ]*<AllowDuplicates>[^<]*<\/AllowDuplicates>/i, '');
+        changes.push(`AllowDuplicates=No (was ${existing})`);
       }
     }
 
