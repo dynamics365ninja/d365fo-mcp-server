@@ -60,7 +60,7 @@ Model + prefix auto-applied.`,
         },
         modelName: {
           type: 'string',
-          description: 'Target model — auto-detected. NEVER take it from search results (those are source models).'
+          description: 'Target model — auto-detected. NEVER from search results (source models).'
         },
         sourceCode: {
           type: 'string',
