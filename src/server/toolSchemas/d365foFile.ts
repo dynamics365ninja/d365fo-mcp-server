@@ -51,8 +51,8 @@ export const d365foFileTool = {
             'workflow-category', 'workflow-type', 'workflow-approval',
           ],
           description:
-            'Each security/menu-item type is its own AOT folder — NEVER use security-privilege for duty or role. ' +
-            '[modify]/[generate] cover the core families + their *-extension variants.'
+            'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
+            '[modify]/[generate] cover core families + *-extension variants.'
         },
         objectName: {
           type: 'string',
@@ -97,7 +97,7 @@ export const d365foFileTool = {
             'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
             'add-field-modification',
             'add-data-source', 'add-control', 'remove-control', 'rename-control',
-            'add-entry-point', 'remove-entry-point',
+            'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
             'remove-diagnostic-suppression', 'add-diagnostic-suppression',
             'add-module-reference', 'remove-module-reference',

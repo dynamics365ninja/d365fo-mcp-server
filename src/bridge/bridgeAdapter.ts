@@ -1585,7 +1585,7 @@ const BRIDGE_MODIFY_OPS = new Set([
   // whole feature was unreachable from the tool surface — dead code behind a ✅
   // schema. Both this set AND XML_ONLY_MODIFY_PAIRS have to name it; either alone
   // still returns false. (eval case L2-object-delete-and-entry-point-cleanup)
-  'remove-control', 'add-entry-point', 'remove-entry-point',
+  'remove-control', 'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
   // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
   'rename-control',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
@@ -1647,6 +1647,7 @@ const BRIDGE_MODIFY_TYPES = new Set([
 const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   'add-entry-point': new Set(['security-privilege']),
   'remove-entry-point': new Set(['security-privilege']),
+  'add-data-entity-permission': new Set(['security-privilege']),
   'add-duty': new Set(['security-role', 'security-role-extension']),
   'remove-duty': new Set(['security-role', 'security-role-extension']),
   'add-privilege': new Set(['security-role', 'security-role-extension', 'security-duty', 'security-duty-extension']),

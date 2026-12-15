@@ -28,6 +28,18 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
+  data entity to an existing security privilege.** Until now the only route was
+  `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a
+  single `properties.dataEntity`. The operation (`objectType="security-privilege"`) appends
+  one `<AxSecurityDataEntityPermission>` to `<DataEntityPermissions>` in the shipped element
+  order (Grant, Name, Fields, Methods; 4,260 shipped permissions measured). Required
+  `dataEntityName`; optional `accessLevel` (`view`/`read` = Read only, `maintain` =
+  Correct+Create+Delete+Read+Update, default `view`; any other value is refused, not
+  degraded to Read). Idempotent on the entity name, case-insensitively. It writes the XML
+  directly, like `add-entry-point`: security objects have no bridge write path.
+
 ### Fixed
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
@@ -35,6 +47,13 @@ those are called out explicitly below.
   BP and granted only Read under a success reply. The call now returns "accessLevel ... is not
   supported — nothing was written", the same as `create` has always done. `view`, `read` and
   `maintain` behave as before.
+- **Tags are no longer written on classes.** `modify-property propertyPath="Tags"` and `create` with
+  `properties.tags` / `D365FO_DEFAULT_TAG` put a `<Tags>` element into AxClass XML (classes, class
+  extensions, business events), although Visual Studio offers no Tags property on a class and only
+  1 of the 66,960 shipped class files carries one. Tags on classes are not part of standard
+  development, so the call is now refused ("Tags are not supported on classes") with no file
+  change; an empty value still removes a stray element. The op-specs, the setting description and
+  the system prompt no longer say Tags works on "any object type".
 - **`d365fo_file(action="modify", xmlContent=…)` now returns a clear, actionable error.**
   Previously, passing `xmlContent` on `action="modify"` produced a confusing internal
   error ("Invalid option: expected one of add-method|remove-method|…") with no hint about

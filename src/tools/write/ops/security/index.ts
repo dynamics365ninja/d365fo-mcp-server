@@ -4,10 +4,10 @@
  */
 
 import type { ModifyOperation } from '../operation.js';
-import { addEntryPoint, removeEntryPoint } from './entryPoints.js';
+import { addDataEntityPermission, addEntryPoint, removeEntryPoint } from './entryPoints.js';
 import { addDuty, removeDuty, addPrivilege, removePrivilege } from './references.js';
 
 export const SECURITY_OPERATIONS: readonly ModifyOperation[] = [
-  addEntryPoint, removeEntryPoint,
+  addEntryPoint, removeEntryPoint, addDataEntityPermission,
   addDuty, removeDuty, addPrivilege, removePrivilege,
 ];

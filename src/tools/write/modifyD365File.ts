@@ -278,7 +278,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-data-source',
     'modify-property',
     'add-control', 'remove-control', 'rename-control',
-    'add-entry-point', 'remove-entry-point', 'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
+    'add-entry-point', 'remove-entry-point', 'add-data-entity-permission', 'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
     'remove-diagnostic-suppression', 'add-diagnostic-suppression',
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
@@ -575,13 +575,14 @@ export const ModifyD365FileArgsSchema = z.object({
   // ✅, for a caller who asked for maintain. Caught live by eval case
   // L2-object-delete-and-entry-point-cleanup, 2026-08-23.
   accessLevel: z.string().optional().describe(
-    'add-entry-point: permissions the <Grant> carries. "view"/"read" grant Read; "maintain" grants ' +
+    'add-entry-point / add-data-entity-permission: permissions the <Grant> carries. "view"/"read" grant Read; "maintain" grants ' +
     'Correct+Create+Delete+Read+Update (plus Invoke on a ServiceOperation). Defaults to "view".'
   ),
 
   // For add-/remove-duty and add-/remove-privilege (security role, duty, their extensions).
   dutyName: z.string().optional().describe('add-duty / remove-duty: REQUIRED — the duty to reference, by AOT name.'),
   privilegeName: z.string().optional().describe('add-privilege / remove-privilege: REQUIRED — the privilege to reference, by AOT name.'),
+  dataEntityName: z.string().optional().describe('add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to.'),
 
   // For remove-diagnostic-suppression (ignore-diagnostic-list).
   diagnosticPath: z.string().optional().describe(

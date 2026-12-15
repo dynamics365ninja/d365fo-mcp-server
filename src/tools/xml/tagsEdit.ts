@@ -63,7 +63,7 @@ const ROOT_ORDER: Record<string, readonly string[]> = {
  * refused rather than guessed: an element in the wrong place is dropped without a word.
  */
 export const TAGGABLE_ROOTS: ReadonlySet<string> = new Set([
-  'AxTable', 'AxEnum', 'AxEdt', 'AxClass', 'AxForm', 'AxQuery', 'AxView', 'AxMap', 'AxDataEntityView',
+  'AxTable', 'AxEnum', 'AxEdt', 'AxForm', 'AxQuery', 'AxView', 'AxMap', 'AxDataEntityView',
   'AxCompositeDataEntityView', 'AxMenu', 'AxMenuItemDisplay', 'AxMenuItemAction', 'AxMenuItemOutput',
   'AxSecurityPrivilege', 'AxSecurityDuty', 'AxSecurityRole', 'AxService', 'AxServiceGroup',
   'AxConfigurationKey', 'AxTile', 'AxResource',
@@ -72,6 +72,19 @@ export const TAGGABLE_ROOTS: ReadonlySet<string> = new Set([
   'AxMenuItemDisplayExtension', 'AxMenuItemActionExtension', 'AxMenuItemOutputExtension',
   'AxViewExtension', 'AxMapExtension', 'AxQuerySimpleExtension',
 ]);
+
+/**
+ * Roots that have no object-level `Tags` property. AxClass (also the root of class extensions, business
+ * events, …) is not given one in Visual Studio's property grid, and none of the ~30,000 shipped class
+ * files carries it; a `<Tags>` written there is an element the AOT never produced.
+ */
+export const UNTAGGABLE_ROOTS: ReadonlySet<string> = new Set(['AxClass']);
+
+/** True when the document's root is a type that must not carry an object-level `<Tags>`. */
+export function isUntaggableRoot(xml: string): boolean {
+  const root = findRoot(xml);
+  return !!root && UNTAGGABLE_ROOTS.has(root.name);
+}
 
 export type TagsMode = 'replace' | 'add' | 'remove';
 
@@ -338,6 +351,15 @@ export function readObjectTags(xml: string): string | undefined {
 export function setObjectTags(xml: string, value: string | null, mode: TagsMode = 'replace'): TagsEditResult {
   const root = findRoot(xml);
   if (!root) return failure(xml, 'no Ax* root element found');
+  if (UNTAGGABLE_ROOTS.has(root.name)) {
+    // Removing a stray element stays possible, so a file written by an older server can be cleaned.
+    if (value === null || value === '' || mode === 'remove') {
+      const r = applyToElement(xml, root.node, { kind: 'alpha' }, null, 'replace');
+      return r ? { ok: true, ...r, message: r.changed ? `Tags removed from ${root.name}` : `No Tags on ${root.name}` }
+               : failure(xml, `${root.name} has no content`);
+    }
+    return failure(xml, `unsupported: Tags are not supported on classes (${root.name} has no Tags property in Visual Studio)`);
+  }
   if (!TAGGABLE_ROOTS.has(root.name)) return failure(xml, `unsupported: Tags position is not known for ${root.name}`);
   // An object-level property of a data entity is written by upsertDataEntityProperty; same position.
   const order = ROOT_ORDER[root.name];
