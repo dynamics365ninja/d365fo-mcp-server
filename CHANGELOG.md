@@ -405,6 +405,13 @@ those are called out explicitly below.
   `Types::AnyType` in collection constructors (shipped 569 times). EVT003 is not EVT001,
   which `docs/BACKLOG.md` keeps rejected for a different shape. TTS004 (a
   DuplicateKeyException catch around set-based statements) waits for a runtime probe.
+- **`validate_code(mode="syntax")` catches date arithmetic that does not compile.** New
+  rule TYP001 (error, `src/tools/analysis/typeOperandRules.ts`): `utcdatetime + int` in
+  either order, and `date + date`, typed from the declarations of the same method only
+  (parameters included). xppc 7.0.8358.21 rejects both; the fix names the DateTimeUtil
+  call. Zero findings over the 109,171 shipped files. The validator rule inventory test
+  now also counts ids in the `*Rules.ts` modules beside `validateXpp.ts`, so
+  `docs/ARCHITECTURE.md` lists ENT001 and XML011 too.
 
 ## [1.27.1] — 2026-12-04
 

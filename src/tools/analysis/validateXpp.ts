@@ -63,6 +63,10 @@
  *   COL001  a Map constructed with one type
  *   EVT003  delegate that is not void or has a body
  *
+ * Operand type errors decided from one method's local declarations (xppc
+ * 7.0.8358.21, typeOperandRules.ts):
+ *   TYP001  utcdatetime + int, or date + date
+ *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
  *
@@ -83,6 +87,7 @@ import {
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import { checkDateArithmetic } from './typeOperandRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import {
@@ -3425,6 +3430,7 @@ const XPP_RULES = [
   checkSelectClauseOrder,
   checkInOperatorLiteral,
   checkSelectExpressionAndValidTimeState,
+  checkDateArithmetic,
   checkAttributeArguments,
   checkExtensionMethodClassShape,
   checkInterfaceMethodBody,
