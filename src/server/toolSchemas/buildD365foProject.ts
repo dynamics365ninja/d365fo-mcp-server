@@ -50,7 +50,7 @@ export const buildD365foProjectTool = {
         },
         deploy: {
           type: 'boolean',
-          description: 'UDE: on a SUCCESSFUL build, deploy the model\'s package to the cloud runtime that run_systest_class tests run in. dbSync unset: syncs only if schema changed (~20 min, else ~3).',
+          description: 'UDE: on a SUCCESSFUL build, deploy the model\'s package to the runtime run_systest_class uses. No dbSync: just the project if it syncs on build, else all on schema change (~20 min).',
         },
         xref: {
           type: 'boolean',

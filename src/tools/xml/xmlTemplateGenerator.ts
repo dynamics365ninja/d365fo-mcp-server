@@ -75,6 +75,7 @@ import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
 import { buildAxDataEntityViewExtensionXml } from './dataEntityViewExtensionXml.js';
 import { buildAxMenuItemExtensionXml, type AxMenuItemExtensionRootElement } from './menuItemExtensionXml.js';
 import { buildAxServiceXml, buildAxServiceGroupXml } from './serviceXml.js';
+import { queryExtensionTemplate } from './queryExtensionXml.js';
 
 /**
  * Index of the '(' that opens a method's parameter list in the text before its
@@ -1358,6 +1359,8 @@ ${defaultParamGroupXml}
         return this.generateAxMenuXml(objectName, properties);
       case 'menu-extension':
         return this.generateAxMenuExtensionXml(objectName);
+      case 'query-extension':
+        return queryExtensionTemplate(objectName);
       case 'security-privilege':
         return this.generateAxSecurityPrivilegeXml(objectName, properties);
       case 'security-duty':
