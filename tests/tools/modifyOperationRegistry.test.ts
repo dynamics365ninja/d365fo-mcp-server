@@ -22,7 +22,7 @@ import { MODIFY_OPERATIONS, TYPED_MODIFY_OPERATIONS, typedModifyOperation } from
 
 const TABLE_OPERATION_NAMES = [
   'add-field', 'modify-field', 'rename-field', 'remove-field', 'replace-all-fields',
-  'add-index', 'remove-index', 'add-full-text-index', 'remove-full-text-index',
+  'add-index', 'modify-index', 'remove-index', 'add-full-text-index', 'remove-full-text-index',
   'add-table-mapping', 'remove-table-mapping',
   'add-relation', 'remove-relation', 'add-delete-action', 'remove-delete-action',
   'add-field-group', 'remove-field-group', 'remove-field-from-field-group', 'add-field-to-field-group',

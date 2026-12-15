@@ -490,6 +490,15 @@ those are called out explicitly below.
   entity grants are read from the model's own privilege files, because the index keeps
   neither the service of an operation nor entity permissions. Their duties and roles come
   from the model files and the index, as for menu items.
+- **New `modify-index` operation for `d365fo_file` on table and table-extension objects.**
+  Changes `AlternateKey` and/or `AllowDuplicates` on an existing index without touching its
+  field list or any other property. The previous workaround — `remove-index` + `add-index` —
+  silently drops the table's `PrimaryIndex` back-reference, requiring a repair `modify-property`
+  call afterwards. `modify-index` patches only the named flag(s) in the `<AxTableIndex>` block
+  in place. At least one of `indexAlternateKey` or `indexAllowDuplicates` is required; a
+  missing index is a failure, not a skip.
+  Example: `d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable",
+  operation="modify-index", indexName="StagingIdx", params={"indexAlternateKey": true})`.
 
 ## [1.27.1] — 2026-12-04
 

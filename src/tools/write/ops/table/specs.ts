@@ -108,6 +108,19 @@ export const TABLE_OP_SPECS = {
     note: 'RETAG IN PLACE: re-sending an index that already exists with the SAME fields (and the same indexAllowDuplicates / indexAlternateKey when sent) plus tags (+ tagsMode) updates only its <Tags>. INCLUDED COLUMNS IN PLACE: the same key fields in the same order with another set of includedColumn:true fields rewrites only the included columns (list all you keep); the index keeps its properties, position and PrimaryIndex / ReplacementKey roles. Any other different definition is still skipped by name; remove-index + add-index changes it.',
   },
   'remove-index': { required: ['indexName'], optional: [] },
+  'modify-index': {
+    required: ['indexName'],
+    optional: ['indexAlternateKey', 'indexAllowDuplicates'],
+    mutationOneOf: ['indexAlternateKey', 'indexAllowDuplicates'],
+    note:
+      'Changes AlternateKey and/or AllowDuplicates on an EXISTING index without touching its ' +
+      'fields or any other property. Use this instead of remove-index + add-index to avoid ' +
+      'dropping the PrimaryIndex back-reference. Only the named flags change; every other ' +
+      'element of the <AxTableIndex> block is preserved. The index must already exist — an ' +
+      'absent index is a failure, not a skip. Table and table-extension. ' +
+      'Example: d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable", ' +
+      'operation="modify-index", indexName="StagingIdx", params={"indexAlternateKey": true}).',
+  },
   'add-full-text-index': {
     required: ['indexName', 'indexFields'],
     optional: [],
