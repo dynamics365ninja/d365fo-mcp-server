@@ -90,6 +90,14 @@ those are called out explicitly below.
   typo is still caught. If the XML file is also not found, the error now says
   "Table 'X' has not been compiled yet — build the model first, then add the
   relation" instead of repeating the raw bridge exception.
+- **`d365fo-mcp update` rebuilds the C# bridge on a UDE install.** On a UDE there is no
+  `AosService\PackagesLocalDirectory\bin` for the bridge project to auto-detect, and `update`
+  ran `dotnet build` without `-p:D365BinPath`, so the build failed with ~85 `CS0234` /
+  `CS0246` errors. `update` now passes the `bin` folder of the first target configured as
+  `environment.type = ude` (the FrameworkDirectory of its pinned, else newest, XPP config),
+  and the "Rebuild later with" command printed by `update` and `doctor` carries it too.
+  Traditional installs, and machines that only happen to have UDE installed, keep the
+  project's own detection.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
