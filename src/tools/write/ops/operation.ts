@@ -46,6 +46,8 @@ export interface ModifyOpContext {
   objectType: string;
   /** Corrected to the file's basename by the dispatcher. */
   objectName: string;
+  /** modelName as the caller passed it, if at all. */
+  modelName: string | undefined;
   actualFilePath: string;
   /** The normalised arguments. An operation may correct them in place. */
   args: ModifyD365FileArgs;

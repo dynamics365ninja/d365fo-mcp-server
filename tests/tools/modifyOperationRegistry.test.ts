@@ -3,14 +3,15 @@
  *
  * The table operations moved out of modifyD365File.ts's switch into
  * write/ops/table/, each as `{ name, spec, run }`, and their parameter specs moved
- * with them. The enum and the method operations followed into write/ops/enum/ and
- * write/ops/methods/. Nothing a caller sees was meant to change, so this pins it:
+ * with them; the enum, method and security operations followed into write/ops/enum/,
+ * write/ops/methods/ and write/ops/security/.
+ * Nothing a caller sees was meant to change, so this pins it:
  *
  *   - the published op-spec text of every moved operation (the error-path
  *     renderOpSpec and get_knowledge(kind="op-spec")) and the op-spec index, in a
- *     file snapshot per family taken BEFORE its move. A deliberate change to one
- *     of these specs updates the snapshot with `vitest -u`, the same as any other
- *     snapshot.
+ *     file snapshot per family taken BEFORE that family moved. A deliberate change
+ *     to one of these specs updates the snapshot with `vitest -u`, the same as any
+ *     other snapshot.
  *   - the order of the published operation list, which the moved specs are
  *     spliced back into in place.
  *   - that the registry and the spec table agree on names and spec objects.
@@ -35,32 +36,46 @@ const METHOD_OPERATION_NAMES = [
 ];
 const ENUM_OPERATION_NAMES = ['add-enum-value', 'modify-enum-value', 'remove-enum-value'];
 
-describe('modify operation registry: table operations', () => {
+const SECURITY_OPERATION_NAMES = [
+  'add-entry-point', 'remove-entry-point',
+  'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
+];
+
+/** The published op-spec text of `ops`, plus the operation order and the op-spec index. */
+function renderPublishedSpecs(ops: string[]): string {
+  const parts: string[] = [
+    '## operation order',
+    Object.keys(D365FO_FILE_OP_SPECS).join('\n'),
+    '',
+    '## op-spec index',
+    renderOpSpecIndex(),
+    '',
+  ];
+  for (const op of ops) {
+    // renderOpSpec renders everything in the spec except mutationOneOf, so that
+    // one is added; get_knowledge(kind="op-spec") returns renderOpSpec verbatim.
+    expect(lookupOpSpec(op)).toBe(renderOpSpec(op));
+    parts.push(
+      `## ${op}`,
+      renderOpSpec(op),
+      `mutationOneOf: ${JSON.stringify(D365FO_FILE_OP_SPECS[op].mutationOneOf ?? null)}`,
+      '',
+    );
+  }
+  return parts.join('\n');
+}
+
+describe('modify operation registry', () => {
   it('publishes the same op-spec text for every table operation', async () => {
-    const parts: string[] = [
-      '## operation order',
-      Object.keys(D365FO_FILE_OP_SPECS).join('\n'),
-      '',
-      '## op-spec index',
-      renderOpSpecIndex(),
-      '',
-    ];
-    for (const op of TABLE_OPERATION_NAMES) {
-      // renderOpSpec renders everything in the spec except mutationOneOf, so that
-      // one is added; get_knowledge(kind="op-spec") returns renderOpSpec verbatim.
-      expect(lookupOpSpec(op)).toBe(renderOpSpec(op));
-      parts.push(
-        `## ${op}`,
-        renderOpSpec(op),
-        `mutationOneOf: ${JSON.stringify(D365FO_FILE_OP_SPECS[op].mutationOneOf ?? null)}`,
-        '',
-      );
-    }
-    await expect(parts.join('\n')).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.tableOpSpecs.txt');
+    await expect(renderPublishedSpecs(TABLE_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.tableOpSpecs.txt');
+  });
+
+  it('publishes the same op-spec text for every security operation', async () => {
+    await expect(renderPublishedSpecs(SECURITY_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.securityOpSpecs.txt');
   });
 
   it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
-    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES]);
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES]);
     for (const [name, op] of MODIFY_OPERATIONS) {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);

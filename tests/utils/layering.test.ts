@@ -180,8 +180,8 @@ describe('layer direction', () => {
     // work is in write/dataEntityOps.ts and xml/entityUnmappedField.ts).
     // Lowered 4,850 -> 4,110 when the table operations moved to the operation registry in
     // write/ops/table/ (4,822 -> 4,103 lines). The next family that moves lowers it again.
-    // Lowered 4,110 -> 3,429 when the enum and method operations moved to write/ops/enum/ and write/ops/methods/ (3,427 lines).
-    expect(src.split('\n').length).toBeLessThan(3429);
+    // Lowered 4,110 -> 3,363 when the enum, method and security operations moved to write/ops/ (3,361 lines).
+    expect(src.split('\n').length).toBeLessThan(3363);
   });
 
   it('keeps each module of the modify operation registry small', () => {

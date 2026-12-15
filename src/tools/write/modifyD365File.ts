@@ -16,8 +16,7 @@ import {
   planRecoverableModification, keptBackupNote, discardBackup, settleFailedModification, fileUnchangedSince, type BackupSlot,
 } from './modifyBackup.js';
 import { getConfigManager, extractModelFromFilePath } from '../../utils/configManager.js';
-import { isStandardModel, resolveRegularObjectPrefixToken, resolveObjectPrefix, deriveExtensionInfix } from '../../utils/modelClassifier.js';
-import { normalizeModelToken } from '../../utils/modelToken.js';
+import { isStandardModel, resolveRegularObjectPrefixToken } from '../../utils/modelClassifier.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
 import { findBaseObjectXml, findBaseFormXml } from '../../utils/baseObjectXml.js';
 import { fitAddedGridColumnFor } from '../../utils/gridColumnDisplayHeight.js';
@@ -66,7 +65,8 @@ import {
 import { gateAddControlUnderDataGroup } from './dataGroupGate.js';
 import { validateEdtExtensionChange } from '../../utils/edtExtensionValidator.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
-import { applySecurityReferenceOperation, securityReferenceTypeRefusal } from './securityReferences.js';
+import { securityReferenceTypeRefusal } from './securityReferences.js';
+import { baseObjectNameCandidates } from './baseObjectNames.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyFormElementOrder, readBackAfterModify } from './inlineWriteVerification.js';
 import { lintXppSelect } from '../../utils/xppSelectLint.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
@@ -106,8 +106,6 @@ import {
   directXmlRenameControl,
   addBaseFormControl,
   addControlMovesExisting,
-  directXmlAddEntryPoint,
-  directXmlRemoveEntryPoint,
   directXmlRemoveDiagnosticSuppression,
   directXmlAddDiagnosticSuppression,
   directXmlAddModuleReference, directXmlInternalsVisibleTo,
@@ -1954,40 +1952,6 @@ async function runModify(
         }
         break;
       }
-      case 'add-entry-point': {
-        // Security objects have no bridge write path at all (see the writer).
-        const epObject = (args as any).entryPointObjectName;
-        const epType = (args as any).entryPointObjectType;
-        if (epObject && epType) {
-          bridgeResult = viaXmlFallback(await directXmlAddEntryPoint(actualFilePath, {
-            objectName: epObject,
-            objectType: epType,
-            name: (args as any).entryPointName,
-            accessLevel: (args as any).accessLevel,
-          }));
-        }
-        break;
-      }
-      case 'remove-entry-point': {
-        // Security objects have no bridge write path at all (see the writer).
-        const epName = (args as any).entryPointName;
-        const epObject = (args as any).entryPointObjectName;
-        if (epName || epObject) {
-          bridgeResult = viaXmlFallback(await directXmlRemoveEntryPoint(actualFilePath, {
-            name: epName,
-            objectName: epObject,
-            objectType: (args as any).entryPointObjectType,
-          }));
-        }
-        break;
-      }
-      case 'add-duty': case 'remove-duty': case 'add-privilege': case 'remove-privilege': {
-        // Security objects have no bridge write path at all (see the writer).
-        bridgeResult = viaXmlFallback(await applySecurityReferenceOperation(actualFilePath, operation, args, {
-          objectType, symbolIndex, baseNames: baseObjectNameCandidates(objectName, modelName),
-        }));
-        break;
-      }
       case 'remove-diagnostic-suppression': {
         // Not an AOT object at all — no bridge write path exists (see the writer).
         const diagnosticPath = (args as any).diagnosticPath;
@@ -2210,7 +2174,7 @@ async function runModify(
         // Operations that moved to the registry (write/ops/) run here; the steps before and after are shared.
         const registered = typedOp ?? MODIFY_OPERATIONS.get(operation);
         if (!registered) throw new Error(`Unsupported operation: ${operation}`);
-        const ran = await registered.run({ operation, objectType, objectName, actualFilePath, args, bridge: context.bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName, outcome });
+        const ran = await registered.run({ operation, objectType, objectName, modelName, actualFilePath, args, bridge: context.bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName, outcome });
         if ('content' in ran) return ran;
         bridgeResult = ran.bridgeResult;
         if (ran.generationNote !== undefined) generationNote = ran.generationNote;
@@ -2700,36 +2664,6 @@ async function runModify(
 }
 
 // ── Auto-create for a modify that names an extension nobody has created yet ──
-
-/**
- * Base-object names an extension name can refer to, best guess first.
- *
- * Dot notation (`CustTable.FmExtension`) says it outright. The element-style
- * class form (`CustTable_Extension`, `CustTableFm_Extension`) carries the model
- * infix in front of the word, so the plain strip is tried first and the
- * infix-stripped form after it - both are real spellings this repo produces.
- */
-export function baseObjectNameCandidates(objectName: string, modelName?: string): string[] {
-  const dot = objectName.indexOf('.');
-  if (dot > 0) return [objectName.slice(0, dot)];
-  if (!/extension$/i.test(objectName)) return [];
-
-  const stripped = objectName.slice(0, -'Extension'.length).replace(/_+$/, '');
-  if (!stripped) return [];
-  const out = [stripped];
-  const prefix = resolveObjectPrefix(modelName ?? '');
-  // The model token too: model-name style (and naming.prefixSource=none, which
-  // forces it) writes Base_Model_Extension, whose base is Base.
-  const modelToken = modelName ? normalizeModelToken(modelName) : '';
-  for (const token of [deriveExtensionInfix(prefix, modelName), prefix, modelToken]) {
-    if (!token) continue;
-    if (stripped.toLowerCase().endsWith(token.toLowerCase())) {
-      const shorter = stripped.slice(0, -token.length).replace(/_+$/, '');
-      if (shorter && !out.includes(shorter)) out.push(shorter);
-    }
-  }
-  return out;
-}
 
 /** The call to send when the server may not create the extension on its own. */
 function renderCreateWithOperations(

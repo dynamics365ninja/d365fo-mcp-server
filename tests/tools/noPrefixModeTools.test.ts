@@ -157,7 +157,7 @@ describe('review follow-ups', () => {
   });
 
   it('modify finds the base of a Base_Model_Extension class to auto-create it', async () => {
-    const { baseObjectNameCandidates } = await import('../../src/tools/write/modifyD365File.js');
+    const { baseObjectNameCandidates } = await import('../../src/tools/write/baseObjectNames.js');
     expect(baseObjectNameCandidates('SalesFormLetter_ABC_Extension', MODEL)).toContain('SalesFormLetter');
   });
 
