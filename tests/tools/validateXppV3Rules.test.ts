@@ -119,8 +119,54 @@ describe('SET001 — set-based statements with no where clause', () => {
     expect(rulesOn(code)).not.toContain('SET001');
   });
 
+  it('stays quiet on a temp buffer: by declared type, by setTmp(), or by name when undeclared', () => {
+    expect(rulesOn(`
+    void reset()
+    {
+        TmpCustBalance tmpBalance;
+        delete_from tmpBalance;
+    }`)).not.toContain('SET001');
+    expect(rulesOn(`
+    void reset()
+    {
+        CustTable custCopy;
+        custCopy.setTmp();
+        update_recordset custCopy setting CreditMax = 0;
+    }`)).not.toContain('SET001');
+    // A form data source is not declared in the code: its name decides.
+    expect(rulesOn(`
+    void init()
+    {
+        delete_from TmpSysQueryAddDataSource;
+    }`)).not.toContain('SET001');
+  });
+
+  it('decides by the declared type, not the name, when the code declares the buffer', () => {
+    expect(rulesOn(`
+    void wipe()
+    {
+        CustTable tmpCust;
+        delete_from tmpCust;
+    }`)).toContain('SET001');
+    expect(rulesOn(`
+    void wipe()
+    {
+        CustTable custTable;
+        delete_from crosscompany custTable;
+    }`)).toContain('SET001');
+  });
+
+  it('ignores the Query::delete_from and Query::update_recordset methods', () => {
+    expect(rulesOn(`
+    void purge(Query q, Map fieldValues)
+    {
+        Query::delete_from(q);
+        Query::update_recordset(fieldValues, q);
+    }`)).not.toContain('SET001');
+  });
+
   it('is a warning, because the compiler allows it and staging tables want it', () => {
-    const code = 'public void wipe()\n{\n    TmpCustTable tmp;\n\n    delete_from tmp;\n}';
+    const code = 'public void wipe()\n{\n    StagingTable staging;\n\n    delete_from staging;\n}';
     const found = runRules(code, 'xpp').find(v => v.rule === 'SET001');
     expect(found?.severity).toBe('warning');
   });
@@ -182,6 +228,72 @@ describe('OP001 — && and || have equal precedence in X++', () => {
   it('does not read operators inside a literal', () => {
     const code = "public str m()\n{\n    return 'a || b && c';\n}";
     expect(rulesOn(code)).not.toContain('OP001');
+  });
+
+  it('accepts a parenthesised group that spans lines', () => {
+    // Read line by line, `|| (b && c` looked unparenthesised because its `)` is on
+    // the next line. The line-by-line reading reported 252 shipped-code findings,
+    // and 217 of them, nearly all of this shape, are gone with the whole-source scan.
+    const code = `
+    public boolean m(boolean a, boolean b, boolean c, boolean d)
+    {
+        return a
+            || (b && c
+                && d);
+    }`;
+    expect(rulesOn(code)).not.toContain('OP001');
+    expect(rulesOn(`
+        if ((a ||
+             b) && c)
+        {
+        }`)).not.toContain('OP001');
+  });
+
+  it('flags an unparenthesised mix that spans lines, on the line of the ||', () => {
+    const code = `
+    public boolean m(boolean a, boolean b, boolean c)
+    {
+        return a
+            || b
+            && c;
+    }`;
+    const v = runRules(code, 'xpp').find(f => f.rule === 'OP001');
+    expect(v?.line).toBe(5);
+  });
+
+  it('keeps operators of different arguments, ternary branches and statements apart', () => {
+    expect(rulesOn(`
+        f(a || b, c && d);
+        x = a || b ? c && d : e;
+        y = a || b;
+        z = c && d;`)).not.toContain('OP001');
+  });
+
+  it('keeps the where clauses of different joins apart, and stops at a macro', () => {
+    expect(rulesOn(`
+        select firstonly RecId from line
+            where line.A || line.B
+            exists join head
+                where head.RecId == line.Head
+                    && head.C == 1;`)).not.toContain('OP001');
+    expect(rulesOn(`
+        select firstonly loc
+            where loc.ItemId == ''
+               || loc.ItemId == _itemId
+               #InventDimJoin(loc.InventDimId, inventDim)
+               && loc.Active;`)).not.toContain('OP001');
+  });
+
+  it('still flags a mix inside one where clause that spans lines', () => {
+    expect(rulesOn(`
+        while select markupTrans
+            where (markupTrans.TransTableId == _tableId)
+               || (markupTrans.OrigTableId == _tableId)
+               && !markupTrans.IsDeleted
+            join taxOnItem
+                where taxOnItem.TaxItemGroup == markupTrans.TaxItemGroup
+        {
+        }`)).toContain('OP001');
   });
 });
 

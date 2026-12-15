@@ -20,7 +20,7 @@ import { checkChangeSetWiring } from './changeSetWiring.js';
 const OBJECT_TYPES = [
   'class', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
   'edt', 'edt-extension',
-  'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension',
+  'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension', 'query-extension',
   'menu-item-display', 'menu-item-action', 'menu-item-output',
   'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
   'menu', 'menu-extension',
@@ -51,6 +51,7 @@ const objectFolderMap: Record<string, string> = {
   'menu-item-output-extension':   'AxMenuItemOutputExtension',
   menu:                           'AxMenu',
   'menu-extension':               'AxMenuExtension',
+  'query-extension':              'AxQuerySimpleExtension',
   'security-privilege':           'AxSecurityPrivilege',
   'security-duty':                'AxSecurityDuty',
   'security-role':                'AxSecurityRole',
