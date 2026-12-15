@@ -124,18 +124,21 @@ type Verdict = { ok: boolean; warn?: boolean; text: string };
 
 export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: string; isError?: boolean }> {
   const { ref, modelName } = input;
-  const found = await changedFilesSince(ref, input.gitCandidates);
+  const found = await changedFilesSince(ref, input.gitCandidates, { deleted: true });
   if ('error' in found) return { text: `❌ Cannot check "git:${ref}": ${found.error}`, isError: true };
 
   const changed = modelObjectFiles(found.files, modelName);
-  if (changed.length === 0) {
+  // A deleted table, view, entity, EDT or enum drops schema too: the next deploy needs a sync.
+  const deletedSchema = modelObjectFiles(found.deleted ?? [], modelName)
+    .filter(c => SCHEMA_FOLDERS.has(c.axFolder.toLowerCase())).map(c => `${c.name} (deleted)`);
+  if (changed.length === 0 && deletedSchema.length === 0) {
     return { text: `✅ Nothing to check: no object of ${modelName} differs from ${ref}.` };
   }
-  const modelDir = path.dirname(path.dirname(changed[0].file));
+  const modelDir = changed.length > 0 ? path.dirname(path.dirname(changed[0].file)) : '';
 
   const menuItems = changed.filter(c => MENU_ITEM_FOLDERS.has(c.axFolder.toLowerCase()));
   const security = menuItems.length > 0 ? await securityVerdicts(menuItems.map(m => m.name), modelDir, input.db) : new Map();
-  const modelLabels = await readModelLabels(modelDir);
+  const modelLabels = modelDir ? await readModelLabels(modelDir) : new Map<string, Set<string>>();
   const projectsKnown = !!input.activeProjectPath || input.siblingProjectPaths.length > 0;
 
   let errors = 0;
@@ -186,7 +189,7 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
     rows.push(`| ${c.name} | ${c.axFolder} | ${projectCell} | ${securityCell} | ${labelCell} |`);
   }
 
-  const schema = changed.filter(c => SCHEMA_FOLDERS.has(c.axFolder.toLowerCase())).map(c => c.name);
+  const schema = [...changed.filter(c => SCHEMA_FOLDERS.has(c.axFolder.toLowerCase())).map(c => c.name), ...deletedSchema];
   const lines = [
     `## Wiring — ${changed.length} object(s) of ${modelName} changed since ${ref}`,
     '',
@@ -197,7 +200,7 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
     schema.length > 0
       ? `- Database sync: needed on the next deploy (schema changed: ${schema.slice(0, 5).join(', ')}` +
         `${schema.length > 5 ? `, +${schema.length - 5} more` : ''}).`
-      : '- Database sync: not needed (no table, view, data entity, EDT or enum changed).',
+      : '- Database sync: not needed (no table, view, data entity, EDT or enum changed or deleted).',
     errors + warnings === 0 ? '- ✅ Everything above is wired.' : `- ❌ ${errors} problem(s), ⚠️ ${warnings} warning(s).`,
     ...(projectsKnown ? [] : ['- ⚠️ No project of this model is known, so project membership was not checked. Pass projectPath.']),
   ];

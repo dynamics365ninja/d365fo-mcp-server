@@ -178,6 +178,14 @@ those are called out explicitly below.
   not declare it (a form data source, a class member), its own name decides. Over the
   shipped code: 2,227 findings before, 842 after, the rest being whole-table updates and
   deletes of regular tables (caches, parameters, upgrade scripts).
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) now asks for a
+  database sync when a table, view, data entity, EDT or enum was deleted.** The check reused
+  `run_bp_check`'s diff, which leaves deleted files out because there is nothing to open, so
+  a change set that only dropped a table said "Database sync: not needed" (or "Nothing to
+  check"), and the stale table stayed in the database after a deploy that skipped the sync.
+  Deletions are now read from git as paths, and a deleted object of one of those types is
+  listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
+  `run_bp_check` is unchanged.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
