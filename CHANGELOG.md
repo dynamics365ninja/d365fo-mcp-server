@@ -115,6 +115,17 @@ those are called out explicitly below.
   warning that the check did not run; `baseFormName` names the form when the extension's
   name does not start with it. None of the 74 Microsoft extensions of such forms in 10.0.2645
   adds a form data source.
+- **The knowledge base no longer says shipped tables never use included columns.** The
+  `bp-rules` topic claimed "IncludedColumns on an index has ZERO occurrences in the 18,377
+  shipped tables" and steered agents away from covering indexes. The census looked for an
+  element that does not exist: the property is `IncludedColumn`, on each index field. In the
+  10.0.2645 packages it is set on 1,912 fields in 971 indexes of 643 tables. The rule now
+  gives those numbers and how to write it.
+- **`generate_object(mode="find-methods")` no longer fails on a table read through the C#
+  bridge.** The bridge sends each index field as `{dataField, includedColumn}`, and the key
+  detection treated those objects as field names: without `keyFields` it threw
+  `fieldName.toLowerCase is not a function`. It now uses the index's key fields and leaves
+  its included columns out of `find()` and `exists()`.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
@@ -291,6 +302,21 @@ those are called out explicitly below.
   XML and its extensions), refuses a duplicate name and a join that is missing (a cross join),
   and skips what is already there. When the base query is found nowhere it refuses and
   writes nothing, because an unknown `<Parent>` only fails at build. No bridge change.
+- **`add-index` writes included (covering) columns, and changes them on an existing index in
+  place.** An index field takes `includedColumn: true` (or `"Yes"`) in `indexFields`, written
+  as `<IncludedColumn>Yes</IncludedColumn>`: SQL Server stores the column in the index but
+  does not key on it. Before, the flag could not be written at all, and the bridge's
+  `AddIndex` still does not know it, so the server stamps it into the XML after the add.
+  Included columns go after the key fields. Re-sending an existing index with the same key
+  fields in the same order and another set of included columns rewrites only its included
+  columns. The index keeps its other properties and its place in `<Indexes>`, and the
+  table's `PrimaryIndex`, `ClusteredIndex` and `ReplacementKey` still point at it. The
+  remove-index + add-index route clears those references. An index of included columns only
+  is refused, and so are included columns on the table's `ClusteredIndex` (SQL Server does
+  not allow them there). A create with `properties.indexes[].fields[]` as
+  `{fieldName, includedColumn}` writes them too. Calls without `includedColumn` work as before.
+  `get_object_info` on a table now lists an index's included columns apart from its key
+  fields (`[CustAccount] included: [Amount]`); before, it showed them as key fields.
 
 ## [1.27.1] — 2026-12-04
 

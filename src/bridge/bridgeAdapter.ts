@@ -217,8 +217,12 @@ function formatTable(
   out += `\n## Indexes (${t.indexes.length})\n\n`;
   for (const idx of t.indexes) {
     const unique = !idx.allowDuplicates ? ' **(unique)**' : '';
-    const fieldNames = idx.fields.map((f: any) => typeof f === 'string' ? f : f.dataField ?? f.name).join(', ');
-    out += `- **${idx.name}**: [${fieldNames}]${unique}\n`;
+    const nameOf = (f: any) => typeof f === 'string' ? f : f.dataField ?? f.name;
+    const isIncluded = (f: any) => typeof f !== 'string' && f?.includedColumn === true;
+    const fieldNames = idx.fields.filter((f: any) => !isIncluded(f)).map(nameOf).join(', ');
+    const included = idx.fields.filter(isIncluded).map(nameOf);
+    const includedText = included.length ? ` included: [${included.join(', ')}]` : '';
+    out += `- **${idx.name}**: [${fieldNames}]${includedText}${unique}\n`;
   }
 
   // Relations — the single largest block on a Microsoft table (CustTable: 75 of
