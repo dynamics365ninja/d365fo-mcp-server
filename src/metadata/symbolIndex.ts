@@ -1001,6 +1001,7 @@ export class XppSymbolIndex {
       );
       CREATE INDEX IF NOT EXISTS idx_spe_privilege ON security_privilege_entries(privilege_name);
       CREATE INDEX IF NOT EXISTS idx_spe_entry ON security_privilege_entries(entry_point_name);
+      CREATE INDEX IF NOT EXISTS idx_spe_entry_nocase ON security_privilege_entries(entry_point_name COLLATE NOCASE);
       CREATE INDEX IF NOT EXISTS idx_spe_model ON security_privilege_entries(model);
     `);
 
@@ -3438,7 +3439,7 @@ export class XppSymbolIndex {
         const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
         const sourceFilePath = data.sourcePath || filePath;
         const name = data.name || path.basename(file, '.json');
-        const entryPoints: Array<{ name: string; objectType: string; accessLevel: string }> =
+        const entryPoints: Array<{ name: string; objectName?: string; objectType: string; accessLevel: string }> =
           data.entryPoints || [];
 
         this.addSymbol({
@@ -3452,8 +3453,11 @@ export class XppSymbolIndex {
         this.writeObjectSource('security-privilege', name, model, data.raw);
 
         for (const ep of entryPoints) {
+          // The grant belongs to the object the reference points at (ObjectName), not to
+          // the reference's own Name, which can differ. A JSON without objectName keeps Name.
+          const target = ep.objectName || ep.name;
           // Skip malformed entry points — missing name causes a bind error in node:sqlite
-          if (!ep.name) continue;
+          if (!target) continue;
           // Safeguard: accessLevel may be an object in older JSONs extracted before
           // xmlParser normalisation was added. Serialize to string.
           const accessLevelStr = ep.accessLevel == null
@@ -3463,7 +3467,7 @@ export class XppSymbolIndex {
               : String(ep.accessLevel);
           insertEntry.run(
             name,
-            ep.name,
+            target,
             ep.objectType ?? null,
             accessLevelStr,
             model

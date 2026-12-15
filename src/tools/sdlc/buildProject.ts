@@ -1898,9 +1898,37 @@ async function withHeartbeat<T>(onProgress: ProgressReporter | undefined, messag
 }
 
 /**
+ * The project-scoped sync for a deployment without dbSync: the given project, else the
+ * workspace's, when it is set to deploy and sync on build. Undefined keeps the earlier behaviour;
+ * never throws.
+ */
+async function projectSyncForDeploy(projectPath: unknown, targetModel: string) {
+  try {
+    const { projectSyncScope } = await import('./udeProjectSync.js');
+    const resolved = typeof projectPath === 'string' && projectPath
+      ? projectPath
+      : await getConfigManager().getProjectPath?.();
+    // A table that cannot be read only means no inheritance root is added for it.
+    return await projectSyncScope(resolved, targetModel, async name => {
+      try {
+        const { findAotFilesInAllPackages } = await import('../../utils/objectFileLookup.js');
+        const wanted = `${name}.xml`.toLowerCase();
+        for (const file of await findAotFilesInAllPackages('AxTable', n => n.toLowerCase() === wanted)) {
+          try { return await readFile(file, 'utf-8'); } catch { /* try the next */ }
+        }
+      } catch { /* no package roots configured */ }
+      return undefined;
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Deployment of the model's package to its UDE environment, after a successful build, when
  * `deploy: true` (udeDeploy.ts). `dbSync` (true or a list) selects a Release package with a full
- * sync; the deployment cannot sync a table list, so a list syncs everything too.
+ * sync; the deployment cannot sync a caller's table list, so a list syncs everything too. Without
+ * dbSync, a project set to deploy and sync on build syncs only its own objects (udeProjectSync.ts).
  */
 async function runPostBuildDeploy(
   params: any,
@@ -1914,12 +1942,17 @@ async function runPostBuildDeploy(
     if (!check.ok) return { section: `\n\n--- Deployment (deploy) — FAILED, the build did not ---\n❌ ${check.message.replace(/ Nothing was built\./, ' Nothing was deployed.')}`, failed: true };
     const paths = await deploy.udePackagePaths();
     if (!paths) return { section: '\n\n--- Deployment (deploy) — FAILED, the build did not ---\n❌ The XPP config names no packages folders. Nothing was deployed.', failed: true };
-    // No dbSync given: the deployment picks its scope from what changed (udeSyncScope.ts).
+    // No dbSync given: a project set to deploy and sync on build syncs its own objects, as Visual
+    // Studio does (udeProjectSync.ts); otherwise the deployment picks its scope from what changed
+    // (udeSyncScope.ts). A dbSync the caller gives always wins.
     const given = params?.dbSync;
     const fullSync = given === undefined || given === null ? undefined
       : given === true || given === 'true' || Array.isArray(given);
+    const projectSync = fullSync === undefined
+      ? await projectSyncForDeploy(params?.projectPath, targetModel)
+      : undefined;
     const result = await deploy.deployModelToUde({
-      modelName: targetModel, ...paths, dataverse: check.dataverse, fullSync, logFile, onProgress,
+      modelName: targetModel, ...paths, dataverse: check.dataverse, fullSync, projectSync, logFile, onProgress,
     });
     const listNote = Array.isArray(params?.dbSync)
       ? '\nℹ️ A deployment syncs the whole database; the dbSync table list was not used to narrow it.'
