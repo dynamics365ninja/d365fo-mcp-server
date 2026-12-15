@@ -159,15 +159,21 @@ those are called out explicitly below.
   the file, BOM and line endings included, is left as it was. A new type or binding is refused.
 
 ### Fixed
-- **OP001 reads the whole condition, not one line.** `checkMixedBooleanOperators` read
-  each line on its own, so `|| (b && c` with its `)` on the next line looked
-  unparenthesised, and a real `a ||` / `&& c` mix split over two lines went unseen. It now
-  scans the masked source with a parenthesis stack: an operator groups only with
-  operators of the same parenthesis, up to a `,`, `?`, `:` at that level, a statement
-  edge, a select clause edge (`where`, `join`, `order by`, `group by`, `index`) or a macro.
-  The finding sits on the line of the `||`. Over the shipped code: 252 findings before,
-  284 after. 217 of the old ones were parenthesised groups that span lines and are gone.
-  249 new ones are real mixes whose `&&` sits on a later line.
+- **The Azure DevOps data pipelines extract the models again.** The custom, platform and
+  platform-upgrade pipelines passed the packages folder as `PACKAGES_PATH`, which
+  `extract-metadata` does not read. It scanned for a packages root that a hosted agent does
+  not have, extracted 0 files and still succeeded, and the custom pipeline had already
+  deleted the old custom metadata from blob. They now set `D365FO_PACKAGE_PATH`. The custom
+  pipeline also had a `//` comment after that variable, which is not valid YAML. If you keep
+  your own copy of these files, rename the variable there too, then run the platform and the
+  custom pipeline with extraction once to restore the metadata.
+- **The custom data pipeline with `customModels: all` extracts every model in the Git source.**
+  Without `CUSTOM_MODELS` in the variable group it found custom models only by
+  `EXTENSION_PREFIX`; when that did not match either, the run succeeded with 0 files and
+  uploaded nothing. `all` now takes the models in `CUSTOM_MODELS`, or the whole Git source
+  when the variable is not set, also models outside the prefix. The run fails when no model
+  was extracted, whatever the parameter. If the Git source contains models that should not
+  be indexed as custom, list yours in `CUSTOM_MODELS`.
 - **`get_knowledge(kind="bp-moniker", action="search")` finds monikers by their name.** A
   search for `strFmt` returned nothing although `BPUnusedStrFmtArgument` exists: the
   catalogue has no message for it and search only matched whole words, so `strfmt` never met
@@ -201,6 +207,15 @@ those are called out explicitly below.
   field is inserted into the file directly (BOM, line endings and every other element
   untouched) before the bridge, which re-serializes the whole extension, is tried; `mandatory`
   is honoured and a field group the extension cannot register the field in is reported.
+- **OP001 reads the whole condition, not one line.** `checkMixedBooleanOperators` read
+  each line on its own, so `|| (b && c` with its `)` on the next line looked
+  unparenthesised, and a real `a ||` / `&& c` mix split over two lines went unseen. It now
+  scans the masked source with a parenthesis stack: an operator groups only with
+  operators of the same parenthesis, up to a `,`, `?`, `:` at that level, a statement
+  edge, a select clause edge (`where`, `join`, `order by`, `group by`, `index`) or a macro.
+  The finding sits on the line of the `||`. Over the shipped code: 252 findings before,
+  284 after. 217 of the old ones were parenthesised groups that span lines and are gone.
+  249 new ones are real mixes whose `&&` sits on a later line.
 
 ## [1.27.1] — 2026-12-04
 
