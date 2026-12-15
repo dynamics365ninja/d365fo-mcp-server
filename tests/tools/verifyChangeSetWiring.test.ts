@@ -115,6 +115,28 @@ describe('verify_d365fo_project — git:<ref> wiring', () => {
     expect(row(text, 'ContosoTable')).not.toContain('ContosoTableLabel');
   });
 
+  it('checks legacy @SYS-style label ids against the label index', async () => {
+    model('AxTable/ContosoTable.xml',
+      '<AxTable><Name>ContosoTable</Name><Label>@SYS12345</Label><Fields><AxTableField>' +
+      '<Label>@SYS99999999</Label></AxTableField></Fields></AxTable>');
+    model('AxEdt/ContosoEdt.xml', '<AxEdt><Name>ContosoEdt</Name><HelpText>@GLS4170035</HelpText></AxEdt>');
+    model('AxClass/ContosoHelper.xml',
+      '<AxClass><Name>ContosoHelper</Name><SourceCode><Declaration>class ContosoHelper {\n' +
+      '  str caption() { return "@sys12345"; } // mail to ops@contoso4\n}</Declaration></SourceCode></AxClass>');
+    project('ContosoA', ['AxClass\\ContosoOld', 'AxTable\\ContosoTable', 'AxClass\\ContosoHelper', 'AxEdt\\ContosoEdt']);
+    const symbolIndex = {
+      getLabelById: (r: string) => (r === '@SYS12345' ? [{ labelId: '@SYS12345' }] : []),
+      // SYS is indexed, GLS is not (as when its package is left out).
+      hasLabelFileId: (f: string) => f === 'SYS',
+    };
+
+    const { text } = await run(['git:main'], { symbolIndex });
+    expect(row(text, 'ContosoTable')).toContain('❌ missing @SYS99999999');
+    expect(row(text, 'ContosoEdt')).toContain('⚠️ not in the label index: @GLS4170035');
+    expect(row(text, 'ContosoTable')).not.toContain('@SYS12345');
+    expect(row(text, 'ContosoHelper')).toContain('✅ 1');
+  });
+
   it('flags an object listed in two projects and one listed in none', async () => {
     model('AxClass/ContosoHelper.xml', '<AxClass><Name>ContosoHelper</Name></AxClass>');
     model('AxClass/ContosoStray.xml', '<AxClass><Name>ContosoStray</Name></AxClass>');

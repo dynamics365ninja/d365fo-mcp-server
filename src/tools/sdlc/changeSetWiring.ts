@@ -23,6 +23,8 @@ import { discoverLabelFiles, parseLabelFile } from '../../metadata/labelParser.j
 const MENU_ITEM_FOLDERS = new Set(['axmenuitemdisplay', 'axmenuitemaction', 'axmenuitemoutput']);
 const SCHEMA_FOLDERS = new Set(SCHEMA_TYPES.map(t => t.toLowerCase()));
 const LABEL_REF = /(?<![\w@.])@([A-Za-z]\w*):(\w+)/g;
+/** Legacy `@SYS12345`: the 27 AX-era files of the standard packages, ids of 2-4 letters and digits. */
+const LEGACY_LABEL_REF = /(?<![\w@.:])@([A-Za-z]{2,4})(\d+)(?![\w:])/g;
 
 export interface WiringInput {
   ref: string;
@@ -35,6 +37,8 @@ export interface WiringInput {
   db?: any;
   /** symbolIndex.getLabelById, for label files of other models. */
   getLabelById?: (ref: string) => unknown[];
+  /** symbolIndex.hasLabelFileId: is any label of this file indexed? */
+  hasLabelFileId?: (labelFileId: string) => boolean;
 }
 
 /** Security references read from the model's own files: lowercased name → names. */
@@ -167,7 +171,8 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
     let xml = '';
     try { xml = await fs.readFile(c.file, 'utf-8'); } catch { /* deleted after the diff */ }
     const refs = [...new Set([...xml.matchAll(LABEL_REF)].map(m => `@${m[1]}:${m[2]}`))];
-    if (refs.length > 0) {
+    const legacyRefs = [...new Set([...xml.matchAll(LEGACY_LABEL_REF)].map(m => `@${m[1].toUpperCase()}${m[2]}`))];
+    if (refs.length + legacyRefs.length > 0) {
       const missing: string[] = [];
       const unindexed: string[] = [];
       for (const r of refs) {
@@ -179,10 +184,20 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
           try { if (input.getLabelById(r).length === 0) unindexed.push(r); } catch { /* no label index */ }
         }
       }
+      // A legacy id is only in the index (standard packages). Missing from a file the index
+      // holds is missing; a file the index does not hold at all (labels not indexed) is unknown.
+      for (const r of legacyRefs) {
+        if (!input.getLabelById) break;
+        try {
+          if (input.getLabelById(r).length > 0) continue;
+          const fileId = /^@([A-Z]+)/.exec(r)![1];
+          if (input.hasLabelFileId?.(fileId)) missing.push(r); else unindexed.push(r);
+        } catch { /* no label index */ }
+      }
       labelCell = count(
         missing.length > 0 ? { ok: false, text: `❌ missing ${missing.join(', ')}` }
         : unindexed.length > 0 ? { ok: false, warn: true, text: `⚠️ not in the label index: ${unindexed.join(', ')}` }
-        : { ok: true, text: `✅ ${refs.length}` },
+        : { ok: true, text: `✅ ${refs.length + legacyRefs.length}` },
       );
     }
 

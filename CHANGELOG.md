@@ -262,6 +262,16 @@ those are called out explicitly below.
   project check per object. Security is read from the model's own files and the index, so a
   privilege written a minute ago counts. It is the same `git:<ref>` entry `run_bp_check`
   takes. No new parameter.
+- **The `verify_d365fo_project` wiring check (`objects: ["git:<ref>"]`) also checks legacy
+  label ids like `@SYS12345`.** Only `@File:Id` references were checked, so a mistyped
+  `@SYS` or `@GLS` id in a changed object passed as wired. Legacy ids (the 27 AX-era label
+  files of the standard packages, `@` and 2 to 4 letters and digits, in metadata and in X++
+  source) are now looked up in the label index. An id its file does not have is reported as
+  missing (an error), and an id of a file the index does not hold at all (labels not
+  indexed, or that package left out) as "not in the label index" (a warning). A sweep of
+  63,000 distinct legacy ids in the ApplicationSuite Foundation tables, classes, forms, EDTs
+  and display menu items found 9 not in any label file, all real dangling references in
+  the shipped code (8 `HelpText` values and one XML doc comment).
 - **`labels(action="delete-file")` deletes a whole label file in one call.** Removing every
   label left the `AxLabelFile` descriptors and empty `.label.txt` files behind, to be cleaned
   up outside the server. The action removes both for every language, takes their entries out
