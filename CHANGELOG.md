@@ -28,6 +28,13 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`d365fo_file(action="modify", xmlContent=…)` now returns a clear, actionable error.**
+  Previously, passing `xmlContent` on `action="modify"` produced a confusing internal
+  error ("Invalid option: expected one of add-method|remove-method|…") with no hint about
+  the correct approach. Now the tool immediately returns: *"xmlContent is not supported on
+  action='modify'. To rewrite an entire object's XML, use action='create' with overwrite=true."*
+
 ### Added
 - **`get_object_info` reads a model's BP suppression list.** New
   `objectType="ignore-diagnostic-list"` (single and `objects[]` forms) lists the
