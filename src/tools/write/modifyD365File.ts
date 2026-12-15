@@ -16,19 +16,16 @@ import {
   planRecoverableModification, keptBackupNote, discardBackup, settleFailedModification, fileUnchangedSince, type BackupSlot,
 } from './modifyBackup.js';
 import { getConfigManager, extractModelFromFilePath } from '../../utils/configManager.js';
-import { isStandardModel, resolveRegularObjectPrefixToken, resolveObjectPrefix, deriveExtensionInfix } from '../../utils/modelClassifier.js';
-import { normalizeModelToken } from '../../utils/modelToken.js';
+import { isStandardModel, resolveRegularObjectPrefixToken } from '../../utils/modelClassifier.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
 import { findBaseObjectXml, findBaseFormXml } from '../../utils/baseObjectXml.js';
-import { fitAddedGridColumnFor } from '../../utils/gridColumnDisplayHeight.js';
 import { describeTableAlreadyBound } from './formDataSourceNote.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { recheckWrittenForm } from './formDataMethodGate.js';
 import {
   bridgeValidateAfterWrite, canBridgeModify,
-  bridgeSetProperty, bridgeReplaceCode,
-  bridgeAddEnumValue, bridgeModifyEnumValue, bridgeRemoveEnumValue,
+  bridgeSetProperty,
   bridgeAddDataSource,
   bridgeAddMenuItemToMenu,
   bridgeRefreshProvider,
@@ -41,18 +38,14 @@ import {
   renderPreservationNote,
 } from './preserveMetadataElements.js';
 import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
-import { heuristicEdtBaseType, resolveEdtBaseType, isEnumName, resolveEdtEnumType } from '../smart/generateSmartTable.js';
-import { getFieldControlMap } from '../../utils/fieldControlTypes.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
   entityAddDataSource, ENTITY_AND_FIELD_ZOD_PARAMS, skipGroupPromptLabel,
 } from './dataEntityOps.js';
-import { formStructureOp, FORM_STRUCTURE_ZOD_PARAMS } from './formStructureOps.js';
-import { bridgeAddFormControl, pickAddControlType } from './referenceGroupControl.js';
+import { FORM_STRUCTURE_ZOD_PARAMS } from './formStructureOps.js';
 import {
   describeFieldGroupRendering, describeUnrenderedFieldGroup, warnBaseFieldGroupUnrendered, baseObjectDefinesFieldGroup,
 } from './fieldGroupRenderProbe.js';
-import { resolveChildControlTypes } from './addControlChildren.js';
 import {
   upsertFormExtensionControlProperty, resolveControlPropertyTarget,
 } from '../../utils/formExtensionControlModifications.js';
@@ -67,10 +60,10 @@ import {
 import { gateAddControlUnderDataGroup } from './dataGroupGate.js';
 import { validateEdtExtensionChange } from '../../utils/edtExtensionValidator.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
-import { applySecurityReferenceOperation, securityReferenceTypeRefusal } from './securityReferences.js';
+import { securityReferenceTypeRefusal } from './securityReferences.js';
+import { baseObjectNameCandidates } from './baseObjectNames.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyFormElementOrder, readBackAfterModify } from './inlineWriteVerification.js';
 import { lintXppSelect } from '../../utils/xppSelectLint.js';
-import { scanXpp } from '../../utils/xppLexer.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
 import { createPhaseTimer } from '../../utils/phaseTimer.js';
 import {
@@ -80,8 +73,7 @@ import {
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
 import { runAddQueryField } from './queryFieldOp.js';
-import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal, tagsOnlyResult } from './tagsApply.js';
-import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
+import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal } from './tagsApply.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
 import { decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
 import {
@@ -93,37 +85,31 @@ import {
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
 import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js';
 import { isRawLabelText } from '../../utils/labelReference.js';
-import { readFileEol, withEol } from '../../utils/eolUtils.js';
-import { methodScopedLines } from '../../utils/methodSourceSpans.js';
-import { nextEnumValue } from '../../utils/axEnumProperties.js';
 // The direct-XML writers moved to their own module; this file dispatches to them.
 import {
-  directXmlReplaceCode,
   directXmlModifyProperty, directXmlSetBpAccessProperty, directXmlSetEdtTableReference,
   directXmlAddMenuItemToMenu,
   directXmlAddMenuItemToMenuExtension,
   directXmlAddSubmenu,
   viaXmlFallback,
-  directXmlAddControl,
   directXmlClearEmptyProperty,
   directXmlAddQueryRange,
   directXmlRemoveQueryRange,
   DELETE_ACTION_TYPES,
-  directXmlRemoveControl,
-  directXmlRenameControl,
-  addBaseFormControl,
   addControlMovesExisting,
-  directXmlAddEntryPoint,
-  directXmlRemoveEntryPoint,
   directXmlRemoveDiagnosticSuppression,
   directXmlAddDiagnosticSuppression,
   directXmlAddModuleReference, directXmlInternalsVisibleTo,
   directXmlRemoveModuleReference,
   directXmlModifyControlProperty, directXmlSetFormDataSourceInsertIfEmpty, directXmlModifyFormDataSourceProperty,
 } from './directXmlWriters.js';
-import { addMethodWithXmlFallback, removeMethodWithXmlFallback } from './methodXmlFallback.js';
-import { MODIFY_OPERATIONS } from './ops/registry.js';
-import { noteAutoCorrection } from './ops/operation.js';
+import { MODIFY_OPERATIONS, typedModifyOperation } from './ops/registry.js';
+import { INDEX_FIELD_SCHEMA } from './ops/table/indexes.js';
+import { noteAutoCorrection, describeBridgeFallbackReason } from './ops/operation.js';
+import { readForMatching } from './ops/fileText.js';
+import { assertSingleMethodSource, countTopLevelMethodBodies, extractMethodNameFromSource, splitTopLevelMethodBodies } from './ops/methods/methodSource.js';
+import { generateDisplayMethodSource, generateTableMethodSource } from './ops/methods/tableMethodSource.js';
+import { preflightReplaceCode, type ReplaceCodeVerdict } from './ops/methods/replaceCode.js';
 import { addReportParameter, refreshReportDataset } from './reportDesignXml.js';
 import { addReportColumn, fixReportLabelIds } from './reportRdlXml.js';
 
@@ -170,242 +156,6 @@ export function assertCleanXppSource(source: string | undefined, paramName: stri
       `<Method>, <Source> and <![CDATA[ … ]]> wrapping itself.`
     );
   }
-}
-
-/** X++ source with comments and string-literal content blanked, so their braces
- *  and parens don't skew structural scans. Built on the shared lexer (maskXpp's
- *  scan): this used to be its own scanner that knew only double-quoted strings,
- *  so the '{' in strScan(message, '{4:', ...) opened a block and add-method
- *  merged every method after it into one. Unlike maskXpp, the `//` of a line
- *  comment is blanked too, so `public void a() // note` still ends in ')'.
- *  Same length as the source, so offsets address the original. */
-function maskXppForStructure(s: string): string {
-  const { masked, spans } = scanXpp(s);
-  const out = masked.split('');
-  for (const span of spans) {
-    if (span.kind === 'line-comment') out[span.start] = out[span.start + 1] = ' ';
-  }
-  return out.join('');
-}
-
-/** Count top-level X++ method bodies: a `{` opened at brace-depth 0 immediately
- *  after a `)` (a method signature). Nested blocks (if/for/switch) are inside the
- *  body (depth > 0) and a class wrapper opens after an identifier, so neither is
- *  miscounted. */
-export function countTopLevelMethodBodies(source: string): number {
-  const cleaned = maskXppForStructure(source);
-  let depth = 0;
-  let count = 0;
-  let prevSignificant = '';
-  for (const ch of cleaned) {
-    if (ch === '{') {
-      if (depth === 0 && prevSignificant === ')') count++;
-      depth++;
-    } else if (ch === '}') {
-      if (depth > 0) depth--;
-    }
-    if (!/\s/.test(ch)) prevSignificant = ch;
-  }
-  return count;
-}
-
-/** Split a source string containing one or more top-level X++ methods into the
- *  individual method sources (each including any leading doc comments / attributes
- *  and its full body). Mirrors countTopLevelMethodBodies' brace/comment/string
- *  handling. Used to let add-method accept several methods in one call and add them
- *  one <Method> at a time. */
-export function splitTopLevelMethodBodies(source: string): string[] {
-  const s = source;
-  // Braces are read from the masked copy, the slices are cut from the original.
-  const masked = maskXppForStructure(s);
-  const methods: string[] = [];
-  let depth = 0;
-  let methodStart = -1;
-  for (let i = 0; i < s.length; i++) {
-    // Start a method slice at the first significant char (incl. leading /// doc
-    // comments and [Attribute] blocks) after the previous method closed. Checked
-    // on the original, where a comment is not blank.
-    if (methodStart === -1 && !/\s/.test(s[i])) methodStart = i;
-
-    const ch = masked[i];
-    if (ch === '{') {
-      depth++;
-    } else if (ch === '}') {
-      if (depth > 0) depth--;
-      if (depth === 0 && methodStart !== -1) {
-        methods.push(s.slice(methodStart, i + 1).trim());
-        methodStart = -1;
-      }
-    }
-  }
-  // Trailing brace-less content (e.g. an interface/abstract method declaration).
-  if (methodStart !== -1) {
-    const tail = s.slice(methodStart).trim();
-    if (tail) methods.push(tail);
-  }
-  return methods.filter(Boolean);
-}
-
-/**
- * Reject an add-method payload that contains more than one method. Each add-method
- * call emits a single <Method>; passing two methods drops the second outside the
- * class scope and yields invalid X++ ("Unexpected token 'public' specified outside
- * the scope of any class or model element"). Splitting into separate calls is the fix.
- */
-export function assertSingleMethodSource(source: string | undefined): void {
-  if (!source) return;
-  const count = countTopLevelMethodBodies(source);
-  if (count > 1) {
-    throw new Error(
-      `⛔ add-method expects exactly ONE method, but ${count} method bodies were detected in the source.\n\n` +
-      `Each add-method call adds a single <Method> element. Passing multiple methods puts all but ` +
-      `the first OUTSIDE the class scope, producing invalid X++ ("Unexpected token 'public' specified ` +
-      `outside the scope of any class or model element").\n\n` +
-      `Add each method with its own add-method call — one method per call.`
-    );
-  }
-}
-
-/**
- * Derive the method name from a full X++ method source: the identifier immediately
- * before the first '(' of the signature, after stripping comments, strings and
- * attribute blocks (e.g. [ExtensionOf(...)]). Lets add-method callers omit methodName
- * when they already pass the complete source (e.g. "public static X find(...)").
- * Returns null when no signature can be found.
- */
-export function extractMethodNameFromSource(source: string | undefined): string | null {
-  if (!source) return null;
-  const cleaned = maskXppForStructure(source).replace(/\[[^\]]*\]/g, ' ');
-  const m = cleaned.match(/\b([A-Za-z_]\w*)\s*\(/);
-  return m ? m[1] : null;
-}
-
-/**
- * Why the bridge path did not apply, in the caller's own words.
- *
- * The direct-XML fallbacks used to announce "bridge was unavailable" unconditionally,
- * which is the true reason in only one of the four ways the bridge path can decline:
- * it can also be a type outside BRIDGE_MODIFY_TYPES, an SDK that cannot reach the
- * member (form control overrides), or a thrown error. Reporting the wrong cause sent
- * agents off to restart a bridge that was healthy — and hid genuine outages behind a
- * green result, since the write still succeeded (see the #4 sweep finding: two calls
- * "fell back" while a third seconds later went through Update just fine).
- */
-export function describeBridgeFallbackReason(
-  bridge: { isReady?: boolean; metadataAvailable?: boolean } | undefined,
-  objectType: string,
-  operation: string,
-  bridgeResult: { success: boolean; message: string } | null,
-): string {
-  if (!bridge?.isReady || !bridge.metadataAvailable) {
-    return 'the bridge was unavailable';
-  }
-  if (!canBridgeModify(objectType, operation)) {
-    return `the bridge does not support ${operation} for objectType="${objectType}"`;
-  }
-  if (bridgeResult && !bridgeResult.success) {
-    return `the bridge was reachable but declined: ${bridgeResult.message}`;
-  }
-  return 'the bridge was reachable but did not handle this call';
-}
-
-/** File content, CRLF- and BOM-normalised, for matching caller-supplied X++ against. */
-async function readForMatching(filePath: string): Promise<string | null> {
-  try {
-    return (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '').replace(/\r\n/g, '\n');
-  } catch {
-    return null;
-  }
-}
-
-/** 1-based line numbers at which `needle` occurs in `content`. */
-function occurrenceLines(content: string, needle: string): number[] {
-  const lines: number[] = [];
-  let from = 0;
-  for (;;) {
-    const at = content.indexOf(needle, from);
-    if (at === -1) return lines;
-    lines.push(content.slice(0, at).split('\n').length);
-    from = at + Math.max(needle.length, 1);
-  }
-}
-
-/**
- * Refuse a replace-code that cannot mean what the caller intends.
- *
- * The bridge edits with .NET `String.Replace` (MetadataWriteService.ReplaceIn
- * Methods) — replace-ALL, no count, no echo. Two failure modes are decidable
- * from the file first: oldCode matching more than once, and an edit whose
- * newCode is already present and contains oldCode (oldCode="checkFailed",
- * newCode="this.checkFailed" over `this.checkFailed` yields
- * `this.this.checkFailed`).
- *
- * Returns null to proceed, `noop` when the file is already in the requested
- * state, `refuse` when the call is ambiguous.
- */
-export interface ReplaceCodeVerdict {
-  kind: 'noop' | 'refuse';
-  message: string;
-}
-
-export function preflightReplaceCode(
-  content: string,
-  oldCode: string,
-  newCode: string,
-  methodName?: string,
-): ReplaceCodeVerdict | null {
-  const normOld = oldCode.replace(/\r\n/g, '\n');
-  const normNew = newCode.replace(/\r\n/g, '\n');
-  if (normOld.length === 0) return null;
-
-  // Both the match count and the already-applied check look where the bridge acts: newCode
-  // in ANOTHER method is not this edit being done, and must not turn it into a no-op.
-  const inScope = (needle: string) => methodScopedLines(content, needle, methodName) ?? occurrenceLines(content, needle);
-  const hits = inScope(normOld);
-  const newHits = normNew.length > 0 ? inScope(normNew) : [];
-
-  if (hits.length === 0) {
-    // Not an error here — the bridge may still reach source this file-level view
-    // cannot (form control overrides). But if the intended result is already
-    // present, say THAT instead of letting "oldCode not found" imply the opposite.
-    if (newHits.length > 0) {
-      return {
-        kind: 'noop',
-        message:
-          `Nothing to do — the file already contains newCode ` +
-          `(line ${newHits[0]}), and oldCode is not present. ` +
-          `This edit has already been applied; do not retry it.`,
-      };
-    }
-    return null;
-  }
-
-  if (normNew.includes(normOld) && newHits.length > 0) {
-    return {
-      kind: 'noop',
-      message:
-        `Nothing to do — this edit is already applied, and repeating it would nest the text.\n` +
-        `   oldCode  : ${JSON.stringify(normOld)}\n` +
-        `   newCode  : ${JSON.stringify(normNew)}\n` +
-        `newCode is already in the file at line ${newHits[0]}, and oldCode is a ` +
-        `substring of it — so the ${hits.length} "match(es)" found ARE the newCode occurrence(s). ` +
-        `Applying it would produce ${JSON.stringify(normNew.replace(normOld, normNew))}.\n` +
-        `If you meant a different edit, pass a full-line oldCode with enough surrounding text to be unambiguous.`,
-    };
-  }
-
-  if (hits.length > 1) {
-    return {
-      kind: 'refuse',
-      message:
-        `⛔ replace-code refused — oldCode matches ${hits.length} times (lines ${hits.join(', ')}).\n` +
-        `The bridge replaces EVERY occurrence, so this would edit all ${hits.length} of them. ` +
-        `Extend oldCode with surrounding lines until it identifies exactly one site` +
-        (methodName ? ` inside ${methodName}.` : `, or scope the call with methodName="<method>".`),
-    };
-  }
-
-  return null;
 }
 
 /**
@@ -502,7 +252,7 @@ export const ModifyD365FileArgsSchema = z.object({
   objectType: z.enum([
     'class', 'table', 'form', 'enum', 'query', 'view', 'edt', 'data-entity', 'report',
     'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-    'data-entity-extension',
+    'data-entity-extension', 'query-extension',
     'menu-item-display', 'menu-item-action', 'menu-item-output',
     'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
     'menu', 'menu-extension',
@@ -533,7 +283,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
     'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
-    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design',
+    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design', 'rename-object',
   ]).describe(
     'Operation to perform. ' +
     'replace-code REQUIRES parameters: oldCode (exact code to find) + newCode (replacement). ' +
@@ -649,6 +399,7 @@ export const ModifyD365FileArgsSchema = z.object({
   newControlName: z.string().optional().describe(
     'rename-control: the new name of the control. controlName is the current one.'
   ),
+  newObjectName: z.string().optional(), dryRun: z.boolean().optional(), // rename-object, handled in write/renameObject.ts
   positionType: z.string().optional().describe(
     'Optional positioning: AfterItem (needs previousSibling) | Begin | End. Omit to append at the ' +
     'end of the parent. Other values are refused — these are the ones D365FO metadata carries.'
@@ -658,8 +409,8 @@ export const ModifyD365FileArgsSchema = z.object({
     'On a control the file already defines, add-control MOVES it there.'
   ),
   baseFormName: z.string().optional().describe(
-    'Base form name used for auto-resolving parentControl when the extension name does not contain it. ' +
-    'E.g. if objectName="SalesOrder.MyExt" the base form is auto-detected as "SalesOrder". ' +
+    'Base form of a form extension, for resolving parentControl (add-control) and checking the DataSourceQuery ' +
+    '(add-data-source). E.g. if objectName="SalesOrder.MyExt" the base form is auto-detected as "SalesOrder". ' +
     'Pass this only when auto-detection fails (e.g. the extension has a non-standard name).'
   ),
   
@@ -727,10 +478,7 @@ export const ModifyD365FileArgsSchema = z.object({
 
   // For add-index / remove-index (table, table-extension)
   indexName: z.string().optional().describe('Index name for add-index / remove-index.'),
-  indexFields: z.array(z.object({
-    fieldName: z.string(),
-    direction: z.enum(['Asc', 'Desc']).optional(),
-  })).optional().describe('Fields that make up the index. Required for add-index.'),
+  indexFields: z.array(INDEX_FIELD_SCHEMA).optional().describe('Fields that make up the index. Required for add-index.'),
   // Accept the XML spelling too: the AxTable element value is No/Yes, so callers
   // naturally pass "Yes"/"No" and used to get a bare "expected boolean" (#27).
   indexAllowDuplicates: z.union([z.boolean(), z.string()]).optional().describe(
@@ -1973,134 +1721,14 @@ async function runModify(
     // The form as it was, so the DataMethods this write introduces can be judged (formDataMethodGate.ts).
     const formBefore = objectType === 'form' || objectType === 'form-extension' ? await fs.readFile(actualFilePath, 'utf-8').catch(() => null) : null;
     let _bridgeRetried = false;
-    const addMethodOrXml = (methodName: string, source: string) =>
-      addMethodWithXmlFallback(context.bridge, objectType, objectName, actualFilePath, methodName, source);
     // Retry loop: on the first null result with all required params present,
     // refresh the bridge provider (picks up objects created this session) and
     // re-run the operation once. Max 1 auto-refresh retry (_bridgeRetried guard).
     const bridgeStartedAt = Date.now();
     _bridgeRetry: do {
       bridgeResult = null;
-
-    switch (operation) {
-      case 'add-method': {
-        // sourceCode and methodCode are aliases; sourceCode wins when both are set.
-        const methodSource = args.sourceCode ?? (args as any).methodCode;
-        if (methodSource) {
-          // A single call may carry several methods — split and add each as its own
-          // <Method> so callers don't have to issue one tool call per method.
-          const bodies = countTopLevelMethodBodies(methodSource) > 1
-            ? splitTopLevelMethodBodies(methodSource)
-            : [methodSource];
-
-          if (bodies.length > 1) {
-            const added: string[] = [];
-            let lastResult: { success: boolean; message: string; viaXmlFallback?: boolean } | null = null;
-            let failed = false;
-            for (const body of bodies) {
-              const mName = extractMethodNameFromSource(body);
-              if (!mName) {
-                // A body without a derivable method name is typically a class/extension declaration
-                // (e.g. "[ExtensionOf(tableStr(T))] final class T_Extension { }"). Such blocks are
-                // NOT methods and do not belong in add-method — skip and continue.
-                // The regex handles: optional attribute block(s) → optional modifiers (final/abstract/
-                // public/static/…) → class or interface keyword.
-                const trimmed = body.trim();
-                if (/^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|private|protected|final|abstract|static|internal|sealed)\s+)*(?:class|interface)\b/i.test(trimmed)) {
-                  console.warn(`[add-method] Skipping class/interface declaration block (not a method): ${trimmed.slice(0, 80)}...`);
-                  continue;
-                }
-                throw new Error(
-                  `⛔ add-method: could not derive a method name from one of the ${bodies.length} method bodies. ` +
-                  `Ensure each method has a complete signature (e.g. "public void foo()").`,
-                );
-              }
-              lastResult = await addMethodOrXml(mName, body);
-              if (!lastResult) {
-                throw new Error(
-                  `Bridge add-method failed for '${mName}' (${added.length} of ${bodies.length} method(s) added successfully: ${added.join(', ') || 'none'}).`,
-                );
-              }
-              // Stop at the first refusal and hand it to the shared failure path
-              // with its own message — summarising it as "Added N methods" made a
-              // failed write read as a list of successes.
-              if (!lastResult.success) {
-                failed = true;
-                bridgeResult = {
-                  ...lastResult,
-                  message: `${lastResult.message} ('${mName}'; ${added.length} of ${bodies.length} method(s) added before it: ${added.join(', ') || 'none'})`,
-                };
-                break;
-              }
-              added.push(mName);
-            }
-            // Summarize as a single result for the downstream success message.
-            if (!failed) {
-              bridgeResult = lastResult
-                ? { ...lastResult, message: `Added ${added.length} methods: ${added.join(', ')}` }
-                : null;
-            }
-          } else if (args.methodName) {
-            bridgeResult = await addMethodOrXml(args.methodName, methodSource);
-          }
-        }
-        break;
-      }
-      case 'add-display-method': {
-        // Explicit source wins; otherwise generate a stub from displayMethodReturnEdt.
-        let methodSource = args.sourceCode ?? (args as any).methodCode;
-        const methodName = args.methodName;
-        if (!methodSource && methodName && (args as any).displayMethodReturnEdt) {
-          methodSource = generateDisplayMethodSource(
-            methodName,
-            (args as any).displayMethodReturnEdt,
-          );
-          generationNote =
-            `\n\n> 🔧 Display method \`${methodName}\` generated returning ` +
-            `\`${(args as any).displayMethodReturnEdt}\` (stub — fill in the computation).`;
-        }
-        if (methodName && methodSource) {
-          bridgeResult = await addMethodOrXml(methodName, methodSource);
-        }
-        break;
-      }
-      case 'add-table-method': {
-        // Explicit source wins; otherwise generate from tableMethodType.
-        let methodSource = args.sourceCode ?? (args as any).methodCode;
-        let methodName = args.methodName;
-        if (!methodSource && (args as any).tableMethodType) {
-          const gen = generateTableMethodSource(
-            objectName,
-            (args as any).tableMethodType,
-            (args as any).tableKeyField,
-            symbolIndex.getReadDb(),
-          );
-          methodName = gen.methodName;
-          methodSource = gen.source;
-          generationNote =
-            `\n\n> 🔧 Table method \`${gen.methodName}\` generated from ` +
-            `tableMethodType="${(args as any).tableMethodType}".` +
-            (gen.note ? `\n> ${gen.note}` : '');
-        }
-        // When caller supplies custom source (methodCode/sourceCode) + tableMethodType
-        // but omits methodName, the method name equals the tableMethodType value
-        // (find / exist / findByRecId / validateWrite / validateDelete / initValue).
-        if (!methodName && (args as any).tableMethodType && methodSource) {
-          methodName = (args as any).tableMethodType as string;
-        }
-        if (methodName && methodSource) {
-          bridgeResult = await addMethodOrXml(methodName, methodSource);
-        }
-        break;
-      }
-      case 'remove-method': {
-        if (args.methodName) {
-          bridgeResult = await removeMethodWithXmlFallback(
-            context.bridge, objectType, objectName, actualFilePath, args.methodName,
-          );
-        }
-        break;
-      }
+      const typedOp = typedModifyOperation(objectType, operation); // an object type's own module wins over the switch arm
+    switch (typedOp ? '' : operation) {
       case 'modify-property': {
         if (args.propertyPath && args.propertyValue !== undefined) {
           const tagsWrite = await modifyObjectTagsProperty(actualFilePath, args as any);
@@ -2223,249 +1851,6 @@ async function runModify(
             }
           }
         }
-        break;
-      }
-      case 'replace-code': {
-        // Auto-detect common mistake: agent sends sourceCode/methodCode instead of oldCode/newCode
-        const hasOldNew = args.oldCode && args.newCode !== undefined;
-        const sentSourceCode = args.sourceCode || (args as any).methodCode;
-        
-        if (!hasOldNew && sentSourceCode) {
-          throw new Error(
-            `⛔ replace-code requires 'oldCode' and 'newCode' — NOT 'sourceCode'/'methodCode'.\n\n` +
-            `You sent sourceCode/methodCode but replace-code needs:\n` +
-            `  • oldCode = the exact existing snippet to find\n` +
-            `  • newCode = the replacement snippet\n\n` +
-            `Example:\n` +
-            `  d365fo_file(action="modify", objectType="form", objectName="MyForm",\n` +
-            `    operation="replace-code",\n` +
-            `    methodName="PostButton.clicked",\n` +
-            `    oldCode="ttsbegin;",\n` +
-            `    newCode="")\n\n` +
-            `If you want to replace an entire existing method, pass the full old method source as oldCode and the full new method source as newCode so the edit stays in place. Use remove-method + add-method only when you intentionally want a remove/add operation.`
-          );
-        }
-        
-        if (hasOldNew) {
-          // Decided before the bridge's replace-ALL semantics act on it.
-          const beforeContent = await readForMatching(actualFilePath);
-          if (beforeContent !== null) {
-            replaceCodeBefore = beforeContent;
-            const verdict = preflightReplaceCode(beforeContent, args.oldCode!, args.newCode!, args.methodName);
-            if (verdict?.kind === 'refuse') throw new Error(verdict.message);
-            if (verdict?.kind === 'noop') {
-              // An already-correct file is a success; "oldCode not found" would
-              // read as "the file is still wrong" and invite a retry. Nothing was
-              // written, so a batch must count it as skipped, not applied.
-              if (outcome) outcome.skipped = true;
-              return {
-                content: [{
-                  type: 'text',
-                  text:
-                    `✅ ${operation} on ${objectType} "${objectName}" — no change needed.\n\n` +
-                    `**File:** ${actualFilePath}\n${verdict.message}`,
-                }],
-              };
-            }
-          }
-
-          // Try bridge first, in the file's own line endings: it matches with Contains.
-          const eol = await readFileEol(actualFilePath);
-          bridgeResult = await bridgeReplaceCode(
-            context.bridge,
-            objectType,
-            objectName,
-            args.methodName,
-            withEol(args.oldCode!, eol),
-            withEol(args.newCode!, eol),
-          );
-
-          // Fallback: if bridge returns null (unsupported type or not connected)
-          // or success=false (SDK couldn't find the code — e.g. form control override),
-          // do direct string replacement in the XML file.
-          // This handles form control override methods which the SDK may not expose.
-          if (!bridgeResult || !bridgeResult.success) {
-            const xmlFallbackResult = await directXmlReplaceCode(
-              actualFilePath, args.oldCode!, args.newCode!,
-              describeBridgeFallbackReason(context.bridge, objectType, 'replace-code', bridgeResult),
-              args.methodName,
-            );
-            if (xmlFallbackResult) {
-              bridgeResult = viaXmlFallback(xmlFallbackResult);
-            }
-          }
-        } else {
-          throw new Error(
-            `replace-code requires both 'oldCode' and 'newCode' parameters.\n` +
-            `  oldCode: ${args.oldCode ? 'provided' : '⛔ MISSING'}\n` +
-            `  newCode: ${args.newCode !== undefined ? 'provided' : '⛔ MISSING'}\n` +
-            `Note: 'sourceCode' is NOT an alias for replace-code — you must use 'oldCode' and 'newCode'.\n\n` +
-            renderOpSpec('replace-code')
-          );
-        }
-        break;
-      }
-      case 'add-enum-value': {
-        if ((args as any).enumValueName !== undefined) {
-          bridgeResult = await bridgeAddEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
-            (args as any).enumValueInt ?? (objectType === 'enum' ? nextEnumValue(await readForMatching(actualFilePath)) : 0),
-            (args as any).enumValueLabel,
-            (args as any).enumValueCountryRegionCodes,
-          );
-        }
-        break;
-      }
-      case 'modify-enum-value': {
-        if ((args as any).enumValueName) {
-          const evProps: Record<string, string> = {};
-          if ((args as any).enumValueNewName) evProps.name = (args as any).enumValueNewName;
-          if ((args as any).enumValueLabel) evProps.label = (args as any).enumValueLabel;
-          if ((args as any).enumValueInt !== undefined) evProps.value = String((args as any).enumValueInt);
-          bridgeResult = (await tagsOnlyResult(actualFilePath, operation, args as any)) ?? await bridgeModifyEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
-            Object.keys(evProps).length > 0 ? evProps : undefined,
-          );
-        }
-        break;
-      }
-      case 'remove-enum-value': {
-        if ((args as any).enumValueName) {
-          bridgeResult = await bridgeRemoveEnumValue(
-            context.bridge,
-            objectName,
-            (args as any).enumValueName,
-          );
-        }
-        break;
-      }
-      case 'add-control': {
-        if ((args as any).controlName && (args as any).parentControl) {
-          // A surrogate foreign key gets the designer's reference group (referenceGroupControl.ts).
-          const { controlType: resolvedControlType, note: controlTypeNote } = await pickAddControlType(
-            args as any, objectType, objectName, actualFilePath, symbolIndex,
-            (args as any).controlType
-              ?? resolveControlTypeForField((args as any).controlDataSource, (args as any).controlDataField, symbolIndex?.getReadDb?.())
-              ?? 'String');
-          addControlNote += controlTypeNote;
-          // The bridge's AddControl resolves its target via _provider.Forms, which
-          // never contains a form EXTENSION (keyed "Base.Suffix" in FormExtensions).
-          // Calling it would always fail with 'Form "<ext>" not found' and log a
-          // bridge error for a call that cannot succeed, so extensions go straight
-          // to the XML writer. Metadata-root freshness is not a factor either way.
-          const isFormExtension = objectType === 'form-extension';
-
-          // Nested creation and patterns are written by the form-extension XML writer; the bridge's
-          // AddControl on a plain form takes one control and no pattern, and would drop the rest in silence.
-          if (!isFormExtension && ((args as any).controlChildren?.length || (args as any).controlPattern || (args as any).controlPatternVersion)) {
-            return {
-              content: [{
-                type: 'text',
-                text:
-                  `❌ controlChildren / controlPattern / controlPatternVersion are supported on objectType="form-extension" only — ` +
-                  `nothing was written. On a form, call add-control once per control (parent first).`,
-              }],
-              isError: true,
-            };
-          }
-          if (isFormExtension && (args as any).controlChildren?.length) {
-            (args as any).controlChildren = resolveChildControlTypes((args as any).controlChildren, (ds, field) =>
-            resolveControlTypeForField(ds, field, symbolIndex?.getReadDb?.()));
-          }
-
-          if (!isFormExtension) {
-            // The bridge appends; addBaseFormControl moves the control to previousSibling/positionType.
-            bridgeResult = await addBaseFormControl(actualFilePath, args as any, () => bridgeAddFormControl(
-              context.bridge, actualFilePath, objectName, args as any, resolvedControlType));
-          }
-
-          if (isFormExtension && (!bridgeResult || !bridgeResult.success)) {
-            const xmlFallbackResult = await directXmlAddControl(
-              actualFilePath,
-              (args as any).controlName,
-              (args as any).parentControl,
-              resolvedControlType,
-              (args as any).controlDataSource,
-              (args as any).controlDataField,
-              (args as any).controlLabel,
-              (args as any).previousSibling,
-              (args as any).positionType,
-              args as any,
-            );
-            if (xmlFallbackResult) bridgeResult = viaXmlFallback(xmlFallbackResult);
-          }
-          // A String column that would render multi-line in a grid gets DisplayHeight=1 / Fixed.
-          if (bridgeResult?.success) addControlNote += await fitAddedGridColumnFor(actualFilePath, args as any, resolvedControlType, objectName, symbolIndex);
-        }
-        break;
-      }
-      case 'remove-control': {
-        // No bridge op exists for control removal (neither form nor extension) —
-        // this is the only path, so the XML writer is called directly rather than
-        // as a fallback behind a bridge attempt that cannot exist.
-        if ((args as any).controlName) {
-          bridgeResult = viaXmlFallback(await directXmlRemoveControl(
-            actualFilePath,
-            (args as any).controlName,
-            (args as any).removeSeparator,
-          ));
-        }
-        break;
-      }
-      case 'rename-control': {
-        // XML only: no bridge operation exists, and only a form EXTENSION's own controls are renamed here.
-        if (objectType !== 'form-extension') {
-          bridgeResult = {
-            success: false,
-            message:
-              `rename-control applies to controls a form-extension defines. On a form, X++ and other controls refer ` +
-              `to a control by name, so replace it instead: remove-control, then add-control with the new name.`,
-          };
-        } else if ((args as any).controlName && (args as any).newControlName) {
-          bridgeResult = viaXmlFallback(await directXmlRenameControl(
-            actualFilePath,
-            (args as any).controlName,
-            (args as any).newControlName,
-          ));
-        }
-        break;
-      }
-      case 'add-entry-point': {
-        // Security objects have no bridge write path at all (see the writer).
-        const epObject = (args as any).entryPointObjectName;
-        const epType = (args as any).entryPointObjectType;
-        if (epObject && epType) {
-          bridgeResult = viaXmlFallback(await directXmlAddEntryPoint(actualFilePath, {
-            objectName: epObject,
-            objectType: epType,
-            name: (args as any).entryPointName,
-            accessLevel: (args as any).accessLevel,
-          }));
-        }
-        break;
-      }
-      case 'remove-entry-point': {
-        // Security objects have no bridge write path at all (see the writer).
-        const epName = (args as any).entryPointName;
-        const epObject = (args as any).entryPointObjectName;
-        if (epName || epObject) {
-          bridgeResult = viaXmlFallback(await directXmlRemoveEntryPoint(actualFilePath, {
-            name: epName,
-            objectName: epObject,
-            objectType: (args as any).entryPointObjectType,
-          }));
-        }
-        break;
-      }
-      case 'add-duty': case 'remove-duty': case 'add-privilege': case 'remove-privilege': {
-        // Security objects have no bridge write path at all (see the writer).
-        bridgeResult = viaXmlFallback(await applySecurityReferenceOperation(actualFilePath, operation, args, {
-          objectType, symbolIndex, baseNames: baseObjectNameCandidates(objectName, modelName),
-        }));
         break;
       }
       case 'remove-diagnostic-suppression': {
@@ -2680,7 +2065,6 @@ async function runModify(
         }
         break;
       }
-      case 'move-control': case 'wrap-controls': bridgeResult = await formStructureOp(operation, objectType, actualFilePath, args as any); break;
       case 'add-submenu': {
         // No C# op adds a submenu: XML only, on a menu and a menu extension alike.
         if ((args as any).submenuName) bridgeResult = viaXmlFallback(await directXmlAddSubmenu(actualFilePath, args as any, symbolIndex));
@@ -2688,11 +2072,14 @@ async function runModify(
       }
       default: {
         // Operations that moved to the registry (write/ops/) run here; the steps before and after are shared.
-        const registered = MODIFY_OPERATIONS.get(operation);
+        const registered = typedOp ?? MODIFY_OPERATIONS.get(operation);
         if (!registered) throw new Error(`Unsupported operation: ${operation}`);
-        const ran = await registered.run({ operation, objectType, objectName, actualFilePath, args, bridge: context.bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName });
+        const ran = await registered.run({ operation, objectType, objectName, modelName, actualFilePath, args, bridge: context.bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName, outcome });
         if ('content' in ran) return ran;
         bridgeResult = ran.bridgeResult;
+        if (ran.note) addControlNote += ran.note;
+        if (ran.generationNote !== undefined) generationNote = ran.generationNote;
+        if (ran.replaceCodeBefore !== undefined) replaceCodeBefore = ran.replaceCodeBefore;
       }
     }
 
@@ -3178,36 +2565,6 @@ async function runModify(
 }
 
 // ── Auto-create for a modify that names an extension nobody has created yet ──
-
-/**
- * Base-object names an extension name can refer to, best guess first.
- *
- * Dot notation (`CustTable.FmExtension`) says it outright. The element-style
- * class form (`CustTable_Extension`, `CustTableFm_Extension`) carries the model
- * infix in front of the word, so the plain strip is tried first and the
- * infix-stripped form after it - both are real spellings this repo produces.
- */
-export function baseObjectNameCandidates(objectName: string, modelName?: string): string[] {
-  const dot = objectName.indexOf('.');
-  if (dot > 0) return [objectName.slice(0, dot)];
-  if (!/extension$/i.test(objectName)) return [];
-
-  const stripped = objectName.slice(0, -'Extension'.length).replace(/_+$/, '');
-  if (!stripped) return [];
-  const out = [stripped];
-  const prefix = resolveObjectPrefix(modelName ?? '');
-  // The model token too: model-name style (and naming.prefixSource=none, which
-  // forces it) writes Base_Model_Extension, whose base is Base.
-  const modelToken = modelName ? normalizeModelToken(modelName) : '';
-  for (const token of [deriveExtensionInfix(prefix, modelName), prefix, modelToken]) {
-    if (!token) continue;
-    if (stripped.toLowerCase().endsWith(token.toLowerCase())) {
-      const shorter = stripped.slice(0, -token.length).replace(/_+$/, '');
-      if (shorter && !out.includes(shorter)) out.push(shorter);
-    }
-  }
-  return out;
-}
 
 /** The call to send when the server may not create the extension on its own. */
 function renderCreateWithOperations(
@@ -3809,291 +3166,6 @@ async function resolveParentControl(
 // toolSchemas/index.ts. It is NOT in mcpServer.ts; that file only spreads
 // the aggregated array into the ListTools response.
 
-/** Lower-case the first character — D365FO convention for a table buffer variable. */
-function bufferVarName(tableName: string): string {
-  return tableName.charAt(0).toLowerCase() + tableName.slice(1);
-}
-
-/**
- * Resolve the EDT/type of a table field from the symbol index so generated
- * find/exist signatures use the correct parameter type. The field's `signature`
- * column stores its EDT name. Returns null when the field is not indexed.
- */
-/** Metadata base-type keywords (the stripped i:type, e.g. AxTableFieldString → "String").
- *  These are NOT valid X++ parameter types — a field's signature in the index stores
- *  the base type, not its EDT, so a resolved value matching one of these must be
- *  discarded in favour of the field name (D365 fields are conventionally named after
- *  their EDT, e.g. field ItemId uses EDT ItemId). */
-const METADATA_BASE_TYPE_KEYWORDS = new Set([
-  'string', 'integer', 'int', 'int64', 'real', 'date', 'time', 'datetime',
-  'utcdatetime', 'guid', 'container', 'enum', 'boolean', 'memo',
-]);
-
-function isMetadataBaseTypeKeyword(t: string): boolean {
-  return METADATA_BASE_TYPE_KEYWORDS.has(t.trim().toLowerCase());
-}
-
-/**
- * The form control type to bind to a table field: ComboBox for an enum, the
- * EDT's base type otherwise.
- *
- * This used to be `heuristicEdtBaseType(fieldName)` — a guess from the field's
- * NAME, with a comment saying an index lookup was out of scope because it would
- * mean resolving the data source back to its table. It costs one query:
- * resolveFieldEdt() already answers "what type is field F of table T", and a
- * form data source is conventionally named after its table, which is the case
- * the fallbacks below cover when it is not.
- *
- * The gap it left was enums. A name heuristic has nothing to match on, so an
- * enum field got the String default and became an AxFormStringControl — a text
- * box over an enum. Recovering from that took an undo, a re-create and a
- * re-modify, because a control's type cannot be changed in place.
- */
-export function resolveControlTypeForField(
-  dataSource: string | undefined,
-  dataField: string | undefined,
-  db: any,
-): string | undefined {
-  if (!dataField) return undefined;
-
-  // The field's own AxTableField type is the one thing that cannot be wrong. The EDT chain cannot tell a
-  // root Real/Date EDT from a String one (the index stores no primitive for it), so a Real-based EDT used
-  // to fall through to the String default and fail the build with "Data type mismatch". Strings and enums
-  // stay with the paths below (an enum's control depends on WHICH enum).
-  const own = dataSource && db ? getFieldControlMap(db, dataSource).get(dataField.toLowerCase()) : undefined;
-  if (own && own.typeValue !== 'String' && own.typeValue !== 'ComboBox' && own.typeValue !== 'CheckBox') return own.typeValue;
-
-  // The field's declared EDT or enum type, via the data source's table. Form
-  // data sources are conventionally named after the table they bind.
-  const declared = dataSource && db ? resolveFieldEdt(dataSource, dataField, db) : null;
-
-  // resolveEdtBaseType answers "Enum" for an enum-backed EDT, and "Enum" is not
-  // a form control type — left as-is it falls through to the String default and
-  // reintroduces the text-box-over-an-enum this function exists to stop.
-  const asControlType = (baseType: string | undefined): string | undefined =>
-    baseType === 'Enum' ? 'ComboBox' : baseType;
-
-  if (declared && db) {
-    if (isEnumName(declared, db)) return enumControlType(declared);
-    // Which enum, not just "an enum": a NoYes-backed EDT (the overwhelmingly
-    // common flag field) is a CheckBox everywhere in the product, and a ComboBox
-    // over it compiles fine but reads as a two-item dropdown the designer would
-    // never have produced.
-    const enumType = resolveEdtEnumType(declared, db);
-    if (enumType) return enumControlType(enumType);
-    const base = asControlType(resolveEdtBaseType(declared, db));
-    if (base) return base;
-  }
-
-  // No data source, no index, or an unindexed field: the field name itself is
-  // conventionally the EDT or enum name in X++, so try it directly before
-  // falling back to the pure name heuristic.
-  if (db) {
-    if (isEnumName(dataField, db)) return enumControlType(dataField);
-    const enumType = resolveEdtEnumType(dataField, db);
-    if (enumType) return enumControlType(enumType);
-    const base = asControlType(resolveEdtBaseType(dataField, db));
-    if (base) return base;
-  }
-  return asControlType(heuristicEdtBaseType(dataField));
-}
-
-/**
- * The form control an enum binds to. Every enum is a ComboBox EXCEPT the boolean
- * ones: D365FO renders NoYes / NoYesId as a CheckBox, and the VS designer emits
- * AxFormCheckBoxControl for such a field. NoYesCombo is deliberately absent — it
- * is the enum you pick precisely when you DO want the dropdown.
- */
-const BOOLEAN_ENUMS = new Set(['noyes', 'noyesid']);
-
-function enumControlType(enumName: string): string {
-  return BOOLEAN_ENUMS.has(enumName.toLowerCase()) ? 'CheckBox' : 'ComboBox';
-}
-
-function resolveFieldEdt(tableName: string, fieldName: string, db: any): string | null {
-  try {
-    // Canonicalize the parent — `parent_name = ? COLLATE NOCASE` cannot use
-    // idx_parent_type_name and scans all 360k field rows (180 s cold). NOCASE
-    // on the field name is fine inside the indexed parent+type range.
-    const canonical = lookupSymbolNocase(db, tableName)?.name ?? tableName;
-    const row = db.prepare(
-      `SELECT signature FROM symbols WHERE type = 'field' AND parent_name = ? AND name = ? COLLATE NOCASE LIMIT 1`
-    ).get(canonical, fieldName) as { signature: string | null } | undefined;
-    const sig = row?.signature?.trim();
-    // The signature is the field's EDT/EnumType, but it is a BASE TYPE (e.g. "String") for
-    // a field that has neither, and for every field in an index built before the full build
-    // stored the EDT. A base-type keyword is not a usable X++ parameter type, so treat it as
-    // unresolved — the caller then falls back to the field name, which is conventionally the EDT.
-    if (!sig || isMetadataBaseTypeKeyword(sig)) return null;
-    return sig;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Generate idiomatic X++ source for a standard table method from a high-level
- * `tableMethodType`. The method name is implied by the type (find/exist/…), so
- * callers need not pass methodName or sourceCode — only tableMethodType (plus
- * tableKeyField for find/exist).
- *
- * Returns the generated method name, source, and an optional advisory note
- * (e.g. when the key field's EDT could not be resolved from the index).
- */
-export function generateTableMethodSource(
-  tableName: string,
-  methodType: 'find' | 'exist' | 'findByRecId' | 'validateWrite' | 'validateDelete' | 'initValue',
-  keyField: string | undefined,
-  db: any,
-): { methodName: string; source: string; note?: string } {
-  const buf = bufferVarName(tableName);
-
-  switch (methodType) {
-    case 'find':
-    case 'exist': {
-      if (!keyField) {
-        throw new Error(
-          `add-table-method with tableMethodType="${methodType}" requires tableKeyField ` +
-          `(the primary key field to select on, e.g. tableKeyField="ItemId").`
-        );
-      }
-      const resolvedEdt = resolveFieldEdt(tableName, keyField, db);
-      const paramType = resolvedEdt ?? keyField;
-      const note = resolvedEdt
-        ? undefined
-        : `⚠️ Could not resolve the EDT for field "${keyField}" on "${tableName}" from the index — ` +
-          `the parameter type defaulted to "${keyField}". Verify it compiles, or pass full sourceCode instead.`;
-      const param = `_${bufferVarName(keyField)}`;
-
-      if (methodType === 'find') {
-        const source =
-          `/// <summary>\n` +
-          `/// Finds the <c>${tableName}</c> record for the given ${keyField}.\n` +
-          `/// </summary>\n` +
-          `/// <param name = "${param}">The ${keyField} value to find.</param>\n` +
-          `/// <param name = "_forUpdate">Select the record for update; optional.</param>\n` +
-          `/// <returns>The matching <c>${tableName}</c> record; an empty buffer if none exists.</returns>\n` +
-          `public static ${tableName} find(${paramType} ${param}, boolean _forUpdate = false)\n` +
-          `{\n` +
-          `    ${tableName} ${buf};\n` +
-          `\n` +
-          `    if (${param})\n` +
-          `    {\n` +
-          `        ${buf}.selectForUpdate(_forUpdate);\n` +
-          `\n` +
-          `        select firstonly ${buf}\n` +
-          `            where ${buf}.${keyField} == ${param};\n` +
-          `    }\n` +
-          `\n` +
-          `    return ${buf};\n` +
-          `}`;
-        return { methodName: 'find', source, note };
-      }
-
-      // exist
-      const source =
-        `/// <summary>\n` +
-        `/// Checks whether a <c>${tableName}</c> record exists for the given ${keyField}.\n` +
-        `/// </summary>\n` +
-        `/// <param name = "${param}">The ${keyField} value to check.</param>\n` +
-        `/// <returns>true if a matching record exists; otherwise false.</returns>\n` +
-        `public static boolean exist(${paramType} ${param})\n` +
-        `{\n` +
-        `    return ${param} &&\n` +
-        `        (select firstonly RecId from ${buf}\n` +
-        `            where ${buf}.${keyField} == ${param}).RecId != 0;\n` +
-        `}`;
-      return { methodName: 'exist', source, note };
-    }
-
-    case 'findByRecId': {
-      const source =
-        `/// <summary>\n` +
-        `/// Finds the <c>${tableName}</c> record for the given RecId.\n` +
-        `/// </summary>\n` +
-        `/// <param name = "_recId">The RecId to find.</param>\n` +
-        `/// <param name = "_forUpdate">Select the record for update; optional.</param>\n` +
-        `/// <returns>The matching <c>${tableName}</c> record; an empty buffer if none exists.</returns>\n` +
-        `public static ${tableName} findByRecId(RefRecId _recId, boolean _forUpdate = false)\n` +
-        `{\n` +
-        `    ${tableName} ${buf};\n` +
-        `\n` +
-        `    if (_recId)\n` +
-        `    {\n` +
-        `        ${buf}.selectForUpdate(_forUpdate);\n` +
-        `\n` +
-        `        select firstonly ${buf}\n` +
-        `            where ${buf}.RecId == _recId;\n` +
-        `    }\n` +
-        `\n` +
-        `    return ${buf};\n` +
-        `}`;
-      return { methodName: 'findByRecId', source };
-    }
-
-    case 'validateWrite':
-    case 'validateDelete': {
-      const source =
-        `/// <summary>\n` +
-        `/// Validates the record before ${methodType === 'validateWrite' ? 'writing' : 'deletion'}.\n` +
-        `/// </summary>\n` +
-        `/// <returns>true if the record is valid; otherwise false.</returns>\n` +
-        `public boolean ${methodType}()\n` +
-        `{\n` +
-        `    boolean ret;\n` +
-        `\n` +
-        `    ret = super();\n` +
-        `\n` +
-        `    // TODO: add custom ${methodType} validation\n` +
-        `\n` +
-        `    return ret;\n` +
-        `}`;
-      return { methodName: methodType, source };
-    }
-
-    case 'initValue': {
-      const source =
-        `/// <summary>\n` +
-        `/// Initializes the record with default field values.\n` +
-        `/// </summary>\n` +
-        `public void initValue()\n` +
-        `{\n` +
-        `    super();\n` +
-        `\n` +
-        `    // TODO: set default field values\n` +
-        `}`;
-      return { methodName: 'initValue', source };
-    }
-
-    default: {
-      // Exhaustiveness guard — the schema enum should keep this unreachable.
-      throw new Error(`Unsupported tableMethodType: ${methodType as string}`);
-    }
-  }
-}
-
-/**
- * Generate an X++ display method stub returning the given EDT/type.
- * Used when add-display-method is called with displayMethodReturnEdt but no
- * explicit sourceCode/methodCode.
- */
-export function generateDisplayMethodSource(methodName: string, returnEdt: string): string {
-  return (
-    `/// <summary>\n` +
-    `/// Display method returning <c>${returnEdt}</c>.\n` +
-    `/// </summary>\n` +
-    `/// <returns>The computed ${returnEdt} value.</returns>\n` +
-    `public display ${returnEdt} ${methodName}()\n` +
-    `{\n` +
-    `    ${returnEdt} ret;\n` +
-    `\n` +
-    `    // TODO: compute the display value\n` +
-    `\n` +
-    `    return ret;\n` +
-    `}`
-  );
-}
-
 // The once-per-session advisory memory moved to src/utils/repeatedNotes.ts so
 // createD365File can share it — the layering guard forbids the two write tools
 // from importing each other. Re-exported here because the test seam was part of
@@ -4106,3 +3178,8 @@ export { resetRepeatedNoteMemory };
 export { findBaseObjectXml, findBaseFormXml };
 // Where the field-group render probes live; re-exported so existing importers keep working.
 export { describeFieldGroupRendering, describeUnrenderedFieldGroup, warnBaseFieldGroupUnrendered };
+// The method operations moved to write/ops/methods/ with their helpers; re-exported because they were
+// part of this module's surface.
+export { countTopLevelMethodBodies, splitTopLevelMethodBodies, assertSingleMethodSource, extractMethodNameFromSource };
+export { describeBridgeFallbackReason, preflightReplaceCode, type ReplaceCodeVerdict };
+export { generateTableMethodSource, generateDisplayMethodSource };

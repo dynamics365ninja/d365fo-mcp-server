@@ -22,6 +22,7 @@ import { insertFormExtensionControl, type FormExtensionChildSpec } from '../../u
 import { removeFormControl } from '../../utils/formControlRemoval.js';
 import { renameFormExtensionControl } from '../../utils/formExtensionControlRename.js';
 import { removeFieldFromFieldGroup } from '../../utils/tableFieldGroupFieldXml.js';
+import { type IndexFieldSpec, rewriteIndexFields } from '../../utils/tableIndexFieldsXml.js';
 import { findBaseObjectXml } from '../../utils/baseObjectXml.js';
 import { readMenuExtensions } from '../../utils/menuFiles.js';
 import { checkNewControlPosition, findFormControl, formDefinesControl, placeFormControl, type PlaceFormControlSpec } from '../../utils/formControlPlacement.js';
@@ -37,7 +38,7 @@ import { upsertAxTableProperty, upsertAxTableSubscriberAccessLevel, AX_TABLE_NON
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
 import { bpAccessPropertyOf, isBpAccessObjectType, setBpAccessProperty } from '../xml/bpAccessPropertyModify.js';
-import { readRelationOnDelete, relationDefinitionMismatch, setRelationOnDelete, setRelationValidate } from '../xml/tableBpDefaults.js';
+import { insertTableRelation, readRelationOnDelete, relationDefinitionMismatch, setRelationOnDelete, setRelationValidate, type InsertTableRelationSpec } from '../xml/tableBpDefaults.js';
 import { isEdtReferenceFieldProperty, setEdtTableReference } from '../xml/edtTableReferenceEdit.js';
 import { upsertMenuProperty } from '../xml/menuPropertyUpsert.js';
 import { upsertFormControlProperty } from '../../utils/formControlPropertyXml.js';
@@ -1319,6 +1320,194 @@ export const directXmlAddIndex = serializedOnFile(async (
     };
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlAddIndex failed: ${err}`);
+    return null;
+  }
+});
+
+/**
+ * Direct XML writer for modify-index on a TABLE or TABLE-EXTENSION.
+ *
+ * The C# bridge has no ModifyIndex operation. The workaround of remove-index +
+ * add-index drops the table's PrimaryIndex back-reference, requiring a follow-up
+ * modify-property call to restore it. This writer patches only the two boolean
+ * flags on the existing index block, leaving the field list and every other
+ * element untouched.
+ *
+ * Returns null when the file is not an AxTable / AxTableExtension so the caller
+ * can surface the right error. A missing index returns a failure (not null) so
+ * the dispatcher does NOT retry as a missing-parameter case.
+ */
+export const directXmlModifyIndex = serializedOnFile(async (
+  filePath: string,
+  indexName: string,
+  allowDuplicates: boolean | undefined,
+  alternateKey: boolean | undefined,
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
+  if (allowDuplicates === undefined && alternateKey === undefined) return null;
+
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+
+    if (!/<AxTable\b/.test(content) && !/<AxTableExtension\b/.test(content)) return null;
+
+    // Locate the AxTableIndex block matching the caller's name.
+    const blockRe = /<AxTableIndex>[\s\S]*?<\/AxTableIndex>/g;
+    let m: RegExpExecArray | null;
+    let targetStart = -1;
+    let targetEnd = -1;
+    let targetBlock = '';
+
+    while ((m = blockRe.exec(content)) !== null) {
+      const block = m[0];
+      const nameMatch = /<Name>\s*([^<]*?)\s*<\/Name>/.exec(block);
+      if (nameMatch && nameMatch[1].toLowerCase() === indexName.trim().toLowerCase()) {
+        targetStart = m.index;
+        targetEnd = m.index + block.length;
+        targetBlock = block;
+        break;
+      }
+    }
+
+    if (targetStart === -1) {
+      return {
+        success: false,
+        message:
+          `❌ Index '${indexName}' not found in ${filePath} — nothing was written. ` +
+          `Use add-index to create it.`,
+      };
+    }
+
+    let patchedBlock = targetBlock;
+    const changes: string[] = [];
+
+    // Patch AllowDuplicates. The serializer omits the element when it is No (the default;
+    // 8,872 of 15,923 shipped indexes carry none), so absence means No, and a unique
+    // index must be able to become non-unique.
+    if (allowDuplicates !== undefined) {
+      const adRe = /<AllowDuplicates>\s*(Yes|No)\s*<\/AllowDuplicates>/i;
+      const existing = adRe.exec(patchedBlock)?.[1] ?? 'No';
+      const wantsYes = allowDuplicates;
+      if (existing.toLowerCase() === (wantsYes ? 'yes' : 'no')) {
+        changes.push(`AllowDuplicates already ${wantsYes ? 'Yes' : 'No'}`);
+      } else if (wantsYes) {
+        if (adRe.test(patchedBlock)) {
+          patchedBlock = patchedBlock.replace(adRe, '<AllowDuplicates>Yes</AllowDuplicates>');
+        } else {
+          // Element absent (= No): insert it right after <Name>, the serialised position.
+          patchedBlock = patchedBlock.replace(/(<Name>[^<]*<\/Name>)/, '$1\n\t\t\t<AllowDuplicates>Yes</AllowDuplicates>');
+        }
+        changes.push(`AllowDuplicates=Yes (was ${existing})`);
+      } else {
+        // Back to the default: drop the element, as the serializer would.
+        patchedBlock = patchedBlock.replace(/\n[\t ]*<AllowDuplicates>[^<]*<\/AllowDuplicates>/i, '');
+        changes.push(`AllowDuplicates=No (was ${existing})`);
+      }
+    }
+
+    // Patch AlternateKey. The D365FO serializer omits the element when it is No
+    // (the default), so presence means Yes and absence means No.
+    if (alternateKey !== undefined) {
+      const akRe = /<AlternateKey>\s*(Yes|No)\s*<\/AlternateKey>/i;
+      const existingMatch = akRe.exec(patchedBlock);
+      const existingValue = existingMatch?.[1];
+
+      if (alternateKey) {
+        if (existingValue?.toLowerCase() === 'yes') {
+          changes.push('AlternateKey already Yes');
+        } else if (existingValue) {
+          // Explicit <AlternateKey>No</AlternateKey> — replace with Yes.
+          patchedBlock = patchedBlock.replace(akRe, '<AlternateKey>Yes</AlternateKey>');
+          changes.push(`AlternateKey=Yes (was ${existingValue})`);
+        } else {
+          // Element absent — insert after <AllowDuplicates> when present, else before closing tag.
+          const beforeInsert = patchedBlock;
+          patchedBlock = patchedBlock.replace(
+            /(<AllowDuplicates>[^<]*<\/AllowDuplicates>)/,
+            `$1\n\t\t\t<AlternateKey>Yes</AlternateKey>`,
+          );
+          if (patchedBlock === beforeInsert) {
+            // No <AllowDuplicates> anchor — insert before the closing tag.
+            patchedBlock = patchedBlock.replace(
+              /(<\/AxTableIndex>)/,
+              `\t\t\t<AlternateKey>Yes</AlternateKey>\n$1`,
+            );
+          }
+          changes.push('AlternateKey=Yes (added)');
+        }
+      } else {
+        if (!existingValue || existingValue.toLowerCase() === 'no') {
+          // Already absent or already No — already the correct state.
+          changes.push('AlternateKey already No/absent');
+        } else {
+          // Remove the element (and its leading newline+indent) so the serialiser's
+          // default (absent = No) is what readers see, matching what the bridge writes.
+          patchedBlock = patchedBlock.replace(/\n[\t ]*<AlternateKey>[^<]*<\/AlternateKey>/i, '');
+          changes.push(`AlternateKey removed (was ${existingValue})`);
+        }
+      }
+    }
+
+    if (patchedBlock === targetBlock) {
+      return {
+        success: true,
+        skipped: true,
+        message:
+          `ℹ️ Index '${indexName}' already has the requested values (${changes.join(', ')}) — ` +
+          `nothing written. File: ${filePath}`,
+      };
+    }
+
+    const updated = content.slice(0, targetStart) + patchedBlock + content.slice(targetEnd);
+    await writeFileAtomic(filePath, normalizeD365Xml(updated));
+    console.error(`[modify_d365fo_file] ✅ directXmlModifyIndex: modified '${indexName}' in ${filePath}`);
+    return {
+      success: true,
+      message: `✅ Index '${indexName}': ${changes.join(', ')}. File: ${filePath}`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlModifyIndex failed: ${err}`);
+    return { success: false, message: `❌ modify-index failed: ${err}` };
+  }
+});
+
+/**
+ * Write the key fields and included columns of an EXISTING index in place (see
+ * utils/tableIndexFieldsXml.ts). Neither the bridge's AddIndex nor any other bridge call knows
+ * <IncludedColumn>, so add-index stamps it here after the index is written, and re-sending an
+ * existing index with the same key fields but other included columns lands here directly —
+ * without the remove-index + add-index round trip, which clears the table's PrimaryIndex /
+ * ClusteredIndex / ReplacementKey references and moves the index to the end of <Indexes>.
+ */
+export const directXmlSetIndexFields = serializedOnFile(async (
+  filePath: string,
+  indexName: string,
+  fields: IndexFieldSpec[],
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+    if (!/<AxTable\b/.test(content) && !/<AxTableExtension\b/.test(content)) return null;
+    const r = rewriteIndexFields(content, indexName, fields);
+    if (r.kind === 'refused') return { success: false, message: r.message };
+    const summary =
+      `key fields [${r.keys.join(', ')}]` +
+      (r.included.length ? `, included columns [${r.included.join(', ')}]` : ', no included columns');
+    if (!r.changed) {
+      return { success: true, message: `✅ Index '${indexName}' already has ${summary} — nothing to write.` };
+    }
+    await writeFileAtomic(filePath, normalizeD365Xml(r.xml));
+    console.error(`[modify_d365fo_file] ✅ directXmlSetIndexFields: '${indexName}' in ${filePath}`);
+    const delta = [
+      r.added.length ? `added ${r.added.join(', ')}` : '',
+      r.removed.length ? `removed ${r.removed.join(', ')}` : '',
+    ].filter(Boolean).join('; ');
+    return {
+      success: true,
+      message: `✅ Index '${indexName}': ${summary}${delta ? ` (${delta})` : ''} written into the XML.`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlSetIndexFields failed: ${err}`);
     return null;
   }
 });
@@ -4267,6 +4456,29 @@ export const directXmlMakeEntityFieldComputed = serializedOnFile(async (
     console.error(`[modify_d365fo_file] directXmlMakeEntityFieldComputed failed: ${err}`);
     return null;
   }
+});
+
+/**
+ * add-relation on a table that has not been compiled yet: writes the relation
+ * directly to the XML file when the bridge cannot find the table in its metadata.
+ * Validates constraint fields against the table's own `<Fields>` section.
+ */
+export const directXmlAddTableRelation = serializedOnFile(async (
+  filePath: string,
+  tableName: string,
+  spec: InsertTableRelationSpec,
+): Promise<{ success: boolean; message: string } | null> => {
+  let before: string;
+  try { before = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, ''); } catch { return null; }
+  const result = insertTableRelation(before, tableName, spec);
+  if (!result.ok) return { success: false, message: `❌ ${result.message} — nothing was written.` };
+  await writeFileAtomic(filePath, normalizeD365Xml(result.xml));
+  return {
+    success: true,
+    message:
+      `✅ Relation '${spec.name}' added to '${tableName}' via direct XML ` +
+      `(table not yet in compiled metadata — build the model to register it). File: ${filePath}`,
+  };
 });
 
 /** add-relation on a data-entity: one AxDataEntityViewRelation (the bridge writes table relations only). */

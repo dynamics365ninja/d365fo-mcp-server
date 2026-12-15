@@ -251,8 +251,10 @@ flowchart LR
 ```
 
 The custom pipeline is **incremental** — it downloads the existing symbols DB and replaces only your
-models. Key parameters: `customModels` (comma-separated names for a targeted ~5–10 min update),
-`skipExtraction=true` (rebuild the DB from blob metadata only, no source extraction).
+models. Key parameters: `customModels` (comma-separated names for a targeted ~5–10 min update; the
+default `all` takes the models in `CUSTOM_MODELS`, or every model in the Git source when that variable
+is not set), `skipExtraction=true` (rebuild the DB from blob metadata only, no source extraction). The
+run fails when no model was extracted.
 
 The upgrade pipeline builds in two passes (symbols, then `npm run build-fts`) to stay inside the
 agent's 4 GB heap and requires custom metadata already in blob — run the custom pipeline first if
