@@ -37,11 +37,6 @@ those are called out explicitly below.
   typo is still caught. If the XML file is also not found, the error now says
   "Table 'X' has not been compiled yet — build the model first, then add the
   relation" instead of repeating the raw bridge exception.
-- **`add-relation` on a data entity with `relatedTable` pointing at a staging
-  table (AxTable) no longer fails with "related entity not found".** The
-  constraint-field lookup for the related object now also searches the symbol
-  index as a table when it cannot find a data-entity XML, so a newly created
-  staging table whose fields are visible on disk but not yet compiled is accepted.
 
 ### Added
 - **`get_object_info` reads a model's BP suppression list.** New

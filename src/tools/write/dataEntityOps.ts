@@ -36,19 +36,12 @@ export async function entityRemoveField(filePath: string, args: Args): Promise<O
   return r ? viaXmlFallback(r) : null;
 }
 
-/** Fields of a related entity or table: beside this file first, then the index / packages (entity, then table). */
+/** Fields of a related entity: the file next to this one first (a new, unindexed entity), then the index / packages. */
 async function relatedEntityFields(filePath: string, name: string, symbolIndex?: any): Promise<string[] | null> {
   let xml: string | null = null;
   try { xml = await fs.readFile(path.join(path.dirname(filePath), `${name}.xml`), 'utf-8'); } catch { /* not beside it */ }
   if (!xml) xml = await findBaseObjectXml('data-entity', name, symbolIndex).catch(() => null);
-  if (xml && /<AxDataEntityView[\s>]/.test(xml)) return entityFieldNames(xml);
-  // The relatedTable may be a staging table (AxTable) rather than a data entity.
-  // Try the table index so a newly created table that is not yet compiled is found.
-  if (!xml || !/<AxTable[\s>]/.test(xml)) xml = await findBaseObjectXml('table', name, symbolIndex).catch(() => null);
-  if (xml && /<AxTable[\s>]/.test(xml)) {
-    return [...xml.matchAll(/<AxTableField\b[^>]*>\s*<Name>([^<]+)<\/Name>/g)].map(m => m[1]);
-  }
-  return null;
+  return xml && /<AxDataEntityView[\s>]/.test(xml) ? entityFieldNames(xml) : null;
 }
 
 /** add-relation on a data-entity: relatedTable names the related ENTITY. Returns null when the call has no relationName / relatedTable. */
