@@ -43,7 +43,7 @@ import {
   provisionFieldTypes, renderProvisionNotes, slotFromAddField, slotsFromFieldSpecs,
   type FieldTypeSlot, type ProvisionResult,
 } from './write/fieldTypeProvisioning.js';
-import { writeFile } from 'fs/promises';
+import { readFile, writeFile } from 'fs/promises';
 import {
   isModelDescriptorType, handleCreateModel, handleDeleteModel, handleModelProperty, moduleReferenceCycleNote,
 } from './write/modelLifecycle.js';
@@ -270,7 +270,9 @@ async function modifyWithExtensionAutoCreate(
   }
 
   const finalName = createOutcome.finalObjectName ?? pending.objectName;
-  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createOutcome.filePath };
+  const createdPath = createOutcome.filePath;
+  const emptyBytes = await readFile(createdPath).catch(() => null);
+  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createdPath };
   const retry = await modifyD365FileTool(
     subRequest('modify_d365fo_file', {
       ...args,
@@ -287,6 +289,28 @@ async function modifyWithExtensionAutoCreate(
   // write that did not happen and saying nothing about the empty object now on
   // disk and registered in the project.
   const retryFailed = (retry as { isError?: boolean }).isError === true;
+  // Nobody asked for an empty extension: take it back, through the ordinary delete (project
+  // entries included), but only while its bytes are still the ones the create wrote.
+  if (retryFailed && emptyBytes && (await readFile(createdPath).catch(() => null))?.equals(emptyBytes)) {
+    const removed = await handleDeleteD365File(subRequest('delete_d365fo_file', {
+      objectType: pending.objectType, objectName: finalName, filePath: createdPath,
+      modelName: args.modelName, packagePath: args.packagePath, projectPath: args.projectPath,
+      groundingToken: args.groundingToken,
+    }), context);
+    if (!removed.isError) {
+      // An atomic batch would otherwise write the empty file back when it rolls back.
+      outcome.createdExtension = undefined;
+      outcome.originalBytes = undefined;
+      return {
+        content: [{
+          type: 'text',
+          text: `❌ ${args.operation} NOT applied. ${pending.objectType} "${finalName}" does not exist; it was ` +
+            `created for this operation and removed again when the operation failed.\n\n---\n\n${resultText(retry)}`,
+        }],
+        isError: true,
+      };
+    }
+  }
   const headline = retryFailed
     ? `⚠️ ${pending.objectType} "${finalName}" did not exist, so it was created (empty, via ` +
       `the ordinary create path) — but the ${args.operation} below then FAILED. The empty ` +
@@ -697,6 +721,7 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     const batch = await runModifyBatch({
       objectType: createArgs.objectType,
       modelName: createArgs.modelName,
+      packagePath: createArgs.packagePath,
       // The written name, not the requested one.
       objectName: outcome.finalObjectName,
       operations,

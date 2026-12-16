@@ -41,6 +41,14 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify` no longer leaves an empty extension behind when there was nothing to edit.** Naming an
+  extension that does not exist creates it first, for every operation. `remove-*`, `rename-*`,
+  `modify-field`, `modify-index`, `modify-enum-value`, `replace-code`, `move-control` and
+  `wrap-controls` only work on what an extension already declares, so they then failed and left an
+  empty object in the model and the project. They are now refused before anything is written, with
+  the operation that does change a base member where there is one. `add-*`, `modify-property` and
+  `replace-all-fields` still create the extension; when the operation then fails without writing
+  anything, the empty extension and its project entry are removed again and the reply says so.
 - **`create` writes the values inside `properties` lists, and names the ones it cannot.** On
   tables and table extensions these were dropped under a success reply, depending on whether the
   C# bridge or the XML template wrote the file: a relation's `cardinality`,

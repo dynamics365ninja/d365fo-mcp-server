@@ -185,7 +185,8 @@ describe('layer direction', () => {
     // write/renameObject.ts and is dispatched from d365foFile.ts.
     // Raised 3,187 -> 3,188 for add-data-entity-permission: ONE schema line (dataEntityName); the
     // operation itself lives in write/ops/security/entryPoints.ts.
-    expect(src.split('\n').length).toBeLessThan(3188);
+    // Lowered 3,188 -> 3,106 when the missing-extension decision moved to write/missingExtension.ts.
+    expect(src.split('\n').length).toBeLessThan(3106);
   });
 
   it('keeps each module of the modify operation registry small', () => {

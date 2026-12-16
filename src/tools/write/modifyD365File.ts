@@ -61,7 +61,7 @@ import { gateAddControlUnderDataGroup } from './dataGroupGate.js';
 import { validateEdtExtensionChange } from '../../utils/edtExtensionValidator.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { securityReferenceTypeRefusal } from './securityReferences.js';
-import { baseObjectNameCandidates } from './baseObjectNames.js';
+import { missingExtensionVerdict, renderCreateWithOperations } from './missingExtension.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyFormElementOrder, readBackAfterModify } from './inlineWriteVerification.js';
 import { lintXppSelect } from '../../utils/xppSelectLint.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
@@ -1449,7 +1449,7 @@ async function runModify(
     // direct-XML fallbacks all still apply — nothing here writes a file itself.
     if (!filePath && objectType.endsWith('-extension')) {
       const verdict = await timer.time('missing-extension check', () =>
-        missingExtensionVerdict(args as Record<string, unknown>, objectType, objectName, operation, symbolIndex));
+        missingExtensionVerdict(args as Record<string, unknown>, objectType, objectName, operation, symbolIndex, resolveD365FileByName));
       if (verdict.refusal) {
         return { content: [{ type: 'text', text: verdict.refusal }], isError: true };
       }
@@ -2563,88 +2563,6 @@ async function runModify(
       isError: true,
     };
   }
-}
-
-// ── Auto-create for a modify that names an extension nobody has created yet ──
-
-/** The call to send when the server may not create the extension on its own. */
-function renderCreateWithOperations(
-  objectType: string,
-  objectName: string,
-  operation: string,
-  args: Record<string, unknown>,
-): string {
-  const spec = D365FO_FILE_OP_SPECS[operation];
-  const params = [...(spec?.required ?? []), ...(spec?.optional ?? [])]
-    .filter(name => args[name] !== undefined)
-    .map(name => `${name}: ${JSON.stringify(args[name])}`);
-  return (
-    `d365fo_file(action="create", objectType="${objectType}", objectName="${objectName}", ` +
-    `operations:[{operation: "${operation}"${params.length ? ', ' + params.join(', ') : ''}}])`
-  );
-}
-
-interface MissingExtensionVerdict {
-  /** The extension to create before the edit can run. */
-  createFirst?: { objectType: string; objectName: string };
-  /** Complete reply to return instead: it must not be created on our behalf. */
-  refusal?: string;
-}
-
-/**
- * Decide whether a modify that found no file is really a missing extension.
- *
- * Only ever for an "-extension" objectType whose BASE object exists: without a
- * base there is nothing to extend, and the "not found" answer with its lookup
- * options is then the right one. Never for a plain object - a modify naming a
- * table that does not exist is a mistake, not a missing scaffold.
- *
- * Grounding is re-checked against the CREATE that would follow. It is the same
- * token and the same object the modify was already gated on, so in practice it
- * passes; the explicit check is what guarantees that turning GROUNDING_ENFORCE
- * on cannot be side-stepped by asking for a modify instead of a create. When it
- * refuses, the reply is the exact create call to send by hand.
- */
-async function missingExtensionVerdict(
-  args: Record<string, unknown>,
-  objectType: string,
-  objectName: string,
-  operation: string,
-  symbolIndex: any,
-): Promise<MissingExtensionVerdict> {
-  const modelName = (args.modelName as string | undefined) || getConfigManager().getModelName() || undefined;
-  const baseType = objectType.slice(0, -'-extension'.length);
-  const packagePath = args.packagePath as string | undefined;
-
-  let baseFound: string | null = null;
-  for (const candidate of baseObjectNameCandidates(objectName, modelName)) {
-    baseFound = await resolveD365FileByName(symbolIndex, baseType, candidate, undefined, packagePath);
-    // The name lookup reads security types in the configured model only, and the
-    // base of a role extension is usually Microsoft's: ask the index as well.
-    if (!baseFound && baseType.startsWith('security-')) baseFound = await findBaseObjectXml(baseType, candidate, symbolIndex);
-    if (baseFound) break;
-  }
-  // Nothing to extend — fall through to the ordinary "file not found" answer,
-  // whose lookup options are exactly what a mistyped base name needs.
-  if (!baseFound) return {};
-
-  const groundingRefusal = enforceGrounding(
-    args.groundingToken as string | undefined,
-    `d365fo_file(action="create", objectType="${objectType}", objectName="${objectName}")`,
-    objectName,
-  );
-  if (groundingRefusal) {
-    return {
-      refusal:
-        `❌ ${objectType} "${objectName}" does not exist yet, and GROUNDING_ENFORCE=true means it ` +
-        `cannot be created on your behalf without a groundingToken for it.\n\n` +
-        `Create it and apply the same edit in ONE call:\n  ` +
-        renderCreateWithOperations(objectType, objectName, operation, args) +
-        `\n\n(prepare(mode="change", objectName="${objectName}") returns the groundingToken.)`,
-    };
-  }
-
-  return { createFirst: { objectType, objectName } };
 }
 
 /** Object types whose members belong to a Microsoft-owned host object. */
