@@ -41,6 +41,13 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Knowledge topics no longer name APIs the compiler refuses.** Corrected: `NotExistsJoin` to
+  `NoExistsJoin`, `SecurityRights::hasMenuItemAccess(menuItemStr(X), ...)` to the global
+  `hasMenuItemAccess(menuItemDisplayStr(X), ...)`, `SysGlobalObjectCache.set()` and a
+  four-argument `find()` to `insert()` and `find(owner, key)`. The print management topic told
+  you to override three controller methods that do not exist and swapped the enum
+  `PrintMgmtDocumentType` with the class `PrintMgmtDocType`. The advice to `return error()` from
+  a posting `validate()` is now `checkFailed()`: `error()` counts as true and let posting go on.
 - **The `validate()` of a generated report contract now runs.** The report generator wrote the
   mandatory and date range checks into the contract but not `implements
   SysOperationValidatable`, and the framework calls `validate()` only through that interface, so

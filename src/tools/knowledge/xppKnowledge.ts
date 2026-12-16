@@ -1386,7 +1386,7 @@ final class MyTable_MyModel_Extension
       'Amounts are signed: a debit is a positive Money, the balancing credit the same amount negated. LedgerVoucher.end() fails if the voucher does not balance',
       'Currency conversion goes through CurrencyExchangeHelper::newExchangeDate(Ledger::current(), transDate) — never hand-compute the accounting-currency amount',
       'Always use ledgerDimension (LedgerDimensionAccount, not defaultDimension) for posting — it combines main account + dimensions',
-      'Posting validation: override validate() in AxBC class via CoC — return error() to stop posting',
+      'Posting validation: override validate() in AxBC class via CoC — return checkFailed(...) to stop posting. Not error(): it answers Exception::Error, which compiles as a boolean and means true',
     ],
     examples: [
       {
@@ -1511,10 +1511,7 @@ while select crosscompany : companies
       'PrintMgmtReportFormatPublisher has exactly TWO members, populate and notifyPopulate — there is no publishReportFormats, which is the name the shape suggests. Registering a format for a new document type goes through populate',
       'SrsPrintMgmtController adds three things over SrsReportRunController: runPrintMgmt (abstract — you must implement it), initPrintMgmtReportRun and postPrintMgmtCompletion. It has NO parmPrintMgmtDocType, so the document type is decided inside runPrintMgmt',
       'Extend SrsPrintMgmtController (not SrsReportRunController) when the report supports Print management',
-      'Register the document type in PrintMgmtDocType enum extension',
-      'Override getDocumentName() and getDocumentTitle() in the controller class',
-      'Override getOriginalPrintMgmtPrintSettingDetail() for the default print settings',
-      'PrintMgmtDocumentType class: register your document type (link to module, table, report)',
+      'Add the document type as a value in an enum extension of PrintMgmtDocumentType (the enum). PrintMgmtDocType is the class whose delegates answer the questions about it',
       'To open the Print management setup: go to Accounts receivable → Setup → Print management',
       'For new document types: also add an entry in PrintMgmtReportFormat (links document type to report design)',
       'Original vs copy: the base enum is PrintCopyOriginal (Original/Copy), carried on the report contract as parmPrintCopyOriginal() — there is no PrintCopyType enum or parmPrintCopyType()',
@@ -2013,7 +2010,7 @@ class MyServiceTest extends SysTestCase
       'NEVER use print statement — it only shows in job output, not infolog',
       'For Azure Application Insights telemetry: use Microsoft.ApplicationInsights NuGet — not available in standard X++ without NuGet reference',
       'Structured telemetry: use SysGlobalTelemetry (logTrace / logEvent / logMetric / logMetricWithCustomProperties) — there is NO SysTelemetry class; for richer App Insights logging use SysApplicationInsightsTelemetryLogger (Monitoring and Telemetry model)',
-      'Batch job logging: use this.BatchHeader.addRuntimeTask() for progress feedback',
+      'BatchHeader.addRuntimeTask() adds a task to the job that is running (see the parallel batch topic). It gives no progress feedback',
       'Infolog messages in batch: saved to BatchHistory — accessible via Batch jobs > History',
       'NEVER log sensitive data (passwords, connection strings, PII) — use masked/hashed values',
     ],
@@ -2110,12 +2107,12 @@ str emailAddr = email.Locator;`,
       'is decorated with, and a lookup via SysExtensionAppClassFactory.',
     rules: [
       'Define an interface (or abstract base class) for the strategy: interface IMyStrategy { void execute(); }',
-      'Create an extensible enum (IsExtensible=Yes) with one value per strategy',
+      'Create an extensible enum (IsExtensible true) with one value per strategy',
       'Write ONE factory attribute per strategy family: `class MyProcessorAttribute extends SysAttribute implements SysExtensionIAttribute`, taking the enum value in new() and returning a unique parmCacheKey()',
       'Decorate each concrete class with that attribute: [MyProcessorAttribute(MyProcessorType::Express)]',
       'Resolve at runtime: SysExtensionAppClassFactory::getClassFromSysAttribute(classStr(MyProcessorBase), new MyProcessorAttribute(_type))',
       'The second framework is SysPlugin, and the two do not mix: SysPluginFactory finds a class by .NET attributes, SysExtensionAppClassFactory by the SysExtensionIAttribute you wrote. Use SysPlugin when the base you extend is already resolved that way (its factory calls SysPluginFactory::Instance), SysExtension for a new strategy family of your own',
-      'A SysPlugin class carries [ExportAttribute(identifierStr(Dynamics.AX.Application.<BaseOrInterface>)), ExportMetadataAttribute(<key>, <value>)]. Both live in System.ComponentModel.Composition, so the class needs `using System.ComponentModel.Composition;` — without it xppc answers "Class \'ExportMetadataAttribute\' was not found. Are you missing a module reference?". They are .NET types, so search and get_object_info do not find them in the AOT',
+      'A SysPlugin class carries [ExportAttribute(identifierStr(Dynamics.AX.Application.<BaseOrInterface>)), ExportMetadataAttribute(<key>, <value>)]. Both live in System.ComponentModel.Composition, so the class needs `using System.ComponentModel.Composition;` or the fully qualified name — without either xppc answers "Class \'ExportMetadataAttribute\' was not found. Are you missing a module reference?". They are .NET types, so search and get_object_info do not find them in the AOT',
       'Write the key of ExportMetadataAttribute with an intrinsic, not a string: ExportMetadataAttribute(enumStr(MyProcessorType), MyProcessorType::Express). The lookup must pass the same key and value; a mismatch gives no error, SysPluginFactory::Instance() just returns null, so check for it',
       'Adding a new strategy = new class + new enum value, ZERO changes to base code',
       'Use classStr() / enumStr() — never string literals — for refactor-safety',
@@ -2125,7 +2122,7 @@ str emailAddr = email.Locator;`,
     examples: [
       {
         label: 'SysExtension plug-in pattern',
-        code: `// 1. Extensible enum (IsExtensible = Yes in XML)
+        code: `// 1. Extensible enum (<IsExtensible>true</IsExtensible> in XML)
 // enum MyProcessorType { Standard, Express, Overnight }
 
 // 2. Abstract base the factory resolves against
@@ -2455,7 +2452,7 @@ public class ConDemoErDataProvider
       'Use generate_object(mode="pattern", pattern="security-privilege") to generate both View and Maintain XML pairs',
       'Privilege XML: AxSecurityPrivilege folder; Duty XML: AxSecurityDuty; Role XML: AxSecurityRole',
       'NEVER use objectType="security-privilege" for duties — each maps to a different AOT folder',
-      'To check user access in code: SecurityRights::hasMenuItemAccess(menuItemStr(X), MenuItemType::Display)',
+      'To check user access in code: hasMenuItemAccess(menuItemDisplayStr(X), MenuItemType::Display), a global function. The method of the same name on SecurityRights is not static and takes other arguments',
       'For table-level security: use XDS (Extensible Data Security) policies — AxSecurityPolicy XML',
       'Table permissions on privilege define column-level access; use Field Permissions for column masking',
     ],
@@ -2463,8 +2460,8 @@ public class ConDemoErDataProvider
       {
         label: 'Check security access in X++',
         code: `// Check if current user has access to a menu item
-if (SecurityRights::hasMenuItemAccess(
-        menuItemStr(MyCustomForm),
+if (hasMenuItemAccess(
+        menuItemDisplayStr(MyCustomForm),
         MenuItemType::Display))
 {
     // User has access
@@ -3106,7 +3103,7 @@ else
       'Every round trip is STATELESS and may be served by a different AOS: carry state in the pass-through data the framework round-trips (the WHSRFControlData / container payload), NEVER in class member variables, static fields or globals. Member state survives a single-box dev machine and silently loses the worker\'s progress under load balancing',
       'Define the layout of the pass-through container in ONE place. Two methods that each hard-code conPeek indexes is the classic cause of "wrong value after the operator pressed back"',
       'Mobile device menu items (WHSRFMenuItemTable) and mobile device menus are CONFIGURED DATA, not AOT elements. "Add a scanner menu item" is setup or a data package — do not try to create an AOT object for it. The AOT half of a custom flow is the activity value and the display/execute class behind it',
-      'A custom activity goes on the extensible activity enum (WHSWorkActivity) via an enum extension — see extensible-enums for why the XML must not carry <Value> elements. Confirm the exact factory/registration member with get_object_info before writing it: it differs across platform versions and is the single most hallucinated part of a warehouse-app customization',
+      'A custom activity goes on the extensible activity enum (WHSWorkActivity) via an enum extension — see extensible-enums for how its <Value> elements are numbered. Confirm the exact factory/registration member with get_object_info before writing it: it differs across platform versions and is the single most hallucinated part of a warehouse-app customization',
       'NEVER write WHSWorkTable / WHSWorkLine directly from a step. Work status, work-line transactions and inventory move together through the WHSWorkExecute hierarchy; a direct update leaves the work header, the inventory transactions and the license plate inconsistent, and the standard undo cannot roll it back',
       'Undo is a first-class requirement, not a nice-to-have: the worker can undo the last executed work line. A custom step that bypasses the framework has no undo and no compensating transaction — decide that deliberately, do not discover it in production',
       'License plate and inventory status are WHS-only InventDim fields (LicensePlateId, InventStatusId). A scanning flow resolves item + dimensions through InventDim exactly like any other inventory code — see inventory-management; never carry loose dimension strings from screen to screen',
@@ -3788,7 +3785,7 @@ while (ss.findNext(so))
       'QueryRun: executes the query and iterates results via next() and get(tableNum(T))',
       'SysQuery::findOrCreateRange(qbds, fieldNum): idempotent range addition — use instead of addRange to avoid duplicate ranges',
       'QueryBuildDataSource::addDataSource(): nested join (child data source within parent DS)',
-      'qbds.joinMode(JoinMode::ExistsJoin): set join type at runtime — ExistsJoin, NotExistsJoin, OuterJoin, InnerJoin',
+      'qbds.joinMode(JoinMode::ExistsJoin): set join type at runtime — ExistsJoin, NoExistsJoin, OuterJoin, InnerJoin',
       'query.allowCrossCompany(true) + query.addCompanyRange("dat"): cross-company at Query level',
       'Use AOT Query objects when: forms/reports bind to them, reusable across multiple consumers',
       'Use runtime Query when: user can dynamically modify filters (SysQueryRun), batch dialog filtering needed',
@@ -4339,7 +4336,7 @@ uow.saveChanges();`,
       'EntireTable: loads the whole table into a per-AOS cache — ONLY for small, rarely-changing reference tables; a single insert/update/delete FLUSHES the entire-table cache cluster-wide',
       'NotInTTS: re-reads from DB (not cache) inside a transaction to guarantee a fresh row before update — cache is bypassed within ttsbegin/ttscommit',
       'Record caching only works for selects on the WHOLE primary/unique index (all key fields with ==) — a partial-key or range select bypasses the cache',
-      'SysGlobalObjectCache (kernel class): explicit cross-session server cache — set(owner, key, value, scope) / find(owner, key, value, scope); scope controls DataArea vs Global; call clear/remove to invalidate. Use for expensive computed/config values, never for volatile transactional data',
+      'SysGlobalObjectCache (kernel class): explicit cross-session server cache — insert(owner, key, value) / find(owner, key), key and value being containers; find() answers conNull() on a miss; remove(owner, key) or clear(owner) to invalidate. Use for expensive computed/config values, never for volatile transactional data',
       'RecordViewCache (kernel class): construct with a select-forupdate buffer to pre-load a set of records into memory once, then repeated while-select/find on the same criteria read from memory — ideal for tight loops re-reading the same working set',
       'Display/edit method caching: mark expensive display methods with [SysClientCacheDataMethodAttribute(true)] so the client caches the value instead of round-tripping per repaint',
       'NEVER cache security-sensitive or per-user data in SysGlobalObjectCache with a Global scope — leaks across companies/users',
@@ -5131,7 +5128,7 @@ switch (status)
       'SEVERAL attributes on one METHOD go in ONE bracket, comma-separated: [DataMemberAttribute(\'SalesId\'), SysOperationLabelAttribute(\'@SYS1\')]. Two bracketed lines in a row is a PARSE error — xppc answers "Invalid token \'[\'" with a line and column, abandons the whole file and reports a fatal error that stops the model build, saying nothing about attributes. Compiler-verified (again, xppc 7.0.8358.21), and it fails the same way whether you write the short name or the ...Attribute suffix',
       'On a CLASS declaration the opposite is true: stacked attribute lines are normal and 2,163 shipped AxClass files do it (feature classes stack [ExportAttribute] over the metadata attribute). The position decides, not the attribute — 0 of 760,583 shipped METHODS stack them. validate_code reports the method case as ATTR003',
       'An attribute class is a non-abstract X++ class deriving from SysAttribute; the name conventionally ends in "Attribute" and that suffix may be OMITTED at the usage site',
-      'Constructor arguments at the usage site MUST be compile-time literals of primitive types (str/int/boolean/enum value/date) — a variable is "Invalid token \',\'", a call is "Invalid token \'(\'". A #define MACRO is legal, because it expands to a literal before the compiler sees it',
+      'Constructor arguments at the usage site MUST be compile-time constants: literals of primitive types (str/int/boolean/enum value/date) or intrinsics such as classStr() and enumStr() — a variable is "Invalid token \',\'", any other call is "Invalid token \'(\'". A #define MACRO is legal, because it expands to a literal before the compiler sees it',
       'Attributes apply to classes, interfaces, methods, class fields and table methods; on a METHOD several go comma-separated in ONE bracket (separate bracket lines are a parse error that stops the whole model build, xppc-verified); on a CLASS separate bracket lines also compile',
       'Attribute arguments are positional only — X++ has no named-argument syntax',
       'Instances are constructed LAZILY when reflection reads them — a throwing attribute constructor surfaces at the READER, far from the declaration site',

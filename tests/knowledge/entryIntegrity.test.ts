@@ -128,4 +128,18 @@ describe('KNOWLEDGE_BASE structural integrity', () => {
       if (/public void initialize\(\)/.test(code)) expect(code, label).toMatch(/implements [^{]*SysOperationInitializable/);
     }
   });
+
+  /** Each was recommended by one topic; xppc refuses it (scripts/oracles/probes/topic-contradictions-2026-12.ts). */
+  it.each([
+    ['JoinMode::NotExistsJoin', /\bNotExistsJoin\b/],
+    ['menuItemStr()', /\bmenuItemStr\(/],
+    ['SecurityRights::hasMenuItemAccess()', /SecurityRights::hasMenuItemAccess/],
+    ['SysGlobalObjectCache.set()', /\bset\(owner,|find\(owner, key, value/],
+    ['controller methods of print management', /getDocumentName\(|getDocumentTitle\(|getOriginalPrintMgmtPrintSettingDetail/],
+    ['PrintMgmtDocType as an enum', /PrintMgmtDocType enum|PrintMgmtDocumentType class/],
+    ['return error() as a refusal', /return error\(\) to stop/],
+  ])('no topic uses %s', (_name, pattern) => {
+    const uses = KNOWLEDGE_BASE.filter(e => pattern.test([e.summary, ...e.rules, ...(e.examples ?? []).map(x => x.code)].join('\n'))).map(e => e.id);
+    expect(uses).toEqual([]);
+  });
 });
