@@ -24,6 +24,7 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { describePackagesRootScan } from '../../utils/packagesRoot.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
+import { unwrittenCreateKeys, unwrittenKeysNote } from './createKeyAccounting.js';
 import { unreadableScalars } from './serializerOmittedDefaults.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
 import { roundTripNote } from './roundTripDrops.js';
@@ -586,7 +587,9 @@ export function normalizeEnumValuesAlias(
   if (objectType !== 'enum' && objectType !== 'enum-extension') return;
   if (!properties) return;
   if (properties.enumValues !== undefined) return;
-  if (Array.isArray(properties.values)) properties.enumValues = properties.values;
+  if (!Array.isArray(properties.values)) return;
+  properties.enumValues = properties.values;
+  delete properties.values;
 }
 
 /**
@@ -946,6 +949,21 @@ function formPropertiesNote(objectType: string, properties: unknown, xml: string
   return unapplied.length > 0 ? `\n⚠️ Not applied: ${unapplied.join(', ')}.` : '';
 }
 
+/** The reply line for the `properties` keys the written file shows no effect of, read back from disk. */
+async function unwrittenNote(
+  filePath: string | undefined,
+  args: { objectType: string; properties?: unknown; xmlContent?: string },
+  objectName: string,
+  asked: unknown,
+  said: string,
+): Promise<string> {
+  const xml = filePath ? await fs.readFile(filePath, 'utf-8').catch(() => '') : '';
+  if (typeof xml !== 'string' || !xml) return '';
+  const source = args.xmlContent ? 'xmlContent' : 'create';
+  const keys = unwrittenCreateKeys({ objectType: args.objectType, objectName, properties: args.properties, asked, xml, source });
+  return unwrittenKeysNote(args.objectType, keys, said, source);
+}
+
 /** The reply line for a form whose table nobody named. */
 function tableFromNameNote(table: string | undefined): string {
   return table ? `\n🔍 dataSource not given — "${table}" was taken from the form name.` : '';
@@ -973,14 +991,31 @@ export interface CreateOutcome {
 
 export async function handleCreateD365File(
   request: CallToolRequest,
-  context?: {
-    bridge?: import('../../bridge/bridgeClient.js').BridgeClient;
-    symbolIndex?: import('../../metadata/symbolIndex.js').XppSymbolIndex;
-  },
-  outcome?: CreateOutcome,
-): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> {
-  const timer = createPhaseTimer();
+  context?: CreateContext,
+  outcome: CreateOutcome = {},
+): Promise<CreateReply> {
   const args = CreateD365FileArgsSchema.parse(request.params.arguments);
+  const asked = args.properties;
+  const result = await runCreate(args, context, outcome);
+  const first = result.content[0];
+  if (result.isError || outcome.alreadyExisted || !first) return result;
+  // Last, over the finished file: both writers, the patches after them and their own notes are done.
+  first.text += await unwrittenNote(outcome.filePath, args, outcome.finalObjectName ?? args.objectName, asked, first.text);
+  return result;
+}
+
+interface CreateContext {
+  bridge?: import('../../bridge/bridgeClient.js').BridgeClient;
+  symbolIndex?: import('../../metadata/symbolIndex.js').XppSymbolIndex;
+}
+type CreateReply = { content: Array<{ type: string; text: string }>; isError?: boolean };
+
+async function runCreate(
+  args: z.infer<typeof CreateD365FileArgsSchema>,
+  context: CreateContext | undefined,
+  outcome: CreateOutcome,
+): Promise<CreateReply> {
+  const timer = createPhaseTimer();
   normalizeEnumValuesAlias(args.objectType, args.properties);
   // Caller xmlContent is written as it is; `properties` does not shape it.
   if (!args.xmlContent) {

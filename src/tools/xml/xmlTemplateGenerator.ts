@@ -616,7 +616,7 @@ ${methodsXml}\t</SourceCode>
     const defaultSource = sourceCode ||
       `[ExtensionOf(${intrinsic}(${baseClass}))]\nfinal class ${extensionName}\n{\n    // ⚠️  ALWAYS call next <methodName>() — verify exact signature with:\n    //     ${readMethodCall('class', baseClass, '<methodName>')}\n    //\n    // Template for wrapping a method:\n    //   public ReturnType methodName(ParamType _param)\n    //   {\n    //       ReturnType result = next methodName(_param);\n    //       return result;\n    //   }\n}`;
 
-    return XmlTemplateGenerator.generateAxClassXml(extensionName, defaultSource, { ...properties });
+    return XmlTemplateGenerator.generateAxClassXml(extensionName, defaultSource, properties);
   }
 
   /**

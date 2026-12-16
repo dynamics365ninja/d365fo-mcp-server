@@ -41,6 +41,19 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Create names every property it did not write.** `d365fo_file(action="create")` answered
+  "Created" and dropped what its writer does not read: `allowCrossCompany` on a query, `style`
+  on an enum, `validTimeStateEnabled` on a view, `createdBy` on a table extension,
+  `description` on a role, `entryPoints` on a privilege, anything nested under `Properties`, and
+  any misspelled key. The reply now lists them as "NOT in the file", for every object type, with
+  or without the bridge, and so does `action="generate"`. `extends`, `isFinal` and `isAbstract`
+  of a class are listed as missing from the X++ class header, the only place the compiler reads
+  them. With `xmlContent` the reply lists the `properties` it ignored. The values themselves are
+  still not written. `action="modify"` sets some of them afterwards (a query's
+  `AllowCrossCompany`, a role's `Description`, a table extension's `CreatedBy`) and refuses the
+  others (an enum's `Style`, a view's `ValidTimeStateEnabled`).
+- **An EDT created with `baseType` gets that type.** Only `edtType` was read, so
+  `baseType: "Real"` created a string EDT and said nothing. `baseType` is now taken as `edtType`.
 - **`create` refuses a value the platform cannot read, instead of writing an unreadable file.**
   `tableGroup`, `cacheLookup` or `tableType` `99`, `createdBy: "maybe"` on a table and
   `stringSize: "abc"` on an EDT were written as they stood and answered "✅ Created"; the platform

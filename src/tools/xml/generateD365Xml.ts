@@ -61,6 +61,7 @@ import { XmlTemplateGenerator } from './xmlTemplateGenerator.js';
 import { normalizeCreateSpecValues } from './createSpecValues.js';
 import { withFieldBaseTypes } from '../write/edtFieldTypes.js';
 import { applyNestedCreateValues } from './createNestedValues.js';
+import { unwrittenCreateKeys, unwrittenKeysNote } from '../write/createKeyAccounting.js';
 export { XmlTemplateGenerator };
 
 /**
@@ -239,7 +240,10 @@ ${xmlContent}
       content: [
         {
           type: 'text',
-          text: instructions + nested.note,
+          text: instructions + nested.note + unwrittenKeysNote(args.objectType, unwrittenCreateKeys({
+            objectType: args.objectType, objectName: finalObjectName,
+            properties: args.properties, asked: args.properties, xml: xmlContent, source: 'generate',
+          }), nested.note, 'generate'),
         },
       ],
     };

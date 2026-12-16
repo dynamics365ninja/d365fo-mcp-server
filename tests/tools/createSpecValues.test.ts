@@ -332,7 +332,7 @@ describe('values that cannot be read', () => {
     expect(of('table', { tableGroup: '', label: '99' })).toEqual({ label: '99' });
     expect(of('table', { TableGroup: 'group', SupportInheritance: true })).toEqual({ tableGroup: 'Group', supportInheritance: 'Yes' });
     expect(of('menu-item-action', { targetType: 'class' })).toEqual({ objectType: 'Class' });
-    expect(of('edt', { baseType: 'String', stringSize: '' })).toEqual({ baseType: 'String' });
+    expect(of('edt', { baseType: 'String', stringSize: '' })).toEqual({ edtType: 'String' });
     expect(of('edt', { noOfDecimalsIsExtensible: 'Yes' })).toEqual({ noOfDecimalsIsExtensible: true });
   });
 
@@ -550,5 +550,49 @@ describe('what the reviews of the list values found', () => {
       properties: { relations: [{ name: 'CustTable', relatedTable: 'CustTable', constraints: [{ field: 'A', relatedField: 'B' }] }] },
     }));
     expect(r.content[0].text).toContain('relations CustTable: add with operation="add-relation"');
+  });
+});
+
+describe('a key no writer stores is named in the reply', () => {
+  const properties = { dataSource: 'CustTable', allowCrossCompany: true, contosoTypo: 'x' };
+  const args = { objectType: 'query', objectName: 'ContosoQuery', modelName: 'Contoso', addToProject: false };
+
+  it('by create', async () => {
+    const result = await handleCreateD365File(request({ ...args, properties }));
+    expect(result.content[0].text).toMatch(/Created query[\s\S]*NOT in the file: allowCrossCompany, contosoTypo\./);
+  });
+
+  it('by create with xmlContent, which properties do not change', async () => {
+    const xmlContent = XmlTemplateGenerator.generate('query', 'ContosoQuery', undefined, { dataSource: 'CustTable' });
+    const result = await handleCreateD365File(request({ ...args, xmlContent, properties: { title: '@SYS1' } }));
+    expect(result.content[0].text).toContain('Ignored properties: title. xmlContent is written as given');
+  });
+
+  it('by generate', async () => {
+    const result = await handleGenerateD365Xml(request({ ...args, properties }) as any);
+    expect(result.content[0].text).toContain('NOT in the file: allowCrossCompany, contosoTypo.');
+  });
+});
+
+describe('an alias is folded into the key the writers read', () => {
+  it('an EDT takes its type from baseType', () => {
+    const out = normalizeCreateSpecValues('edt', { label: '@SYS1', baseType: 'Real' }).properties;
+    expect(out).toEqual({ label: '@SYS1', edtType: 'Real' });
+    expect(XmlTemplateGenerator.generate('edt', 'ContosoRate', undefined, out)).toContain('i:type="AxEdtReal"');
+  });
+
+  it('a baseType that contradicts edtType stays, and is reported', () => {
+    const properties = { edtType: 'Real', baseType: 'Date' };
+    expect(normalizeCreateSpecValues('edt', properties).properties).toEqual(properties);
+  });
+
+  it.each(['enum', 'enum-extension'])('%s: values is enumValues, and no note says it was dropped', async objectType => {
+    const objectName = objectType === 'enum' ? 'ContosoKind' : 'ABC.ContosoExt';
+    const args = { objectType, objectName, modelName: 'Contoso', addToProject: false };
+    for (const run of [handleCreateD365File, handleGenerateD365Xml as any]) {
+      const text = (await run(request({ ...args, properties: { values: [{ name: 'ContosoA' }] } }))).content[0].text;
+      expect(text).not.toContain('NOT in the file');
+    }
+    expect([...files.values()].some(x => x.includes('<Name>ContosoA</Name>'))).toBe(true);
   });
 });

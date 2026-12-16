@@ -188,6 +188,17 @@ export function normalizeCreateSpecValues<T>(
     for (const key of ['enumValues', 'values']) {
       if (out[key] !== undefined) out[key] = enumValueSpecs(out[key], key, problems);
     }
+    if (out.enumValues === undefined && Array.isArray(out.values)) {
+      out.enumValues = out.values;
+      delete out.values;
+    }
+  } else if (objectType === 'edt') {
+    // baseType is what get_object_info calls it. Nothing read it, so a Real became a string EDT.
+    const key = Object.keys(out).find(k => k.toLowerCase() === 'basetype');
+    if (key && !isAbsent(out[key]) && (isAbsent(out.edtType) || out.edtType === out[key])) {
+      out.edtType = out[key];
+      delete out[key];
+    }
   } else if (objectType === 'security-policy') {
     out = withFlags(out, ['enabled', 'constrainedTable'], '', problems);
   } else if (objectType === 'report') {
