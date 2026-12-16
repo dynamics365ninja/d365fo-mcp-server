@@ -48,6 +48,9 @@ those are called out explicitly below.
   a failed row to the staging log and takes failed and validated rows on the next run. The reply says that
   it runs only with set-based processing on. The `data-entity-methods` topic describes it too.
   Move code generated before to the entity.
+- **The `service-class-ais` pattern validates before it updates or deletes.** Only its `create`
+  did; `update` and `delete` skipped `validateWrite()` and `validateDelete()`. Its header said
+  the class is called over OData: it is a custom service, at `/api/services`.
 - **The prompts show X++ that compiles, and names that exist.** `xpp_data_entity_guide` put four
   attributes on the entity class that the platform does not have, left out an argument of
   `SysComputedColumn::returnField`, created the entity as a `view` and named the wrong

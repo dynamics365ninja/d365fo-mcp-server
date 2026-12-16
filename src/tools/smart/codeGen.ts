@@ -2145,9 +2145,9 @@ public static container copyCustomStagingToTarget(DMFDefinitionGroupExecution _d
 // AIF/OData Service class pattern
 function serviceClassAisTemplate(name: string): string {
   return `/// <summary>
-/// OData/AIF service class for ${name}.
-/// Exposes CRUD operations consumable via OData v4 (D365FO standard endpoint).
-/// Register in Services node of the model's AxService XML.
+/// Custom service class for ${name}.
+/// An AxService names its operations and an AxServiceGroup publishes them at
+/// /api/services/{group}/{service}/{operation}. OData needs a data entity instead.
 /// </summary>
 public class ${name}Service
 {
@@ -2181,7 +2181,8 @@ public class ${name}Service
         ${name} record;
         ${name}Id recordId = _contract.parm${name}Id();
 
-        select forupdate record
+        ttsbegin;
+        select firstonly forupdate record
             where record.${name}Id == recordId;
 
         if (!record.RecId)
@@ -2189,8 +2190,11 @@ public class ${name}Service
             throw error("@SYS303332");  // "Record not found"
         }
 
-        ttsbegin;
         record.Description = _contract.parmDescription();
+        if (!record.validateWrite())
+        {
+            throw error("@MyModel:ValidationFailed");
+        }
         record.update();
         ttscommit;
     }
@@ -2202,15 +2206,19 @@ public class ${name}Service
     {
         ${name} record;
 
-        select forupdate record
+        ttsbegin;
+        select firstonly forupdate record
             where record.${name}Id == _id;
 
         if (record.RecId)
         {
-            ttsbegin;
+            if (!record.validateDelete())
+            {
+                throw error("@MyModel:ValidationFailed");
+            }
             record.delete();
-            ttscommit;
         }
+        ttscommit;
     }
 
     /// <summary>
