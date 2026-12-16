@@ -35,6 +35,8 @@ import { runBpCheckTool, describeFailedRun, replyLeavesBpUnchecked } from '../..
 
 const CLEAN = 'Enabled rules: *\n1 elements processed.\n\nWarnings: 0\nErrors: 0\n';
 const FINDING = 'BestPractices Warning: AxClass dynamics://Class/ConA: BPXmlDocNoDocumentationComments: No documentation.\n';
+/** The banner of a scoped run names the enabled rules; a whole-model run prints `*`. */
+const CLEAN_SCOPED = CLEAN.replace('*', 'BPErrorPreventDenyGrant;BPErrorFormCaptionIsEmpty;BPXmlDocMalformed');
 const FATAL = "MetadataProvider Fatal Error: No module with the name 'Con' could be found.\n\nWarnings: 0\nErrors: 1\n";
 
 let store: string;
@@ -164,5 +166,23 @@ describe('describeFailedRun', () => {
 
   it('reads a CRLF tally', () => {
     expect(describeFailedRun('Warnings: 2\r\nErrors: 0\r\n', { code: 1 })).toBe('');
+  });
+});
+
+describe('the rule names in the banner', () => {
+  it('are no findings: a clean object passes', async () => {
+    xppbpExits(CLEAN_SCOPED);
+    const r = await checkClass();
+    expect(firstLine(r)).toContain('✅ BP Check passed');
+    expect(r.content[0].text).toContain('Enabled rules: 3');
+    expect(r.content[0].text).not.toContain('BPErrorPreventDenyGrant');
+  });
+
+  it('do not hide a finding, and are no findings in a batch either', async () => {
+    execFileMock.mockImplementation((_f: string, a: string[], _o: any, cb: Function) =>
+      cb(null, { stdout: a.some(x => x.endsWith(':ConA')) ? CLEAN_SCOPED + FINDING : CLEAN_SCOPED, stderr: '' }));
+    const r: any = await runBpCheckTool({ objects: ['ConA', 'ConB'].map(objectName => ({ objectType: 'class', objectName })) }, {});
+    expect(firstLine(r)).toContain('2 objects checked, 1 with findings');
+    expect(r.content[0].text).toContain('── class:ConB ── ✅ clean');
   });
 });

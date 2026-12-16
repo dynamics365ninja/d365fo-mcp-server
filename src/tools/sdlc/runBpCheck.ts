@@ -139,6 +139,17 @@ export function describeNonRun(output: string, targetName?: string): string {
   return '';
 }
 
+/**
+ * The banner of a scoped run lists every enabled rule by name ("Enabled rules:
+ * BPErrorPreventDenyGrant;…", about 3,000 characters; a whole-model run prints `*`). Those
+ * names are no findings, but read as such they made every clean object "⚠️ issues". The
+ * count is all a reader needs.
+ */
+export function condenseRuleList(output: string): string {
+  return output.replace(/^(Enabled rules: )([^\r\n]*;[^\r\n]*)/gm,
+    (_, label: string, rules: string) => `${label}${rules.split(';').filter(r => r.trim()).length}`);
+}
+
 /** Does the output report anything — a finding line, or a non-zero tally? */
 function hasIssues(output: string): boolean {
   // xppbp emits either "BPError..."/XML <Diagnostic severity="error"> or
@@ -943,7 +954,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
         return results;
       },
     );
-    const combinedByTarget = runs.map(r => r.output);
+    const combinedByTarget = runs.map(r => condenseRuleList(r.output));
 
     // If the first target still shows help text, no flag style works on this
     // xppbp at all — report that once rather than per object.
@@ -960,10 +971,10 @@ export const runBpCheckTool = async (params: any, context: any) => {
     // Judged once, on xppbp's own output: a rejection it explains (describeNonRun),
     // else a run that broke off (describeFailedRun).
     const verdicts = runs.map((r, i) => {
-      const rejected = describeNonRun(r.output, runTargets[i]?.name);
+      const rejected = describeNonRun(combinedByTarget[i], runTargets[i]?.name);
       return rejected
         ? { reason: rejected, brokeOff: false }
-        : { reason: describeFailedRun(r.output, r.failure), brokeOff: true };
+        : { reason: describeFailedRun(combinedByTarget[i], r.failure), brokeOff: true };
     });
     const nonRunByTarget = verdicts.map(v => v.reason);
 
@@ -976,7 +987,8 @@ export const runBpCheckTool = async (params: any, context: any) => {
       metadataPath,
       modelName,
       targets: runTargets,
-      outputs: combinedByTarget,
+      // The raw text: a newer xppbp names the rules it ships in the list condensed above.
+      outputs: runs.map(r => r.output),
       skip: nonRunByTarget.map(Boolean),
       indexFormAllLocal: db ? form => formDataSourcesAllLocal(form, db) : undefined,
       labelsCompiled: labelResult.success,

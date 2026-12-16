@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`run_bp_check` no longer reports a clean object as "completed with issues".** For a check
+  of named objects xppbp prints the names of all enabled rules, and the reply read those
+  `BPError…` names as findings. It now prints only their number, about 3,000 characters less
+  per object, and the findings baseline is recorded for clean objects too.
 - **`run_bp_check` can check an EDT.** It passed `edt` to xppbp, which refuses that type (its
   name is `ExtendedDataType`), so every EDT came back `NOT CHECKED`. A name given without
   `objectType` now also finds menu items, menu extensions, security privileges, duties and
