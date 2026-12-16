@@ -41,6 +41,16 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify-property` no longer calls a correct write failed when the value is the default.**
+  The platform writes no element for a property at its default, and the check after the write
+  knew the defaults of only some table and data entity properties. So `isExtensible=false` or
+  `useEnumValue=Yes` on an enum, `createdBy=No` and the other audit fields on a table,
+  `allowCrossCompany=No` on a query, `objectType=Form` or `openMode=Auto` on a menu item and
+  `stringSize=10` on an EDT were written and then reported as "NOT in the file … Treat this
+  write as failed". A Yes/No given as `1`, or an enum given by number, got the same answer.
+  The defaults now come from the platform metamodel for tables, views, maps, enums, EDTs,
+  queries, menu items, data entities, classes, privileges, duties and roles. Modifying an enum
+  also stops saying it restored `UseEnumValue=Yes`, which was never lost.
 - **A model-wide best-practice check says what it did not check.** `build_d365fo_project(
   bpCheck:true)` and `run_bp_check` answered `✅ BP Check passed` although xppbp does not
   check EDT, enum, view, query and data entity extensions, tiles, workflow objects, security

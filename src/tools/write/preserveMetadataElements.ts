@@ -32,19 +32,9 @@
  *     vanished outright.
  */
 
-import { AX_TABLE_SERIALIZER_DEFAULTS } from '../xml/createTablePropertyHonesty.js';
 import { scanXmlLeaves } from '../../utils/xmlScan.js';
-import { isOmittedDefault, noYesSpelling, rootElementOf } from './serializerOmittedDefaults.js';
+import { holdsScalarValue, isOmittedDefault, noYesSpelling, rootElementOf } from './serializerOmittedDefaults.js';
 import { SUBSCRIBER_PERMISSIONS, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
-
-/**
- * True when an element's value is the one the serializer omits, so its absence
- * carries the same meaning as its presence.
- */
-function isSerializerDefault(name: string, value: string): boolean {
-  const defaults = AX_TABLE_SERIALIZER_DEFAULTS[name];
-  return Boolean(defaults?.some(d => d.toLowerCase() === value.trim().toLowerCase()));
-}
 
 /**
  * Top-level leaf elements of the root, in document order: name → raw text.
@@ -102,6 +92,7 @@ export function preserveDroppedProperties(
   const beforeLeaves = readTopLevelLeaves(before);
   const afterLeaves = readTopLevelLeaves(after);
   const target = targetedProperty?.toLowerCase();
+  const root = rootElementOf(before);
 
   const missing = [...beforeLeaves].filter(([name, value]) =>
     value.trim().length > 0 &&
@@ -115,7 +106,7 @@ export function preserveDroppedProperties(
     // tug-of-war this guard would win on every write while reporting a defect
     // that did not happen. The first live run of this guard fired on
     // <CacheLookup>None</CacheLookup> for precisely that reason.
-    !isSerializerDefault(name, value),
+    !isOmittedDefault(root, name, value),
   );
   if (missing.length === 0) return { xml: after, restored: [] };
 
@@ -307,15 +298,16 @@ export function renderClaimCheck(
 ): string {
   if (!marker || !postImage) return '';
   const xml = postImage.replace(/\r\n/g, '\n');
-  if (marker.pattern.test(xml)) return '';
-  // The serializer writes no element for a default value (EntityCategory=Master,
-  // SupportsSetBasedSqlOperations=No): absence IS the claimed value. An element that
-  // is present with another value is still a failed write.
-  if (marker.property && isOmittedDefault(rootElementOf(xml), marker.property.name, marker.property.value)) {
-    const wanted = marker.property.name.toLowerCase();
-    const present = [...readTopLevelLeaves(xml).keys()].some(n => n.toLowerCase() === wanted);
-    if (!present) return '';
-  }
+  // A property the metamodel knows is judged by the object's own element alone, so a
+  // field's <Visible>No</Visible> does not vouch for the table's. The serializer writes no
+  // element for a default value (EntityCategory=Master, SupportsSetBasedSqlOperations=No):
+  // absence IS the claimed value. Another value in the element is still a failed write.
+  const { name, value } = marker.property ?? {};
+  const actual = name === undefined ? undefined
+    : [...readTopLevelLeaves(xml)].find(([n]) => n.toLowerCase() === name.toLowerCase())?.[1];
+  const held = name === undefined || value === undefined ? undefined
+    : holdsScalarValue(rootElementOf(xml), name, value, actual);
+  if (held ?? marker.pattern.test(xml)) return '';
   return (
     `\n\n❌ Verification: "${marker.label}" is NOT in the file after a reported success.\n` +
     `Treat this write as failed and re-read the object — a metadata round trip can drop a value it ` +

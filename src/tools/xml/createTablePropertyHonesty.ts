@@ -129,9 +129,6 @@ const AX_TABLE_OMITTED_DEFAULTS: Record<string, readonly string[]> = {
   Visible: ['Yes'],
 };
 
-/** The omitted-default table, for guards that must not "restore" an absent default. */
-export const AX_TABLE_SERIALIZER_DEFAULTS: Record<string, readonly string[]> = AX_TABLE_OMITTED_DEFAULTS;
-
 /**
  * Structural collections that travel as their own bridge parameter, and the AxTable
  * element each one lands in.
