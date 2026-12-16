@@ -180,6 +180,27 @@ describe('get_security_privilege_info', () => {
   });
 });
 
+describe('get_object_info — security-privilege dispatch (full path)', () => {
+  it('dispatches objectType="security-privilege" through getObjectInfoTool to the reader', async () => {
+    const db = routedDb([
+      { match: "type = 'security-privilege' LIMIT 1", get: { name: 'ContosoRentMaintain', description: '@ContosoExt:Label1', tags: 'C-001', model: 'ContosoExt', file_path: 'p' } },
+      { match: 'FROM security_privilege_entries', all: [
+        { entry_point_name: 'ContosoRentMenuItem', object_type: 'MenuItemDisplay', access_level: 'Maintain' },
+      ] },
+      { match: 'FROM security_duty_privileges', all: [{ duty_name: 'ContosoRentDuty' }] },
+    ]);
+    const res = await getObjectInfoTool(
+      req('get_object_info', { objectType: 'security-privilege', name: 'ContosoRentMaintain' }),
+      ctx(db),
+    );
+    expect(res.isError).toBeFalsy();
+    const text = res.content[0].text;
+    expect(text).toContain('ContosoRentMaintain');
+    expect(text).toContain('ContosoRentMenuItem');
+    expect(text).toContain('ContosoRentDuty');
+  });
+});
+
 describe('get_macro_info', () => {
   it('lists defines and applies filter (happy path)', async () => {
     const db = routedDb([
