@@ -48,6 +48,13 @@ tools/list and startup not measured again: no schema change. Evals extensions,
 change-lifecycle and data-model passed (claude-opus-5-5) on a dist with runs 1-3, without the commits of run 4; the
 records name the HEAD of the repository (f0486601), not the build that ran.
 
+### 2026-12-16 · run 5
+
+vitest 9,693 passed, 0 failed, 6 skipped (704 files); coverage statements 81.41, branches 73.37, functions 84.59,
+lines 83.33 %; typecheck clean, lint 0 errors, 14 warnings. Label query on the full index: 11–76 ms → 9–115 ms for
+nine words, 707 → 762 ms for "the" (single runs). tools/list and startup not measured again: no schema change. Evals
+change-lifecycle and extensions passed (claude-opus-5-5) on a dist with runs 1-4, without this run's commit.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -96,7 +103,6 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-013 | S4 | static | tests/ and scripts/ under tsc: 2,015 errors, 1,394 of them TS2835 (missing .js suffix). Those in scripts/ include real type errors (oracles/aotMembers.ts 132–175) | Type-check scripts/ first |
 | H-017 | S2 | false assertion | Nested keys are only checked on table, table-extension, enum and enum-extension. Map, view, query, service, report, tile and business-event lists are not audited | Same check per builder |
 | H-018 | S4 | clarity | create with `xmlContent` and `properties` writes the XML as it is and says nothing about the ignored lists (table extension, enum); `sourceCode` on a table extension not checked either | One line in the reply |
-| H-021 | S1 | false assertion | eval change-lifecycle + rerun: labels search "Draft" shows 4 of 200+ and says none of "these labels" is in a core file, "Nothing reusable here — create your own label", while SYS has an exact "Draft" (@SYS101294) and "Closed" (@SYS101446) | Rank exact text in SYS/own model first; judge all matches, not the rows shown |
 | H-022 | S2 | false assertion | Review: modify-property Label on a data-entity-extension falls back to the XML writer, which overwrites the first <Label> of the file, e.g. a field's. Read from the code, not reproduced | Reproduce with an added field; write the pair or refuse |
 | H-023 | S2 | incomplete result | eval change-lifecycle: add-index with indexAlternateKey leaves ReplacementKey unset and says nothing; BPTableWithRecIdIndexMissingReplacementKey at build. ReplacementKey works but is not in the op-spec's table names | Name it in the reply and the spec |
 | H-024 | S2 | wrong guidance | eval extensions: prepare(mode=change) for an EDT or enum offers a class extension, never the edt-/enum-extension | Add the metadata extension per type |
@@ -104,9 +110,15 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-026 | S4 | clarity | eval extensions: raw helpText stays text with no note while raw label becomes a label id; the hint "autoCorrect=false" suggests all raw text was handled | Same treatment or a note |
 | H-027 | S4 | half write | Review: an atomic batch whose later operation fails leaves the empty extension it created (said in the reply); the claim check can also be satisfied by an equal pair under FieldModifications, and misfires on a form-extension data source property removed because it is the default | Take the file back in the batch rollback; anchor the pair |
 | H-028 | S2 | wrong guidance | eval data-model: the op-spec says configuration-key takes no extra properties, yet `label` works and is needed; the table contract omits configurationKey, and create writes ReplacementKey, SubscriberAccessLevel and AutoLookup defaults it does not report | Correct the contracts; list the defaults |
-| H-029 | S2 | wrong guidance | eval data-model / extensions: prepare(mode=create) looks labels up by object name ("no matching labels"), names unpublished get_table_info / get_class_info | Search by goal text; name published tools |
+| H-029 | S2 | wrong guidance | eval data-model / extensions: prepare(mode=create) looks labels up by object name ("no matching labels"), names unpublished get_table_info / get_class_info; "TableGroup: set by 0% of standard tables" next to "Main (49%)" | Search by goal text; name published tools |
 | H-030 | S4 | error text | eval data-model: labels delete without model answers with a raw validation dump although the schema calls model optional; a raw label equal to a SYS text creates a duplicate without saying only the own model was searched | Default the model; say what was searched |
 | H-031 | S4 | eval | Eval records stamp the repository HEAD as serverSha, not the build the server runs | Stamp the sha into dist at build |
+| H-032 | S4 | stale cache | Review: a module reference added outside the server stays unknown to getModelVisibility until a restart, so label search and resolve_references judge by the old set; resolverModelVisibility also knows only roots named PackagesLocalDirectory | Key the cache by descriptor mtime; use the configured roots |
+| H-033 | S4 | incomplete result | Review: label queries with `%` or `_` go to a LIKE scan without an order, so the cap cuts at random (said as "only the 200 best matches were judged") | Exact-first order, measured |
+| H-034 | S1 | false assertion | eval change-lifecycle, confirmed: get_object_info(enum) reports the position as the value when UseEnumValue=No. AtlIntercompanyOrderType stores PurchaseOrder=2, SalesOrder=1; the reply says 1 and 2. MetadataReadService.ReadEnum, contradicting knowledge topic extensible-enums. The XML fallback tests IsExtensible === 'Yes' although files store `true` | Settle the compiled value (kernel / EnumValueTable), then fix ReadEnum and enumInfo.ts |
+| H-035 | S2 | incomplete result | eval change-lifecycle, third run in a row: modify-property TitleField1 to the field TitleField2 already holds leaves both equal without a word; xppbp then raises BPErrorTableTitleField2NotDeclared | Note in the reply |
+| H-036 | S1 | false assertion | eval extensions: build_d365fo_project(bpCheck) says "BP Check passed" while xppbp has no element type for EDT and enum extensions, so two of five objects were never checked; run_bp_check names them NOT CHECKED, and then counts "5 objects checked" | Name the uncheckable objects of the model in the whole-model verdict (XPPBP_UNCHECKABLE_EXTENSIONS) |
+| H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
 
 ## Closed findings
 
@@ -123,6 +135,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-007 | S2 | modify leaves no empty extension behind when it had nothing to edit | missingExtension, modifyExtensionAutoCreate (the operation fails on …) | live matrix: 11 operations left an empty extension → 0; an operation that fails later takes the file back (3 of 3 live) |
 | H-019 | S1 | modify-property on an extension stops calling a good write failed | claimCheckExtensions (9) | "NOT in the file … Treat this write as failed" on table, enum and EDT extensions, value on disk → no such line in the live rerun |
 | H-020 | S2 | modify finds the base of an EDT, data entity or menu extension | missingExtension (finds a base …) | "File not found" → extension created and edited in one call (live) |
+| H-021 | S1 | labels search lists usable labels first and judges all of them | labelSearchUsableFirst (10) | live, "Draft" / "Closed" / "Status" with 4 rows: "Nothing reusable here" → usable exact texts; 14,236 → 8,091 bytes for the same four calls |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -137,6 +150,11 @@ eval config; the connected eval server runs the older dist), one adversarial rev
 
 Run 4 (focus H-007): live matrix of 23 modify calls on missing extensions, before and after; mutation of the atomic
 rollback; two adversarial reviews (10 defects: 8 fixed or folded into the design, rest H-022 and H-027); evals.
+
+Run 5 (focus H-021): rank census of ten words on the full label index, live replies before and after, xppbp probe of
+11 labels in X++ and 3 on EDTs (all 5 of referenced packages accepted; of 4 unreferenced, none reported in X++, the
+one tried on an EDT reported; enum value labels are not checked at all), one adversarial review (9 defects: 7 fixed,
+rest H-032 and H-033).
 
 ## Rejected ideas
 
