@@ -41,6 +41,19 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`get_object_info(objectType="enum")` reports the number each member stores, not its
+  position in the list.** For an enum with `UseEnumValue=No` (every extensible enum) the C#
+  bridge answered 0, 1, 2 in declaration order: `AtlIntercompanyOrderType` read as
+  PurchaseOrder=1, SalesOrder=2, while the metadata and AXDB hold 2 and 1. Over the 8,228
+  shipped enums, 2,894 of 37,415 members in 413 enums were wrong; now none. The reply also
+  says that a database may number an extensible enum differently, and names members that store
+  the same number (usually a forgotten `<Value>`). Without the bridge, the reader called every
+  extensible enum `Extensible: No` and an enum with no `<UseEnumValue>` `No` instead of the
+  default `Yes`; both are corrected. The `extensible-enums` knowledge topic and the `enum`
+  op-spec now say what unnumbered members really do: a full build refuses them
+  (`Duplicate value '0' detected`) unless `UseEnumValue=No`; then a closed enum's members are
+  all 0, and an extensible enum's are numbered apart by the database synchronization.
+  **Rebuild the C# bridge** to get the corrected numbers (see docs/SETUP.md).
 - **`labels(action="search")` no longer says "Nothing reusable here" when a usable label exists.**
   The verdict came from the rows shown, in relevance order, so a search for "Draft" listed ten
   labels of other models and advised creating one, although SYS has exactly that text further

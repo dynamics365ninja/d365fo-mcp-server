@@ -1059,8 +1059,8 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'label, useEnumValue, configurationKey, isExtensible, enumValues[{name,value?,label?,countryRegionCodes?}] — ' +
     'every member keeps its number: the value you pass (or its position when you pass none) is written as ' +
     'an explicit <Value>, except 0, which the serialiser omits. A member WITHOUT <Value> is 0, not the ' +
-    'next ordinal, so an enum written without them has every member equal to 0 — it builds clean and ' +
-    'enum2int() returns 0 for all of them. isExtensible forces UseEnumValue=No and is refused only in ' +
+    'next ordinal, so an enum written without them stores 0 for every member: a build ' +
+    'error ("Duplicate value"), or with UseEnumValue=No a clean build of equal members. isExtensible forces UseEnumValue=No and is refused only in ' +
     'combination with useEnumValue:true (xppc: "UseEnumValue property must be set to \'No\' when the ' +
     'IsExtensible property is \'True\'"); the numbers are kept either way. ' +
     'CHOOSE isExtensible DELIBERATELY: it also bars `<`/`>`/`<=`/`>=` on the enum ("Cannot use extensible ' +
