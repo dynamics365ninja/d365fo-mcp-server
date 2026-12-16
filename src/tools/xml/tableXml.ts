@@ -126,6 +126,8 @@ export interface AxTableIndexSpec {
   fields: Array<{ fieldName?: string; name?: string; dataField?: string; direction?: string; includedColumn?: boolean | string } | string>;
   allowDuplicates?: boolean;
   alternateKey?: boolean;
+  validTimeStateKey?: boolean;
+  validTimeStateMode?: string;
 }
 
 /** includedColumn as true/false or the XML spelling "Yes"/"No". */
@@ -155,6 +157,9 @@ export function buildAxTableIndexesXml(indexSpecs: AxTableIndexSpec[]): string {
       xml += `\t\t\t<AllowDuplicates>${idx.allowDuplicates ? 'Yes' : 'No'}</AllowDuplicates>\n`;
     }
     if (idx.alternateKey) xml += '\t\t\t<AlternateKey>Yes</AlternateKey>\n';
+    if (idx.validTimeStateKey) xml += '\t\t\t<ValidTimeStateKey>Yes</ValidTimeStateKey>\n';
+    // NoGap is the default, which the serializer omits.
+    if (idx.validTimeStateMode === 'Gap') xml += '\t\t\t<ValidTimeStateMode>Gap</ValidTimeStateMode>\n';
     // `fields: ["AccountNum"]` is the documented shape everywhere else — the
     // bridge normalizer accepts it and so does add-index. Reading only
     // `fieldName` turned the string form into a literal

@@ -53,6 +53,12 @@ those are called out explicitly below.
   `mandatory: false` stays optional, and the reply says so. A value that cannot be read, an index
   or index field without a name, and `direction: "Desc"` on an index field are refused before
   anything is written, also in `action="generate"`. Check objects you created with text flags.
+- **`create` keeps every index value it was given.** On a table extension the bridge dropped
+  `includedColumn`, `validTimeStateKey` and `validTimeStateMode` without a word; without the
+  bridge the last two were dropped on tables too. A unique index with `alternateKey: false` was
+  written as an alternate key; it is now written as asked (2,344 of the 14,515 unique indexes on
+  shipped tables are not alternate keys). Without `alternateKey` a unique index on a table still
+  becomes one.
 - **`add-relation` checks cardinality and relationship type before anything is written.** A valid
   `relationCardinality`, `relatedTableCardinality` or `relationshipType` is written in the
   platform's spelling whatever its case, and any other value is refused with the allowed ones,

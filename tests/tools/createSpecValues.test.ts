@@ -322,3 +322,29 @@ describe('normalizeCreateSpecValues', () => {
     expect(normalizeCreateSpecValues('class', cls).properties).toBe(cls);
   });
 });
+
+describe('index values the C# create changes or has no member for', () => {
+  const covering = [{ name: 'LineIdx', fields: ['RentId', { fieldName: 'Note', includedColumn: true }], alternateKey: true, validTimeStateKey: true, validTimeStateMode: 'Gap' }];
+  const fields = [{ name: 'RentId', type: 'String' }, { name: 'Note', type: 'String' }];
+
+  it.each([
+    ['table', 'ContosoRentLine', true], ['table', 'ContosoRentLine', false],
+    ['table-extension', 'CustTable.ContosoExtension', true], ['table-extension', 'CustTable.ContosoExtension', false],
+  ])('%s %s (bridge: %s): included column and valid-time-state land on disk', async (type, name, on) => {
+    const r = await create(type, name, { fields, indexes: covering }, on ? bridge() : undefined);
+    expect(r.isError).toBeFalsy();
+    const block = indexBlock(r.xml, 'LineIdx');
+    expect(block).toContain('<IncludedColumn>Yes</IncludedColumn>');
+    expect(block).toContain('<ValidTimeStateKey>Yes</ValidTimeStateKey>');
+    expect(block).toContain('<ValidTimeStateMode>Gap</ValidTimeStateMode>');
+  });
+
+  it.each([true, false])('a unique index asked not to be an alternate key is not one (bridge: %s)', async on => {
+    const r = await create('table', 'ContosoRentLine', {
+      fields, indexes: [{ name: 'RentIdx', fields: ['RentId'], allowDuplicates: false, alternateKey: false }],
+    }, on ? bridge() : undefined);
+    expect(indexBlock(r.xml, 'RentIdx')).toContain('<DataField>RentId</DataField>');
+    expect(indexBlock(r.xml, 'RentIdx')).not.toContain('<AlternateKey>Yes');
+    if (!on) expect(r.xml).not.toContain('<Mandatory>');
+  });
+});

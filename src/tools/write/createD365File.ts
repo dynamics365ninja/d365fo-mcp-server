@@ -5,7 +5,7 @@
 
 import * as fs from 'fs/promises';
 import { aotFolderFor } from '../../metadata/aotFolders.js';
-import { directXmlSetIndexFields, directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
+import { directXmlModifyIndex, directXmlSetIndexFields, directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
 import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
@@ -477,6 +477,30 @@ async function stampIndexIncludedColumns(filePath: string, props: any): Promise<
     }
   }
   return notes.length ? `\n${notes.join('\n')}` : '';
+}
+
+/**
+ * A unique index asked NOT to be an alternate key: CreateSmartTable makes every index without
+ * duplicates one, whatever it was told. 2,344 of the 14,515 unique indexes on shipped tables are
+ * not alternate keys, so the request is valid and is written.
+ */
+async function stampIndexNotAlternateKey(filePath: string, props: any): Promise<string> {
+  const notes: string[] = [];
+  for (const idx of Array.isArray(props?.indexes) ? props.indexes : []) {
+    if (!idx?.name || idx.alternateKey !== false) continue;
+    const r = await directXmlModifyIndex(filePath, String(idx.name), undefined, false);
+    if (!r) notes.push(`❌ Index '${idx.name}': alternateKey=false could not be checked in the written file.`);
+    else if (!r.success) notes.push(`❌ ${r.message}`);
+    else if (!r.skipped) notes.push(`🔧 Index '${idx.name}': written with AlternateKey=No as asked (the bridge makes a unique index an alternate key).`);
+  }
+  return notes.length ? `\n${notes.join('\n')}` : '';
+}
+
+/** Every index value the bridge's create changed or has no member for. */
+async function stampCreatedIndexes(filePath: string, props: any): Promise<string> {
+  return await stampIndexNotAlternateKey(filePath, props)
+    + await stampIndexValidTimeState(filePath, props)
+    + await stampIndexIncludedColumns(filePath, props);
 }
 
 export function normalizeIndexSpecsForBridge(
@@ -1912,12 +1936,9 @@ export async function handleCreateD365File(
               const rawLabelWarning = rawLabelBpWarning(args.properties, finalObjectName);
               // #35: CreateSmartTable ignores every property its C# switch does not
               // know (configurationKey, formRef, …) — repair or report, never drop.
-              const honestyReport = await reconcileCreatedTableProperties(
-                smartResult.filePath,
-                args.properties,
-                readDbOf(context),
-              ) + await stampIndexValidTimeState(smartResult.filePath, args.properties)
-                + await stampIndexIncludedColumns(smartResult.filePath, args.properties);
+              // Indexes first: the reconcile derives the key fields from the alternate keys.
+              const honestyReport = await stampCreatedIndexes(smartResult.filePath, args.properties)
+                + await reconcileCreatedTableProperties(smartResult.filePath, args.properties, readDbOf(context));
 
               // Schedule (do not await) the provider rebuild that makes the new object
               // resolvable to subsequent bridge calls. Awaiting it serialized a full
@@ -2051,11 +2072,11 @@ export async function handleCreateD365File(
           // #35: C# CreateTable() runs the same SetAxTableProperty() switch as the
           // smart path and ignores its return value just as thoroughly.
           const honestyReport = args.objectType === 'table'
-            ? await reconcileCreatedTableProperties(bridgeResult.filePath, args.properties, readDbOf(context))
-              + await stampIndexValidTimeState(bridgeResult.filePath, args.properties)
-              + await stampIndexIncludedColumns(bridgeResult.filePath, args.properties)
+            ? await stampCreatedIndexes(bridgeResult.filePath, args.properties)
+              + await reconcileCreatedTableProperties(bridgeResult.filePath, args.properties, readDbOf(context))
             : args.objectType === 'table-extension'
               ? await applyCreatedExtensionGroupPrompts(bridgeResult.filePath, args.properties)
+                + await stampCreatedIndexes(bridgeResult.filePath, args.properties)
             : menuItemKindOf(args.objectType)
               ? await reconcileCreatedMenuItem(bridgeResult.filePath, args.properties, readDbOf(context))
               : '';
