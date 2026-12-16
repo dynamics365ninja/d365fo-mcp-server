@@ -56,7 +56,7 @@
  * Runtime-only defects (compile cleanly, confirmed wrong on a runtime, Dec 2026):
  *   SEL012  next on a buffer fetched with select firstOnly
  *   SEL016  while select whose where tests no field of a selected buffer (evaluated once)
- *   SEL017  forUpdate select and update()/delete() in different tts blocks (ttsLevel check)
+ *   SEL017  forUpdate select and update()/delete() in different tts blocks (UpdateConflict, or rejected under a pessimistic lock)
  *   EXC001  throw Exception::Error/Info/Warning with nothing written to the Infolog
  *   EXC002  empty catch block
  *   TYP002  conPeek(c, 0) — containers are 1-based
@@ -233,7 +233,7 @@ function checkForceLiterals(code: string): ValidationViolation[] {
     'warning',
     'Avoid forceLiterals: it reveals the where-clause values to the query optimiser and, ' +
     'with values that come from user input, exposes the statement to SQL injection. ' +
-    'Use forcePlaceholders (the default for non-join selects) or omit the hint. ' +
+    'Use forcePlaceholders (the default, joins included) or omit the hint. ' +
     'Standard code uses it only where the plan measurably needs the literal.',
   );
 }
@@ -3188,8 +3188,10 @@ function checkWhileSelectWithoutFieldCondition(code: string): ValidationViolatio
  * SEL017 — a buffer selected forUpdate in one ttsBegin/ttsCommit block and
  * updated or deleted in another block of the same method.
  *
- * The ttsLevel check rejects it at run time: a record may only be updated in the
- * transaction scope that selected it for update (Learn shows this exact shape).
+ * Learn (xpp-transaction) says the ttsLevel check rejects this shape. A run in a UDE
+ * on platform 10.0.2919.42 says otherwise: with forUpdate or optimisticLock the update
+ * was accepted, and threw UpdateConflict when the record had changed in between. Only
+ * pessimisticLock was rejected.
  * Only selects made inside a transaction count; a reselect, a reread, a
  * selectForUpdate() or an assignment of the buffer in between clears it.
  */
@@ -3225,8 +3227,9 @@ function checkUpdateInOtherTtsBlock(code: string): ValidationViolation[] {
               excerpt: `${e[2]}.${e[3]}()`,
               fix:
                 `${e[2]} was selected forUpdate in an earlier ttsBegin/ttsCommit block, and ${e[2]}.${e[3]}() runs ` +
-                'in a later one. The ttsLevel check rejects that at run time: a record can be updated only in the ' +
-                'transaction that selected it for update. Select it again (forUpdate) inside this transaction, or ' +
+                'in a later one. Under optimistic concurrency the write is accepted, but throws UpdateConflict when the ' +
+                'record changed in between. A record selected with pessimisticLock is always rejected there. ' +
+                'Select it again (forUpdate) inside this transaction, or ' +
                 `do the select and the ${e[3]} in one block. See ${LEARN_XPP}xpp-data/xpp-transaction.`,
             });
           }

@@ -212,6 +212,13 @@ those are called out explicitly below.
   listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
   `run_bp_check` is unchanged.
 
+- **SEL017, SEL002 and the transaction knowledge repeated two errors of the Microsoft reference.**
+  Checked in a UDE on platform 10.0.2919.42. A record selected with `forUpdate` or
+  `optimisticLock` in one transaction and updated in a later one is accepted, and throws
+  `UpdateConflict` when it changed in between; only `pessimisticLock` is rejected. SEL017 still
+  warns, with the corrected reason. Placeholders are the default for joins too, not only for
+  "non-join selects".
+
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
   `fieldAllowEdit` could be set via `modify-field`; `AllowEditOnCreate` was a separate XML
