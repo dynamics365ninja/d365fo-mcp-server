@@ -84,6 +84,15 @@ describe('get_workspace_info — no model', () => {
     expect(text).not.toContain('"null"');
   });
 
+  it('keeps its diagnostics, and does not call the configuration valid, when a file cannot be read (H-070)', async () => {
+    const unreadable = "⛔ The server's configuration cannot be read completely";
+    state.modelName = null;
+    expect(await call(buildContext(unreadable))).toContain('no model name is configured or detected');
+    state.modelName = 'ContosoExt';
+    expect(await call(buildContext(), { diagnostics: true })).toContain('Configuration looks valid');
+    expect(await call(buildContext(unreadable), { diagnostics: true })).not.toContain('Configuration looks valid');
+  });
+
   it('still flags a placeholder model name on a configured server', async () => {
     state.modelName = 'MyModel';
     const text = await call(buildContext());

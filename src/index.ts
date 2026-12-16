@@ -28,7 +28,7 @@ import { installHttpMiddleware } from './middleware/httpPipeline.js';
 import { VERSION } from './version.js';
 import { setInitializeParams } from './utils/stdioSessionInfo.js';
 import { firstRunHint } from './server/firstRunHint.js';
-import { configurationFileFound, loadedEnvFile } from './utils/loadEnv.js';
+import { configurationFileFound, unreadableConfigFiles, loadedEnvFile } from './utils/loadEnv.js';
 import { setModelObjectNameSource } from './utils/modelPrefixInference.js';
 import { trackBridgeStartup } from './bridge/bridgeReadiness.js';
 import { describeXrefSource } from './xref/xrefSource.js';
@@ -780,6 +780,7 @@ async function main() {
       firstRunHint: firstRunHint({
         stdio: true,
         configFileFound: configurationFileFound() ?? true,
+        unreadable: unreadableConfigFiles(),
         // Set in the real environment (a .mcp.json env block), these mean someone
         // wired the server by hand; blob storage means the index is downloaded.
         // Only the real environment counts: loadEnv() fills defaults for both paths.
@@ -790,7 +791,9 @@ async function main() {
       }) ?? undefined,
     };
     if (stubContext.firstRunHint) {
-      log.warn('Not set up: no configuration file and no metadata index — the first tool result tells the user to run setup');
+      log.warn(unreadableConfigFiles().length > 0
+        ? 'Configuration cannot be read completely — the first tool result names the file'
+        : 'Not set up: no configuration file and no metadata index — the first tool result tells the user to run setup');
     }
     const mcpServer = createXppMcpServer(stubContext);
 
