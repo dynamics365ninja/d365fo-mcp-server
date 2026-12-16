@@ -8,7 +8,9 @@
  * before either writer runs; text that is not readable as the type is refused, not guessed.
  */
 
+import { RELATED_TABLE_CARDINALITIES, RELATION_CARDINALITIES, RELATIONSHIP_TYPES } from '../../utils/axEnumProperties.js';
 import { coerceNoYesFlag } from '../write/directXmlWriters.js';
+import { ON_DELETE_VALUES } from './tableBpDefaults.js';
 
 type Rec = Record<string, unknown>;
 
@@ -53,7 +55,7 @@ function indexSpec(raw: Rec, at: string, problems: string[]): Rec {
   const where = `${at}${typeof name === 'string' && name ? ` '${name}'` : ''}: `;
   if (typeof name !== 'string' || !name.trim()) problems.push(`${at} has no name`);
 
-  const out = withFlags({ ...rest, name }, ['allowDuplicates', 'alternateKey', 'validTimeStateKey'], where, problems);
+  const out = withFlags({ ...rest, name }, ['allowDuplicates', 'alternateKey', 'enabled', 'validTimeStateKey'], where, problems);
   if (isAbsent(out.validTimeStateMode)) delete out.validTimeStateMode;
   else if (out.validTimeStateMode !== 'Gap' && out.validTimeStateMode !== 'NoGap') {
     problems.push(`${where}validTimeStateMode must be "Gap" or "NoGap", got ${JSON.stringify(out.validTimeStateMode)}`);
@@ -78,6 +80,37 @@ function indexSpec(raw: Rec, at: string, problems: string[]): Rec {
   return out;
 }
 
+/** The metamodel enums of a relation, with the spellings a create takes. */
+const RELATION_ENUMS: ReadonlyArray<[string, readonly string[]]> = [
+  ['cardinality', RELATION_CARDINALITIES], ['relatedTableCardinality', RELATED_TABLE_CARDINALITIES],
+  ['relationshipType', RELATIONSHIP_TYPES], ['onDelete', ON_DELETE_VALUES], ['OnDelete', ON_DELETE_VALUES],
+];
+
+/** One relation spec: enum values in the metamodel's spelling, constraints as {field, relatedField}. */
+function relationSpec(raw: Rec, at: string, problems: string[]): Rec {
+  const { relationName, relationConstraints, ...rest } = raw;
+  const out: Rec = { ...rest, name: rest.name ?? relationName };
+  const where = `${at}${typeof out.name === 'string' ? ` '${out.name}'` : ''}: `;
+  for (const [key, allowed] of RELATION_ENUMS) {
+    if (!(key in out)) continue;
+    if (isAbsent(out[key])) { delete out[key]; continue; }
+    const match = allowed.find(a => a.toLowerCase() === String(out[key]).trim().toLowerCase());
+    if (match) out[key] = match;
+    else problems.push(`${where}${key} must be one of ${allowed.join(', ')}, got ${JSON.stringify(out[key])}`);
+  }
+  const constraints = rest.constraints ?? relationConstraints;
+  if (constraints === undefined) return out;
+  out.constraints = mapRecords(constraints, (c, i) => {
+    const { fieldName, relatedFieldName, ...more } = c;
+    const pair: Rec = { ...more, field: more.field ?? fieldName, relatedField: more.relatedField ?? relatedFieldName };
+    if (isAbsent(pair.field) || isAbsent(pair.relatedField)) {
+      problems.push(`${where}constraints[${i}] needs field and relatedField, got ${JSON.stringify(c)}`);
+    }
+    return pair;
+  });
+  return out;
+}
+
 /** The values of an enum spec list; also of an enum created along with the field that uses it. */
 function enumValueSpecs(list: unknown, at: string, problems: string[]): unknown {
   return mapRecords(list, (v, i) =>
@@ -86,6 +119,8 @@ function enumValueSpecs(list: unknown, at: string, problems: string[]): unknown 
 
 const reportFields = (list: unknown, at: string, problems: string[]): unknown =>
   mapRecords(list, (f, i) => withFlags(f, ['disableAutoCreate'], `${at}[${i}]: `, problems));
+
+const FIELD_FLAGS = ['mandatory', 'allowEdit', 'allowEditOnCreate', 'ignoreEdtRelation', 'ignoreEDTRelation'] as const;
 
 const mapRecords = (list: unknown, fn: (rec: Rec, i: number) => Rec): unknown =>
   Array.isArray(list) ? list.map((item, i) => (isRec(item) ? fn(item, i) : item)) : list;
@@ -104,15 +139,25 @@ export function normalizeCreateSpecValues<T>(
 
   if (objectType === 'table' || objectType === 'table-extension') {
     if (out.fields !== undefined) {
-      out.fields = mapRecords(out.fields, (f, i) => {
+      out.fields = mapRecords(out.fields, ({ fieldName, extendedDataType, ...rest }, i) => {
+        const f: Rec = { ...rest };
+        if (isAbsent(f.name) && !isAbsent(fieldName)) f.name = fieldName;
+        if (isAbsent(f.edt) && !isAbsent(extendedDataType)) f.edt = extendedDataType;
         const where = `fields[${i}]${typeof f.name === 'string' ? ` '${f.name}'` : ''}: `;
-        const field = withInteger(withFlags(f, ['mandatory'], where, problems), 'stringSize', where, problems);
+        const field = withInteger(withFlags(f, FIELD_FLAGS, where, problems), 'stringSize', where, problems);
         return field.enumValues === undefined ? field
           : { ...field, enumValues: enumValueSpecs(field.enumValues, `${where}enumValues`, problems) };
       });
     }
     if (out.indexes !== undefined) {
       out.indexes = mapRecords(out.indexes, (ix, i) => indexSpec(ix, `indexes[${i}]`, problems));
+    }
+    if (out.relations !== undefined) {
+      out.relations = mapRecords(out.relations, (r, i) => relationSpec(r, `relations[${i}]`, problems));
+    }
+    if (out.methods !== undefined) {
+      // `source` is the key of both writers; `sourceCode` is what every other call of this tool says.
+      out.methods = mapRecords(out.methods, ({ sourceCode, ...m }) => (m.source === undefined ? { ...m, source: sourceCode } : m));
     }
   } else if (objectType === 'enum' || objectType === 'enum-extension') {
     out = withFlags(out, ['isExtensible', 'useEnumValue'], '', problems);

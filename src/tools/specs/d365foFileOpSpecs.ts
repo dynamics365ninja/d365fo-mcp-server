@@ -1042,21 +1042,21 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     '{read:"Allow"} | "No Access" | "None"; default what xppbp expects: No Access on TempDB/InMemory/Staging, ' +
     'Read=Allow otherwise), operationalDomain? (Company|Shared|Local; default Local on TempDB/InMemory/Staging, ' +
     'else Company, or Shared with saveDataPerCompany:false), created/modifiedBy/DateTime?, ' +
-    'fields[{name,type?|edt?|fieldType?,enumType?,enumValues?,label?,groupPrompt?,mandatory?,allowEdit?,ignoreEdtRelation?}] — enum fields need ' +
+    'fields[{name,type?|edt?|fieldType?,enumType?,enumValues?,label?,groupPrompt?,helpText?,stringSize?,mandatory?,' +
+    'allowEdit?,allowEditOnCreate?,ignoreEdtRelation?}] — an enum field takes enumType ONLY. ' +
     'A missing EDT/enum, or one for a primitive-only field, is created first (see add-field). ' +
-    'enumType ONLY (it makes the field an AxTableFieldEnum by itself; fieldType is optional), ' +
-    'allowEdit:false writes AllowEdit=No (staging key fields), ignoreEdtRelation:true writes IgnoreEDTRelation=Yes ' +
-    '(EDT with a relation), validTimeStateFieldType? (Date|UtcDateTime — then ADD the ValidFrom/ValidTo ' +
-    'fields yourself and give the key index validTimeStateKey:true), ' +
+    'allowEdit:false for staging key fields, ignoreEdtRelation:true for an EDT with a relation, ' +
+    'validTimeStateFieldType? (Date|UtcDateTime — then ADD the ValidFrom/ValidTo ' +
+    'fields and give the key index validTimeStateKey:true), ' +
     'indexes?[{name,fields[] (names or {fieldName,includedColumn?}),allowDuplicates?,alternateKey?,' +
-    'validTimeStateKey?,validTimeStateMode?("Gap"|"NoGap")}], ' +
-    'relations?[{name,relatedTable,constraints[{field,relatedField}],onDelete?(Restricted|Cascade|CascadeRestricted|None; ' +
-    'default Restricted)}]. BP defaults written after the create, listed in the reply: PrimaryIndex and ' +
+    'enabled?,validTimeStateKey?,validTimeStateMode?("Gap"|"NoGap")}], fieldGroups?[{name,label?,fields[]}], ' +
+    'relations?[{name,relatedTable,constraints[{field,relatedField}],cardinality?,relatedTableCardinality?,relationshipType?,onDelete?(Restricted|Cascade|CascadeRestricted|None; ' +
+    'default Restricted)}]. BP defaults, listed in the reply: PrimaryIndex and ' +
     'alternate-key fields AllowEdit=No + Mandatory=Yes, a field in no group joins AutoReport, a field whose EDT ' +
     'has a relation gets that table relation (unless ignoreEdtRelation), every relation gets OnDelete, ' +
     'Cardinality, RelatedTableCardinality and RelationshipType',
   enum:
-    'label, useEnumValue, configurationKey, isExtensible, enumValues[{name,value?,label?,helpText?}] — ' +
+    'label, useEnumValue, configurationKey, isExtensible, enumValues[{name,value?,label?,countryRegionCodes?}] — ' +
     'every member keeps its number: the value you pass (or its position when you pass none) is written as ' +
     'an explicit <Value>, except 0, which the serialiser omits. A member WITHOUT <Value> is 0, not the ' +
     'next ordinal, so an enum written without them has every member equal to 0 — it builds clean and ' +
@@ -1073,8 +1073,9 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'the full name — pass it as objectName (ending in _Extension). No format configured: both are optional as before',
   'enum-extension': 'enumValues[{name,label?,value?,countryRegionCodes?}]',
   'table-extension':
-    'fields[{name,edt?,enumType?,label?,groupPrompt?,mandatory?,fieldType?}] — enum fields need ' +
-    'fieldType:"AxTableFieldEnum" + enumType; groupPrompt writes <GroupPrompt> (caption inside a field group)',
+    'fields[], indexes?[], relations?[], fieldGroups?[]: entries as for objectType="table", without its BP defaults ' +
+    '(an enum field takes enumType ONLY); groupPrompt writes <GroupPrompt> (caption inside a field group). ' +
+    'Fields for a group of the base table: add-field-to-field-group',
   edt: 'label, extends, edtType, stringSize',
   'edt-extension':
     'label?, helpText?, stringSize?, extends?, formHelp?, propertyModifications?[{name,value}] = the change',

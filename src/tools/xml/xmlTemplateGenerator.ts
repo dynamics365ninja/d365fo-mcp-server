@@ -57,7 +57,7 @@ import {
   RELATIONSHIP_TYPES,
   SECURITY_POLICY_CONTEXT_TYPES,
 } from '../../utils/axEnumProperties.js';
-import { buildAxTableXml, buildAxTableIndexesXml } from './tableXml.js';
+import { buildAxTableXml, buildAxTableFieldsXml, buildAxTableIndexesXml } from './tableXml.js';
 import { buildAxFormXml } from './formXml.js';
 import {
   buildAxSecurityDutyXml,
@@ -649,8 +649,8 @@ ${methodsXml}\t</SourceCode>
       : '';
 
     // Build <EnumValues> block from properties.enumValues array
-    // Each entry: { name: string; value?: number; label?: string; helpText?: string }
-    const enumValueSpecs: Array<{ name: string; value?: number; label?: string; helpText?: string }> =
+    // Each entry: { name: string; value?: number; label?: string; countryRegionCodes?: string }
+    const enumValueSpecs: Array<{ name: string; value?: number; label?: string; countryRegionCodes?: string }> =
       Array.isArray(properties?.enumValues) ? properties.enumValues : [];
 
     // D365FO hard limit: max 251 elements (0–250). Warn early — compiler rejects beyond this.
@@ -674,8 +674,9 @@ ${methodsXml}\t</SourceCode>
         autoValue = intValue + 1;
         enumValuesXml += `\t\t<AxEnumValue>\n`;
         enumValuesXml += `\t\t\t<Name>${v.name}</Name>\n`;
+        // No HelpText: AxEnumValue has no such property, so the platform dropped it on read.
+        if (v.countryRegionCodes) enumValuesXml += `\t\t\t<CountryRegionCodes>${escapeXml(v.countryRegionCodes)}</CountryRegionCodes>\n`;
         if (v.label) enumValuesXml += `\t\t\t<Label>${escapeXml(v.label)}</Label>\n`;
-        if (v.helpText) enumValuesXml += `\t\t\t<HelpText>${escapeXml(v.helpText)}</HelpText>\n`;
         // Every non-zero member carries its number. Omitting it does NOT make the
         // member take its ordinal — it makes it 0, and an enum whose members are
         // all 0 compiles clean and is wrong only at run time. The 0 itself is
@@ -2298,12 +2299,12 @@ ${defaultParamGroupXml}
    * Name convention: BaseEnumName.PrefixExtension
    *
    * Supported properties:
-   *   enumValues: Array<{ name, label?, value?, countryRegionCodes?, helpText? }>
+   *   enumValues: Array<{ name, label?, value?, countryRegionCodes? }>
    */
   static generateAxEnumExtensionXml(name: string, properties?: Record<string, any>): string {
     // Build <EnumValues> block
     const enumValueSpecs: Array<{
-      name: string; label?: string; value?: number; countryRegionCodes?: string; helpText?: string;
+      name: string; label?: string; value?: number; countryRegionCodes?: string;
     }> = Array.isArray(properties?.enumValues) ? properties.enumValues : [];
 
     let enumValuesXml: string;
@@ -2316,7 +2317,6 @@ ${defaultParamGroupXml}
         enumValuesXml += `\n\t\t\t<Name>${v.name}</Name>`;
         if (v.countryRegionCodes) enumValuesXml += `\n\t\t\t<CountryRegionCodes>${v.countryRegionCodes}</CountryRegionCodes>`;
         if (v.label) enumValuesXml += `\n\t\t\t<Label>${escapeXml(v.label)}</Label>`;
-        if (v.helpText) enumValuesXml += `\n\t\t\t<HelpText>${escapeXml(v.helpText)}</HelpText>`;
         if (v.value !== undefined && v.value !== 0) enumValuesXml += `\n\t\t\t<Value>${v.value}</Value>`;
         enumValuesXml += `\n\t\t</AxEnumValue>`;
       }
@@ -2347,36 +2347,8 @@ ${enumValuesXml}
    */
   static generateAxTableExtensionXml(name: string, properties?: Record<string, any>): string {
     // ── Fields ───────────────────────────────────────────────────────────────
-    const fieldSpecs: Array<{
-      name: string;
-      edt?: string;
-      enumType?: string;
-      label?: string;
-      mandatory?: boolean;
-      fieldType?: string;
-      groupPrompt?: string;
-    }> = Array.isArray(properties?.fields) ? properties.fields : [];
-
-    let fieldsXml: string;
-    if (fieldSpecs.length === 0) {
-      fieldsXml = '\t<Fields />';
-    } else {
-      fieldsXml = '\t<Fields>\n';
-      for (const f of fieldSpecs) {
-        const iType = f.fieldType ?? (f.enumType ? 'AxTableFieldEnum' : 'AxTableFieldString');
-        fieldsXml += `\t\t<AxTableField xmlns=""\n\t\t\ti:type="${iType}">\n`;
-        fieldsXml += `\t\t\t<Name>${f.name}</Name>\n`;
-        if (f.edt)       fieldsXml += `\t\t\t<ExtendedDataType>${f.edt}</ExtendedDataType>\n`;
-        // Canonical order (FIELD_ELEMENT_ORDER): GroupPrompt after ExtendedDataType, before Label.
-        const groupPrompt = typeof f.groupPrompt === 'string' ? f.groupPrompt.trim() : '';
-        if (groupPrompt) fieldsXml += `\t\t\t<GroupPrompt>${escapeXml(groupPrompt)}</GroupPrompt>\n`;
-        if (f.label)     fieldsXml += `\t\t\t<Label>${escapeXml(f.label)}</Label>\n`;
-        if (f.mandatory) fieldsXml += `\t\t\t<Mandatory>Yes</Mandatory>\n`;
-        if (f.enumType)  fieldsXml += `\t\t\t<EnumType>${f.enumType}</EnumType>\n`;
-        fieldsXml += `\t\t</AxTableField>\n`;
-      }
-      fieldsXml += '\t</Fields>';
-    }
+    // The table's own builder: this one used to ignore `type`, so an Integer field became a String.
+    const fieldsXml = buildAxTableFieldsXml(Array.isArray(properties?.fields) ? properties.fields : []).trimEnd();
 
     // ── FieldGroups (new groups defined in this extension) ───────────────────
     const fgSpecs: Array<{ name: string; label?: string; fields?: string[] }> =

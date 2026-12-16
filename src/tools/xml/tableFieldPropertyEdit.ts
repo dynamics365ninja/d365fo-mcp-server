@@ -28,10 +28,10 @@ export const FIELD_ELEMENT_ORDER = [
 // BPErrorTablePrimaryKeyNotMandatory. GroupPrompt (the caption a field shows inside a
 // field group) has no key in the bridge's AddField/ModifyField either; it is the one
 // text-valued property here.
-export const TABLE_FIELD_EDITABLE_PROPERTIES: readonly string[] = ['AllowEdit', 'AllowEditOnCreate', 'IgnoreEDTRelation', 'Mandatory', 'GroupPrompt'];
+export const TABLE_FIELD_EDITABLE_PROPERTIES: readonly string[] = ['AllowEdit', 'AllowEditOnCreate', 'IgnoreEDTRelation', 'Mandatory', 'GroupPrompt', 'HelpText', 'StringSize'];
 
-/** Properties whose value is text (a label reference), not Yes/No. An empty value removes the element. */
-const TEXT_VALUED_PROPERTIES: ReadonlySet<string> = new Set(['GroupPrompt']);
+/** Properties whose value is text (a label reference or a number), not Yes/No. An empty value removes the element. */
+const TEXT_VALUED_PROPERTIES: ReadonlySet<string> = new Set(['GroupPrompt', 'HelpText', 'StringSize']);
 
 export interface FieldEditResult {
   ok: boolean;
@@ -83,6 +83,10 @@ export function upsertTableFieldProperty(
     'mi',
   ).exec(xml);
   if (!field) return { ok: false, message: `field '${fieldName}' not found in the table` };
+  // Only AxTableFieldString has a StringSize (all 12,202 shipped ones are on it).
+  if (canonical === 'StringSize' && !/i:type="AxTableFieldString"/.test(field[1])) {
+    return { ok: false, message: `'${fieldName}' is not a string field, and only a string field has a StringSize.` };
+  }
 
   const body = field[2];
   const element = `${u3}<${canonical}>${escapeXml(v)}</${canonical}>\n`;
@@ -124,9 +128,9 @@ export function upsertTableFieldProperty(
 export interface FieldPropertyPatch { field: string; prop: string; value: string }
 
 /**
- * The property patches a create's fields[] asks for: `allowEdit` and `ignoreEdtRelation`
- * (also accepted as `ignoreEDTRelation`), true/false or Yes/No, and `groupPrompt`
- * (a label reference).
+ * The property patches a create's fields[] asks for: `allowEdit`, `allowEditOnCreate` and
+ * `ignoreEdtRelation` (also accepted as `ignoreEDTRelation`), true/false or Yes/No,
+ * `groupPrompt` and `helpText` (a label reference), and `stringSize`.
  */
 export function fieldPropertiesFromSpecs(specs: Array<Record<string, unknown>>): FieldPropertyPatch[] {
   const out: FieldPropertyPatch[] = [];
@@ -139,6 +143,11 @@ export function fieldPropertiesFromSpecs(specs: Array<Record<string, unknown>>):
     if (ignore) out.push({ field: name, prop: 'IgnoreEDTRelation', value: ignore });
     const groupPrompt = typeof f.groupPrompt === 'string' ? f.groupPrompt.trim() : '';
     if (groupPrompt) out.push({ field: name, prop: 'GroupPrompt', value: groupPrompt });
+    const onCreate = yesNo(f.allowEditOnCreate);
+    if (onCreate) out.push({ field: name, prop: 'AllowEditOnCreate', value: onCreate });
+    const helpText = typeof f.helpText === 'string' ? f.helpText.trim() : '';
+    if (helpText) out.push({ field: name, prop: 'HelpText', value: helpText });
+    if (typeof f.stringSize === 'number' && f.stringSize !== 0) out.push({ field: name, prop: 'StringSize', value: String(f.stringSize) });
   }
   return out;
 }

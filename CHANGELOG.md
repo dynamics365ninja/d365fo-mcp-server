@@ -41,6 +41,22 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`create` writes the values inside `properties` lists, and names the ones it cannot.** On
+  tables and table extensions these were dropped under a success reply, depending on whether the
+  C# bridge or the XML template wrote the file: a relation's `cardinality`,
+  `relatedTableCardinality` and `relationshipType` (a table got the defaults instead), an index's
+  `enabled`, a field's `stringSize`, `helpText`, `allowEditOnCreate` and, on an extension,
+  `allowEdit` and `ignoreEdtRelation`, and `properties.methods` without the bridge. They are
+  written now, and an enum value keeps `countryRegionCodes`. Every other key in those lists is
+  listed as `NOT written`. A relation value the metamodel does not have, or a constraint without
+  `field`/`relatedField`, is refused before anything is written; an unknown `onDelete` used to
+  become Restricted. Also in `action="generate"`.
+- **`helpText` on an enum value is no longer offered by `create`.** `AxEnumValue` has no such
+  property, so the platform dropped it when reading the file. Passing it is answered with a note.
+- **A table field that only names its EDT gets the EDT's type without the bridge too.** With the
+  bridge unavailable, or in `action="generate"`, `{name, edt: "AmountMST"}` became a string field,
+  and a table extension ignored `type` as well. The type now comes from the index, then from the
+  EDT's name. An EDT given as `type` is kept as the field's EDT on both routes.
 - **`create` no longer turns `"No"` into `Yes`.** A flag inside `properties` given as text
   (`indexes[].allowDuplicates` / `alternateKey`, `fields[].mandatory`, an enum's `isExtensible` /
   `useEnumValue`, a security policy's `enabled` / `constrainedTable`, a report field's

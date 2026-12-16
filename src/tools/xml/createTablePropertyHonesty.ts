@@ -151,6 +151,8 @@ const TABLE_COLLECTIONS: readonly { key: string; container: string; plural: stri
   { key: 'indexes', container: 'Indexes', plural: 'indexes', repair: 'add-index' },
   { key: 'relations', container: 'Relations', plural: 'relations', repair: 'add-relation' },
   { key: 'fieldGroups', container: 'FieldGroups', plural: 'field groups', repair: 'add-field-group' },
+  // Table extensions only: fields added to a group of the base table.
+  { key: 'fieldGroupExtensions', container: 'FieldGroupExtensions', plural: 'field group extensions', repair: 'add-field-to-field-group' },
 ];
 
 /** A collection whose members are absent from the document that was written. */

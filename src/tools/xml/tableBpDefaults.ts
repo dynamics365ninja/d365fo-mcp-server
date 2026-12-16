@@ -100,7 +100,7 @@ const RELATION_ELEMENT_ORDER = [
   'RelatedTableRole', 'RelationshipType', 'Role', 'UseDefaultRoleNames', 'Validate', 'Constraints', 'Index',
 ];
 
-const ON_DELETE_VALUES = ['None', 'Restricted', 'Cascade', 'CascadeRestricted'];
+export const ON_DELETE_VALUES = ['None', 'Restricted', 'Cascade', 'CascadeRestricted'];
 
 function esc(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -444,6 +444,17 @@ function applyRelationProperties(
     notes.push(`relation Cardinality/RelatedTableCardinality/RelationshipType completed: ${completed.reverse().join(', ')}`);
   }
   return xml;
+}
+
+/** Set `<element>` of the relation `name` to `value`, in serialised order; no such relation, no change. */
+export function setRelationChild(xml: string, u: string, name: string, element: string, value: string): string {
+  const { section: s, relations } = readRelations(xml, u);
+  const r = relations.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!s || !r) return xml;
+  const u3 = u.repeat(3);
+  const without = r.block.text.replace(new RegExp(`^${esc(u3)}<${element}>[^<]*</${element}>[ \\t]*\\n`, 'm'), '');
+  const at = s.start + r.block.start;
+  return xml.slice(0, at) + upsertRelationChild(without, u3, element, value) + xml.slice(at + r.block.text.length);
 }
 
 function dropWriterDeleteActions(xml: string, u: string, notes: string[]): string {

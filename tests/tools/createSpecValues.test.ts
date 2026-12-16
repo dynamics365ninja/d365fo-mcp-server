@@ -124,25 +124,42 @@ function requireBooleans(params: any): void {
 
 /**
  * What the C# create writes: WriteIndexParam has no includedColumn or valid-time-state member,
- * and CreateSmartTable makes every index without duplicates an alternate key.
+ * CreateSmartTable makes every index without duplicates an alternate key, and WriteRelationParam
+ * is name, relatedTable and constraints only. Members it does not have are skipped on read.
  */
+const pick = (list: any[] | undefined, ...keys: string[]) =>
+  list?.map(e => Object.fromEntries(keys.filter(k => e[k] !== undefined).map(k => [k, e[k]])));
+const withRelations = (xml: string, relations: any[] = []) => (relations.length === 0 ? xml : xml.replace('\t<Relations />\n',
+  `\t<Relations>\n${relations.map(r => `\t\t<AxTableRelation>\n\t\t\t<Name>${r.name}</Name>\n\t\t\t<RelatedTable>${r.relatedTable}</RelatedTable>\n` +
+    `\t\t\t<Constraints>\n${r.constraints.map((c: any) => {
+      if (!c.field || !c.relatedField) throw new Error('constraint with an empty field name');
+      return `\t\t\t\t<AxTableRelationConstraint xmlns=""\n\t\t\t\t\ti:type="AxTableRelationConstraintField">\n\t\t\t\t\t<Name>${c.field}</Name>\n\t\t\t\t\t<Field>${c.field}</Field>\n\t\t\t\t\t<RelatedField>${c.relatedField}</RelatedField>\n\t\t\t\t</AxTableRelationConstraint>\n`;
+    }).join('')}\t\t\t</Constraints>\n\t\t</AxTableRelation>\n`).join('')}\t</Relations>\n`));
 function bridge() {
   const pathOf = (folder: string, name: string) => `K:\\PackagesLocalDirectory\\Contoso\\Contoso\\${folder}\\${name}.xml`;
   const createSmartTable = vi.fn(async (p: any) => {
     requireBooleans(p);
     const filePath = pathOf('AxTable', p.objectName);
-    files.set(filePath, buildAxTableXml(p.objectName, {
-      fields: p.fields,
+    files.set(filePath, withRelations(buildAxTableXml(p.objectName, {
+      fields: pick(p.fields, 'name', 'type', 'edt', 'enumType', 'mandatory', 'label'),
+      fieldGroups: p.extraFieldGroups,
       indexes: (p.indexes ?? []).map((ix: any) => (ix.alternateKey || !ix.allowDuplicates
         ? { ...ix, alternateKey: true, allowDuplicates: false } : ix)),
-    }));
+    }), p.relations));
     return { success: true, filePath };
   });
   const createObject = vi.fn(async (p: any) => {
     requireBooleans(p);
+    if (p.objectType === 'enum' || p.objectType === 'enum-extension') {
+      const enumPath = pathOf('AxEnum', p.objectName);
+      files.set(enumPath, XmlTemplateGenerator.generate(p.objectType, p.objectName, undefined, { enumValues: pick(p.values, 'name', 'value', 'label', 'countryRegionCodes') }));
+      return { success: true, filePath: enumPath };
+    }
     if (p.objectType !== 'table-extension') throw new Error('not used here');
     const filePath = pathOf('AxTableExtension', p.objectName);
-    files.set(filePath, XmlTemplateGenerator.generateAxTableExtensionXml(p.objectName, { fields: p.fields, indexes: p.indexes }));
+    files.set(filePath, withRelations(XmlTemplateGenerator.generateAxTableExtensionXml(p.objectName, {
+      fields: pick(p.fields, 'name', 'type', 'edt', 'enumType', 'mandatory', 'label'), indexes: p.indexes, fieldGroups: p.fieldGroups,
+    }), p.relations));
     return { success: true, filePath };
   });
   return {
@@ -346,5 +363,144 @@ describe('index values the C# create changes or has no member for', () => {
     expect(indexBlock(r.xml, 'RentIdx')).toContain('<DataField>RentId</DataField>');
     expect(indexBlock(r.xml, 'RentIdx')).not.toContain('<AlternateKey>Yes');
     if (!on) expect(r.xml).not.toContain('<Mandatory>');
+  });
+});
+
+describe('values inside the lists of a create', () => {
+  const targets = [
+    ['table', 'ContosoRentLine', true], ['table', 'ContosoRentLine', false],
+    ['table-extension', 'CustTable.ContosoExtension', true], ['table-extension', 'CustTable.ContosoExtension', false],
+  ] as const;
+  const fieldBlock = (xml: string, name: string) => new RegExp(`<Name>${name}</Name>[\\s\\S]*?</AxTableField>`).exec(xml)?.[0] ?? '';
+
+  it.each(targets)('%s %s (bridge: %s): field and index values land on disk', async (type, name, on) => {
+    const r = await create(type, name, {
+      fields: [{ name: 'Note', type: 'String', stringSize: 37, helpText: '@ContosoExt:NoteHelp', label: '@ContosoExt:Note', allowEdit: 'No', allowEditOnCreate: 'Yes' }],
+      indexes: [{ name: 'NoteIdx', fields: ['Note'], allowDuplicates: true, enabled: 'No' }],
+    }, on ? bridge() : undefined);
+    const tags = [...fieldBlock(r.xml, 'Note').matchAll(/<(\w+)>/g)].map(m => m[1]);
+    expect(tags).toEqual(['Name', 'AllowEdit', 'AllowEditOnCreate', 'HelpText', 'Label', 'StringSize']);
+    expect(r.xml).toContain('<StringSize>37</StringSize>');
+    expect(indexBlock(r.xml, 'NoteIdx')).toMatch(/<Enabled>No<\/Enabled>\s*<Fields>/);
+    expect(r.text).not.toContain('NOT written');
+  });
+
+  it.each(targets.filter(([type, , on]) => on || type !== 'table'))('%s %s (bridge: %s): relation values land on disk', async (type, name, on) => {
+    const r = await create(type, name, {
+      fields: [{ name: 'CustAccount', type: 'String' }],
+      relations: [{
+        name: 'CustTable', relatedTable: 'CustTable', constraints: [{ fieldName: 'CustAccount', relatedFieldName: 'AccountNum' }],
+        cardinality: 'OneMore', relatedTableCardinality: 'exactlyone', relationshipType: 'Composition', onDelete: 'Cascade',
+      }],
+    }, on ? bridge() : undefined);
+    const tags = [...r.xml.slice(r.xml.indexOf('<AxTableRelation>')).split('<Constraints>')[0].matchAll(/<(\w+)>([^<]*)<\//g)].map(m => `${m[1]}=${m[2]}`);
+    expect(tags).toEqual(['Name=CustTable', 'Cardinality=OneMore', 'OnDelete=Cascade', 'RelatedTable=CustTable', 'RelatedTableCardinality=ExactlyOne', 'RelationshipType=Composition']);
+    expect(r.xml).toContain('<RelatedField>AccountNum</RelatedField>');
+    expect(r.text).not.toContain('NOT written');
+  });
+
+  it.each(targets)('%s %s (bridge: %s): names the keys nothing reads', async (type, name, on) => {
+    const r = await create(type, name, {
+      fields: [{ name: 'Qty', type: 'Integer', fieldType: 'AxTableFieldInt', stringSize: 10, visible: false }],
+      indexes: [{ name: 'QtyIdx', fields: [{ fieldName: 'Qty', optional: true }], allowDuplicates: true, configurationKey: 'X' }],
+    }, on ? bridge() : undefined);
+    expect(r.text).toContain("fields 'Qty': visible");
+    expect(r.text).toContain("indexes 'QtyIdx': configurationKey");
+    expect(r.text).toContain("indexes 'QtyIdx', in fields: optional");
+    expect(r.xml).not.toContain('<StringSize>');
+    expect(r.xml).toContain('i:type="AxTableFieldInt"');
+    expect(r.text).toContain('only a string field has a StringSize');
+  });
+
+  it.each(['type', 'fieldType'])('table-extension without the bridge: %s "Integer" is an Integer field', async key => {
+    const r = await create('table-extension', 'CustTable.ContosoExtension', { fields: [{ name: 'Qty', [key]: 'Integer' }] });
+    expect(r.xml).toContain('i:type="AxTableFieldInt"');
+  });
+
+  it('names a field group extension the bridge has no member for', async () => {
+    const r = await create('table-extension', 'CustTable.ContosoExtension', { fieldGroupExtensions: [{ name: 'Overview', fields: ['Note'] }] }, bridge());
+    expect(r.text).toContain('field group extensions Overview: add with operation="add-field-to-field-group"');
+  });
+
+  it.each([
+    ['enum', 'ContosoRentStatus', true], ['enum', 'ContosoRentStatus', false],
+    ['enum-extension', 'NoYes.ContosoExtension', true], ['enum-extension', 'NoYes.ContosoExtension', false],
+  ])('%s %s (bridge: %s): keeps countryRegionCodes, names helpText', async (type, name, on) => {
+    const r = await create(type, name, { enumValues: [{ name: 'Open', label: '@ContosoExt:Open', value: 0, countryRegionCodes: 'CZ', helpText: '@ContosoExt:H' }] }, on ? bridge() : undefined);
+    expect(r.xml).toMatch(/<CountryRegionCodes>CZ<\/CountryRegionCodes>\s*<Label>/);
+    expect(r.xml).not.toContain('<HelpText>');
+    expect(r.text).toContain("enumValues 'Open': helpText");
+  });
+
+  it('takes sourceCode for the source of a method', async () => {
+    const br = bridge();
+    await create('table', 'ContosoRentLine', { methods: [{ name: 'find', sourceCode: 'public static void find()\n{\n}' }] }, br);
+    expect(br.createSmartTable.mock.calls[0][0].methods[0].source).toContain('find()');
+  });
+
+  it.each([
+    [{ relations: [{ name: 'R', relatedTable: 'CustTable', cardinality: 'Many', constraints: [] }] }, /'R': cardinality must be one of/],
+    [{ relations: [{ name: 'R', relatedTable: 'CustTable', onDelete: 'Delete', constraints: [] }] }, /onDelete must be one of/],
+    [{ relations: [{ name: 'R', relatedTable: 'CustTable', constraints: [{ field: 'A' }] }] }, /constraints\[0\] needs field and relatedField/],
+    [{ fields: [{ name: 'A', allowEdit: 'Maybe' }] }, /allowEdit must be/],
+  ])('refuses %j', async (properties, message) => {
+    const r = await create('table', 'ContosoRentLine', properties, bridge());
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(message);
+    expect(files.size).toBe(0);
+  });
+
+  it('generate names them too', async () => {
+    const r: any = await handleGenerateD365Xml(request({
+      objectType: 'table', objectName: 'ContosoRentLine', modelName: 'Contoso',
+      properties: { fields: [{ name: 'Note', type: 'String', stringSize: 37, visible: false }] },
+    }));
+    expect(r.content[0].text).toContain('<StringSize>37</StringSize>');
+    expect(r.content[0].text).toContain("fields 'Note': visible");
+  });
+});
+
+describe('a field that only names its EDT', () => {
+  it.each(['table', 'table-extension'])('%s without the bridge gets the base type of the EDT', async type => {
+    const r = await create(type, type === 'table' ? 'ContosoRentLine' : 'CustTable.ContosoExtension', {
+      fields: [{ name: 'Amount', edt: 'AmountMST' }, { name: 'Due', extendedDataType: 'TransDate' }, { name: 'Note', edt: 'Description' }],
+    });
+    expect([...r.xml.matchAll(/i:type="(\w+)">\s*<Name>(\w+)/g)].map(m => `${m[2]}:${m[1]}`))
+      .toEqual(['Amount:AxTableFieldReal', 'Due:AxTableFieldDate', 'Note:AxTableFieldString']);
+    expect(r.xml).toContain('<ExtendedDataType>TransDate</ExtendedDataType>');
+  });
+});
+
+describe('what the reviews of the list values found', () => {
+  const typesOf = (xml: string) => [...xml.matchAll(/i:type="(\w+)">\s*<Name>(\w+)/g)].map(m => `${m[2]}:${m[1]}`);
+
+  it.each([true, false])('a field type given as an EDT name or with an enum keeps both (bridge: %s)', async on => {
+    const r = await create('table', 'ContosoRentLine', {
+      fields: [{ name: 'Level', edt: 'ApprovalLevel', enumType: 'ApprovalLevelType' }, { name: 'Amount', type: 'AmountMST' }, { name: 'Cust', edt: null, extendedDataType: 'CustAccount' }],
+    }, on ? bridge() : undefined);
+    expect(typesOf(r.xml)).toEqual(['Level:AxTableFieldEnum', 'Amount:AxTableFieldReal', 'Cust:AxTableFieldString']);
+    for (const edt of ['AmountMST', 'CustAccount']) expect(r.xml).toContain(`<ExtendedDataType>${edt}</ExtendedDataType>`);
+  });
+
+  it('the table template writes properties.methods and the fields of a standard group', async () => {
+    const r = await create('table', 'ContosoRentLine', {
+      fields: [{ name: 'A', type: 'String' }], methods: [{ name: 'foo', source: 'void foo()\n{\n}' }],
+      fieldGroups: [{ name: 'AutoLookup', fields: ['A'] }],
+    });
+    expect(r.xml).toMatch(/<Name>foo<\/Name>\s*<Source><!\[CDATA\[\s*void foo\(\)/);
+    expect(r.xml).toMatch(/<Name>AutoLookup<\/Name>\s*<Fields>\s*<AxTableFieldGroupField>\s*<DataField>A</);
+  });
+
+  it('says that a table extension holds no methods', async () => {
+    const r = await create('table-extension', 'CustTable.ContosoExtension', { methods: [{ name: 'foo', source: 'void foo() {}' }] }, bridge());
+    expect(r.text).toContain('methods foo: a table extension holds none');
+  });
+
+  it('generate names the relations the table template has no place for', async () => {
+    const r: any = await handleGenerateD365Xml(request({
+      objectType: 'table', objectName: 'ContosoRentLine', modelName: 'Contoso',
+      properties: { relations: [{ name: 'CustTable', relatedTable: 'CustTable', constraints: [{ field: 'A', relatedField: 'B' }] }] },
+    }));
+    expect(r.content[0].text).toContain('relations CustTable: add with operation="add-relation"');
   });
 });
