@@ -2135,7 +2135,7 @@ public class ${name}Service
 
         if (!record.RecId)
         {
-            throw error(strFmt("@SYS23771", recordId));  // "Record %1 not found"
+            throw error("@SYS303332");  // "Record not found"
         }
 
         ttsbegin;
@@ -2172,7 +2172,7 @@ public class ${name}Service
 
         if (!record.RecId)
         {
-            throw error(strFmt("@SYS23771", _id));
+            throw error("@SYS303332");  // "Record not found"
         }
 
         contract.parm${name}Id(record.${name}Id);
@@ -2251,7 +2251,7 @@ public final class ${name}BusinessEventContract extends BusinessEventsContract
     }
 
     [DataMemberAttribute('CustName'),
-     BusinessEventsDataMemberAttribute('@SYS7399')]  // Customer name
+     BusinessEventsDataMemberAttribute('@SYS7399')]  // Name
     public Name parmCustName(Name _v = custName)
     {
         custName = _v;
@@ -2259,7 +2259,7 @@ public final class ${name}BusinessEventContract extends BusinessEventsContract
     }
 
     [DataMemberAttribute('DocumentId'),
-     BusinessEventsDataMemberAttribute('@SYS3252')]
+     BusinessEventsDataMemberAttribute('@SYS103674')]  // Document ID
     public str parmDocumentId(str _v = documentId)
     {
         documentId = _v;

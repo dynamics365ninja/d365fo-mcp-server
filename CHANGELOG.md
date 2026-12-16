@@ -54,6 +54,10 @@ those are called out explicitly below.
   is a suffix, `MyObjectView` and `MyObjectMaintain`, as the privilege generator already
   writes it. Its XML example had elements a privilege does not have, and its table check called
   a method that does not compile; it is the global `hasTableAccess(tableNum(X), AccessType::View)`.
+- **Generated code shows the right messages.** A generated report contract answered an empty
+  mandatory parameter with "Comparison" and a wrong date range with a text about subledger
+  journals. The service and business event templates and one knowledge example used three
+  label ids the platform does not have. Each now uses a standard label that says what is wrong.
 - **The server no longer recommends `suggest_edt`, a tool it does not publish.** The system prompt
   and two messages name `prepare(mode="create", fieldsHint=[...])` instead.
 - **Knowledge topics no longer contradict each other on twelve points.** Each was settled by a
