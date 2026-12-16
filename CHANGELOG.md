@@ -41,6 +41,11 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A security policy made by `create` filters the tables in `constrainedTables`.** They were
+  listed without `<Constrained>Yes</Constrained>`, and the platform reads that as No: the policy
+  built clean and restricted nothing. Every listed table is now constrained; pass
+  `constrained: false` for a table that only leads to the ones nested under it. Policies created
+  by an earlier version need `Constrained` set to Yes on each such table.
 - **`create` no longer drops keys inside list entries without a word.** A view field with its own
   `dataSource` was bound to the query's root data source, a query range with `enabled: false` was
   written active, a data entity's field lost `label`, `mandatory` and `allowEdit`, and the tables

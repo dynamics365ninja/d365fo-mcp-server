@@ -1087,7 +1087,8 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'used to degrade silently to Read-only), dataEntity (grants perms)',
   'security-policy':
     'label, primaryTable, query (the policy query), contextType?, roleName?, enabled? (default true), constrainedTable? ' +
-    '(default true: the primary table itself), constrainedTables[{name,tableRelation? (default the name),constrainedTables?[] (tables reached through this one)}]',
+    '(default true: the primary table itself), constrainedTables[{name,tableRelation? (default the name),constrained? (default true; false: ' +
+    'only a step to the tables below it, not filtered itself),constrainedTables?[] (tables reached through this one)}]',
   'security-duty': 'label, privileges[] (change the list later with add-privilege / remove-privilege)',
   'security-role': 'label, duties[], privileges[] (change the lists later with add-duty / add-privilege and their remove- operations)',
   'menu-item-display': 'label, object, objectType, operationalDomain? (default Shared), subscriberAccessLevel? ' +

@@ -67,6 +67,16 @@ describe('what the metamodel stores is written, in its order', () => {
   });
 });
 
+describe('a security policy filters the tables it lists', () => {
+  it('writes Constrained=Yes first, at every level, unless the caller says false', () => {
+    const { xml } = create('security-policy', {
+      constrainedTables: [{ name: 'SalesTable', constrained: 'No', constrainedTables: [{ name: 'SalesLine' }] }, 'CustTrans'],
+    });
+    const entries = [...xml.matchAll(/AxSecurityPolicyConstrainedTable">\s*(<Constrained>Yes<\/Constrained>)?\s*<Name>(\w+)/g)].map(m => [m[2], !!m[1]]);
+    expect(entries).toEqual([['SalesTable', false], ['SalesLine', true], ['CustTrans', true]]);
+  });
+});
+
 describe('what cannot be read is refused', () => {
   it.each([
     ['view', { query: 'Q', fields: [{ name: 'A', aggregation: 'Total' }] }, 'aggregation must be one of None, Min'],
