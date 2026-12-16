@@ -403,8 +403,8 @@ ttscommit; // ← will crash: tts level mismatch`,
       'delete_from: bulk delete with WHERE clause',
       'RecordInsertList: use when constructing records in code (not from another table)',
       'RecordInsertList.add() → insertDatabase() at the end — single round-trip',
-      'Set-based operations do NOT silently skip the overrides: when the table overrides insert()/update()/delete() (or aosValidate*), the statement falls back to row-by-row and calls them — unless you call skipDataMethods(true) on the buffer first. Call skipDataMethods, skipDatabaseLog, skipEvents etc. only when skipping that logic is safe',
-      'Some fallbacks the skip* flags cannot prevent — once the statement falls back, the flags are ignored: database log or alerts configured on the table, delete actions (delete_from), date-effective (valid time state) tables, and non-SQL temporary (InMemory) tables (Learn: xpp-data-perf, "set-based operations")',
+      'Set-based operations do NOT silently skip the overrides: when the table overrides insert()/update()/delete() (or aosValidate*), the statement falls back to row-by-row and calls them — unless you call skipDataMethods(true) on the buffer first, and skipAosValidation(true) when an aosValidate* method is overridden. Call skipDataMethods, skipDatabaseLog, skipEvents etc. only when skipping that logic is safe',
+      'The causes Learn lists and the flag that prevents each, set BEFORE the statement: database log skipDatabaseLog, alerts skipEvents, delete actions (delete_from) skipDeleteActions, overridden methods skipDataMethods. Two causes have none: date-effective (valid time state) tables and InMemory tables. If any cause is left the statement falls back and ignores every flag — see set-based-fallback. Shipped code also sets skipAosValidation(true), and skipBusinessEvents(true) where business events are in play',
       'BP rule: BPCheckNestedLoopinCode — NEVER nest while-select inside another while-select; use joins instead',
     ],
     examples: [
@@ -509,13 +509,13 @@ while (qr.next())
     },
     rules: [
       'Extension class MUST be [ExtensionOf(classStr/tableStr/formStr(Target))]',
-      'Extension class MUST be final',
+      'Extension class MUST be final (or static, when it holds only static methods)',
       `Method signature MUST match the original exactly (use ${READ_METHOD_OPTIONS})`,
       'The target may INHERIT the method rather than declare it — that compiles, and the signature is then validated against the declaring base class. See class-inheritance',
       'ALWAYS call next <methodName>() — skipping it breaks the chain for other extensions',
       'Cannot access private members of the original class',
       'Can wrap public and protected methods — instance AND static (a static wrapper must repeat the "static" modifier); cannot wrap private methods or constructors. Forms cannot have static-method CoC',
-      'For form static methods or fire-and-forget scenarios where CoC is not possible, use [PostHandlerFor] / [PreHandlerFor] event handlers instead',
+      'For fire-and-forget scenarios, where the result of the method is not changed, use [PostHandlerFor] / [PreHandlerFor] event handlers instead',
       'For the strict wrapper non-negotiables (default parameters, next placement, [Wrappable]/[Hookable]) see the coc-authoring topic',
       'Naming: <TargetClass>_<YourModel>_Extension (e.g. SalesTable_ContosoExt_Extension)',
       'Form CoC: [ExtensionOf(formStr(CustTable))] — wraps form methods like init(), run()',
@@ -576,7 +576,7 @@ final class SalesFormLetter_MyModel_Extension
     keywords: ['event', 'handler', 'delegate', 'dataeventhandler', 'subscribesto', 'prehandlerfor', 'posthandlerfor', 'on inserting', 'on inserted', 'on validating', 'on validated'],
     summary:
       'Event handlers subscribe to table data events, class delegates, or pre/post method events. ' +
-      'Use when CoC is not possible (static methods, or when you need fire-and-forget).',
+      'Use for table and form events, for delegates, and when you need fire-and-forget. A private method can be neither wrapped nor hooked unless its owner marked it [Hookable(true)].',
     rules: [
       'Table data events: use [DataEventHandler(tableStr(X), DataEventType::Inserted)]',
       'Data event types: Inserting, Inserted, Updating, Updated, Deleting, Deleted, ValidatedWrite, ValidatedDelete, ValidatingWrite, ValidatingDelete, etc.',
@@ -643,7 +643,7 @@ final class SalesFormLetter_MyModel_Extension
       'Primary data source: the "root" table (e.g. CustTable for CustCustomerV3Entity)',
       'IsPublic = Yes: exposes as OData endpoint at /data/EntityNamePlural',
       'Staging table: auto-generated for DMF import/export — name is <Entity>Staging',
-      'Entity category: Document (header+lines), Master (single table), Reference, Transaction, Parameter',
+      'Entity category: Document (header+lines), Master (single table), Reference, Transaction, Parameters, Configuration',
       'Use AutoIdentification field group for natural key (maps to AlternateKey)',
       'Mapping: entity fields map to data source fields — handle computed/unmapped columns via virtual fields + postLoad/mapEntityToDataSource',
       'Composite entity: wraps multiple entities for header+lines import (e.g. SalesOrderHeaderV2Entity + SalesOrderLineV2Entity)',
@@ -1292,7 +1292,7 @@ MyRentEquipmentId newId = numSeq.num();
       'The Financial dimensions FastTab is a FORM CONTROL (DimensionEntryControl, added in the form design over the DefaultDimension field) — not a controller class you construct in init(). There is no DimensionDefaultingController',
       'DimensionController is the abstract base behind the dimension entry controls (segment validation, account structure) — subclass it only for custom account-type controls',
       'LedgerDimensionFacade: helper class for building/parsing ledger dimension combinations',
-      'Dimension attribute names are configurable per company — never hardcode names like "CostCenter", use DimensionAttribute::findByName()',
+      'Dimension attribute names are setup, shared by all companies of an environment — never hardcode names like "CostCenter": keep the attribute in a parameter field and read it with DimensionAttribute::find(recId) or findByName(name)',
     ],
     examples: [
       {
@@ -1312,8 +1312,8 @@ for (int i = 1; i <= dimCount; i++)
       },
       {
         label: 'Set a DefaultDimension value (merge pattern)',
-        code: `// Build a new dimension set with CostCenter = "100"
-DimensionAttribute dimAttr = DimensionAttribute::findByName('CostCenter');
+        code: `// Set one dimension to the value "100"; which dimension is setup, not code
+DimensionAttribute dimAttr = DimensionAttribute::find(MyParameters::find().CostDimensionAttribute);
 if (dimAttr.RecId)
 {
     DimensionAttributeValue dimAttrValue =
@@ -1344,9 +1344,8 @@ final class MyTable_MyModel_Extension
 
         dimStorage   = DimensionAttributeValueSetStorage::find(this.DefaultDimension);
 
-        // Never hardcode the attribute name in a literal used for logic —
-        // look it up so a renamed dimension fails loudly.
-        dimAttribute = DimensionAttribute::findByName('CostCenter');
+        // Which dimension it is comes from a parameter field, never from a literal.
+        dimAttribute = DimensionAttribute::find(MyParameters::find().CostDimensionAttribute);
 
         if (dimAttribute.RecId && !dimStorage.containsDimensionAttribute(dimAttribute.RecId))
         {
@@ -1564,8 +1563,8 @@ while select crosscompany : companies
         + 'the exception, not the norm',
       'IsPublic=Yes (4,500 of 5,805) is what exposes the entity to OData at all, and '
         + 'DataManagementEnabled=Yes (4,590) is what exposes it to DMF — they are separate switches and '
-        + 'setting one does not set the other. EntityCategory is Reference (994), Document (709), '
-        + 'Transaction (673), Parameters (294) or Configuration (23); it drives sequencing in a data '
+        + 'setting one does not set the other. EntityCategory is Master (3,148, the default: the file then has no element), Reference (1,002), Document (710), '
+        + 'Transaction (676), Parameters (297) or Configuration (23); it drives sequencing in a data '
         + 'project, so a Transaction entity marked Reference imports before its own master data',
       'postGetStagingData is STATIC and takes the DMF execution, not the entity: '
         + 'public static void postGetStagingData(DMFDefinitionGroupExecution _dmfDefinitionGroupExecution). '
@@ -1886,8 +1885,8 @@ entity.setDeliveryModeId('Air');`,
         + 'an item or an order Microsoft ships a node for. Validation tests usually need NO saved row at '
         + 'all, because table rules run on an unsaved buffer',
       'Name the test after the RULE, not the method: testRejectsADowngrade, not testValidateWrite. The '
-        + 'name is what a failing run shows first, and shipped code agrees that the method name carries '
-        + 'no framework meaning — only 8 of 336 shipped [SysTestMethod] methods are even called test*',
+        + 'name is what a failing run shows first, and shipped code agrees that a method marked [SysTestMethod] '
+        + 'needs no test prefix — only 8 of 336 shipped [SysTestMethod] methods are even called test*',
       'When a SysTest is the WRONG tool: layout and RDL (the golden oracle covers the document, and the '
         + 'renderer is where a bad design fails); metadata-only objects with no behaviour; and anything '
         + 'whose assertion would be "it did not throw" — that is a smoke check, and saying so honestly '
@@ -1914,7 +1913,7 @@ entity.setDeliveryModeId('Air');`,
       'Test class: extends SysTestCase, which ships in ApplicationFoundation and itself extends SysTestAssert — '
         + 'the asserts are inherited, not a separate class. The test class must be in the same model as the code '
         + 'under test, or in a test model that references it',
-      'Test methods: public void testXxx() — method name MUST start with "test" (case-insensitive)',
+      'Test methods: public void, no parameters, marked [SysTestMethod] or named test…. A method with neither is not run and nothing says so',
       'Setup/teardown: override setUp() and tearDown() — called before/after EACH test method',
       'Assertions (inherited from SysTestAssert): assertEquals, assertNotEqual, assertEquivalent, assertNotEquivalent, assertTrue, assertFalse, assertNull, assertNotNull, assertSame, assertNotSame, assertObjectEquals, assertRealEquals, assertUTCDateTimeEquals, fail',
       'Expected exceptions: this.parmExceptionExpected(true [, message [, messageIsRegEx]]) before the call that must throw — assertExpectedException does not exist. clearExceptionExpected() resets it',
@@ -2878,7 +2877,7 @@ dim = InventDim::findOrCreate(dim);
       'NEVER call isFeatureEnabled() inside a tight loop — cache the result in a local variable',
       'Feature states: Enabled, Disabled, EnabledByDefault (user can still disable when canDisable() returns true)',
       'Always provide a meaningful summary() — it shows in the workspace and helps admins decide',
-      'Use Feature Management for gradual rollout — don\'t use configuration keys for new features (CK are compile-time)',
+      'Use Feature Management for gradual rollout — don\'t use configuration keys for new features (changing a key needs maintenance mode and a database synchronisation)',
     ],
     examples: [
       {
@@ -3012,7 +3011,7 @@ else
     rules: [
       'Data entities MUST have DataManagementEnabled=Yes to appear in Data Management workspace',
       'Staging table: auto-generated or custom — holds imported records before target table insertion',
-      'Entity categories: Parameter, Reference, Master, Document, Transaction — controls import order in data packages',
+      'Entity categories: Parameters, Configuration, Reference, Master, Document, Transaction — controls import order in data packages',
       'Composite entities: group header + line entities for hierarchical import (e.g. Sales order with lines)',
       'Recurring integrations: REST API endpoint for automated queue-based import/export with external systems',
       'ALWAYS refresh entity list after deploying new/modified entities: Data Management > Framework Parameters > Refresh entity list',
@@ -3364,23 +3363,23 @@ public boolean modified()
   // ── Configuration Keys ──────────────────────────────────────────────────
   {
     id: 'configuration-keys',
-    title: 'Configuration Keys (Compile-time Feature Toggle)',
+    title: 'Configuration Keys (Administrator Toggle for Whole Areas)',
     keywords: ['configuration key', 'config key', 'license code', 'conditional compilation',
                'configurationkeynum', 'isconfiguationkeyenabled', 'sysconfigkey'],
     summary:
-      'Configuration keys in D365FO control compile-time visibility of tables, fields, menu items, ' +
-      'and security. Unlike Feature Management (runtime), config keys require recompilation when changed. ' +
+      'Configuration keys in D365FO switch tables, fields, menu items and security on and off per environment. ' +
+      'Changing one needs maintenance mode and a database synchronisation, not a recompilation. ' +
       'They are typically used for module licensing and major functional areas.',
     rules: [
-      'Configuration keys are compile-time — changing them requires deployment/recompilation',
-      'For runtime toggles, prefer Feature Management over config keys (no recompilation needed)',
+      'An administrator switches a key on the License configuration page, which is editable only in maintenance mode, and then synchronises the database. All code compiles whatever the state of the key',
+      'For runtime toggles, prefer Feature Management over config keys (no maintenance mode, no downtime)',
       'Tables/fields with disabled config keys are excluded from the database schema',
       'Data entities respect config keys — disabled fields are excluded from DMF and OData',
       'Use isConfigurationKeyEnabled(configurationKeyNum(MyKey)) for runtime checks',
       'License codes: control which config keys are available — tied to ISV licensing',
       'Custom config keys: create AxConfigurationKey XML and assign to tables/fields/menu items',
       'Parent-child hierarchy: disabling a parent key disables all child keys',
-      'ALWAYS test with your config keys disabled — ensure no compile errors in alternate configurations',
+      'ALWAYS test with your config keys disabled: the code still compiles and runs, but the gated tables and fields are not in the database',
       'After config key changes: refresh entity list in Data Management workspace',
     ],
     examples: [
@@ -3515,7 +3514,7 @@ select salesTable where salesTable.ShippingDateRequested == cutoffDate;`,
     rules: [
       'The EIGHT target kinds, ranked by a census of the 4,015 shipped classes that carry [ExtensionOf] (2026-09-02, case-insensitive): classStr 2,190 · tableStr 783 · formStr 632 · formDataSourceStr 238 · formControlStr 72 · dataEntityViewStr 55 · formDataFieldStr 41 · mapStr 4 · viewStr 2. **queryStr has ZERO shipped uses** — a query is extended by adding ranges in code or by a query extension, not by chain of command. mapStr and viewStr do work and are usually left off the list',
       'What `this` IS depends on the target, and it is the whole reason the kinds are not interchangeable. classStr: an instance of the wrapped CLASS, so this.<method>() reaches its methods. tableStr / mapStr / viewStr: the BUFFER, so this.<Field> reads a field directly (shipped: this.EffectiveDate on an AgreementLine extension, this.MenuItemType on a map one). dataEntityViewStr: the ENTITY, so this.<EntityField> reads a mapped field. formStr: the FormRun, so element-level API is reached through this. formDataSourceStr: the FormDataSource, so this.cursor() is the current record. formControlStr: the CONTROL itself',
-      'The declaration shape, by census: `internal final class` 2,715 · `public final class` 735 · `final class` 426. `final` is not optional — the compiler requires it on an [ExtensionOf] class — and `internal` is the shipped default because a wrapper is not an API for anyone else. The 41 `static` variants exist only for wrapping static methods, where the wrapper must be static too',
+      'The declaration shape, by census: `internal final class` 2,715 · `public final class` 735 · `final class` 426. `final` is not optional — the compiler answers "The extension class must be final" — unless the class is `static`, and `internal` is the shipped default because a wrapper is not an API for anyone else. The 41 `static` variants hold static methods only; a static method can be wrapped from a `final` class as well, the wrapper method is static in both',
       'The intrinsic argument count differs per kind and getting it wrong is a compile error, not a runtime surprise: formStr(<form>) takes one, formDataSourceStr(<form>, <datasource>) two, formControlStr(<form>, <control>) two, formDataFieldStr(<form>, <datasource>, <field>) THREE. Shipped example of the last: formDataFieldStr(BankAccountTable, BankAccountTable, AccountNum)',
       'Intrinsic names are case-insensitive and shipped code proves it by accident: dataentityviewstr, mapstr, viewstr, classstr, tablestr, formstr and even clasSstr all appear and all build. Write the camelCase form anyway — the compiler does not care, and a reader does',
       'NEVER copy default parameter values into the wrapper signature — wrapper uses bare parameter types only',
@@ -3524,7 +3523,7 @@ select salesTable where salesTable.ShippingDateRequested == cutoffDate;`,
       'Signature otherwise matches base exactly: return type, param types and order, static modifier',
       'Static method wrappers must repeat "static". Forms cannot have static-method CoC',
       'Cannot wrap constructors; new parameterless public methods on extension class become the extension\'s own constructor',
-      'Extension class shape: [ExtensionOf(<Str>(...))] final class <Target>_Extension — MUST be final',
+      'Extension class shape: [ExtensionOf(<Str>(...))] final class <Target>_Extension — MUST be final, or static when it holds only static methods',
       '[Hookable(false)] blocks CoC entirely. [Wrappable(false)] blocks wrapping; final methods need [Wrappable(true)] to allow wrapping',
       'Form-nested wrapping uses formdatasourcestr, formdatafieldstr, formControlStr. Cannot ADD new methods via CoC — only wrap existing ones (init, validateWrite, clicked, …). Only KERNEL methods of these nested types can be wrapped: a wrapper on a method the form itself adds in X++ compiles and never runs (Learn method-wrapping-coc — see extension-runtime-semantics)',
       'Wrappers can read/call protected members of the augmented class (PU9+); cannot reach private',
@@ -3936,14 +3935,14 @@ public void readExcel(System.IO.Stream _stream)
       'To process large workloads in parallel, fan the work out into independent batch tasks added to one BatchHeader — the batch engine runs them concurrently across batch threads/AOS instances. ' +
       'A single run() method is single-threaded; ⛔ never use System.Threading inside batch.',
     rules: [
-      'Fan-out pattern: in the controller/operation, partition the work (e.g. by a key range) and add one runtime task per partition to a BatchHeader via batchHeader.addRuntimeTask(task, server).',
-      'Each task is its own RunBaseBatch (or SysOperation service) that processes ONE partition with its own ttsbegin/ttscommit scope — never one giant transaction across all data.',
+      'Fan-out pattern: in the controller/operation, partition the work (e.g. by a key range) and add one task per partition to a BatchHeader. A new job: BatchHeader::construct(), addTask(task), save(). From inside a running batch task: BatchHeader::construct(this.parmCurrentBatch().BatchJobId), addRuntimeTask(task, this.parmCurrentBatch().RecId) then save(). The second argument is the running task: the new one takes its batch group when it has none of its own, and tasks that wait for the running task then wait for the new one too. A SysOperation service has no parmCurrentBatch(); it calls this.getCurrentBatchHeader() and this.getCurrentBatchTask().',
+      'Each task is its own SysOperation service call (or an existing RunBaseBatch class) that processes ONE partition with its own ttsbegin/ttscommit scope — never one giant transaction across all data.',
       '⛔ NEVER use System.Threading.Thread / Tasks inside batch code — the batch framework owns threading; manual threads are unsupported and unsafe with the session/company context.',
       'Concurrency is controlled by the batch group + the AOS "Maximum batch threads" setting — not by your code. Size partitions so each task is a few minutes of work.',
       'Use BatchHeader::getCurrentBatchHeader() when adding tasks from within an already-running batch (self-spawning); construct a fresh BatchHeader when scheduling from a UI controller.',
       'Only add addDependency() between tasks when ordering is required — independent tasks with no dependencies maximise parallelism.',
       'Make each task idempotent/resumable: a parallel task may be retried after a transient failure, so guard against double-processing (e.g. status flag, RecId watermark).',
-      'For data-parallel set work, also consider SysOperation with parmExecutionMode(SysOperationExecutionMode::ScheduledBatch) plus task fan-out — but the BatchHeader.addRuntimeTask split is the canonical approach.',
+      'For data-parallel set work, also consider SysOperation with parmExecutionMode(SysOperationExecutionMode::ScheduledBatch) plus task fan-out — but the BatchHeader split is the canonical approach.',
     ],
     examples: [
       {
@@ -3951,16 +3950,24 @@ public void readExcel(System.IO.Stream _stream)
         code: `public void scheduleParallel(List _partitions)
 {
     BatchHeader batchHeader = BatchHeader::construct();
-    ListEnumerator le = _partitions.getEnumerator();
+    batchHeader.parmCaption("@MyModel:ParallelImport");
 
+    ListEnumerator le = _partitions.getEnumerator();
     while (le.moveNext())
     {
-        MyPartitionTask task = new MyPartitionTask();   // extends RunBaseBatch
-        task.parmPartitionKey(le.current());
-        batchHeader.addRuntimeTask(task, this.parmCurrentBatch().RecId);
+        SysOperationServiceController task = new SysOperationServiceController(
+            classStr(MyPartitionService),
+            methodStr(MyPartitionService, process),
+            SysOperationExecutionMode::Synchronous);
+
+        // '_contract' is the parameter name of process()
+        MyPartitionContract contract = task.getDataContractObject('_contract') as MyPartitionContract;
+        contract.parmPartitionKey(le.current());
+
+        // This is a new job. From inside a running batch task see the first rule of this topic.
+        batchHeader.addTask(task);
     }
 
-    batchHeader.parmCaption("@MyModel:ParallelImport");
     batchHeader.save();   // tasks now run concurrently across batch threads
 }`,
       },
@@ -3978,7 +3985,7 @@ public void readExcel(System.IO.Stream _stream)
       'It REQUIRES an explicit SqlStatementExecutePermission assert, and must use parameters — never string-concatenate user input.',
     rules: [
       'Always assert before executing: new SqlStatementExecutePermission(sql).assert();  run the statement;  CodeAccessPermission::revertAssert();  — without the assert you get a CAS runtime error.',
-      '⛔ NEVER concatenate user input into the SQL string — SQL injection. Build parameterised statements; treat any external value as hostile.',
+      '⛔ NEVER concatenate user input into the SQL string — SQL injection. Write @name in the SQL, fill a Map from SqlParams::create() with add(\'name\', value) and run executeQueryWithParameters(sql, params) or executeUpdateWithParameters(sql, params).',
       'Prefer X++ set-based operations (insert_recordset / update_recordset / delete_from) first — direct SQL is a last resort for reads X++ cannot express efficiently.',
       'Use Connection for the current company/partition DB; UserConnection when you need an explicit, separate transaction scope.',
       'Qualify by DataAreaId AND Partition in the WHERE clause — direct SQL does NOT apply the automatic company/partition filter that X++ select does.',
@@ -3991,18 +3998,20 @@ public void readExcel(System.IO.Stream _stream)
         label: 'SELECT with the required permission assert',
         code: `Connection  conn = new Connection();
 Statement   stmt = conn.createStatement();
-// Filter values must be validated/whitelisted, never raw user input.
-str         custGroup = this.getValidatedCustGroup();
-str         sql  = strFmt(
-    "SELECT RECID, ACCOUNTNUM FROM CUSTTABLE "
-  + "WHERE DATAAREAID = '%1' AND CUSTGROUP = '%2'",
-    curExt(), custGroup);
+str         sql  = 'SELECT RECID, ACCOUNTNUM FROM CUSTTABLE '
+                 + 'WHERE PARTITION = @partition AND DATAAREAID = @company AND CUSTGROUP = @custGroup';
+
+// Values travel as parameters, never inside the SQL text
+Map         params = SqlParams::create();
+params.add('partition', getCurrentPartitionRecId());
+params.add('company', curExt());
+params.add('custGroup', _custGroup);
 
 // REQUIRED — assert immediately before execute, revert immediately after
 new SqlStatementExecutePermission(sql).assert();
 try
 {
-    ResultSet rs = stmt.executeQuery(sql);
+    ResultSet rs = stmt.executeQueryWithParameters(sql, params);
     while (rs.next())
     {
         int64 recId      = rs.getInt64(1);
@@ -5718,7 +5727,7 @@ int first   = conPeek(c, 1);`,
       'type is \'str\'". Use it after a field-list select to tell "not fetched" from "empty"',
       'fieldState(fieldId) — this one DOES take the id. The FieldId/FieldName split between neighbouring ' +
       'members is not a pattern; check each one',
-      'selectForUpdate(true) before a select promotes it to a pessimistic read; reread() refreshes the buffer ' +
+      'selectForUpdate(true) before a select is the same as the forupdate keyword: the row may be updated, but under OCC nothing is locked until the write. For a lock at read time use pessimisticlock or concurrencyModel(ConcurrencyModel::Pessimistic); reread() refreshes the buffer ' +
       'from the database and DISCARDS unsaved changes in it',
       'wasCached() reports whether this row came from the table cache rather than from SQL — the honest way ' +
       'to check whether a CacheLookup setting is doing anything',
@@ -5897,7 +5906,7 @@ final class MyRentalForm_Extension
       'File/PDF: printMediumType(SRSPrintMediumType::File), fileFormat(SRSReportFileFormat::PDF), fileName(path), overwriteFile(true). The formats that exist are CSV, Excel, HTML4_0, Image, MHTML, PDF, XML, Word — there is no "Text"',
       'E-mail: printMediumType(SRSPrintMediumType::Email) then settings.parmEMailContract(), which is an SrsReportEMailDataContract with parmTo/parmCc/parmSubject/parmBody/parmAttachmentFileFormat. Addresses are semicolon-separated; the contract\'s own removeInvalidEmails() drops the ones that cannot be sent',
       'CALL parmEMailContract() WITH NO ARGUMENT and mutate what it returns. It constructs the contract lazily and SEEDS it from the settings\' own fields — emailTo(), emailCc(), emailSubject(), emailBody() and both attachment formats. Passing in a contract you newed yourself replaces that object and silently discards every value the dialog collected, which is the opposite of what the destination code is usually there to preserve',
-      'Fetch the settings AFTER super(), not in a declaration initialiser: `SRSPrintDestinationSettings settings; super(); settings = this.parmReportContract().parmPrintSettings();`. An initialiser runs before super() has built the contract',
+      'The settings may be fetched before or after super() in preRunModifyContract() of a controller that extends SrsReportRunController: its method is empty (a subclass such as SalesInvoiceController changes the contract there, so call super() first), and parmReportContract() creates and initialises the contract on its first call',
       'Archive: printMediumType(SRSPrintMediumType::Archive) with parmPrintToArchive(true) — the rendered document lands in the print archive, where users find it under Organization administration',
       'Printer: printMediumType(SRSPrintMediumType::Printer) and printerName(); a network printer only works through the Document Routing Agent, so on a cloud environment a "printer" destination that was never registered fails at run time, not at compile time',
       'The FILE path is written by the AOS, not by the user\'s machine. On a cloud environment that means a temporary blob, not C:\\ — hand the result to the user with File::SendFileToUser(stream, name) instead of writing a local path they cannot reach',
@@ -6054,7 +6063,7 @@ final class MyRentalForm_Extension
       'ValidTimeStateFieldType other than None (date-effective table): Yes | Yes | Yes | Yes | none, cannot be overridden',
       'The skip* flag only prevents the fallback when it is set BEFORE the statement and no other row of the table applies. Learn: "If the previously mentioned SQL operations downgrade to record-by-record operations, all the skip* settings are ignored" — so on a date-effective or InMemory table, skipDataMethods(true) does NOT stop the overridden insert/update/delete from running',
       'Learn xpp-update and xpp-delete say the same for the single statements: an overridden update() turns update_recordset into a loop that updates one row at a time, and an overridden delete() makes delete_from call delete() once per row. That loop is also why the statement still works on temporary and whole-table-cached tables',
-      'A fallback is not an error and nothing reports it. Before relying on set-based speed on a table you do not own, check the table for the six situations above (including the database log and alerts configuration in the target environment, which code review cannot see)',
+      'A fallback is not an error and nothing reports it. Before relying on set-based speed on a table you do not own, check the table for the six situations above and for overridden aosValidate* methods (skipAosValidation) (including the database log and alerts configuration in the target environment, which code review cannot see)',
       'Read this with set-based (when to use each statement and what skipDataMethods versus skipEvents switches off) and temp-tables (why InMemory tables always fall back)',
     ],
     related: ['set-based', 'temp-tables', 'date-effective', 'data-access-semantics'],
@@ -6205,7 +6214,7 @@ ttscommit;`,
       'where a UDE probe (xppc 7.0.8358.21, platform 10.0.2919.42) was run, what it ' +
       'answered.',
     rules: [
-      'real → int: Learn xpp-data-primitive says a real "is automatically converted" to int. xppc accepts the assignment with a precision WARNING, not an error (this overrides the older "compile ERROR" claim in operators-precedence), and the fraction is cut off at run time (xppc- and runtime-verified). Convert explicitly with real2int, round or decRound so the intent is visible and the warning goes away',
+      'real → int: Learn xpp-data-primitive says a real "is automatically converted" to int. xppc accepts the assignment with a precision WARNING, not an error, and the fraction is cut off at run time (xppc- and runtime-verified). Convert explicitly with real2int, round or decRound so the intent is visible and the warning goes away',
       'str N: a declared length truncates every assignment to that length without a run-time error — str 20 s = 25 characters keeps the first 20 (Learn xpp-data-primitive, "String truncation"). The compiler may report a possible loss of data, but nothing stops it at run time. EDT string sizes on table fields truncate the same way. Use subStr when truncation is intended',
       'str2Guid: Learn xpp-data-primitive defines a valid GUID string as 32 hex digits with dashes at 8-4-4-4-12, braces optional. A string with the dashes in other places does not raise an error: str2Guid returned the EMPTY GUID (all zeros) in the runtime probe. Test the result (an empty GUID is false) before using it as a key',
       'as between two TABLE types: Learn xpp-operators says an invalid downcast among tables leaves "an unusable non-null entity" that stops the program when dereferenced, while the general rule (xpp-variables-data-types, as keyword) is that as returns null. The runtime probe on an EMPTY buffer returned null. Code against both: test with is first, then cast with as, and never rely on a null check alone for table buffers',

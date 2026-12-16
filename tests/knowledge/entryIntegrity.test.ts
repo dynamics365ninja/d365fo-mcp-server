@@ -142,4 +142,26 @@ describe('KNOWLEDGE_BASE structural integrity', () => {
     const uses = KNOWLEDGE_BASE.filter(e => pattern.test([e.summary, ...e.rules, ...(e.examples ?? []).map(x => x.code)].join('\n'))).map(e => e.id);
     expect(uses).toEqual([]);
   });
+
+  /**
+   * Pairs of rules that said opposite things (H-063). Each was decided by a SysTest or xppc run in
+   * a sandbox model, the platform source or Learn on 2026-12-16; the losing wording must not return.
+   */
+  it.each([
+    ['skip* flags do prevent their own cause of a fallback', /Some fallbacks the skip\* flags cannot prevent/],
+    ['print settings may be fetched before super()', /not in a declaration initialiser/],
+    ['an extension class of static methods may be static', /_Extension — MUST be final$|^Extension class MUST be final$/m],
+    ['[SysTestMethod] makes any name a test', /name MUST start with "test"/],
+    ['static class methods can be wrapped', /CoC is not possible \(static methods,/],
+    ['new batch tasks are not RunBaseBatch classes', /its own RunBaseBatch|new \w+\(\);\s+\/\/ extends RunBaseBatch/],
+    ['dimension names are setup', /DimensionAttribute::findByName\('/],
+    ['SQL values are parameters', /WHERE [^\n]*'%1'/],
+    ['Master is an entity category', /EntityCategory is Reference|Transaction, Parameter'?$|categories: Parameter,/],
+    ['configuration keys need no recompilation', /require recompilation|requires deployment\/recompilation|CK are compile-time|Compile-time Feature Toggle/],
+    ['selectForUpdate takes no lock under OCC', /promotes it to a pessimistic read/],
+    ['real to int is a warning in every topic', /older "compile ERROR" claim/],
+  ])('%s', (_decided, losing) => {
+    const said = KNOWLEDGE_BASE.filter(e => [e.title, e.summary, ...e.rules, ...(e.examples ?? []).map(x => x.code)].some(t => losing.test(t))).map(e => e.id);
+    expect(said).toEqual([]);
+  });
 });

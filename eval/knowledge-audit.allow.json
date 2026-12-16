@@ -2,6 +2,7 @@
   "AccessType": "X++ kernel enum — access level for SecurityRights checks.",
   "CLRInterop": "X++ kernel class — CLR interop helpers.",
   "CodeAccessPermission": "X++ kernel CAS base class.",
+  "ConcurrencyModel": "X++ kernel enum (Auto, Optimistic, Pessimistic), no AOT element. Compiled by xppc and run in a SysTest 2026-12-16: buffer.concurrencyModel(ConcurrencyModel::Pessimistic) with selectForUpdate takes an update lock.",
   "Connection": "X++ kernel class — direct SQL (Connection/Statement/ResultSet trio).",
   "DataEntityDatabaseOperation": "Kernel enum: no AOT metadata, so the index cannot resolve it. Verified USED — 2,259 occurrences of DataEntityDatabaseOperation:: across 808 shipped data entities (Insert 898, Update 767, None 499, Delete 95), census 2026-09-02.",
   "DateTimeUtil": "X++ kernel class (system runtime, no AOT metadata element).",

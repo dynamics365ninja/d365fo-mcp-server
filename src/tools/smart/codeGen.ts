@@ -174,7 +174,7 @@ internal final class ${name}
 //   PublicCollectionName:   "${name}s" (OData plural name)
 //   IsPublic:               Yes  (expose via OData)
 //   DataManagementEnabled:  Yes  (enable DMF import/export)
-//   EntityCategory:         Master | Transaction | Document | Reference | Parameter
+//   EntityCategory:         Master | Transaction | Document | Reference | Parameters | Configuration
 //   PrimaryKey:             EntityKey (natural key index, NOT RecId)
 //
 // Datasource config:

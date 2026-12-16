@@ -41,6 +41,19 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Knowledge topics no longer contradict each other on twelve points.** Each was settled by a
+  test run, the platform source or Microsoft Learn. Now everywhere: `forUpdate` and
+  `selectForUpdate` take no lock under optimistic concurrency; the `skip*` flags do prevent their
+  own cause of a set-based fallback; changing a configuration key needs maintenance mode and a
+  database synchronisation, not a recompilation; static class methods can be wrapped with Chain of
+  Command; an extension class is `final`, or `static` when it holds only static methods; a test
+  method needs `[SysTestMethod]` or a name starting with `test`, either will do; the entity categories are
+  `Master` (the default), `Reference`, `Document`, `Transaction`, `Parameters` and
+  `Configuration`, also in the data entity prompt; print settings may be fetched before `super()`.
+- **Three knowledge examples follow the rules of their own topics.** Direct SQL passes its values
+  with `executeQueryWithParameters` instead of building the text, parallel batch adds SysOperation
+  tasks with `addTask` to a new job, and the financial dimension examples read the dimension from
+  a parameter instead of a hard-coded name.
 - **Knowledge topics no longer name APIs the compiler refuses.** Corrected: `NotExistsJoin` to
   `NoExistsJoin`, `SecurityRights::hasMenuItemAccess(menuItemStr(X), ...)` to the global
   `hasMenuItemAccess(menuItemDisplayStr(X), ...)`, `SysGlobalObjectCache.set()` and a

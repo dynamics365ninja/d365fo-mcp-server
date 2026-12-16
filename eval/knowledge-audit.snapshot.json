@@ -1,6 +1,6 @@
 {
-  "capturedAt": "2026-12-16T16:53:22.764Z",
-  "indexedAt": "2026-12-16T16:50:11.072Z",
+  "capturedAt": "2026-12-16T17:49:21.722Z",
+  "indexedAt": "2026-12-16T17:32:57.797Z",
   "ok": [
     "alerts-business-events|attribute|DataContract",
     "alerts-business-events|attribute|DataContractAttribute",
@@ -79,11 +79,13 @@
     "deprecated|static-call|Error::missingOverride",
     "deprecated|static-call|Ledger::primaryForLegalEntity",
     "direct-sql|declaration|Connection",
+    "direct-sql|declaration|Map",
     "direct-sql|declaration|ResultSet",
     "direct-sql|declaration|Statement",
     "direct-sql|new|Connection",
     "direct-sql|new|SqlStatementExecutePermission",
     "direct-sql|static-call|CodeAccessPermission::revertAssert",
+    "direct-sql|static-call|SqlParams::create",
     "display-edit-methods|attribute|SysClientCacheDataMethodAttribute",
     "document-attachments|static-call|DocuType::typeFile",
     "document-attachments|static-call|DocumentManagement::attachFile",
@@ -117,6 +119,7 @@
     "error-handling|static-call|Exception::UpdateConflict",
     "error-handling|static-call|Exception::UpdateConflictNotRecovered",
     "error-handling|static-call|Global::error",
+    "event-handlers|attribute|Hookable",
     "event-handlers|attribute|PreHandlerFor",
     "event-handlers|attribute|SubscribesTo",
     "event-handlers|declaration|CustTable",
@@ -145,7 +148,6 @@
     "financial-dimensions|declaration|DimensionAttributeValue",
     "financial-dimensions|declaration|DimensionAttributeValueSetStorage",
     "financial-dimensions|static-call|DimensionAttribute::find",
-    "financial-dimensions|static-call|DimensionAttribute::findByName",
     "financial-dimensions|static-call|DimensionAttributeValue::find",
     "financial-dimensions|static-call|DimensionAttributeValue::findByDimensionAttributeAndValue",
     "financial-dimensions|static-call|DimensionAttributeValueSetStorage::find",
@@ -225,10 +227,12 @@
     "occ-unitofwork|static-call|Exception::UpdateConflictNotRecovered",
     "parallel-batch|declaration|BatchHeader",
     "parallel-batch|declaration|ListEnumerator",
-    "parallel-batch|extends|RunBaseBatch",
+    "parallel-batch|declaration|SysOperationServiceController",
+    "parallel-batch|new|SysOperationServiceController",
     "parallel-batch|static-call|BatchHeader::construct",
     "parallel-batch|static-call|BatchHeader::getCurrentBatchHeader",
     "parallel-batch|static-call|SysOperationExecutionMode::ScheduledBatch",
+    "parallel-batch|static-call|SysOperationExecutionMode::Synchronous",
     "performance|static-call|SysOperationExecutionMode::ScheduledBatch",
     "posting-engine|declaration|CurrencyExchangeHelper",
     "posting-engine|declaration|LedgerVoucher",
@@ -487,6 +491,7 @@
     "xpp-collections|static-call|Types::String",
     "xpp-data-types|static-call|Types::Integer",
     "xpp-data-types|static-call|Types::String",
-    "xrecord-buffer-api|attribute|ExtensionOf"
+    "xrecord-buffer-api|attribute|ExtensionOf",
+    "xrecord-buffer-api|static-call|ConcurrencyModel::Pessimistic"
   ]
 }
