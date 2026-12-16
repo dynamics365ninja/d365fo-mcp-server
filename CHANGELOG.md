@@ -41,14 +41,12 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
-- **`add-relation` refuses a cardinality or relationship type the platform does not have.** For
-  a table the bridge could not resolve yet (created in the same session), `relationCardinality`,
-  `relatedTableCardinality` and `relationshipType` were written into the XML as given, so
-  `"Many"` or a lower-case `"composition"` ended up in the file under a success reply. A valid value is
-  now written in the platform's spelling whatever its case, and any other is refused with the
-  allowed values before anything is written. `relationOnDelete`, `validate` or `tags` on a
-  relation that already exists still changes only those, and the reply now names the cardinality
-  or type it did not apply.
+- **`add-relation` checks cardinality and relationship type before anything is written.** A valid
+  `relationCardinality`, `relatedTableCardinality` or `relationshipType` is written in the
+  platform's spelling whatever its case, and any other value is refused with the allowed ones,
+  also when the table has not been compiled yet or the table extension does not exist.
+  `relationOnDelete`, `validate` or `tags` on a relation that already exists still changes only
+  those, and the reply now names the cardinality or type it did not apply.
 - **`add-index` writes `indexEnabled` and refuses index values it cannot write.** The parameter
   was documented but never read: `indexEnabled: false` reported success and left an enabled
   index. It now writes `<Enabled>No</Enabled>`. A flag that is neither true/false nor "Yes"/"No"
