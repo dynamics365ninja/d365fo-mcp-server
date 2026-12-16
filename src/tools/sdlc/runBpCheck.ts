@@ -11,6 +11,9 @@ import { buildFreshness, type BuildFreshnessStatus } from '../../utils/buildMark
 import { validateMoniker, BP_MONIKER_CATALOG } from '../../knowledge/bpMonikers/index.js';
 import { pipelineParitySections } from './bpPipelineParity.js';
 import { formDataSourcesAllLocal } from '../xml/formDataSourceDomain.js';
+import {
+  CHECKABLE_INDEX_TYPES, PRIMARY_INDEX_TYPES, SECONDARY_INDEX_TYPES, elementTypeForHit, elementTypeForIndexType,
+} from './bpElementTypes.js';
 import { splitChangedSince, changedFilesSince, objectsFromChangedFiles } from './bpChangedSince.js';
 import { compareAndStoreBaseline, bpBaselineEntry, type KeyedDelta } from '../../utils/warningBaseline.js';
 
@@ -25,48 +28,8 @@ const HELP_TEXT_PATTERN = /^usage:|BPCheck Tool|^xppbp\.exe|unrecognized|missing
 // Lines that carry an actual finding — never folded into the shared preamble.
 const FINDING_LINE_PATTERN = /BPError|BPWarning|<Diagnostic|BestPractices (Warning|Error):/i;
 
-/**
- * Symbol-index type → xppbp element-type token, used when the caller omits the
- * type (#828). A class extension is an AxClass file carrying [ExtensionOf], so
- * it checks as `class`; the remaining Ax*Extension kinds use the concatenated
- * AOT spelling. Index types with no xppbp equivalent are deliberately absent —
- * an unmapped name errors instead of being guessed at.
- */
-const INDEX_TYPE_TO_ELEMENT_TYPE: Record<string, string> = {
-  class:             'class',
-  'class-extension': 'class',
-  table:             'table',
-  'table-extension': 'tableextension',
-  form:              'form',
-  'form-extension':  'formextension',
-  enum:              'enum',
-  edt:               'edt',
-  // No enum-extension / edt-extension rows: xppbp has no element type for them.
-  // Its own rejection lists every type it knows — "Class, Table, Form, View, Enum,
-  // ExtendedDataType, …, TableExtension, FormExtension, MenuExtension" — and an
-  // enum or EDT extension is not among them (Phase F, L3-print-mgmt-doctype-extension,
-  // 2026-08-30: 'enumextension' came back "The element type 'enumextension' is
-  // invalid"). Advertising them as translatable sent callers in a circle; see
-  // XPPBP_UNCHECKABLE_EXTENSIONS for the message they get instead.
-  view:              'view',
-  // xppbp calls a data entity by its AOT element name, DataEntityView — the
-  // fall-through spelling `dataentity` is rejected outright. Grounded on a live
-  // run: targetElementType:"DataEntityView" checks the entity, `data-entity`
-  // (the token every other tool in this server takes) did not. Eval case
-  // L2-entity-query-range-roundtrip, 2026-08-23.
-  'data-entity':     'dataentityview',
-  query:             'query',
-  map:               'map',
-  report:            'report',
-  menu:              'menu',
-  service:           'service',
-  macro:             'macro',
-};
-
 /** More changed objects than this: one whole-model run instead of one xppbp run per object. */
 const CHANGED_WHOLE_MODEL_THRESHOLD = 25;
-
-const RESOLVABLE_INDEX_TYPES =Object.keys(INDEX_TYPE_TO_ELEMENT_TYPE);
 
 /**
  * Extension kinds xppbp cannot check at all (no element type exists for them), keyed
@@ -124,7 +87,7 @@ function passVerdict(status?: BuildFreshnessStatus): string {
  */
 export function normalizeElementType(raw: string): string {
   const kebab = raw.trim().toLowerCase();
-  const mapped = INDEX_TYPE_TO_ELEMENT_TYPE[kebab];
+  const mapped = elementTypeForIndexType(kebab);
   if (mapped) return mapped;
   return kebab.replace(/[-_\s]/g, '');
 }
@@ -148,11 +111,20 @@ export function describeNonRun(output: string, targetName?: string): string {
     // no row for it, so the advice was circular and unactionable. Name the
     // translatable set instead, and say what to do when the type is not in it.
     return `xppbp rejected the element type "${invalidType[1]}", so no rules were evaluated for this object. ` +
-      `Translatable objectTypes: ${RESOLVABLE_INDEX_TYPES.join(', ')}. ` +
+      `Translatable objectTypes: ${CHECKABLE_INDEX_TYPES.join(', ')}. ` +
       `For anything else, pass xppbp's own element name in targetElementType (e.g. "DataEntityView").`;
   }
   if (/\b0 elements processed\b/i.test(output)) {
     return `xppbp processed 0 elements — the filter matched nothing, so this result is not evidence of a clean object.`;
+  }
+  // A missing object counts as "1 elements processed" with the error ItemNotFound.
+  if (targetName) {
+    const missing = [...output.matchAll(/^BestPractices Error: (\w+) '([^']*)' not found\./gm)]
+      .find(m => m[2].toLowerCase() === targetName.toLowerCase());
+    if (missing) {
+      return `xppbp found no ${missing[1]} named "${missing[2]}" in this model, so nothing was checked. ` +
+        'Check the name, the objectType and modelName.';
+    }
   }
   // When xppbp cannot find an element's compiler metadata it still runs the metadata-only
   // rules and reports nothing for the rest — so a checked object can come back with no
@@ -626,14 +598,15 @@ export function resolveElementType(
     };
   }
 
-  let hits: Array<{ type: string }> = [];
+  let hits: Array<{ type: string; file_path?: string | null }> = [];
   try {
-    hits = lookupSymbolsNocase(db, name, { types: RESOLVABLE_INDEX_TYPES, limit: 5 });
+    hits = lookupSymbolsNocase(db, name, { types: PRIMARY_INDEX_TYPES, limit: 5 });
+    if (hits.length === 0) hits = lookupSymbolsNocase(db, name, { types: SECONDARY_INDEX_TYPES, limit: 5 });
   } catch {
     /* index unusable — treated the same as "not found" below */
   }
 
-  const elementTypes = [...new Set(hits.map(h => INDEX_TYPE_TO_ELEMENT_TYPE[h.type]).filter(Boolean))];
+  const elementTypes = [...new Set(hits.flatMap(h => elementTypeForHit(h) ?? []))];
   if (elementTypes.length === 1) return { elementType: elementTypes[0] };
 
   if (elementTypes.length > 1) {

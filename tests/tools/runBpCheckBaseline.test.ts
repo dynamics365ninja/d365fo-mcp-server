@@ -158,13 +158,16 @@ describe('bpChangedSince helpers', () => {
       'r/ContosoExt/AxClass/ContosoA.xml',
       'r/ContosoExt/AxTableExtension/ContosoT.Ext.xml',
       'r/ContosoExt/AxClass/ContosoA.xml',
+      // xppbp has a SecurityRole type; this test used to expect a role among the skipped.
       'r/ContosoExt/AxSecurityRole/ContosoR.xml',
+      'r/ContosoExt/AxTile/ContosoTile.xml',
       'r/ContosoCore/AxClass/ContosoB.xml',
       'r/ContosoExt/Descriptor/ContosoExt.xml',
     ], 'ContosoExt');
     expect(objects).toEqual([
       { name: 'ContosoA', elementType: 'class' },
       { name: 'ContosoT.Ext', elementType: 'tableextension' },
+      { name: 'ContosoR', elementType: 'securityrole' },
     ]);
     expect(skipped).toBe(1);
   });

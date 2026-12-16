@@ -41,6 +41,13 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`run_bp_check` can check an EDT.** It passed `edt` to xppbp, which refuses that type (its
+  name is `ExtendedDataType`), so every EDT came back `NOT CHECKED`. A name given without
+  `objectType` now also finds menu items, menu extensions, security privileges, duties and
+  roles, service groups, configuration keys and license codes, and `"git:<ref>"` checks them
+  instead of counting them as having "no BP element type". A data entity given without its type
+  is checked as an entity, not looked up as a view. When xppbp finds no object of the name, the
+  reply says nothing was checked instead of "completed with issues".
 - **`get_object_info(objectType="enum")` reports the number each member stores, not its
   position in the list.** For an enum with `UseEnumValue=No` (every extensible enum) the C#
   bridge answered 0, 1, 2 in declaration order: `AtlIntercompanyOrderType` read as

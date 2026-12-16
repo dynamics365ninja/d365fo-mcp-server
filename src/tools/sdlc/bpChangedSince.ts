@@ -10,29 +10,11 @@
 import { execFile } from 'child_process';
 import path from 'path';
 import util from 'util';
+import { elementTypeForFolder } from './bpElementTypes.js';
 
 const execFileAsync = util.promisify(execFile);
 
 export const CHANGED_SINCE_PREFIX = 'git:';
-
-/** AOT folder → the element type xppbp takes. Folders with no xppbp type are not checkable. */
-const FOLDER_TO_ELEMENT_TYPE: Record<string, string> = {
-  axclass: 'class',
-  axtable: 'table',
-  axtableextension: 'tableextension',
-  axform: 'form',
-  axformextension: 'formextension',
-  axenum: 'enum',
-  axedt: 'edt',
-  axview: 'view',
-  axquery: 'query',
-  axmap: 'map',
-  axdataentityview: 'dataentityview',
-  axreport: 'report',
-  axmenu: 'menu',
-  axservice: 'service',
-  axmacrodictionary: 'macro',
-};
 
 /** Pull a `git:<ref>` entry out of `objects`; the remaining entries stay as they were. */
 export function splitChangedSince(params: any): { ref?: string; rest: any } {
@@ -89,7 +71,7 @@ export function objectsFromChangedFiles(
   const objects: Array<{ name: string; elementType: string }> = [];
   let skipped = 0;
   for (const { axFolder, name } of modelObjectFiles(files, modelName)) {
-    const elementType = FOLDER_TO_ELEMENT_TYPE[axFolder.toLowerCase()];
+    const elementType = elementTypeForFolder(axFolder);
     if (!elementType) { skipped++; continue; }
     const key = `${elementType}:${name.toLowerCase()}`;
     if (seen.has(key)) continue;
