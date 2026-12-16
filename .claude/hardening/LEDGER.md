@@ -66,6 +66,11 @@ VM; the previous attestation was made on 7.0.8358.21). tools/list and startup no
 vitest 9,732 passed, 0 failed, 6 skipped (707 files); coverage statements 81.45, branches 73.44, functions 84.63,
 lines 83.38 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
 
+### 2026-12-16 · run 8
+
+vitest 9,777 passed, 0 failed, 6 skipped (708 files); coverage statements 81.48, branches 73.49, functions 84.66,
+lines 83.4 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -128,9 +133,10 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-033 | S4 | incomplete result | Review: label queries with `%` or `_` go to a LIKE scan without an order, so the cap cuts at random (said as "only the 200 best matches were judged") | Exact-first order, measured |
 | H-035 | S2 | incomplete result | eval change-lifecycle, third run in a row: modify-property TitleField1 to the field TitleField2 already holds leaves both equal without a word; xppbp then raises BPErrorTableTitleField2NotDeclared | Note in the reply |
 | H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
-| H-040 | S1 | false assertion | Review: modify-property is still called failed when the value is a default the serializer omits on types outside serializerOmittedDefaults (enum isExtensible=false and useEnumValue=Yes, display menu item objectType=Form, query allowCrossCompany=No, table createdBy … = No), and for a boolean passed as `1`. Read from the code and shipped-file counts, not run | Reproduce on the sandbox; take the defaults from the metamodel |
+| H-050 | S1 | unreadable write | create with an enum value that is no member (table tableGroup=99, cacheLookup=99) falls back to the XML template, writes `<TableGroup>99</TableGroup>` and answers "Created"; the platform cannot read that file. Reproduced live in run 8 | Run checkScalarValue (metamodelScalars.ts) over create's properties, and over the finished file |
+| H-049 | S2 | valid write impossible | modify-property on a class accepts extends, isAbstract and isFinal, the bridge reports success and the declaration never changes (the metamodel does not serialize them; live, 5 of 5). The reply says failed, also for isAbstract=false on a class that is not abstract, where it is wrong | Edit the class header in the declaration, or refuse and name the way that works |
 | H-041 | S1 | false assertion | Topic SysExtension says both "ExportMetadataAttribute is widespread: 1,248 uses" and "There is no ExportMetadataAttribute in D365FO" | Settle by the AOT census, drop the false rule; search for other self-contradicting topics |
-| H-042 | S4 | tokens | modify on a closed enum created here always reports "Restored after the write: UseEnumValue=Yes", an explicit default the round trip omits; the extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here) | Do not report a dropped default; recount |
+| H-042 | S4 | wrong figures | The extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here). The false "Restored after the write: UseEnumValue=Yes" note is gone since H-040 | Recount |
 | H-045 | S2 | incomplete result | xppbp processes 0 existing enums of Ledger, GeneralLedger, Tax, Currency, Dimensions and SourceDocumentationTypes, but all of Leave, PersonnelCore and the sandbox; also some services and a configuration key. Reported as INCOMPLETE since H-036, cause unknown | Find what those modules share; a custom model may be hit too |
 | H-046 | S4 | wrong guidance | run_bp_check on an explicit type xppbp lacks (view-extension, tile, …) advises "pass xppbp's own element name", which does not exist for it; only enum and EDT extensions get a real explanation | One sentence for every unsupported kind |
 
@@ -155,6 +161,9 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-043 | S2 | run_bp_check passes xppbp the element types it accepts | bpElementTypes | EDT by name: "The element type 'edt' is invalid" → checked (Currency 48 of 48 EDTs); menu items, privileges, duties, roles found by name |
 | H-044 | S1 | run_bp_check stops reading the enabled rules as findings | runBpCheckFailedRun | two clean EDTs live: "2 with findings" → "0 with findings"; about 3,000 characters less per object |
 | H-036 | S1 | a model-wide BP check names what xppbp did not check | runBpCheckFailedRun, runBpCheckBaseline | sandbox build with an enum extension: pass without a word → "NOT checked, xppbp does not check: AxEnumExtension …"; 8 of 15 shipped models now INCOMPLETE |
+| H-040 | S1 | modify-property stops calling a written default failed | claimCheckSerializerDefaults | live matrix of 45 writes: 19 wrongly "Treat this write as failed" → 0 |
+| H-047 | S1 | modify-property refuses or respells a value the platform cannot read | modifyPropertyValueGate | live: tableGroup=99 left 520 bytes of the table → refused, file untouched; needsRecord=true written as `true` → `Yes` |
+| H-048 | S1 | a write that breaks off halfway puts the original file back | modifyPropertyValueGate | cut-off file kept on disk → original bytes restored; mocked bridge only, its one known live trigger is closed by H-047 (same commit) |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -185,6 +194,10 @@ regression fixed, the other is H-040).
 Run 7 (focus H-036): oracle is xppbp itself: the type list it prints when it refuses one, `<type>:*` per kind, and "N
 elements processed" of `-all` against the files of 15 shipped models; live replies before and after; a sandbox build with
 an EDT, an enum and an enum extension; one adversarial review of the three fixes (4 defects, all fixed).
+
+Run 8 (focus H-040): oracle is the metamodel: every enum, bool and int property of 23 root types set to each value and
+put through DataContractSerializer; live matrix of 63 modify-property calls before and after, sandbox build clean; two
+adversarial reviews (H-040: 5 points, 4 fixed, one is H-049; H-047/H-048: 7 defects, all fixed).
 
 ## Rejected ideas
 
