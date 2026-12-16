@@ -21,9 +21,17 @@ namespace D365MetadataBridge.Services
         private IMetadataProvider? _referenceProvider;
 
         /// <summary>
+        /// What MetadataWriteService writes through: _provider itself, unless additional roots are
+        /// configured. A writable DiskProvider creates an empty XppMetadata tree in every package it
+        /// opens, and those roots must not be touched. So reads then use a ReadOnly provider over all
+        /// roots, and writes one that spans the primary and reference roots only.
+        /// </summary>
+        private IMetadataProvider _writeProvider;
+
+        /// <summary>
         /// Exposes the current provider for MetadataWriteService initialization.
         /// </summary>
-        public IMetadataProvider Provider => _provider;
+        public IMetadataProvider Provider => _writeProvider;
 
         /// <summary>
         /// Optional callback invoked after RefreshProvider() so the write service can stay in sync.
@@ -51,7 +59,8 @@ namespace D365MetadataBridge.Services
             _referencePackagesPath = referencePackagesPath;
             // Use DiskProvider (standalone mode) — avoids .NET Framework EventDescriptor dependency
             var factory = new MetadataProviderFactory();
-            _provider = CreatePrimaryProvider(factory, packagesPath, SecondaryPaths());
+            _provider = CreatePrimaryProvider(factory, packagesPath, SecondaryPaths(), HasAdditionalPaths);
+            _writeProvider = CreateWriteProvider(factory);
             Console.Error.WriteLine($"[MetadataService] Initialized via DiskProvider: {packagesPath}");
 
             var secondary = SecondaryPaths();
@@ -59,7 +68,7 @@ namespace D365MetadataBridge.Services
             {
                 try
                 {
-                    _referenceProvider = CreatePrimaryProvider(factory, secondary[0], secondary.Skip(1).ToArray());
+                    _referenceProvider = CreatePrimaryProvider(factory, secondary[0], secondary.Skip(1).ToArray(), HasAdditionalPaths);
                     Console.Error.WriteLine($"[MetadataService] Reference DiskProvider: {string.Join(" + ", secondary)}");
                 }
                 catch (Exception ex)
@@ -68,6 +77,12 @@ namespace D365MetadataBridge.Services
                 }
             }
         }
+
+        private bool HasAdditionalPaths => _additionalPackagesPaths.Length > 0;
+
+        private IMetadataProvider CreateWriteProvider(MetadataProviderFactory factory) =>
+            !HasAdditionalPaths ? _provider
+                : CreatePrimaryProvider(factory, _packagesPath, _referencePackagesPath == null ? Array.Empty<string>() : new[] { _referencePackagesPath });
 
         /// <summary>Every root after the primary one, in lookup order: additional roots, then the reference path.</summary>
         private string[] SecondaryPaths() =>
@@ -87,11 +102,11 @@ namespace D365MetadataBridge.Services
         /// method falls back to the single-path provider, so the working read path is never
         /// regressed (worst case = prior behaviour).
         /// </summary>
-        private static IMetadataProvider CreatePrimaryProvider(MetadataProviderFactory factory, string primaryPath, string[] secondaryPaths)
+        private static IMetadataProvider CreatePrimaryProvider(MetadataProviderFactory factory, string primaryPath, string[] secondaryPaths, bool readOnly = false)
         {
             // The disk provider ignores a missing folder without a word, so it is left out here.
             var existing = secondaryPaths.Where(p => !string.IsNullOrEmpty(p) && System.IO.Directory.Exists(p)).ToArray();
-            if (existing.Length > 0)
+            if (existing.Length > 0 || readOnly)
             {
                 try
                 {
@@ -99,13 +114,14 @@ namespace D365MetadataBridge.Services
                     {
                         MetadataPath = primaryPath,
                         IncludeStatic = true,
+                        ReadOnly = readOnly,
                     };
                     foreach (var path in existing) config.AddMetadataPath(path);
                     var combined = factory.CreateDiskProvider(config);
-                    Console.Error.WriteLine($"[MetadataService] DiskProvider spans {existing.Length + 1} roots (writes can resolve standard bases): {primaryPath} + {string.Join(" + ", existing)}");
+                    Console.Error.WriteLine($"[MetadataService] DiskProvider spans {existing.Length + 1} roots ({(readOnly ? "read-only" : "writes can resolve standard bases")}): {primaryPath} + {string.Join(" + ", existing)}");
                     return combined;
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!readOnly)
                 {
                     Console.Error.WriteLine($"[WARN] Combined DiskProvider failed ({ex.Message}) — using single-path provider: {primaryPath}");
                 }
@@ -184,10 +200,12 @@ namespace D365MetadataBridge.Services
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var factory = new MetadataProviderFactory();
             var previous = _provider;
-            _provider = CreatePrimaryProvider(factory, _packagesPath, SecondaryPaths());
+            var previousWrite = _writeProvider;
+            _provider = CreatePrimaryProvider(factory, _packagesPath, SecondaryPaths(), HasAdditionalPaths);
+            _writeProvider = CreateWriteProvider(factory);
             // Hand the new provider over BEFORE releasing the old one, so nothing is
             // holding a provider that is about to be disposed.
-            OnProviderRefreshed?.Invoke(_provider);
+            OnProviderRefreshed?.Invoke(_writeProvider);
             // Every write auto-refreshes (HandleWrite refreshAfterSuccess), so a long
             // authoring session builds one DiskProvider per write. Dropping the old one
             // on the floor kept its file handles and per-package metadata caches alive
@@ -195,6 +213,7 @@ namespace D365MetadataBridge.Services
             // grew until it stopped answering, which is the state the client sees as a
             // wedged process.
             DisposeProvider(previous);
+            if (!ReferenceEquals(previousWrite, previous)) DisposeProvider(previousWrite);
             sw.Stop();
             Console.Error.WriteLine($"[MetadataService] Provider refreshed in {sw.ElapsedMilliseconds}ms");
             return new { refreshed = true, elapsedMs = sw.ElapsedMilliseconds };

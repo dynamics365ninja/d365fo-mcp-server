@@ -90,6 +90,18 @@ describe('C# side', () => {
     expect([...new Set(makers)].sort()).toEqual(['GetModelSaveInfoForObject', 'ParseModelDescriptor', 'ResolveModelSaveInfo']);
   });
 
+  // A writable DiskProvider creates empty XppMetadata folders in every package it opens.
+  it('opens the additional roots ReadOnly, and writes through a provider without them', () => {
+    const read = readStripped(READ_SERVICE_CS);
+    expect(read).toContain('ReadOnly = readOnly,');
+    const overSecondary = read.match(/CreatePrimaryProvider\(factory, [^;]*(?:SecondaryPaths\(\)|secondary\.Skip)[^;]*;/g) ?? [];
+    expect(overSecondary).toHaveLength(3);
+    for (const call of overSecondary) expect(call).toMatch(/HasAdditionalPaths\);$/);
+    expect(read).toContain('public IMetadataProvider Provider => _writeProvider;');
+    expect(read).toContain('OnProviderRefreshed?.Invoke(_writeProvider)');
+    expect(read.match(/IMetadataProvider CreateWriteProvider[^;]*;/)?.[0]).not.toContain('_additionalPackagesPaths');
+  });
+
   it('keeps the additional roots when the provider is rebuilt after a write', () => {
     const read = readStripped(READ_SERVICE_CS);
     expect(methodBody(read, 'public object RefreshProvider(')).toContain('SecondaryPaths()');
