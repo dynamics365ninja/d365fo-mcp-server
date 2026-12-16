@@ -41,6 +41,13 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The `data-entity-staging` pattern generates a custom copy that an import really calls.** It put
+  `copyCustomStagingToTarget` as an instance method on a class of its own, where data
+  management never looks, and it updated staging rows it had not selected for update. It is now
+  a static method on the entity, returns the inserted and updated counts, writes the reason of
+  a failed row to the staging log and takes failed and validated rows on the next run. The reply says that
+  it runs only with set-based processing on. The `data-entity-methods` topic describes it too.
+  Move code generated before to the entity.
 - **The prompts show X++ that compiles, and names that exist.** `xpp_data_entity_guide` put four
   attributes on the entity class that the platform does not have, left out an argument of
   `SysComputedColumn::returnField`, created the entity as a `view` and named the wrong

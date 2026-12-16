@@ -1566,6 +1566,11 @@ while select crosscompany : companies
         + 'setting one does not set the other. EntityCategory is Master (3,148, the default: the file then has no element), Reference (1,002), Document (710), '
         + 'Transaction (676), Parameters (297) or Configuration (23); it drives sequencing in a data '
         + 'project, so a Transaction entity marked Reference imports before its own master data',
+      'copyCustomStagingToTarget replaces the DMF copy from staging to target. DMF looks for a STATIC method on the entity: '
+        + 'public static container copyCustomStagingToTarget(DMFDefinitionGroupExecution _dmfDefinitionGroupExecution), and calls it '
+        + 'only while the entity has set-based processing on (off by default). It returns [inserted, updated] and sets TransferStatus '
+        + 'itself; the import ends in error when the counts do not add up to NoOfRecords. 25 shipped entities have one. '
+        + 'Skeleton: generate_object(mode="pattern", pattern="data-entity-staging")',
       'postGetStagingData is STATIC and takes the DMF execution, not the entity: '
         + 'public static void postGetStagingData(DMFDefinitionGroupExecution _dmfDefinitionGroupExecution). '
         + 'It runs on the staging table after a DMF import, so it is the seam for fixing imported rows '
