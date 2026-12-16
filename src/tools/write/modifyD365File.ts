@@ -268,7 +268,7 @@ export const ModifyD365FileArgsSchema = z.object({
   operation: z.enum([
     'add-method', 'remove-method', 'replace-code',
     'add-field', 'modify-field', 'rename-field', 'replace-all-fields', 'remove-field',
-    'add-index', 'remove-index',
+    'add-index', 'modify-index', 'remove-index',
     'add-full-text-index', 'remove-full-text-index',
     'add-table-mapping', 'remove-table-mapping',
     'add-relation', 'remove-relation',
