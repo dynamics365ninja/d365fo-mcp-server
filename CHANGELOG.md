@@ -41,6 +41,15 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The stdio server no longer comes up disconnected on the first start after a reboot.**
+  Before it could answer `initialize`, Node loaded about 1,400 files: every tool
+  implementation (with MSAL), the Azure Storage SDK and express, although the handshake
+  needs none of them. That took 2 s warm, but on a cold disk with antivirus scanning each
+  file it took 10–35 s, so clients that allow 30 s (Claude Code) marked the server failed
+  until it was reconnected by hand. Tool implementations now load on first use and in the
+  background right after the handshake, and the Azure Storage SDK and the HTTP-only modules
+  load only when they are used. The server now reads about 380 files before it answers
+  (0.5 s warm). Nothing to change on your side.
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
   every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed
