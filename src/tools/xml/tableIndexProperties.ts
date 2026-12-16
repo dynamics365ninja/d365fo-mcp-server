@@ -30,24 +30,25 @@ function headOf(block: string): string {
 }
 
 /** What the platform reads for `property`: an element behind <Fields> does not count. */
-function readIndexProperty(block: string, property: IndexProperty): string {
+export function readIndexProperty(block: string, property: IndexProperty): string {
   return new RegExp(`<${property}>\\s*([^<]*?)\\s*</${property}>`).exec(headOf(block))?.[1] || OMITTED_DEFAULT[property];
 }
 
 /**
  * Set `property` on one <AxTableIndex> block (LF line endings). The default removes the element, as
- * the serializer does; a copy left behind <Fields> by an earlier version is removed either way.
+ * the serializer does. A misplaced copy is not what the platform reads, so it is replaced.
  */
 export function setIndexProperty(block: string, property: IndexProperty, value: string): { block: string; previous: string } {
   const previous = readIndexProperty(block, property);
   if (previous.toLowerCase() === value.toLowerCase()) return { block, previous };
 
-  const cleared = block.replace(new RegExp(`\\n[\\t ]*<${property}>[^<]*</${property}>`, 'g'), '');
+  const cleared = block.replace(new RegExp(`(?:\\n[\\t ]*)?<${property}>[^<]*</${property}>`, 'g'), '');
   if (value === OMITTED_DEFAULT[property]) return { block: cleared, previous };
 
   const later = INDEX_ELEMENT_ORDER.slice(INDEX_ELEMENT_ORDER.indexOf(property) + 1);
-  const next = new RegExp(`\\n([\\t ]*)<(?:${later.join('|')})\\b`).exec(cleared);
-  const indent = next?.[1] ?? /\n([\t ]*)<Name>/.exec(cleared)?.[1] ?? '\t\t\t';
+  const next = new RegExp(`(\\n[\\t ]*)?<(?:${later.join('|')})\\b`).exec(cleared);
   const at = next?.index ?? cleared.search(/\n?[\t ]*<\/AxTableIndex>/);
-  return { block: `${cleared.slice(0, at)}\n${indent}<${property}>${value}</${property}>${cleared.slice(at)}`, previous };
+  // Same line break and indent as the element it goes in front of; none in a one-line file.
+  const lead = next ? next[1] ?? '' : /(\n[\t ]*)<Name>/.exec(cleared)?.[1] ?? '';
+  return { block: `${cleared.slice(0, at)}${lead}<${property}>${value}</${property}>${cleared.slice(at)}`, previous };
 }

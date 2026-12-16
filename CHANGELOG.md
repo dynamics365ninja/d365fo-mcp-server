@@ -56,8 +56,9 @@ those are called out explicitly below.
   `direction: "Desc"` in `indexFields` was dropped, although index metadata has no sort
   direction. A wrong `indexValidTimeStateMode` was answered with "nothing was written" after the
   index had been added, and the corrected call was then skipped because the index existed. All of
-  these are now refused before the first write. When the index already exists, the reply names
-  the properties it did not apply and points to `modify-index`.
+  these are now refused before anything is written. When the index already exists, the reply
+  names the properties it did not apply (a different `indexAlternateKey` or
+  `indexAllowDuplicates` included) and points to `modify-index`.
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
   every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed

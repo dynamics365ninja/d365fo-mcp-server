@@ -110,6 +110,15 @@ describe('directXmlModifyIndex', () => {
     expect(head(await read(), 'UniqueIdx')).toEqual(['Name', 'AlternateKey', 'Fields']);
   });
 
+  it('keeps the order in a file written on one line', async () => {
+    await fs.writeFile(file, TABLE.replace(/\n\t*/g, ''));
+    const r = await directXmlModifyIndex(file, 'UniqueIdx', undefined, true);
+    expect(r?.success).toBe(true);
+    expect(head(await read(), 'UniqueIdx')).toEqual(['Name', 'AlternateKey', 'Fields']);
+    await directXmlModifyIndex(file, 'DupIdx', undefined, false);
+    expect(head(await read(), 'DupIdx')).toEqual(['Name', 'AllowDuplicates', 'Fields']);
+  });
+
   it('an unknown index is a failure, nothing written', async () => {
     const r = await directXmlModifyIndex(file, 'NoSuchIdx', true, undefined);
     expect(r?.success).toBe(false);

@@ -56,11 +56,11 @@ async function unappliedRelationValues(filePath: string, relationName: string, a
 export const addRelation: ModifyOperation = {
   name: 'add-relation',
   spec: TABLE_OP_SPECS['add-relation'],
+  // A data entity has its own value set (ForeignKey), checked by its writer.
+  refuse: args => (args.objectType === 'data-entity' ? undefined : normalizeRelationValues(args)),
   async run({ objectType, objectName, actualFilePath, args, bridge, symbolIndex }) {
     let bridgeResult: ModifyBridgeResult | null = null;
     if (objectType === 'data-entity') { bridgeResult = await entityAddRelation(actualFilePath, objectName, args as any, symbolIndex); return { bridgeResult }; }
-    const refusal = normalizeRelationValues(args as any);
-    if (refusal) return { bridgeResult: { success: false, message: refusal } };
     // relationConstraints is documented as [{ fieldName, relatedFieldName }], but the
     // bridge/C# WriteRelationConstraint deserializes the JSON keys { field, relatedField }.
     // Without this remap the keys don't match: C# sees no `field`/`relatedField`, leaves

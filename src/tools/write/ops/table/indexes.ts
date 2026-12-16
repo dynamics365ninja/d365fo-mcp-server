@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { bridgeAddFullTextIndex, bridgeAddIndex, bridgeAddTableMapping, bridgeRemoveFullTextIndex, bridgeRemoveIndex, bridgeRemoveTableMapping } from '../../../../bridge/index.js';
 import { coerceNoYesFlag, directXmlAddIndex, directXmlClearRemovedIndexRoles, directXmlModifyIndex, directXmlSetIndexFields, directXmlSetIndexValidTimeState, viaXmlFallback } from '../../directXmlWriters.js';
 import { findIndexBlock, type IndexFieldSpec, readIndexFields } from '../../../../utils/tableIndexFieldsXml.js';
+import { type IndexProperty, readIndexProperty } from '../../../xml/tableIndexProperties.js';
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
 import { hasTagsToWrite } from '../../tagsApply.js';
 import { TABLE_OP_SPECS } from './specs.js';
@@ -97,13 +98,32 @@ export function indexParamRefusal(args: Record<string, unknown>): string | undef
   return problems.length ? `❌ ${problems.join('; ')}. Nothing was written.` : undefined;
 }
 
+/** Names the properties asked for that the existing index does not have: add-index never changes them. */
+function unappliedNote(xml: string, args: Record<string, unknown>): string {
+  const block = findIndexBlock(xml, String(args.indexName))?.block;
+  if (!block) return '';
+  const wanted: Array<[string, IndexProperty, string | undefined]> = [
+    ...(Object.entries({
+      indexAllowDuplicates: 'AllowDuplicates', indexAlternateKey: 'AlternateKey',
+      indexEnabled: 'Enabled', indexValidTimeStateKey: 'ValidTimeStateKey',
+    } as const).map(([param, property]): [string, IndexProperty, string | undefined] => {
+      const flag = coerceNoYesFlag(args[param]);
+      return [param, property, flag === undefined ? undefined : flag ? 'Yes' : 'No'];
+    })),
+    ['indexValidTimeStateMode', 'ValidTimeStateMode', args.indexValidTimeStateMode as string | undefined],
+  ];
+  const unapplied = wanted.filter(([, property, value]) => value !== undefined && readIndexProperty(block, property) !== value);
+  return unapplied.length
+    ? `\n⚠️ Not applied: ${unapplied.map(([param]) => param).join(', ')}. Set them on the existing index with operation="modify-index", which keeps its fields and the table's references to it.`
+    : '';
+}
+
 export const addIndex: ModifyOperation = {
   name: 'add-index',
   spec: TABLE_OP_SPECS['add-index'],
+  refuse: indexParamRefusal,
   async run({ objectName, actualFilePath, args, bridge }) {
     let bridgeResult: ModifyBridgeResult | null = null;
-    const refusal = indexParamRefusal(args as any);
-    if (refusal) return { bridgeResult: { success: false, message: refusal } };
     if ((args as any).indexName) {
       // indexFields is documented (Zod + MCP schema) as [{ fieldName, direction? }],
       // but the bridge's addIndex expects a flat string[] of field names. Map the
@@ -130,7 +150,7 @@ export const addIndex: ModifyOperation = {
         // The index already exists with this very definition and `tags` is given: retag it in place
         // (the bridge would skip the add by name alone, so the tags would never be written).
         if (match === 'same' && hasTagsToWrite((args as any).tags)) {
-          return { bridgeResult: viaXmlFallback({ success: true, message: `index '${(args as any).indexName}' already exists with this definition; only its tags are updated, nothing else changes.` }) };
+          return { bridgeResult: viaXmlFallback({ success: true, message: `index '${(args as any).indexName}' already exists with this definition; only its tags are updated, nothing else changes.${unappliedNote(xml, args as any)}` }) };
         }
         // Same key fields, other included columns: rewrite its <Fields> in place. remove-index +
         // add-index would clear the table's PrimaryIndex / ClusteredIndex / ReplacementKey
@@ -140,7 +160,7 @@ export const addIndex: ModifyOperation = {
           if (!r) return { bridgeResult: null };
           return {
             bridgeResult: r.success
-              ? viaXmlFallback({ success: true, message: `${r.message} Updated in place: its other properties, its position and the table's index references are unchanged.` })
+              ? viaXmlFallback({ success: true, message: `${r.message} Updated in place: its other properties, its position and the table's index references are unchanged.${unappliedNote(xml, args as any)}` })
               : { success: false, message: `❌ ${r.message} Nothing was written.` },
           };
         }
@@ -183,10 +203,7 @@ export const addIndex: ModifyOperation = {
       }
       // The add is skipped by name, so a property beyond the fields never reaches the index.
       if (bridgeResult?.success && bridgeResult.skipped) {
-        const unapplied = (['indexEnabled', 'indexValidTimeStateKey', 'indexValidTimeStateMode'] as const).filter(p => (args as any)[p] !== undefined);
-        if (unapplied.length) {
-          bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}\n⚠️ Not applied: ${unapplied.join(', ')}. Set them on the existing index with operation="modify-index".` };
-        }
+        bridgeResult = { ...bridgeResult, message: bridgeResult.message + unappliedNote(await fs.readFile(actualFilePath, 'utf-8'), args as any) };
       }
       if (bridgeResult?.success && !bridgeResult.skipped && coerceNoYesFlag((args as any).indexEnabled) === false) {
         const off = await directXmlModifyIndex(actualFilePath, (args as any).indexName, undefined, undefined, { enabled: false });
@@ -238,10 +255,9 @@ ${roles.message}` };
 export const modifyIndex: ModifyOperation = {
   name: 'modify-index',
   spec: TABLE_OP_SPECS['modify-index'],
+  refuse: indexParamRefusal,
   async run({ objectName, actualFilePath, args }) {
     if (!(args as any).indexName) return { bridgeResult: { success: false, message: '❌ modify-index: indexName is required.' } };
-    const refusal = indexParamRefusal(args as any);
-    if (refusal) return { bridgeResult: { success: false, message: refusal } };
     const allowDuplicates = coerceNoYesFlag((args as any).indexAllowDuplicates);
     const alternateKey = coerceNoYesFlag((args as any).indexAlternateKey);
     const result = await directXmlModifyIndex(

@@ -5,7 +5,7 @@
  * index had been added.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { modifyD365FileTool } from '../../src/tools/write/modifyD365File';
+import { modifyD365FileTool, type ModifyOutcome } from '../../src/tools/write/modifyD365File';
 import type { XppServerContext } from '../../src/types/context';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
@@ -29,7 +29,9 @@ vi.mock('fs/promises', () => {
     }),
     writeFile: mockWriteFile,
     mkdir: vi.fn(async () => {}),
-    access: vi.fn(async () => {}),
+    access: vi.fn(async (p: string) => {
+      if (String(p).includes('AxTableExtension')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    }),
     stat: vi.fn(async () => ({ isFile: () => true, isDirectory: () => false, size: 10 })),
     readdir: vi.fn(async () => []),
     copyFile: vi.fn(async () => {}),
@@ -173,6 +175,22 @@ describe('add-index honours or refuses every index parameter', () => {
   });
 });
 
+describe('add-index on an existing index names what it leaves alone', () => {
+  it.each([
+    ['a plain skip', { indexFields: ['Status'], indexAlternateKey: true }, 'indexAlternateKey'],
+    ['a retag', { indexFields: ['Status'], tags: 'ABC-1', indexEnabled: false }, 'indexEnabled'],
+    ['an included-column rewrite', { indexFields: [{ fieldName: 'Status' }, { fieldName: 'Amount', includedColumn: true }], indexValidTimeStateKey: true }, 'indexValidTimeStateKey'],
+  ])('%s', async (_case, extra, param) => {
+    const r = await modifyD365FileTool(req({ operation: 'add-index', indexName: 'StatusIdx', ...extra }), ctx());
+    expect(text(r)).toContain(`Not applied: ${param}.`);
+  });
+
+  it('a value the index already has is not reported', async () => {
+    const r = await modifyD365FileTool(req({ operation: 'add-index', indexName: 'StatusIdx', indexFields: ['Status'], indexAllowDuplicates: true, indexEnabled: true }), ctx());
+    expect(text(r)).not.toContain('Not applied');
+  });
+});
+
 describe('modify-index reaches every property add-index can set', () => {
   it('sets Enabled and the valid-time-state properties in serializer order', async () => {
     const r = await modifyD365FileTool(req({
@@ -189,5 +207,31 @@ describe('modify-index reaches every property add-index can set', () => {
     expect(text(r)).toContain('indexAlternateKey');
     expect(text(r)).not.toContain('is not a table');
     expect(tableWrites()).toHaveLength(0);
+  });
+});
+
+describe('a refused value on an extension that does not exist yet', () => {
+  const onMissingExtension = async (extra: Record<string, unknown>) => {
+    const context = ctx();
+    const base = { name: 'CustTable', type: 'table', model: 'ApplicationSuite', filePath: 'K:\\CustTable.xml' };
+    (context.symbolIndex as any).getSymbolByName = vi.fn((name: string, type: string) => (name === 'CustTable' && type === 'table' ? base : undefined));
+    const row = { get: vi.fn(() => base), all: vi.fn(() => [base]), run: vi.fn() };
+    (context.symbolIndex as any).db = { prepare: vi.fn(() => row) };
+    const outcome: ModifyOutcome = {};
+    const r = await modifyD365FileTool({
+      method: 'tools/call',
+      params: { name: 'modify_d365fo_file', arguments: {
+        objectType: 'table-extension', objectName: 'CustTable.ContosoExtension', modelName: 'ContosoExt',
+        operation: 'add-index', indexName: 'ContosoIdx', indexFields: ['AccountNum'], ...extra,
+      } },
+    }, context, outcome);
+    return { r, outcome };
+  };
+
+  it('is refused before the extension is asked for; a valid call does ask for it', async () => {
+    expect((await onMissingExtension({})).outcome.createExtensionFirst).toBeDefined();
+    const { r, outcome } = await onMissingExtension({ indexEnabled: 'off' });
+    expect(text(r)).toContain('Nothing was written');
+    expect(outcome.createExtensionFirst).toBeUndefined();
   });
 });

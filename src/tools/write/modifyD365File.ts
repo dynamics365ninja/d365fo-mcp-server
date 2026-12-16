@@ -1132,8 +1132,8 @@ async function runModify(
       }
     }
 
-    const securityRefusal = securityReferenceTypeRefusal(String(args.operation), args.objectType);
-    if (securityRefusal) return { content: [{ type: 'text', text: securityRefusal }], isError: true };
+    const refusal = securityReferenceTypeRefusal(String(args.operation), args.objectType) ?? MODIFY_OPERATIONS.get(args.operation)?.refuse?.(args);
+    if (refusal) return { content: [{ type: 'text', text: refusal }], isError: true };
 
     // Grounding enforcement: modifying an extension changes the behaviour of an
     // existing base object — when GROUNDING_ENFORCE=true the model must prove
