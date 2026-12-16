@@ -42,6 +42,8 @@ interface ErrorEntry {
   fix: string[];
   /** Optional code example showing the correct pattern */
   example?: string;
+  /** Language tag for the example fence — defaults to 'xpp' */
+  exampleLang?: string;
   /** Related knowledge base topic IDs */
   related?: string[];
 }
@@ -400,7 +402,6 @@ catch (Exception::CLRError)
   },
   {
     patterns: [
-      'reference to',
       'required to compile this module',
       'dynamics.ax.',
     ],
@@ -422,6 +423,7 @@ catch (Exception::CLRError)
   <d2p1:string>ApplicationSuite</d2p1:string>
   <d2p1:string>TaxEngine</d2p1:string>  <!-- ← add the missing model here -->
 </ModuleReferences>`,
+    exampleLang: 'xml',
     related: [],
   },
 ];
@@ -484,7 +486,7 @@ function formatEntry(entry: ErrorEntry, context?: string): string {
   }
   if (entry.example) {
     lines.push('\n**Correct pattern:**');
-    lines.push('```xpp');
+    lines.push('```' + (entry.exampleLang ?? 'xpp'));
     lines.push(entry.example);
     lines.push('```');
   }
