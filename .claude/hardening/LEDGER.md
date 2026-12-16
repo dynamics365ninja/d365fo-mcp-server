@@ -96,6 +96,12 @@ vitest 9,999 passed, 0 failed, 6 skipped (711 files); coverage statements 81.66,
 lines 83.57 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change.
 No eval run.
 
+### 2026-12-16 · run 13
+
+vitest 10,043 passed, 0 failed, 6 skipped (712 files); coverage statements 81.69, branches 73.91, functions 84.94,
+lines 83.61 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change.
+No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -163,7 +169,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-052 | S2 | unreadable write | Review of H-050: without the bridge, an EDT with edtType "Reel" gets i:type="Reel"; `<TableGroup></TableGroup>` in xmlContent passes the check; edt-extension stringSize and menu item extension values are written unchecked. Run on the builders, not against the platform | Check the base type; ask the metamodel what it does with an empty element |
 | H-053 | S2 | false assertion | create on a table calls occEnabled and aosAuthorization "not a known AxTable property"; the metamodel has both | Take the known names and the element order from the metamodel |
 | H-049 | S2 | valid write impossible | modify-property on a class accepts extends, isAbstract and isFinal, the bridge reports success and the declaration never changes (the metamodel does not serialize them; live, 5 of 5). The reply says failed, also for isAbstract=false on a class that is not abstract, where it is wrong | Edit the class header in the declaration, or refuse and name the way that works |
-| H-041 | S1 | false assertion | Topic SysExtension says both "ExportMetadataAttribute is widespread: 1,248 uses" and "There is no ExportMetadataAttribute in D365FO" | Settle by the AOT census, drop the false rule; search for other self-contradicting topics |
+| H-063 | S1 | false assertion | Knowledge topics still disagree, read by the run 13 review, not yet measured: skip* flags "cannot prevent" a fallback vs the set-based table; print settings "not in a declaration initialiser" vs two examples that do; [ExtensionOf] class "must be final" vs a static one; test names "must start with test" vs [SysTestMethod]; CoC "not possible" on static methods vs possible; "never create new RunBase" vs an example that does; hardcoded dimension names; direct SQL built with strFmt; EntityCategory without Master; configuration keys at build vs at run time; selectForUpdate pessimistic vs no lock under OCC; stale "compile ERROR" reference in the topic that overrides operators-precedence | Decide each by probe, SysTest or census, then one test row per pair |
 | H-042 | S4 | wrong figures | The extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here). The false "Restored after the write: UseEnumValue=Yes" note is gone since H-040 | Recount |
 | H-045 | S2 | incomplete result | xppbp processes 0 existing enums of Ledger, GeneralLedger, Tax, Currency, Dimensions and SourceDocumentationTypes, but all of Leave, PersonnelCore and the sandbox; also some services and a configuration key. Reported as INCOMPLETE since H-036, cause unknown | Find what those modules share; a custom model may be hit too |
 | H-046 | S4 | wrong guidance | run_bp_check on an explicit type xppbp lacks (view-extension, tile, …) advises "pass xppbp's own element name", which does not exist for it; only enum and EDT extensions get a real explanation | One sentence for every unsupported kind |
@@ -197,6 +203,11 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-054 | S1 | create refuses a list it cannot read | createListSpecs, createSpecValues | 301 combinations of type, list and wrong shape on the builders: 238 silent, garbage or TypeError → 0; live through the bridge, 13 creates: 11 → 0 |
 | H-056 | S1 | create writes or names every key of a list entry | createEntryKeys, createSpecValues | 20 lists times 12 keys on the builders: 233 of 240 silent → 0 (21 written, 218 named, 1 refused); query, view, data entity and policy created live, full xppc build clean |
 | H-057 | S1 | a created security policy constrains the tables it lists | createEntryKeys | no `<Constrained>` on any listed table (the metamodel's default is No) → Yes on each, unless constrained: false; live, full xppc build clean, rows not tested at runtime |
+| H-041 | S1 | topic sysextension names the framework ExportMetadata belongs to | entryIntegrity | one rule taught the attribute, another denied it → both frameworks told apart; example compiled, SysTest 3 of 3; 1,558 uses in 1,349 classes, 0 of them SysExtension |
+| H-059 | S1 | no topic, template or prompt uses an obsolete call | obsoleteApis | SysEntryPointAttribute called right or required in 5 places → 0; systemDateGet in 2, SysDa next() in 3 → 0; xppc and xppbp warn on the first two |
+| H-060 | S1 | compile probes write to the sandbox model by default | none (contributor scripts) | 2 scripts defaulted to a model with real work → ContosoEvalSandbox; probe run without PROBE_MODEL left nothing behind |
+| H-061 | S1 | a generated report contract's validate() runs | generateSmartReport, entryIntegrity | no `implements SysOperationValidatable`, so never called → implemented; read from the platform source, not run on a deployed report |
+| H-062 | S1 | topics name only APIs the compiler accepts | entryIntegrity | 8 wrong forms taught → 0; 16 probes, 0 surprises; `return error()` yields true (SysTest 1 of 1) |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -247,6 +258,10 @@ generate_object builds itself (generateSmartTable, generateSmartReport), which s
 Run 12 (focus H-056): 240 combinations of list and entry key, before and after; element order and defaults by
 reflection from the platform's serializer; live creates and a full build; one adversarial review (7 points, all fixed,
 not reviewed again). Opened and closed H-057, opened H-058. Not checked: whether a policy filters rows at runtime.
+
+Run 13 (focus H-041): AOT census of 94,817 files; three scripted searches for a name one rule denies or forbids and
+another uses; full builds, 4 SysTest methods and 16 compile probes in the sandbox; one adversarial review of H-041,
+H-059 and H-060 (it found H-061, H-062 and H-063). Not reviewed: H-061, H-062 and the second half of H-059.
 
 ## Rejected ideas
 
