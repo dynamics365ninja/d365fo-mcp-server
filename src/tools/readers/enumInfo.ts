@@ -24,6 +24,7 @@ import {
   bridgeUnavailableNote,
   type IndexedObjectRef,
 } from '../../utils/indexedXmlLookup.js';
+import { extensibleText, sharedEnumNumbersNote } from '../../utils/axEnumProperties.js';
 import { binaryIsvNotice, isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 import { findOnDiskInWorkspace } from './diskFallback.js';
 
@@ -131,12 +132,16 @@ async function formatEnumXml(
     label: includeLabels ? v.Label?.[0] : undefined,
   }));
 
+  // The serializer writes `true`, a binary model's dump `Yes`.
+  const isExtensible = /^(yes|true)$/i.test(String(axEnum.IsExtensible?.[0] ?? '').trim());
+
   let out = `# Enum: \`${axEnum.Name?.[0] ?? enumName}\`\n\n`;
   out += `**Model:** ${model}\n`;
-  out += `**Extensible:** ${axEnum.IsExtensible?.[0] === 'Yes' ? 'Yes' : 'No'}\n`;
+  out += `**Extensible:** ${extensibleText(isExtensible)}\n`;
   const binaryIsv = isBinaryIsvPath(ref?.indexedPath);
-  // A binary model's dump has no UseEnumValue, so printing "No" would be a guess.
-  if (!binaryIsv) out += `**Use Enum Value:** ${axEnum.UseEnumValue?.[0] === 'Yes' ? 'Yes' : 'No'}\n`;
+  // A binary model's dump has no UseEnumValue, so printing one would be a guess. In a file an
+  // absent element is the metamodel's default, Yes.
+  if (!binaryIsv) out += `**Use Enum Value:** ${axEnum.UseEnumValue?.[0] === 'No' ? 'No' : 'Yes'}\n`;
   if (axEnum.Label?.[0]) out += `**Label:** ${axEnum.Label[0]}\n`;
   if (binaryIsv) out += `\n${binaryIsvNotice('no AxEnum XML exists, the values come from the compiled metadata')}`;
   out += indexedSourceNote(source, ref);
@@ -148,6 +153,7 @@ async function formatEnumXml(
     for (const v of values) {
       out += `| ${v.name} | ${v.value}${includeLabels ? ` | ${v.label || '—'}` : ''} |\n`;
     }
+    out += sharedEnumNumbersNote(values, isExtensible);
   }
 
   return { content: [{ type: 'text', text: out }] };

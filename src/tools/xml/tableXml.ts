@@ -14,6 +14,7 @@
  */
 
 import { escapeXml } from '../../utils/xmlEscape.js';
+import { xppMethodSourceForXml } from '../../utils/xppFormat.js';
 import { axTableFieldElement, baseTypeFromEdtName, normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
 import { renderAxTableProperties } from '../../utils/axTablePropertyOrder.js';
 import { isYes } from './dataEntityXml.js';
@@ -94,9 +95,15 @@ const AUTO_FIELD_GROUPS: ReadonlyArray<{ name: string; autoPopulate?: boolean }>
 export function buildAxTableFieldGroupsXml(groupSpecs: AxTableFieldGroupSpec[]): string {
   let xml = '\t<FieldGroups>\n';
   for (const g of AUTO_FIELD_GROUPS) {
+    // Fields the caller listed for a standard group go into it.
+    const own = groupSpecs.find(s => s?.name?.toLowerCase() === g.name.toLowerCase());
     xml += `\t\t<AxTableFieldGroup>\n\t\t\t<Name>${g.name}</Name>\n`;
+    if (own?.label) xml += `\t\t\t<Label>${escapeXml(own.label)}</Label>\n`;
     if (g.autoPopulate) xml += '\t\t\t<AutoPopulate>Yes</AutoPopulate>\n';
-    xml += '\t\t\t<Fields />\n\t\t</AxTableFieldGroup>\n';
+    const listed = Array.isArray(own?.fields) ? own.fields : [];
+    xml += listed.length === 0 ? '\t\t\t<Fields />\n' : `\t\t\t<Fields>\n${listed.map(df =>
+      `\t\t\t\t<AxTableFieldGroupField>\n\t\t\t\t\t<DataField>${escapeXml(df)}</DataField>\n\t\t\t\t</AxTableFieldGroupField>\n`).join('')}\t\t\t</Fields>\n`;
+    xml += '\t\t</AxTableFieldGroup>\n';
   }
   for (const g of groupSpecs) {
     if (!g?.name) continue;
@@ -126,6 +133,8 @@ export interface AxTableIndexSpec {
   fields: Array<{ fieldName?: string; name?: string; dataField?: string; direction?: string; includedColumn?: boolean | string } | string>;
   allowDuplicates?: boolean;
   alternateKey?: boolean;
+  validTimeStateKey?: boolean;
+  validTimeStateMode?: string;
 }
 
 /** includedColumn as true/false or the XML spelling "Yes"/"No". */
@@ -155,6 +164,9 @@ export function buildAxTableIndexesXml(indexSpecs: AxTableIndexSpec[]): string {
       xml += `\t\t\t<AllowDuplicates>${idx.allowDuplicates ? 'Yes' : 'No'}</AllowDuplicates>\n`;
     }
     if (idx.alternateKey) xml += '\t\t\t<AlternateKey>Yes</AlternateKey>\n';
+    if (idx.validTimeStateKey) xml += '\t\t\t<ValidTimeStateKey>Yes</ValidTimeStateKey>\n';
+    // NoGap is the default, which the serializer omits.
+    if (idx.validTimeStateMode === 'Gap') xml += '\t\t\t<ValidTimeStateMode>Gap</ValidTimeStateMode>\n';
     // `fields: ["AccountNum"]` is the documented shape everywhere else — the
     // bridge normalizer accepts it and so does add-index. Reading only
     // `fieldName` turned the string form into a literal
@@ -199,8 +211,10 @@ export function buildAxTableFieldsXml(fieldSpecs: AxTableFieldSpec[]): string {
     // Determine i:type: explicit AxTableField* wins; otherwise derive from the
     // primitive type / enumType / EDT name heuristics. NEVER default to
     // AxTableFieldString blindly when an EDT or enumType is present.
-    const iType = f.fieldType
-      ?? fieldTypeToAxType(f.type || (f.enumType ? 'Enum' : 'String'), f.edt);
+    // `fieldType` also arrives as the bare base type, which the bridge takes: never an i:type.
+    const iType = f.fieldType?.startsWith('AxTableField')
+      ? f.fieldType
+      : fieldTypeToAxType(f.type || f.fieldType || (f.enumType ? 'Enum' : 'String'), f.edt);
     xml += `\t\t<AxTableField xmlns=""\n\t\t\ti:type="${iType}">\n`;
     xml += `\t\t\t<Name>${f.name}</Name>\n`;
     // Order: Name, AllowEdit, ExtendedDataType, GroupPrompt, IgnoreEDTRelation, Label, Mandatory, EnumType.
@@ -313,7 +327,10 @@ export function buildAxTableXml(
     && /\bclass\s+\w+/.test(parsedSource.declaration)
       ? parsedSource.declaration.trim()
       : `public class ${tableName} extends common\n{\n}`;
-  const methodsFromSource = parsedSource?.methods ?? [];
+  // An explicit properties.methods wins, as it does on the bridge.
+  const methodsFromSource = Array.isArray(properties?.methods) && properties.methods.length > 0
+    ? (properties.methods as Array<{ name: string; source?: string }>).map(m => ({ name: m.name, source: xppMethodSourceForXml(m.source ?? '') }))
+    : parsedSource?.methods ?? [];
   const methodsXml = methodsFromSource.length === 0
     ? '\t\t<Methods />'
     : `\t\t<Methods>\n${methodsFromSource

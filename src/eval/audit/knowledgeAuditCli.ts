@@ -8,7 +8,7 @@
  * --capture opens data/xpp-metadata.db (override with DB_PATH), resolves every
  * reference, prints the defect list and rewrites eval/knowledge-audit.snapshot.json.
  * The default (verify) mode needs no DB: it recomputes the reference set from
- * KNOWLEDGE_BASE and fails when any reference is missing from the snapshot —
+ * KNOWLEDGE_BASE and the server's prompts (promptEntries.ts) and fails when any reference is missing from the snapshot —
  * so a knowledge edit cannot ship without being re-audited on the VM.
  *
  * Both modes also run the provenance gate (knowledgeSources.ts): every entry
@@ -23,6 +23,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { KNOWLEDGE_BASE } from '../../tools/knowledge/xppKnowledge.js';
 import { extractKnowledgeRefs } from './knowledgeRefs.js';
+import { promptEntries } from './promptEntries.js';
 import { openSymbolLookup } from './symbolLookup.js';
 import {
   auditRefs, renderFindings, buildSnapshot, verifyAgainstSnapshot,
@@ -69,7 +70,7 @@ async function main(): Promise<number> {
   const capture = argv.includes('--capture');
   const asJson = argv.includes('--json');
   const sourceProblems = runSourcesGate(asJson);
-  const refs = extractKnowledgeRefs(KNOWLEDGE_BASE);
+  const refs = extractKnowledgeRefs([...KNOWLEDGE_BASE, ...await promptEntries()]);
   const allow = readJson<Allowlist>(ALLOW_PATH, {});
 
   if (!capture) {
@@ -87,7 +88,7 @@ async function main(): Promise<number> {
         `${snapshot.capturedAt} against index ${snapshot.indexedAt}.`,
       );
       if (missing.length === 0) {
-        console.log('✅ every reference in KNOWLEDGE_BASE is covered by an audited snapshot entry.');
+        console.log('✅ every reference in KNOWLEDGE_BASE and the prompts is covered by an audited snapshot entry.');
       } else {
         console.log(`❌ ${missing.length} reference(s) not audited — re-run with --capture on the VM:`);
         for (const m of missing) console.log(`   ${m.entryId} · ${m.field} · ${m.kind} · ${m.name}${m.member ? `::${m.member}` : ''}`);

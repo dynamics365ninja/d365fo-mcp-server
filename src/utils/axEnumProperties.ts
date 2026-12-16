@@ -186,3 +186,27 @@ export function assertEnumValueNotReserved(value: unknown, enumName: string, val
       `xppc refuses it: "Value '${RESERVED_ENUM_VALUE}' is reserved and cannot be used". Use another number, for example 256.`,
   );
 }
+
+/** What an enum reader says after "Extensible:", and why the number is not the last word when it is Yes. */
+export function extensibleText(isExtensible: boolean): string {
+  return isExtensible ? 'Yes (values as stored in the metadata; a database may number them differently)' : 'No';
+}
+
+/**
+ * Members that store the same number, usually a forgotten <Value> (a member without one is 0).
+ * xppc (probe, 2026-12-16) refuses them when UseEnumValue is Yes or absent, and compiles them to
+ * equal constants when it is No. An extensible enum builds too, and AXDB holds its members
+ * numbered apart by the synchronization.
+ */
+export function sharedEnumNumbersNote(values: ReadonlyArray<{ name: string; value: number }>, isExtensible: boolean): string {
+  const byNumber = new Map<number, string[]>();
+  for (const v of values) byNumber.set(v.value, [...(byNumber.get(v.value) ?? []), v.name]);
+  const shared = [...byNumber].filter(([, names]) => names.length > 1)
+    .map(([n, names]) => `${n}: ${names.slice(0, 6).join(', ')}${names.length > 6 ? `, +${names.length - 6} more` : ''}`);
+  if (shared.length === 0) return '';
+  return `\n⚠️ Several members store the same number (${shared.join('; ')}). ` +
+    (isExtensible
+      ? 'Database synchronization numbers them apart, so their runtime values are not known from here.\n'
+      : 'A full build refuses that unless UseEnumValue=No, and then they are equal at run time; ' +
+        'give each its own with modify-enum-value (enumValueInt).\n');
+}

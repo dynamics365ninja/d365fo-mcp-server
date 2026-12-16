@@ -5,7 +5,7 @@
 
 import * as fs from 'fs/promises';
 import { aotFolderFor } from '../../metadata/aotFolders.js';
-import { directXmlSetIndexFields, directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
+import { directXmlModifyIndex, directXmlSetIndexFields, directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
 import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
@@ -15,7 +15,9 @@ import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
-import { fieldPropertiesFromSpecs, applyFieldPropertyPatches } from '../xml/tableFieldPropertyEdit.js';
+import { foldJsonTableSource } from '../xml/createListSpecs.js';
+import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
+import { applyNestedCreateValues } from '../xml/createNestedValues.js';
 import * as path from 'path';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -23,6 +25,8 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { describePackagesRootScan } from '../../utils/packagesRoot.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
+import { unreadEntryKeys, unreadEntryKeysNote, unwrittenCreateKeys, unwrittenKeysNote } from './createKeyAccounting.js';
+import { unreadableScalars } from './serializerOmittedDefaults.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
 import { roundTripNote } from './roundTripDrops.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
@@ -49,7 +53,7 @@ import { validateFormExtensionControlShape, buildFormExtensionShapeError } from 
 import { describeBlockingDataMethods, gateFormDataMethods } from './formDataMethodGate.js';
 import { gateOnReferenceErrors } from './resolveReferences.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
-import { resolveEdtBaseType, resolveEdtEnumType, heuristicEdtBaseType, isEnumName, bridgeEdtBaseType } from '../smart/generateSmartTable.js';
+import { resolveFieldBaseTypes, withFieldBaseTypes } from './edtFieldTypes.js';
 import { withEdtTypeFromExtends, bridgeEdtBaseTypeName } from './edtBaseTypeFromExtends.js';
 import { recordCreatedArtifact } from '../../workspace/createdArtifactLedger.js';
 import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js';
@@ -197,6 +201,8 @@ export function renderEquivalentModifyCall(
     put(op, 'fieldMandatory', f?.mandatory);
     put(op, 'fieldLabel', f?.label);
     put(op, 'fieldGroupPrompt', f?.groupPrompt);
+    put(op, 'fieldHelpText', f?.helpText);
+    put(op, 'fieldStringSize', f?.stringSize === undefined ? undefined : String(f.stringSize));
     ops.push(op);
   }
 
@@ -215,6 +221,7 @@ export function renderEquivalentModifyCall(
     }
     put(op, 'indexAllowDuplicates', idx?.allowDuplicates);
     put(op, 'indexAlternateKey', idx?.alternateKey);
+    put(op, 'indexEnabled', idx?.enabled);
     put(op, 'indexValidTimeStateKey', idx?.validTimeStateKey);
     put(op, 'indexValidTimeStateMode', idx?.validTimeStateMode);
     ops.push(op);
@@ -224,13 +231,17 @@ export function renderEquivalentModifyCall(
     const op: Record<string, unknown> = { operation: 'add-relation', relationName: r?.name ?? r?.relationName };
     put(op, 'relatedTable', r?.relatedTable);
     put(op, 'relationConstraints', r?.constraints ?? r?.relationConstraints);
+    put(op, 'relationCardinality', r?.cardinality);
+    put(op, 'relatedTableCardinality', r?.relatedTableCardinality);
+    put(op, 'relationshipType', r?.relationshipType);
+    put(op, 'relationOnDelete', r?.onDelete);
     ops.push(op);
   }
 
   for (const v of Array.isArray(props.enumValues) ? props.enumValues : []) {
     const op: Record<string, unknown> = { operation: 'add-enum-value', enumValueName: v?.name ?? v?.enumValueName };
     put(op, 'enumValueLabel', v?.label);
-    put(op, 'enumValueHelpText', v?.helpText);
+    put(op, 'enumValueCountryRegionCodes', v?.countryRegionCodes);
     put(op, 'enumValueInt', v?.value);
     ops.push(op);
   }
@@ -478,6 +489,30 @@ async function stampIndexIncludedColumns(filePath: string, props: any): Promise<
   return notes.length ? `\n${notes.join('\n')}` : '';
 }
 
+/**
+ * A unique index asked NOT to be an alternate key: CreateSmartTable makes every index without
+ * duplicates one, whatever it was told. 2,344 of the 14,515 unique indexes on shipped tables are
+ * not alternate keys, so the request is valid and is written.
+ */
+async function stampIndexNotAlternateKey(filePath: string, props: any): Promise<string> {
+  const notes: string[] = [];
+  for (const idx of Array.isArray(props?.indexes) ? props.indexes : []) {
+    if (!idx?.name || idx.alternateKey !== false) continue;
+    const r = await directXmlModifyIndex(filePath, String(idx.name), undefined, false);
+    if (!r) notes.push(`❌ Index '${idx.name}': alternateKey=false could not be checked in the written file.`);
+    else if (!r.success) notes.push(`❌ ${r.message}`);
+    else if (!r.skipped) notes.push(`🔧 Index '${idx.name}': written with AlternateKey=No as asked (the bridge makes a unique index an alternate key).`);
+  }
+  return notes.length ? `\n${notes.join('\n')}` : '';
+}
+
+/** Every index value the bridge's create changed or has no member for. */
+async function stampCreatedIndexes(filePath: string, props: any): Promise<string> {
+  return await stampIndexNotAlternateKey(filePath, props)
+    + await stampIndexValidTimeState(filePath, props)
+    + await stampIndexIncludedColumns(filePath, props);
+}
+
 export function normalizeIndexSpecsForBridge(
   indexes: Record<string, unknown>[],
 ): Record<string, unknown>[] {
@@ -553,7 +588,9 @@ export function normalizeEnumValuesAlias(
   if (objectType !== 'enum' && objectType !== 'enum-extension') return;
   if (!properties) return;
   if (properties.enumValues !== undefined) return;
-  if (Array.isArray(properties.values)) properties.enumValues = properties.values;
+  if (!Array.isArray(properties.values)) return;
+  properties.enumValues = properties.values;
+  delete properties.values;
 }
 
 /**
@@ -813,24 +850,10 @@ async function reconcileCreatedTableProperties(
     const props = properties && typeof properties === 'object' ? (properties as Record<string, unknown>) : undefined;
     // The bridge wrote this file, so its parent-pointing delete actions are its own (tableBpDefaults.ts).
     const reconciled = reconcileTableCreateProperties(onDisk, props, await tableBpOptions(onDisk, props, db, true));
-    // AllowEdit / IgnoreEDTRelation have no key in the bridge's create payload: applied to the XML on top of the reconcile.
-    const fieldSpecs = props?.fields;
-    const fieldPatches = Array.isArray(fieldSpecs)
-      ? fieldPropertiesFromSpecs(fieldSpecs as Array<Record<string, unknown>>)
-      : [];
-    let fieldNote = '';
-    let finalXml = reconciled.xml;
-    if (fieldPatches.length > 0) {
-      const applied = applyFieldPropertyPatches(finalXml.replace(/\r\n/g, '\n'), fieldPatches);
-      finalXml = applied.xml;
-      if (applied.failed.length > 0) {
-        fieldNote = `\n⚠️ Field properties NOT applied: ${applied.failed.join('; ')}`;
-      }
+    if (reconciled.xml !== onDisk) {
+      await writeFileAtomic(filePath, normalizeD365Xml(reconciled.xml));
     }
-    if (finalXml !== onDisk) {
-      await writeFileAtomic(filePath, normalizeD365Xml(finalXml));
-    }
-    return renderTableCreateHonestyReport(reconciled) + fieldNote;
+    return renderTableCreateHonestyReport(reconciled);
   } catch (e) {
     console.error(`[create_d365fo_file] table property reconcile skipped: ${e}`);
     return '';
@@ -838,23 +861,19 @@ async function reconcileCreatedTableProperties(
 }
 
 /**
- * fields[].groupPrompt on a table-extension the bridge created: its create payload has no
- * GroupPrompt key, so it is written to the XML afterwards, in canonical element order — the
- * template writer puts it in the same place. Best-effort like the table reconcile: a failure
- * is reported, never turned into a failed create.
+ * The values inside the create's lists that the bridge wrote nothing for (createNestedValues.ts).
+ * For a table this runs before the reconcile, whose BP defaults only fill what is absent.
+ * A failure is reported, never turned into a failed create.
  */
-async function applyCreatedExtensionGroupPrompts(filePath: string | undefined, properties: unknown): Promise<string> {
-  const specs = (properties as Record<string, unknown> | undefined)?.fields;
-  if (!filePath || !Array.isArray(specs)) return '';
-  const patches = fieldPropertiesFromSpecs(specs as Array<Record<string, unknown>>).filter(p => p.prop === 'GroupPrompt');
-  if (patches.length === 0) return '';
+async function finishNestedValues(filePath: string, objectType: string, properties: unknown): Promise<string> {
+  if (!properties) return '';
   try {
-    const onDisk = await fs.readFile(filePath, 'utf-8');
-    const applied = applyFieldPropertyPatches(onDisk.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'), patches);
-    if (applied.applied.length > 0) await writeFileAtomic(filePath, normalizeD365Xml(applied.xml));
-    return applied.failed.length > 0 ? `\n⚠️ Field properties NOT applied: ${applied.failed.join('; ')}` : '';
+    const onDisk = (await fs.readFile(filePath, 'utf-8')).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    const nested = applyNestedCreateValues(onDisk, objectType, properties);
+    if (nested.xml !== onDisk) await writeFileAtomic(filePath, normalizeD365Xml(nested.xml));
+    return nested.note;
   } catch (e) {
-    return `\n⚠️ Field GroupPrompt NOT applied: ${e}`;
+    return `\n⚠️ The values inside properties' lists could not be checked against the file: ${e}`;
   }
 }
 
@@ -874,6 +893,9 @@ async function tableBpOptions(
     edtRelations: await resolveEdtRelations(fieldEdtNames(xml), db),
     relationOnDelete: relationOnDeleteFromSpecs(props?.relations),
     callerRelatedFields: relationFieldsFromSpecs(props?.relations),
+    optionalFields: (Array.isArray(props?.fields) ? props.fields : [])
+      .filter((f: any) => f?.mandatory === false && typeof f.name === 'string')
+      .map((f: any) => f.name),
     dropWriterDeleteActions: writerXml,
   };
 }
@@ -928,6 +950,22 @@ function formPropertiesNote(objectType: string, properties: unknown, xml: string
   return unapplied.length > 0 ? `\n⚠️ Not applied: ${unapplied.join(', ')}.` : '';
 }
 
+/** The reply line for the `properties` keys the written file shows no effect of, read back from disk. */
+async function unwrittenNote(
+  filePath: string | undefined,
+  args: { objectType: string; properties?: unknown; xmlContent?: string },
+  objectName: string,
+  asked: unknown,
+  said: string,
+): Promise<string> {
+  const xml = filePath ? await fs.readFile(filePath, 'utf-8').catch(() => '') : '';
+  if (typeof xml !== 'string' || !xml) return '';
+  const source = args.xmlContent ? 'xmlContent' : 'create';
+  const keys = unwrittenCreateKeys({ objectType: args.objectType, objectName, properties: args.properties, asked, xml, source });
+  return unwrittenKeysNote(args.objectType, keys, said, source) +
+    (args.xmlContent ? '' : unreadEntryKeysNote(unreadEntryKeys(args.objectType, objectName, args.properties)));
+}
+
 /** The reply line for a form whose table nobody named. */
 function tableFromNameNote(table: string | undefined): string {
   return table ? `\n🔍 dataSource not given — "${table}" was taken from the form name.` : '';
@@ -949,21 +987,51 @@ function tableFromNameNote(table: string | undefined): string {
 export interface CreateOutcome {
   finalObjectName?: string;
   filePath?: string;
+  /** The same file as this OS opens it; `filePath` keeps backslashes for display. */
+  diskPath?: string;
   /** The object was already on disk and overwrite was not set: nothing was written. */
   alreadyExisted?: boolean;
 }
 
 export async function handleCreateD365File(
   request: CallToolRequest,
-  context?: {
-    bridge?: import('../../bridge/bridgeClient.js').BridgeClient;
-    symbolIndex?: import('../../metadata/symbolIndex.js').XppSymbolIndex;
-  },
-  outcome?: CreateOutcome,
-): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> {
-  const timer = createPhaseTimer();
+  context?: CreateContext,
+  outcome: CreateOutcome = {},
+): Promise<CreateReply> {
   const args = CreateD365FileArgsSchema.parse(request.params.arguments);
+  if (!args.xmlContent) {
+    const folded = foldJsonTableSource(args);
+    if ('refusal' in folded) return { content: [{ type: 'text', text: folded.refusal }], isError: true };
+    Object.assign(args, folded);
+  }
+  const asked = args.properties;
+  const result = await runCreate(args, context, outcome);
+  const first = result.content[0];
+  if (result.isError || outcome.alreadyExisted || !first) return result;
+  // Last, over the finished file: both writers, the patches after them and their own notes are done.
+  first.text += await unwrittenNote(outcome.diskPath, args, outcome.finalObjectName ?? args.objectName, asked, first.text);
+  return result;
+}
+
+interface CreateContext {
+  bridge?: import('../../bridge/bridgeClient.js').BridgeClient;
+  symbolIndex?: import('../../metadata/symbolIndex.js').XppSymbolIndex;
+}
+type CreateReply = { content: Array<{ type: string; text: string }>; isError?: boolean };
+
+async function runCreate(
+  args: z.infer<typeof CreateD365FileArgsSchema>,
+  context: CreateContext | undefined,
+  outcome: CreateOutcome,
+): Promise<CreateReply> {
+  const timer = createPhaseTimer();
   normalizeEnumValuesAlias(args.objectType, args.properties);
+  // Caller xmlContent is written as it is; `properties` does not shape it.
+  if (!args.xmlContent) {
+    const specs = normalizeCreateSpecValues(args.objectType, args.properties);
+    if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
+    args.properties = specs.properties;
+  }
 
   // Grounding enforcement: extension objects modify the behaviour of existing
   // code, so when GROUNDING_ENFORCE=true the model must prove (via prepare_change)
@@ -1442,7 +1510,7 @@ export async function handleCreateD365File(
     // every step from here (bridge, project, index) works on that model.
     actualModelName = target.modelName;
     const targetNote = packageAliasNote + target.notes.map(n => `\n${n}`).join('');
-    if (outcome) outcome.filePath = normalizedFullPath;
+    if (outcome) Object.assign(outcome, { filePath: normalizedFullPath, diskPath });
 
     // Ensure directory exists (create if needed)
     const directory = path.dirname(diskPath);
@@ -1710,64 +1778,9 @@ export async function handleCreateD365File(
           }
         }
 
-        if ((args.objectType === 'table' || args.objectType === 'table-extension') && args.properties) {
-          // Resolve each field's base type from its EDT when the caller only gave
-          // `edt` (the documented usage — the tool schema says "EDT auto-resolved
-          // when omitted"). Without this, C# CreateTableField() defaults ANY field
-          // whose `type` is unset to AxTableFieldString regardless of the EDT's real
-          // base type — a Real-based EDT (e.g. a rate/amount) or a Date-based EDT
-          // silently becomes a string field. `generateSmartTable`/`generate_object`
-          // already resolve this; the plain d365fo_file(create, table/table-extension)
-          // path never did. Mirrors that resolution: bridge (authoritative) → indexed
-          // edt_metadata chain → name heuristic.
-          if (bridgeParams.fields && bridgeParams.fields.length > 0) {
-            const db = context.symbolIndex?.getReadDb?.();
-            const fieldsToResolve = (bridgeParams.fields as Record<string, unknown>[]).filter(f => {
-              const edt = f.edt as string | undefined;
-              if (!edt || f.type) return false;
-              // An "EDT" that is really an enum name needs AxTableFieldEnum + EnumType;
-              // decided from the local index, so it never reaches the bridge.
-              if (db && !f.enumType && isEnumName(edt, db)) {
-                f.enumType = edt;
-                f.type = 'Enum';
-                delete f.edt;
-                return false;
-              }
-              return true;
-            });
-
-            // One readEdt per DISTINCT EDT, all in flight at once. Sequentially awaiting
-            // one round trip per field made a wide table's create wait out N latencies
-            // into the C# process end to end, and fields repeating an EDT paid for it
-            // twice. The bridge dispatch loop is single-threaded, so this pipelines the
-            // requests rather than truly parallelising them — the win is the round trips.
-            const baseTypes = new Map<string, string | undefined>();
-            await Promise.all(
-              [...new Set(fieldsToResolve.map(f => f.edt as string))].map(async edt => {
-                baseTypes.set(edt, await bridgeEdtBaseType(context.bridge, edt));
-              }),
-            );
-
-            for (const f of fieldsToResolve) {
-              const edt = f.edt as string;
-              const resolved = baseTypes.get(edt)
-                ?? (db ? resolveEdtBaseType(edt, db) : undefined)
-                ?? heuristicEdtBaseType(edt);
-              if (resolved) {
-                f.type = resolved;
-                // An EDT whose OWN base type is Enum (e.g. "Posted" extends "NoYes") only
-                // gets the literal string "Enum" back from the resolvers above — without
-                // the actual enum name, the bridge cannot emit a valid AxTableFieldEnum and
-                // silently falls back to AxTableFieldString. Look up the underlying enum
-                // name so the field is created correctly instead of building "successfully"
-                // as a mistyped string field.
-                if (resolved === 'Enum' && !f.enumType && db) {
-                  const enumType = resolveEdtEnumType(edt, db);
-                  if (enumType) f.enumType = enumType;
-                }
-              }
-            }
-          }
+        // Without this, C# CreateTableField() writes a field that only names its EDT as a String.
+        if ((args.objectType === 'table' || args.objectType === 'table-extension') && bridgeParams.fields) {
+          await resolveFieldBaseTypes(bridgeParams.fields, context);
         }
 
         // For enums AND enum-extensions: pass values from properties.
@@ -1902,12 +1915,10 @@ export async function handleCreateD365File(
               const rawLabelWarning = rawLabelBpWarning(args.properties, finalObjectName);
               // #35: CreateSmartTable ignores every property its C# switch does not
               // know (configurationKey, formRef, …) — repair or report, never drop.
-              const honestyReport = await reconcileCreatedTableProperties(
-                smartResult.filePath,
-                args.properties,
-                readDbOf(context),
-              ) + await stampIndexValidTimeState(smartResult.filePath, args.properties)
-                + await stampIndexIncludedColumns(smartResult.filePath, args.properties);
+              // Indexes first: the reconcile derives the key fields from the alternate keys.
+              const honestyReport = await stampCreatedIndexes(smartResult.filePath, args.properties)
+                + await finishNestedValues(smartResult.filePath, args.objectType, args.properties)
+                + await reconcileCreatedTableProperties(smartResult.filePath, args.properties, readDbOf(context));
 
               // Schedule (do not await) the provider rebuild that makes the new object
               // resolvable to subsequent bridge calls. Awaiting it serialized a full
@@ -2041,11 +2052,14 @@ export async function handleCreateD365File(
           // #35: C# CreateTable() runs the same SetAxTableProperty() switch as the
           // smart path and ignores its return value just as thoroughly.
           const honestyReport = args.objectType === 'table'
-            ? await reconcileCreatedTableProperties(bridgeResult.filePath, args.properties, readDbOf(context))
-              + await stampIndexValidTimeState(bridgeResult.filePath, args.properties)
-              + await stampIndexIncludedColumns(bridgeResult.filePath, args.properties)
+            ? await stampCreatedIndexes(bridgeResult.filePath, args.properties)
+              + await finishNestedValues(bridgeResult.filePath, args.objectType, args.properties)
+              + await reconcileCreatedTableProperties(bridgeResult.filePath, args.properties, readDbOf(context))
             : args.objectType === 'table-extension'
-              ? await applyCreatedExtensionGroupPrompts(bridgeResult.filePath, args.properties)
+              ? await stampCreatedIndexes(bridgeResult.filePath, args.properties)
+                + await finishNestedValues(bridgeResult.filePath, args.objectType, args.properties)
+            : args.objectType === 'enum' || args.objectType === 'enum-extension'
+              ? await finishNestedValues(bridgeResult.filePath, args.objectType, args.properties)
             : menuItemKindOf(args.objectType)
               ? await reconcileCreatedMenuItem(bridgeResult.filePath, args.properties, readDbOf(context))
               : '';
@@ -2153,6 +2167,10 @@ export async function handleCreateD365File(
       }
     }
 
+    if (!args.xmlContent && effectiveProperties) {
+      effectiveProperties = await withFieldBaseTypes(args.objectType, effectiveProperties, context);
+    }
+
     // Generate (or use provided) XML content
     let xmlContent = args.xmlContent
       ? args.xmlContent
@@ -2252,6 +2270,10 @@ export async function handleCreateD365File(
     // The same reconcile now also names the structural collections the template has
     // no writer for (indexes/relations/custom field groups), which is the half that
     // used to come back as an identical ✅.
+    const nested = args.xmlContent
+      ? { xml: xmlContent, note: '' }
+      : applyNestedCreateValues(xmlContent, args.objectType, args.properties);
+    xmlContent = nested.xml;
     let tableHonestyReport = '';
     if (args.objectType === 'table') {
       const props = args.properties as Record<string, unknown> | undefined;
@@ -2270,6 +2292,13 @@ export async function handleCreateD365File(
       });
       xmlContent = r.xml;
       tableHonestyReport = renderMenuItemBpNote(r);
+    }
+
+    // Whatever the source of the text (the template, or the caller's own xmlContent).
+    const unreadable = unreadableScalars(xmlContent);
+    if (unreadable.length) {
+      const text = `❌ The platform could not read this ${args.objectType}: ${unreadable.join(' ')} Nothing was written.`;
+      return { content: [{ type: 'text', text }], isError: true };
     }
 
     // Why this writer ran at all. Only set when a bridge create threw — an
@@ -2628,7 +2657,7 @@ export async function handleCreateD365File(
               ? '\n⚠️ sourceCode was not applied: xmlContent is written as given.'
               : '') +
             bridgeFallbackNote +
-            tableHonestyReport +
+            nested.note + tableHonestyReport +
             createTagsNote +
             rawLabelBpWarning(args.properties, finalObjectName) +
             labelAutoNote +

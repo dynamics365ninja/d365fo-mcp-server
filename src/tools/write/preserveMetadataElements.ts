@@ -32,19 +32,9 @@
  *     vanished outright.
  */
 
-import { AX_TABLE_SERIALIZER_DEFAULTS } from '../xml/createTablePropertyHonesty.js';
 import { scanXmlLeaves } from '../../utils/xmlScan.js';
-import { isOmittedDefault, noYesSpelling, rootElementOf } from './serializerOmittedDefaults.js';
+import { holdsScalarValue, isOmittedDefault, noYesSpelling, rootElementOf } from './serializerOmittedDefaults.js';
 import { SUBSCRIBER_PERMISSIONS, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
-
-/**
- * True when an element's value is the one the serializer omits, so its absence
- * carries the same meaning as its presence.
- */
-function isSerializerDefault(name: string, value: string): boolean {
-  const defaults = AX_TABLE_SERIALIZER_DEFAULTS[name];
-  return Boolean(defaults?.some(d => d.toLowerCase() === value.trim().toLowerCase()));
-}
 
 /**
  * Top-level leaf elements of the root, in document order: name → raw text.
@@ -102,6 +92,7 @@ export function preserveDroppedProperties(
   const beforeLeaves = readTopLevelLeaves(before);
   const afterLeaves = readTopLevelLeaves(after);
   const target = targetedProperty?.toLowerCase();
+  const root = rootElementOf(before);
 
   const missing = [...beforeLeaves].filter(([name, value]) =>
     value.trim().length > 0 &&
@@ -115,7 +106,7 @@ export function preserveDroppedProperties(
     // tug-of-war this guard would win on every write while reporting a defect
     // that did not happen. The first live run of this guard fired on
     // <CacheLookup>None</CacheLookup> for precisely that reason.
-    !isSerializerDefault(name, value),
+    !isOmittedDefault(root, name, value),
   );
   if (missing.length === 0) return { xml: after, restored: [] };
 
@@ -206,7 +197,7 @@ export function claimedMarkerFor(
       if (name.includes('.') || name.includes('/')) return null;
       // SubscriberAccessLevel is written as child elements, one per permission
       // ("NoAccess" → six <X>Deny</X>), never as the text passed in.
-      if (name.toLowerCase() === 'subscriberaccesslevel') return subscriberAccessLevelMarker(value);
+      if (name.toLowerCase() === 'subscriberaccesslevel' && !String(args.objectType ?? '').endsWith('-extension')) return subscriberAccessLevelMarker(value);
       // Tags are normalised and combined by tagsMode; tagsApply.ts already reports what it wrote.
       if (name.toLowerCase() === 'tags') return null;
       // An EDT's ReferenceField is the <RelatedField> of its table reference
@@ -220,11 +211,17 @@ export function claimedMarkerFor(
       }
       // A NoYes property passed as true/false is written Yes/No: accept either spelling.
       const noYes = noYesSpelling(value);
-      const valueRe = noYes === 'Yes' ? '(?:Yes|true)' : noYes === 'No' ? '(?:No|false)' : escapeRe(value);
+      const valueRe = noYes === 'Yes' ? '(?:Yes|true)' : noYes === 'No' ? '(?:No|false)' : xmlTextRe(value);
+      // Attributes allowed: a form's Design properties are written <Pattern xmlns="">…</Pattern>.
+      const element = `<${escapeRe(name)}(?:\\s[^>]*)?>\\s*${valueRe}\\s*</${escapeRe(name)}>`;
+      // An extension stores a change to its base as an <AxPropertyModification> name/value pair.
+      // A form extension has both: the element on a control or data source of its own.
+      const pair = `<Name>\\s*${escapeRe(name)}\\s*</Name>\\s*<Value>\\s*${valueRe}\\s*</Value>`;
+      const type = String(args.objectType ?? '');
       return {
         label: `${name}=${value}`,
-        // Attributes allowed: a form's Design properties are written <Pattern xmlns="">…</Pattern>.
-        pattern: new RegExp(`<${escapeRe(name)}(?:\\s[^>]*)?>\\s*${valueRe}\\s*</${escapeRe(name)}>`, 'i'),
+        pattern: new RegExp(
+          /^(table|enum|edt)-extension$/.test(type) ? pair : type.endsWith('-extension') ? `${element}|${pair}` : element, 'i'),
         property: { name, value },
       };
     }
@@ -245,12 +242,19 @@ export function claimedMarkerFor(
       return { label: `enum value ${name}`, pattern: new RegExp(`<Name>${escapeRe(name)}</Name>`) };
     }
     case 'modify-enum-value': {
-      const name = str(args.enumValueName);
+      // The file holds the new name after a rename, spelled as given; the bridge finds the old one in any case.
+      const newName = str(args.enumValueNewName);
+      const name = newName ?? str(args.enumValueName);
       const value = args.enumValueInt;
       if (!name || typeof value !== 'number') return null;
       return {
         label: `enum value ${name} = ${value}`,
-        pattern: new RegExp(`<Name>${escapeRe(name)}</Name>(?:\\s*<[^>]+>[^<]*</[^>]+>)*?\\s*<Value>${value}</Value>`),
+        // Anchored to the member, because an enum can have one of its own name (Voided).
+        // The serializer writes no <Value> for 0: the member's end without one is the claimed 0.
+        pattern: new RegExp(
+          `<AxEnumValue\\b[^>]*>\\s*<Name>${escapeRe(name)}</Name>(?:(?!<Value>|</AxEnumValue>)[\\s\\S])*` +
+          (value === 0 ? '(?:<Value>0</Value>|</AxEnumValue>)' : `<Value>${value}</Value>`), newName ? '' : 'i',
+        ),
       };
     }
     default:
@@ -281,6 +285,12 @@ function escapeRe(v: string): string {
   return v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Matches `v` as XML text: special characters escaped or not, line ends as LF (renderClaimCheck). */
+function xmlTextRe(v: string): string {
+  const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
+  return escapeRe(v.replace(/\r\n/g, '\n')).replace(/[&<>"']/g, ch => `(?:${entities[ch]}|${ch})`);
+}
+
 /** The warning an unfulfilled claim earns. Empty when the claim held (or none was checkable). */
 export function renderClaimCheck(
   marker: ClaimMarker | null,
@@ -288,15 +298,16 @@ export function renderClaimCheck(
 ): string {
   if (!marker || !postImage) return '';
   const xml = postImage.replace(/\r\n/g, '\n');
-  if (marker.pattern.test(xml)) return '';
-  // The serializer writes no element for a default value (EntityCategory=Master,
-  // SupportsSetBasedSqlOperations=No): absence IS the claimed value. An element that
-  // is present with another value is still a failed write.
-  if (marker.property && isOmittedDefault(rootElementOf(xml), marker.property.name, marker.property.value)) {
-    const wanted = marker.property.name.toLowerCase();
-    const present = [...readTopLevelLeaves(xml).keys()].some(n => n.toLowerCase() === wanted);
-    if (!present) return '';
-  }
+  // A property the metamodel knows is judged by the object's own element alone, so a
+  // field's <Visible>No</Visible> does not vouch for the table's. The serializer writes no
+  // element for a default value (EntityCategory=Master, SupportsSetBasedSqlOperations=No):
+  // absence IS the claimed value. Another value in the element is still a failed write.
+  const { name, value } = marker.property ?? {};
+  const actual = name === undefined ? undefined
+    : [...readTopLevelLeaves(xml)].find(([n]) => n.toLowerCase() === name.toLowerCase())?.[1];
+  const held = name === undefined || value === undefined ? undefined
+    : holdsScalarValue(rootElementOf(xml), name, value, actual);
+  if (held ?? marker.pattern.test(xml)) return '';
   return (
     `\n\n❌ Verification: "${marker.label}" is NOT in the file after a reported success.\n` +
     `Treat this write as failed and re-read the object — a metadata round trip can drop a value it ` +

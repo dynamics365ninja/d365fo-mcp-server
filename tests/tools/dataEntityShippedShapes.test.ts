@@ -56,7 +56,8 @@ describe('entity property insertion next to elements shipped entities carry', ()
   it('every writable property lands where the order table puts it, in a document holding all the others', () => {
     const rank = (n: string) => (ENTITY_TOP_LEVEL_ORDER as readonly string[]).indexOf(n);
     const valueFor = (p: string) =>
-      p === 'EntityCategory' ? 'Reference'
+      // EnableSetBasedSqlOperations is No or Auto, never Yes (AutoNo in the metamodel; 99 shipped files say No).
+      p === 'EntityCategory' ? 'Reference' : p === 'EnableSetBasedSqlOperations' ? 'No'
         : /^(Is|Allow|Auto|Enable|Supports|Valid|DataManagementEnabled)/.test(p) && !/Staging|Public(Coll|Ent)/.test(p) ? 'Yes' : 'x';
     for (const prop of ENTITY_SCALAR_PROPERTIES) {
       const others = [...ENTITY_SCALAR_PROPERTIES].filter(p => p !== prop);

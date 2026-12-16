@@ -129,9 +129,6 @@ const AX_TABLE_OMITTED_DEFAULTS: Record<string, readonly string[]> = {
   Visible: ['Yes'],
 };
 
-/** The omitted-default table, for guards that must not "restore" an absent default. */
-export const AX_TABLE_SERIALIZER_DEFAULTS: Record<string, readonly string[]> = AX_TABLE_OMITTED_DEFAULTS;
-
 /**
  * Structural collections that travel as their own bridge parameter, and the AxTable
  * element each one lands in.
@@ -151,6 +148,8 @@ const TABLE_COLLECTIONS: readonly { key: string; container: string; plural: stri
   { key: 'indexes', container: 'Indexes', plural: 'indexes', repair: 'add-index' },
   { key: 'relations', container: 'Relations', plural: 'relations', repair: 'add-relation' },
   { key: 'fieldGroups', container: 'FieldGroups', plural: 'field groups', repair: 'add-field-group' },
+  // Table extensions only: fields added to a group of the base table.
+  { key: 'fieldGroupExtensions', container: 'FieldGroupExtensions', plural: 'field group extensions', repair: 'add-field-to-field-group' },
 ];
 
 /** A collection whose members are absent from the document that was written. */

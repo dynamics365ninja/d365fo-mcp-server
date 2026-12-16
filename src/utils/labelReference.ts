@@ -154,19 +154,28 @@ export function isCoreLabelFile(labelFileId: string | undefined): boolean {
 
 /**
  * True when a label reference is safe to hand to the model as-is: it lives in a
- * core label file or in the caller's own model. Anything else may raise
+ * core label file, in the caller's own model or in a package that model
+ * references. Anything else may raise
  * `BPErrorUnknownLabel` because its owning package is not referenced.
  */
 export function isLabelLikelyResolvable(
   labelFileId: string | undefined,
   labelModel: string | undefined,
   currentModel?: string,
+  /** The label's package is referenced by the current model's descriptor. */
+  packageReferenced = false,
 ): boolean {
+  if (packageReferenced) return true;
   const fileId = (labelFileId ?? '').toLowerCase();
   if (ALWAYS_RESOLVABLE_LABEL_FILES.has(fileId)) return true;
   if (currentModel && (labelModel ?? '').toLowerCase() === currentModel.toLowerCase()) return true;
   if (currentModel && fileId === currentModel.toLowerCase()) return true;
   return false;
+}
+
+/** The package folder owning a label file: `<package>/<model>/AxLabelFile/…`, under any root. */
+export function labelFilePackage(filePath: string | undefined): string | null {
+  return /([^\\/]+)[\\/][^\\/]+[\\/]AxLabelFile[\\/]/i.exec(filePath ?? '')?.[1] ?? null;
 }
 
 /** Short inline warning for a label whose owning package may not be referenced. */
@@ -184,10 +193,19 @@ const MAX_NAMED_MODELS = 5;
  * the same sentence up to 30 times. `models` are the distinct owners of the
  * flagged rows, in result order.
  */
-export function crossModelLabelWarning(models: string[], flaggedCount: number): string {
+export function crossModelLabelWarning(
+  models: string[],
+  flaggedCount: number,
+  /** The current model, when its descriptor was read and references none of these packages. */
+  notReferencedBy?: string,
+): string {
   const named = models.slice(0, MAX_NAMED_MODELS).map(m => m || 'unknown');
   const rest = models.length - named.length;
   const list = named.join(', ') + (rest > 0 ? `, +${rest} more` : '');
+  if (notReferencedBy) {
+    return `⚠️ ${flaggedCount} result(s) marked ⚠️ are owned by models (${list}) in packages ` +
+      `${notReferencedBy} does not reference — xppbp may report BPErrorUnknownLabel for them.`;
+  }
   return `⚠️ ${flaggedCount} result(s) marked ⚠️ are owned by other models (${list}) — each resolves ` +
     `only if your model references that package; otherwise xppbp reports BPErrorUnknownLabel.`;
 }

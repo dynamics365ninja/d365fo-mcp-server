@@ -56,6 +56,7 @@ import { addDataEntityRelation, removeDataEntityRelation, type EntityRelationSpe
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { methodSourceSpans, occurrencesInSpans } from '../../utils/methodSourceSpans.js';
 import { upsertTableFieldProperty } from '../xml/tableFieldPropertyEdit.js';
+import { type IndexProperty, setIndexProperty } from '../xml/tableIndexProperties.js';
 import { clearRemovedIndexRoles } from '../xml/removedIndexRoles.js';
 import { cleanRemovedFieldReferences, renderRemovedFieldCleanup } from '../xml/tableFieldRemoval.js';
 import type { RestructureResult } from '../xml/formRestructure.js';
@@ -1329,8 +1330,8 @@ export const directXmlAddIndex = serializedOnFile(async (
  *
  * The C# bridge has no ModifyIndex operation. The workaround of remove-index +
  * add-index drops the table's PrimaryIndex back-reference, requiring a follow-up
- * modify-property call to restore it. This writer patches only the two boolean
- * flags on the existing index block, leaving the field list and every other
+ * modify-property call to restore it. This writer patches only the properties the
+ * caller names on the existing index block, leaving the field list and every other
  * element untouched.
  *
  * Returns null when the file is not an AxTable / AxTableExtension so the caller
@@ -1342,8 +1343,9 @@ export const directXmlModifyIndex = serializedOnFile(async (
   indexName: string,
   allowDuplicates: boolean | undefined,
   alternateKey: boolean | undefined,
+  more: { enabled?: boolean; validTimeStateKey?: boolean; validTimeStateMode?: string } = {},
 ): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
-  if (allowDuplicates === undefined && alternateKey === undefined) return null;
+  if ([allowDuplicates, alternateKey, ...Object.values(more)].every(v => v === undefined)) return null;
 
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
@@ -1381,72 +1383,18 @@ export const directXmlModifyIndex = serializedOnFile(async (
     let patchedBlock = targetBlock;
     const changes: string[] = [];
 
-    // Patch AllowDuplicates. The serializer omits the element when it is No (the default;
-    // 8,872 of 15,923 shipped indexes carry none), so absence means No, and a unique
-    // index must be able to become non-unique.
-    if (allowDuplicates !== undefined) {
-      const adRe = /<AllowDuplicates>\s*(Yes|No)\s*<\/AllowDuplicates>/i;
-      const existing = adRe.exec(patchedBlock)?.[1] ?? 'No';
-      const wantsYes = allowDuplicates;
-      if (existing.toLowerCase() === (wantsYes ? 'yes' : 'no')) {
-        changes.push(`AllowDuplicates already ${wantsYes ? 'Yes' : 'No'}`);
-      } else if (wantsYes) {
-        if (adRe.test(patchedBlock)) {
-          patchedBlock = patchedBlock.replace(adRe, '<AllowDuplicates>Yes</AllowDuplicates>');
-        } else {
-          // Element absent (= No): insert it right after <Name>, the serialised position.
-          patchedBlock = patchedBlock.replace(/(<Name>[^<]*<\/Name>)/, '$1\n\t\t\t<AllowDuplicates>Yes</AllowDuplicates>');
-        }
-        changes.push(`AllowDuplicates=Yes (was ${existing})`);
-      } else {
-        // Back to the default: drop the element, as the serializer would.
-        patchedBlock = patchedBlock.replace(/\n[\t ]*<AllowDuplicates>[^<]*<\/AllowDuplicates>/i, '');
-        changes.push(`AllowDuplicates=No (was ${existing})`);
-      }
-    }
-
-    // Patch AlternateKey. The D365FO serializer omits the element when it is No
-    // (the default), so presence means Yes and absence means No.
-    if (alternateKey !== undefined) {
-      const akRe = /<AlternateKey>\s*(Yes|No)\s*<\/AlternateKey>/i;
-      const existingMatch = akRe.exec(patchedBlock);
-      const existingValue = existingMatch?.[1];
-
-      if (alternateKey) {
-        if (existingValue?.toLowerCase() === 'yes') {
-          changes.push('AlternateKey already Yes');
-        } else if (existingValue) {
-          // Explicit <AlternateKey>No</AlternateKey> — replace with Yes.
-          patchedBlock = patchedBlock.replace(akRe, '<AlternateKey>Yes</AlternateKey>');
-          changes.push(`AlternateKey=Yes (was ${existingValue})`);
-        } else {
-          // Element absent — insert after <AllowDuplicates> when present, else before closing tag.
-          const beforeInsert = patchedBlock;
-          patchedBlock = patchedBlock.replace(
-            /(<AllowDuplicates>[^<]*<\/AllowDuplicates>)/,
-            `$1\n\t\t\t<AlternateKey>Yes</AlternateKey>`,
-          );
-          if (patchedBlock === beforeInsert) {
-            // No <AllowDuplicates> anchor — insert before the closing tag.
-            patchedBlock = patchedBlock.replace(
-              /(<\/AxTableIndex>)/,
-              `\t\t\t<AlternateKey>Yes</AlternateKey>\n$1`,
-            );
-          }
-          changes.push('AlternateKey=Yes (added)');
-        }
-      } else {
-        if (!existingValue || existingValue.toLowerCase() === 'no') {
-          // Already absent or already No — already the correct state.
-          changes.push('AlternateKey already No/absent');
-        } else {
-          // Remove the element (and its leading newline+indent) so the serialiser's
-          // default (absent = No) is what readers see, matching what the bridge writes.
-          patchedBlock = patchedBlock.replace(/\n[\t ]*<AlternateKey>[^<]*<\/AlternateKey>/i, '');
-          changes.push(`AlternateKey removed (was ${existingValue})`);
-        }
-      }
-    }
+    const set = (property: IndexProperty, wanted: boolean | string | undefined): void => {
+      if (wanted === undefined) return;
+      const value = typeof wanted === 'string' ? wanted : wanted ? 'Yes' : 'No';
+      const r = setIndexProperty(patchedBlock, property, value);
+      changes.push(r.block === patchedBlock ? `${property} already ${value}` : `${property}=${value} (was ${r.previous})`);
+      patchedBlock = r.block;
+    };
+    set('AllowDuplicates', allowDuplicates);
+    set('AlternateKey', alternateKey);
+    set('Enabled', more.enabled);
+    set('ValidTimeStateKey', more.validTimeStateKey);
+    set('ValidTimeStateMode', more.validTimeStateMode);
 
     if (patchedBlock === targetBlock) {
       return {
