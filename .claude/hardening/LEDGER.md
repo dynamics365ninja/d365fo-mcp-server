@@ -61,6 +61,11 @@ vitest 9,712 passed, 0 failed, 6 skipped (706 files); coverage statements 81.42,
 lines 83.35 %; typecheck clean, lint 0 errors, 14 warnings. Bridge built and attested against metamodel 7.0.7996.33 (this
 VM; the previous attestation was made on 7.0.8358.21). tools/list and startup not measured: no schema change. No eval run.
 
+### 2026-12-16 · run 7
+
+vitest 9,732 passed, 0 failed, 6 skipped (707 files); coverage statements 81.45, branches 73.44, functions 84.63,
+lines 83.38 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -122,11 +127,12 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-032 | S4 | stale cache | Review: a module reference added outside the server stays unknown to getModelVisibility until a restart, so label search and resolve_references judge by the old set; resolverModelVisibility also knows only roots named PackagesLocalDirectory | Key the cache by descriptor mtime; use the configured roots |
 | H-033 | S4 | incomplete result | Review: label queries with `%` or `_` go to a LIKE scan without an order, so the cap cuts at random (said as "only the 200 best matches were judged") | Exact-first order, measured |
 | H-035 | S2 | incomplete result | eval change-lifecycle, third run in a row: modify-property TitleField1 to the field TitleField2 already holds leaves both equal without a word; xppbp then raises BPErrorTableTitleField2NotDeclared | Note in the reply |
-| H-036 | S1 | false assertion | eval extensions: build_d365fo_project(bpCheck) says "BP Check passed" while xppbp has no element type for EDT and enum extensions, so two of five objects were never checked; run_bp_check names them NOT CHECKED, and then counts "5 objects checked" | Name the uncheckable objects of the model in the whole-model verdict (XPPBP_UNCHECKABLE_EXTENSIONS) |
 | H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
 | H-040 | S1 | false assertion | Review: modify-property is still called failed when the value is a default the serializer omits on types outside serializerOmittedDefaults (enum isExtensible=false and useEnumValue=Yes, display menu item objectType=Form, query allowCrossCompany=No, table createdBy … = No), and for a boolean passed as `1`. Read from the code and shipped-file counts, not run | Reproduce on the sandbox; take the defaults from the metamodel |
 | H-041 | S1 | false assertion | Topic SysExtension says both "ExportMetadataAttribute is widespread: 1,248 uses" and "There is no ExportMetadataAttribute in D365FO" | Settle by the AOT census, drop the false rule; search for other self-contradicting topics |
 | H-042 | S4 | tokens | modify on a closed enum created here always reports "Restored after the write: UseEnumValue=Yes", an explicit default the round trip omits; the extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here) | Do not report a dropped default; recount |
+| H-045 | S2 | incomplete result | xppbp processes 0 existing enums of Ledger, GeneralLedger, Tax, Currency, Dimensions and SourceDocumentationTypes, but all of Leave, PersonnelCore and the sandbox; also some services and a configuration key. Reported as INCOMPLETE since H-036, cause unknown | Find what those modules share; a custom model may be hit too |
+| H-046 | S4 | wrong guidance | run_bp_check on an explicit type xppbp lacks (view-extension, tile, …) advises "pass xppbp's own element name", which does not exist for it; only enum and EDT extensions get a real explanation | One sentence for every unsupported kind |
 
 ## Closed findings
 
@@ -146,6 +152,9 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-021 | S1 | labels search lists usable labels first and judges all of them | labelSearchUsableFirst (10) | live, "Draft" / "Closed" / "Status" with 4 rows: "Nothing reusable here" → usable exact texts; 14,236 → 8,091 bytes for the same four calls |
 | H-034 | S1 | get_object_info(enum) reports the stored number, not the position | enumStoredValues | bridge reply against the XML of 8,228 shipped enums: 2,894 of 37,415 members wrong → 0. Needs the rebuilt bridge |
 | H-039 | S1 | modify-enum-value stops calling a good write failed | claimCheckEnumValue | live: value 0 and rename + number answered "Treat this write as failed" → pass; found in review of H-034 |
+| H-043 | S2 | run_bp_check passes xppbp the element types it accepts | bpElementTypes | EDT by name: "The element type 'edt' is invalid" → checked (Currency 48 of 48 EDTs); menu items, privileges, duties, roles found by name |
+| H-044 | S1 | run_bp_check stops reading the enabled rules as findings | runBpCheckFailedRun | two clean EDTs live: "2 with findings" → "0 with findings"; about 3,000 characters less per object |
+| H-036 | S1 | a model-wide BP check names what xppbp did not check | runBpCheckFailedRun, runBpCheckBaseline | sandbox build with an enum extension: pass without a word → "NOT checked, xppbp does not check: AxEnumExtension …"; 8 of 15 shipped models now INCOMPLETE |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -172,6 +181,10 @@ sandbox with two unnumbered members (UseEnumValue absent: "Duplicate value '0' d
 extensible: builds). Live replies with the new bridge, two adversarial reviews (H-034: 4 defects, one fixed, one closed as
 H-039, the advice on an ISV's enum left because the write guard refuses it, the figures are H-042; H-039: one
 regression fixed, the other is H-040).
+
+Run 7 (focus H-036): oracle is xppbp itself: the type list it prints when it refuses one, `<type>:*` per kind, and "N
+elements processed" of `-all` against the files of 15 shipped models; live replies before and after; a sandbox build with
+an EDT, an enum and an enum extension; one adversarial review of the three fixes (4 defects, all fixed).
 
 ## Rejected ideas
 
