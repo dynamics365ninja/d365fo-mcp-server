@@ -41,6 +41,14 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Enums with more than 251 values can be created, and value 255 is handled.** `create` refused
+  every enum over 251 members because Learn states that limit. The compiler has no such limit:
+  enums of 300 members compile, extensible or not (xppc 7.0.8358.21). What it does refuse is the
+  value 255 ("Value '255' is reserved and cannot be used"), which nothing here knew. Automatic
+  numbering in `create` and `add-enum-value` now goes from 254 to 256, and an explicit 255 is
+  refused with nothing written.
+- **Two `get_knowledge` rules no longer repeat errors in the Microsoft reference.** An invalid `as`
+  between tables returns null, and `new` on a static class compiles and returns an object.
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
   every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed
