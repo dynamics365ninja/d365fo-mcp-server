@@ -30,6 +30,11 @@ xml/generateTableFields 54.2, knowledge/analyzeExtensionPoints 54.9.
 
 Not measured yet: p50 per tool against an index, EXPLAIN QUERY PLAN of the hot queries, peak RSS.
 
+### 2026-12-16 · run 2, commit 9f5852cb
+
+vitest 9,610 passed, 0 failed, 6 skipped (701 files); coverage statements 81.29, branches 73.18, functions 84.50,
+lines 83.22 %; typecheck clean, lint 0 errors, 14 warnings. Startup and tools/list not measured again: no schema change.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -38,7 +43,7 @@ in a hardening run, not that it is broken.
 | Scenario | Path | Status | Evidence |
 | --- | --- | --- | --- |
 | Enum, EDT, configuration key, table | create → build → BP | ✅ | eval data-model |
-| Table index flags, included columns, valid-time-state | add-index / modify-index | ⚠️ | indexParameterHonesty, directXmlModifyIndex; no VM run since the change |
+| Table index flags, included columns, valid-time-state | create / add-index / modify-index | ⚠️ | createSpecValues, indexParameterHonesty, directXmlModifyIndex; no VM run since the change |
 | Table relations | add-relation | ⚠️ | relationParameterHonesty; no VM run since the change |
 | Query, view, tile | create | ✅ | eval query-view-tile |
 | Maps, table inheritance, TempDB, aggregate entities | create / modify | ❓ | |
@@ -69,7 +74,6 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 
 | ID | Sev | Class | Evidence | Next step |
 | --- | --- | --- | --- | --- |
-| H-005 | S2 | contract | Hypothesis from code: create `indexes[].allowDuplicates/alternateKey` reach the bridge unconverted, where Models.cs types them bool. "Yes"/"No", which add-index accepts, would make the smart create throw and fall back | Reproduce, then coerce in normalizeIndexSpecsForBridge |
 | H-006 | S2 | VALIDATOR_GAP | eval entity-security: an entity reusing a standard entity's label got no warning; xppbp raised DataEntityDuplicateLabelCheck | Check the label against indexed entities on create |
 | H-007 | S2 | false assertion | Found in review: modify-* / remove-* on a missing extension creates an empty one, then fails "not found" | Auto-create only for add-* operations |
 | H-008 | S2 | half write | Found in review: create with operations[] creates the object before the values of its operations are checked | Ask `refuse` for every entry before the create |
@@ -78,6 +82,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-011 | S4 | accounting | Found in review: an in-place relation edit that changes nothing is counted as applied in a batch | Set `skipped` |
 | H-012 | S4 | contract | Found in review: add-index on a table-extension prefixes the name, so modify-index with the short name later in the same batch misses it | Apply the same prefix rule |
 | H-013 | S4 | static | tests/ and scripts/ under tsc: 2,015 errors, 1,394 of them TS2835 (missing .js suffix). Those in scripts/ include real type errors (oracles/aotMembers.ts 132–175) | Type-check scripts/ first |
+| H-015 | S1 | false assertion | Keys of a nested create spec that no writer reads are dropped under a success reply: without the bridge `fields[].stringSize: 37` and `indexes[].enabled: false` leave nothing in the XML and nothing in the reply (run against buildAxTableXml + reconcile); the bridge payload has no `enabled` either | Write both, then name every unread nested key in the reply |
 
 ## Closed findings
 
@@ -87,9 +92,15 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-002 | S2 | modify-index is accepted by the argument schema | modifyOperationRegistry (parity) | every call refused → works. Published, documented and validated operations now held equal. Unreleased code |
 | H-003 | S1 | add-index writes indexEnabled and refuses values it cannot write | indexParameterHonesty (17) | indexEnabled had 0 readers; bad flags meant "default" → written or refused |
 | H-004 | S1 | add-relation refuses enum values the metamodel does not have | relationParameterHonesty (5) | "Many" written verbatim by the on-disk writer → refused. Unreleased code |
+| H-005 | S1 (was S2) | create reads "No" as No in properties flags | createSpecValues | live bridge: "could not be converted to System.Boolean"; the template then wrote "No" as Yes (index flags, mandatory, enum isExtensible, security policy enabled) → converted once for both writers, unreadable values refused |
+| H-014 | S1 | create keeps includedColumn, valid-time-state and alternateKey=false | createSpecValues (index values …) | dropped or overridden in 4 of 6 cases → on disk in all 6 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
+
+Run 2 (focus H-005): live bridge probe against a model that does not exist, census of 18,504 shipped tables
+(2,344 of 14,515 unique indexes are not alternate keys; 41 of 9,361 ReplacementKeys name one), mutation of the
+two lines in d365foFile.ts, one adversarial review (5 defects, all fixed before the commits).
 
 ## Rejected ideas
 
