@@ -6,6 +6,7 @@
  * the shared steps before and after every operation (see ../operation.ts).
  */
 
+import * as fs from 'fs/promises';
 import { bridgeAddRelation, bridgeRemoveRelation } from '../../../../bridge/index.js';
 import { checkDeleteActionRelation } from '../../deleteActionRelation.js';
 import { directXmlAddTableRelation, directXmlDeleteAction, directXmlEditExistingRelation, directXmlEnsureRelationProperties, directXmlSetRelationOnDelete, viaXmlFallback } from '../../directXmlWriters.js';
@@ -15,12 +16,51 @@ import { ignoreEdtRelationOnConstrainedFields } from '../../relationEdtIgnore.js
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
 import { TABLE_OP_SPECS } from './specs.js';
 
+/** The members of the metamodel enums (SDK reflection); a relation of a table knows no ForeignKey type. */
+const RELATION_VALUES = {
+  relationCardinality: ['ZeroOne', 'ExactlyOne', 'ZeroMore', 'OneMore', 'NotSpecified'],
+  relatedTableCardinality: ['ZeroOne', 'ExactlyOne', 'NotSpecified'],
+  relationshipType: ['Association', 'Composition', 'Aggregation', 'Link', 'Specialization', 'NotSpecified'],
+} as const;
+const RELATION_ELEMENTS = {
+  relationCardinality: 'Cardinality', relatedTableCardinality: 'RelatedTableCardinality', relationshipType: 'RelationshipType',
+} as const;
+type RelationParam = keyof typeof RELATION_VALUES;
+const RELATION_PARAMS = Object.keys(RELATION_VALUES) as RelationParam[];
+
+/**
+ * Spell the enum parameters the way the metamodel does, or say what is wrong with them. The bridge
+ * checks them itself; the on-disk writer for a table it does not know yet writes them as given.
+ */
+function normalizeRelationValues(args: Record<string, unknown>): string | undefined {
+  const problems: string[] = [];
+  for (const p of RELATION_PARAMS) {
+    if (args[p] === undefined || args[p] === '') continue;
+    const value = RELATION_VALUES[p].find(v => v.toLowerCase() === String(args[p]).trim().toLowerCase());
+    if (value) args[p] = value;
+    else problems.push(`${p} must be one of ${RELATION_VALUES[p].join(', ')}, got "${args[p]}"`);
+  }
+  return problems.length ? `❌ ${problems.join('; ')}. Nothing was written.` : undefined;
+}
+
+/** The enum parameters an in-place edit was sent that differ from what the relation has. */
+async function unappliedRelationValues(filePath: string, relationName: string, args: Record<string, unknown>): Promise<RelationParam[]> {
+  const xml = await fs.readFile(filePath, 'utf-8');
+  const want = relationName.trim().toLowerCase();
+  const block = [...xml.matchAll(/<AxTableRelation\b[^>]*>[\s\S]*?<\/AxTableRelation>/g)]
+    .map(m => m[0]).find(b => /<Name>\s*([^<]*?)\s*<\/Name>/.exec(b)?.[1].toLowerCase() === want) ?? '';
+  return RELATION_PARAMS.filter(p => args[p] &&
+    (new RegExp(`<${RELATION_ELEMENTS[p]}>\\s*([^<]*?)\\s*<`).exec(block)?.[1] ?? 'NotSpecified') !== args[p]);
+}
+
 export const addRelation: ModifyOperation = {
   name: 'add-relation',
   spec: TABLE_OP_SPECS['add-relation'],
   async run({ objectType, objectName, actualFilePath, args, bridge, symbolIndex }) {
     let bridgeResult: ModifyBridgeResult | null = null;
     if (objectType === 'data-entity') { bridgeResult = await entityAddRelation(actualFilePath, objectName, args as any, symbolIndex); return { bridgeResult }; }
+    const refusal = normalizeRelationValues(args as any);
+    if (refusal) return { bridgeResult: { success: false, message: refusal } };
     // relationConstraints is documented as [{ fieldName, relatedFieldName }], but the
     // bridge/C# WriteRelationConstraint deserializes the JSON keys { field, relatedField }.
     // Without this remap the keys don't match: C# sees no `field`/`relatedField`, leaves
@@ -42,12 +82,20 @@ export const addRelation: ModifyOperation = {
           want: { relatedTable: (args as any).relatedTable, constraints },
         })
       : null;
-    if (edited) { if (!edited.success) return { content: [{ type: 'text', text: edited.message }], isError: true }; bridgeResult = viaXmlFallback(edited); return { bridgeResult }; }
+    if (edited) {
+      if (!edited.success) return { content: [{ type: 'text', text: edited.message }], isError: true };
+      const unapplied = await unappliedRelationValues(actualFilePath, (args as any).relationName, args as any);
+      const note = unapplied.length
+        ? `\n⚠️ Not applied: ${unapplied.join(', ')} — the relation exists and keeps its own. To change them, remove-relation then add-relation.`
+        : '';
+      bridgeResult = viaXmlFallback({ ...edited, message: edited.message + note });
+      return { bridgeResult };
+    }
     if ((args as any).relationName && (args as any).relatedTable) {
       const relationProperties = {
-        relationCardinality: (args as any).relationCardinality ?? 'ZeroMore',
-        relatedTableCardinality: (args as any).relatedTableCardinality ?? 'ExactlyOne',
-        relationshipType: (args as any).relationshipType ?? 'Association',
+        relationCardinality: (args as any).relationCardinality || 'ZeroMore',
+        relatedTableCardinality: (args as any).relatedTableCardinality || 'ExactlyOne',
+        relationshipType: (args as any).relationshipType || 'Association',
       };
       bridgeResult = await bridgeAddRelation(
         bridge,
