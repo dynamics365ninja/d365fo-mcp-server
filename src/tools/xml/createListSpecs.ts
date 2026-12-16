@@ -50,6 +50,9 @@ const TABLE: Record<string, ListShape> = {
   },
   methods: METHODS,
 };
+/** A constrained table may hold the tables constrained through it. */
+const CONSTRAINED_TABLES: ListShape = { id: ['name'], text: 'wrap', split: true };
+CONSTRAINED_TABLES.lists = { constrainedTables: CONSTRAINED_TABLES };
 const MENU_ITEM_EXTENSION = { propertyModifications: MODIFICATIONS };
 
 const SHAPES: Record<string, Record<string, ListShape>> = {
@@ -69,7 +72,7 @@ const SHAPES: Record<string, Record<string, ListShape>> = {
   'menu-item-display-extension': MENU_ITEM_EXTENSION,
   'menu-item-action-extension': MENU_ITEM_EXTENSION,
   'menu-item-output-extension': MENU_ITEM_EXTENSION,
-  'security-policy': { constrainedTables: { id: ['name'], text: 'wrap', split: true } },
+  'security-policy': { constrainedTables: CONSTRAINED_TABLES },
   'security-duty': { privileges: NAMES },
   'security-role': { duties: NAMES, privileges: NAMES },
   'security-duty-extension': { privileges: NAMES },
@@ -139,7 +142,11 @@ function asList(raw: unknown, shape: ListShape, at: string, problems: string[]):
       return entry;
     }
     if (NOT_A_NAME.test(id.trim())) problems.push(`${at}[${i}]: ${shown(id)} is not one name`);
-    if (shape.names) return id.trim();
+    if (shape.names) {
+      const more = Object.keys(entry).filter(k => !shape.id.includes(k) && !isAbsent(entry[k]));
+      if (more.length) problems.push(`${at}[${i}] '${id}' is a plain name here, ${more.join(', ')} cannot be set on it`);
+      return id.trim();
+    }
     const where = `${at}[${i}] '${id}'`;
     for (const need of shape.needs ?? []) {
       const given = need.split('|').map(k => entry[k]).filter(v => v !== undefined && v !== null);

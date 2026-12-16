@@ -36,6 +36,7 @@
  * the class, or of any generateAx*Xml implementation, ever reappears.
  */
 
+import { buildConstrainedTablesXml } from './securityPolicyXml.js';
 import { escapeXml, decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
 import { extensionClassBaseOf } from '../../utils/modelClassifier.js';
 import { normalizeExtensionBaseType, readClassExtensionName } from '../../utils/extensionNameFormat.js';
@@ -2676,17 +2677,8 @@ public final class ${contractName} extends BusinessEventsContract
     const contextType      = assertKnownEnumValue(
       `Security policy '${name}': contextType`, properties?.contextType, SECURITY_POLICY_CONTEXT_TYPES, '');
     const roleName         = properties?.roleName         || '';
-    const constrained: Array<{ name: string; tableRelation?: string }> =
-      Array.isArray(properties?.constrainedTables) ? properties!.constrainedTables : [];
 
-    const constrainedXml = constrained.length
-      ? constrained.map(t => `\t\t<AxSecurityPolicyConstrainedEntity xmlns=""
-\t\t\ti:type="AxSecurityPolicyConstrainedTable">
-\t\t\t<Name>${t.name}</Name>
-\t\t\t<ConstrainedTables />
-\t\t\t<TableRelation>${t.tableRelation ?? t.name}</TableRelation>
-\t\t</AxSecurityPolicyConstrainedEntity>`).join('\n')
-      : '';
+    const constrainedXml = buildConstrainedTablesXml(properties?.constrainedTables, '\t\t');
 
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxSecurityPolicy xmlns:i="http://www.w3.org/2001/XMLSchema-instance">

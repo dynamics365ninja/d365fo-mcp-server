@@ -25,7 +25,7 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { describePackagesRootScan } from '../../utils/packagesRoot.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
-import { unwrittenCreateKeys, unwrittenKeysNote } from './createKeyAccounting.js';
+import { unreadEntryKeys, unreadEntryKeysNote, unwrittenCreateKeys, unwrittenKeysNote } from './createKeyAccounting.js';
 import { unreadableScalars } from './serializerOmittedDefaults.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
 import { roundTripNote } from './roundTripDrops.js';
@@ -962,7 +962,8 @@ async function unwrittenNote(
   if (typeof xml !== 'string' || !xml) return '';
   const source = args.xmlContent ? 'xmlContent' : 'create';
   const keys = unwrittenCreateKeys({ objectType: args.objectType, objectName, properties: args.properties, asked, xml, source });
-  return unwrittenKeysNote(args.objectType, keys, said, source);
+  return unwrittenKeysNote(args.objectType, keys, said, source) +
+    (args.xmlContent ? '' : unreadEntryKeysNote(unreadEntryKeys(args.objectType, objectName, args.properties)));
 }
 
 /** The reply line for a form whose table nobody named. */

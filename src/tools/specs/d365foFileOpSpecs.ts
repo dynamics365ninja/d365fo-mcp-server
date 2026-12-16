@@ -1085,6 +1085,9 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'label, targetObject, objectType (MenuItemDisplay|MenuItemAction|MenuItemOutput|ServiceOperation), ' +
     'accessLevel (view|read = Read only, maintain = Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation — nothing else is accepted; "full"/"edit" ' +
     'used to degrade silently to Read-only), dataEntity (grants perms)',
+  'security-policy':
+    'label, primaryTable, query (the policy query), contextType?, roleName?, enabled? (default true), constrainedTable? ' +
+    '(default true: the primary table itself), constrainedTables[{name,tableRelation? (default the name),constrainedTables?[] (tables reached through this one)}]',
   'security-duty': 'label, privileges[] (change the list later with add-privilege / remove-privilege)',
   'security-role': 'label, duties[], privileges[] (change the lists later with add-duty / add-privilege and their remove- operations)',
   'menu-item-display': 'label, object, objectType, operationalDomain? (default Shared), subscriberAccessLevel? ' +
@@ -1095,7 +1098,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   'menu-item-output': 'label, object, objectType, operationalDomain? (default Shared), subscriberAccessLevel? ' +
     '(default Read=Allow)',
   'data-entity':
-    'primaryTable + fields[{name,dataField?}] (an entry with unmapped:true — {name, unmapped:true, type|enumType, edt?, ' +
+    'primaryTable + fields[{name,dataField?,label?,helpText?,mandatory?,allowEdit?,allowEditOnCreate?,accessModifier?}] (an entry with unmapped:true — {name, unmapped:true, type|enumType, edt?, ' +
     'stringSize?, label?, mandatory?}; create has no index, so give type or enumType — is an UNMAPPED field: ' +
     'AxDataEntityViewUnmappedField<Type>, filled in code, not in the query, never the key; with ' +
     'dataManagementEnabled it gets a staging column too; at least one mapped field is still required) — BOTH REQUIRED (without them the entity has no query ' +
@@ -1134,7 +1137,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'Whole lifecycle (edit, delete, list, why there is no rename): get_knowledge(kind="op-spec", topic="model")',
   query:
     'title?, dataSource (root table; table also works), dataSourceName?, fields?[{name,field?}], ' +
-    'dynamicFields? (default true without fields), ranges?[{field,value?,name?}] on the root data source ' +
+    'dynamicFields? (default true without fields), ranges?[{field,value?,name?}] (also enabled?, status? Open|Locked|Hidden, label?) on the root data source ' +
     '(name defaults to field; value is the filter expression, e.g. "All"). Set ranges here: ' +
     'modify add-query-range edits data entities and query extensions only; add fields to an existing query with ' +
     'modify add-query-field',
@@ -1146,7 +1149,8 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'with modify (or operations[] on this create): add-data-source (a joined data source), add-query-field, ' +
     'add-query-range, each on a data source of the base query or on one the extension adds',
   view:
-    'query (existing AxQuery), fields[{name,dataField?}], label? (omitted = no <Label>), ' +
+    'query (existing AxQuery), fields[{name,dataField?,dataSource? (a joined data source of the query),label?,helpText?,' +
+    'aggregation? (Min|Max|Avg|Count|Sum),groupPrompt?,countryRegionCodes?,configurationKey?}], label? (omitted = no <Label>), ' +
     'dataSource? (default: the query\'s root data source)',
   tile:
     'label?, menuItemName (opened on click), menuItemType? (Display|Output|Action), query? (counted), ' +

@@ -62,7 +62,7 @@ import { foldJsonTableSource } from './createListSpecs.js';
 import { normalizeCreateSpecValues } from './createSpecValues.js';
 import { withFieldBaseTypes } from '../write/edtFieldTypes.js';
 import { applyNestedCreateValues } from './createNestedValues.js';
-import { unwrittenCreateKeys, unwrittenKeysNote } from '../write/createKeyAccounting.js';
+import { unreadEntryKeys, unreadEntryKeysNote, unwrittenCreateKeys, unwrittenKeysNote } from '../write/createKeyAccounting.js';
 export { XmlTemplateGenerator };
 
 /**
@@ -247,7 +247,7 @@ ${xmlContent}
           text: instructions + nested.note + unwrittenKeysNote(args.objectType, unwrittenCreateKeys({
             objectType: args.objectType, objectName: finalObjectName,
             properties: args.properties, asked: args.properties, xml: xmlContent, source: 'generate',
-          }), nested.note, 'generate'),
+          }), nested.note, 'generate') + unreadEntryKeysNote(unreadEntryKeys(args.objectType, finalObjectName, args.properties)),
         },
       ],
     };

@@ -616,3 +616,13 @@ describe('a list no writer can use', () => {
     expect(r.content[0].text).toContain('contosoTypo');
   });
 });
+
+describe('a key inside a list entry', () => {
+  it('that nothing reads is named by create and by generate', async () => {
+    const args = createArgs('query', 'ContosoQuery', { dataSource: 'CustTable', ranges: [{ field: 'AccountNum', contosoTypo: 'x' }] });
+    for (const run of [handleCreateD365File, handleGenerateD365Xml as any]) {
+      const result = await run(request(args), context());
+      expect(result.content[0].text).toContain("• ranges 'AccountNum': contosoTypo");
+    }
+  });
+});

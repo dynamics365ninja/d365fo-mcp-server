@@ -40,24 +40,55 @@ const isBlank = (v: unknown): boolean =>
 
 const escapeRe = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** One entry of a list in `properties`, with the keys of it the builder read. */
+interface EntryRead { list: string; entry: Rec; read: Set<string> }
+
+const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** `value`, with every entry of a list in it noting which of its keys are read. */
+function watchEntries(value: unknown, list: string, entries: EntryRead[]): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map(entry => {
+    if (!isRec(entry)) return entry;
+    const seen: EntryRead = { list, entry, read: new Set() };
+    entries.push(seen);
+    const inner = new Map<string, unknown>();
+    return new Proxy(entry, {
+      get: (target, key) => {
+        if (typeof key !== 'string') return Reflect.get(target, key);
+        seen.read.add(key);
+        if (!inner.has(key)) inner.set(key, watchEntries(target[key], `${list} '${entryName(entry)}': ${key}`, entries));
+        return inner.get(key);
+      },
+    });
+  });
+}
+
+const entryName = (entry: Rec): string =>
+  String(entry.name ?? entry.field ?? entry.dataField ?? entry.elementName ?? entry.mapField ?? entry.method ?? entry.service ?? '');
+
 /**
  * The keys of `properties` the template builder of `objectType` reads. All of them when it
  * cannot run: then only a property the file would have to show is reported.
  */
-function keysRead(objectType: string, objectName: string, properties: Rec): Set<string> {
+function keysRead(objectType: string, objectName: string, properties: Rec): { read: Set<string>; entries: EntryRead[] } {
   const read = new Set<string>();
+  const entries: EntryRead[] = [];
   const note = (key: string | symbol): void => { if (typeof key === 'string') read.add(key); };
   // sourceCode is left out, in both places: a JSON one (table) or an entity's X++ is merged by
   // copying `properties`, which would read every key.
   const watched = new Proxy({ ...properties, sourceCode: undefined } as Rec, {
-    get: (target, key) => { note(key); return Reflect.get(target, key); },
+    get: (target, key) => {
+      note(key);
+      return typeof key === 'string' ? watchEntries(target[key], key, entries) : Reflect.get(target, key);
+    },
     has: (target, key) => { note(key); return Reflect.has(target, key); },
   });
   try {
     XmlTemplateGenerator.generate(objectType, objectName, undefined, watched);
-    return read;
+    return { read, entries };
   } catch {
-    return new Set(Object.keys(properties));
+    return { read: new Set(Object.keys(properties)), entries: [] };
   }
 }
 
@@ -121,7 +152,7 @@ export function unwrittenCreateKeys(input: {
     return given.filter(key => unapplied.has(key));
   }
 
-  const read = source === 'xmlContent' ? new Set<string>() : keysRead(objectType, objectName, properties);
+  const read = source === 'xmlContent' ? new Set<string>() : keysRead(objectType, objectName, properties).read;
   const root = rootElementOf(xml);
   return given.filter(key => {
     const lower = key.toLowerCase();
@@ -143,6 +174,50 @@ export function unwrittenCreateKeys(input: {
     const ownText = root !== 'AxClass' && TEXT_ELEMENTS.has(lower) && !(objectType === 'query' && lower === 'label');
     return !present && (scalarProperty(root, key) !== undefined || ownText);
   });
+}
+
+/** Two spellings of one thing: the second, with the same value, is not lost. */
+const ENTRY_ALIASES = [
+  ['edt', 'extendedDataType', 'fieldType'], ['type', 'baseType', 'fieldBaseType'], ['enumType', 'fieldEnumType'],
+  ['name', 'fieldName'], ['elementName', 'element'], ['defaultAggregate', 'aggregateFunction'],
+];
+
+/** Their entries are compared with the file by createNestedValues.ts, for both writers. */
+const ENTRIES_CHECKED_ELSEWHERE = new Set(['table', 'table-extension', 'enum', 'enum-extension']);
+
+/**
+ * The keys inside list entries that no builder read, as `fields 'A', 'B': label`. Every type
+ * here is written by the template alone, so what it did not read is not in the file.
+ */
+export function unreadEntryKeys(objectType: string, objectName: string, properties: unknown): string[] {
+  if (ENTRIES_CHECKED_ELSEWHERE.has(objectType) || !isRec(properties)) return [];
+  // Nothing to ask, and building a form again takes a third of a second.
+  if (!Object.values(properties).some(v => Array.isArray(v) && v.some(isRec))) return [];
+  const groups = new Map<string, { list: string; keys: string; names: string[] }>();
+  // A list read twice is watched twice: a key read in either pass was read.
+  const readOf = new Map<Rec, { list: string; read: Set<string> }>();
+  for (const { list, entry, read } of keysRead(objectType, objectName, properties).entries) {
+    const seen = readOf.get(entry);
+    if (seen) for (const key of read) seen.read.add(key);
+    else readOf.set(entry, { list, read: new Set(read) });
+  }
+  for (const [entry, { list, read }] of readOf) {
+    const repeats = (key: string): boolean => ENTRY_ALIASES.some(names => names.includes(key) &&
+      names.some(n => n !== key && read.has(n) && !isBlank(entry[n]) && spelling(entry[n]) === spelling(entry[key])));
+    const keys = Object.keys(entry).filter(k => !read.has(k) && !isBlank(entry[k]) && !repeats(k)).join(', ');
+    if (read.size === 0 || !keys) continue; // a list nobody read is reported as a whole
+    const id = `${list}|${keys}`;
+    const group = groups.get(id) ?? { list, keys, names: [] };
+    group.names.push(`'${entryName(entry)}'`);
+    groups.set(id, group);
+  }
+  return [...groups.values()].map(({ list, keys, names }) =>
+    `${list} ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}: ${keys}`);
+}
+
+/** The reply lines for them. */
+export function unreadEntryKeysNote(lines: readonly string[]): string {
+  return lines.length ? `\n⚠️ NOT written, the create does not read it:\n${lines.map(l => `   • ${l}`).join('\n')}` : '';
 }
 
 /** The keys other notes of the reply already report: their lists and "key=value" lines, not their prose. */

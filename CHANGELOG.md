@@ -41,6 +41,23 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`create` no longer drops keys inside list entries without a word.** A view field with its own
+  `dataSource` was bound to the query's root data source, a query range with `enabled: false` was
+  written active, a data entity's field lost `label`, `mandatory` and `allowEdit`, and the tables
+  nested under a security policy's `constrainedTables` were left out. These are now written, as
+  are `aggregation`, `label` and `helpText` of a view field and `status` and `label` of a query
+  range. A key the create still does not write is listed in the reply with the entry it is in, for
+  every object type. A data entity field that names a `dataSource` other than `primaryTable` is
+  refused: a new entity has no other. So is an object with more than a name where the list takes
+  plain names (`gridFields`, `primaryKeyFields`, `duties`, …): the rest was dropped.
+- **Flags and enum values inside those entries are checked.** `unmapped: "Yes"` on a data entity
+  field made a mapped field, and an unreadable `autoPopulate` of a field group or
+  `enableIdempotence` of a service operation was ignored. Yes/No, true/false and their text
+  forms are accepted; anything else is refused.
+- **`mandatory: true` on a field of a data entity extension is written as `Yes`.** It was written
+  as `true`, which the platform cannot read.
+- **A query field with a `name` of its own keeps it.** `fields: [{name: "Amount", field:
+  "AmountCur"}]` was written under the name `AmountCur`.
 - **`create` refuses a list it cannot read, instead of writing an object without it.**
   `enumValues: "A,B"`, `fields: {name: "A"}` and the like gave an empty enum or table and the
   answer "Created"; an entry without a name became `<Name>undefined</Name>`, and

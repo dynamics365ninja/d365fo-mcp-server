@@ -85,6 +85,37 @@ function indexSpec(raw: Rec, at: string, problems: string[]): Rec {
   return out;
 }
 
+/** `rec` with `key` spelled as one of `allowed`, same rules as withFlags. */
+function withMember(rec: Rec, key: string, allowed: readonly string[], where: string, problems: string[]): Rec {
+  if (!(key in rec)) return rec;
+  const { [key]: raw, ...rest } = rec;
+  if (isAbsent(raw)) return rest;
+  const match = allowed.find(a => a.toLowerCase() === String(raw).trim().toLowerCase());
+  if (!match) problems.push(`${where}${key} must be one of ${allowed.join(', ')}, got ${JSON.stringify(raw)}`);
+  return { ...rec, [key]: match ?? raw };
+}
+
+/** The metamodel's members, by reflection from Microsoft.Dynamics.AX.Metadata.dll. */
+const VIEW_AGGREGATIONS = ['None', 'Min', 'Max', 'Avg', 'Count', 'Sum'] as const;
+const RANGE_STATUSES = ['Open', 'Locked', 'Hidden'] as const;
+const ACCESS_MODIFIERS = ['Private', 'Public', 'Internal'] as const;
+const ENTITY_FIELD_FLAGS = ['mandatory', 'allowEdit', 'allowEditOnCreate', 'unmapped'] as const;
+
+/** A data entity's field, or one its extension adds. "Auto" is what no element means. */
+function entityFieldSpec(f: Rec, at: string, problems: string[]): Rec {
+  const out: Rec = { ...f };
+  for (const key of ENTITY_FIELD_FLAGS) if (typeof out[key] === 'string' && /^auto$/i.test(String(out[key]).trim())) delete out[key];
+  return withMember(withFlags(out, ENTITY_FIELD_FLAGS, at, problems), 'accessModifier', ACCESS_MODIFIERS, at, problems);
+}
+
+/** A policy's constrained tables, at every level. */
+const constrainedSpecs = (list: unknown, at: string, problems: string[]): unknown =>
+  mapRecords(list, (t, i) => {
+    const out = withFlags(t, ['constrained'], `${at}[${i}] '${t.name}': `, problems);
+    return out.constrainedTables === undefined ? out
+      : { ...out, constrainedTables: constrainedSpecs(out.constrainedTables, `${at}[${i}].constrainedTables`, problems) };
+  });
+
 /** The metamodel enums of a relation, with the spellings a create takes. */
 const RELATION_ENUMS: ReadonlyArray<[string, readonly string[]]> = [
   ['cardinality', RELATION_CARDINALITIES], ['relatedTableCardinality', RELATED_TABLE_CARDINALITIES],
@@ -179,14 +210,31 @@ export function normalizeCreateSpecValues<T>(
       // `source` is the key of both writers; `sourceCode` is what every other call of this tool says.
       out.methods = mapRecords(out.methods, ({ sourceCode, ...m }) => (m.source === undefined ? { ...m, source: sourceCode } : m));
     }
-  } else if (objectType === 'data-entity') {
+  } else if (objectType === 'data-entity' || objectType === 'data-entity-extension') {
+    if (out.fields !== undefined) {
+      out.fields = mapRecords(out.fields, (f, i) => entityFieldSpec(f, `fields[${i}] '${f.name}': `, problems));
+    }
+    if (out.fieldGroups !== undefined) {
+      out.fieldGroups = mapRecords(out.fieldGroups, (g, i) => withFlags(g, ['autoPopulate'], `fieldGroups[${i}] '${g.name}': `, problems));
+    }
     if (out.methods !== undefined) {
       out.methods = mapRecords(out.methods, ({ sourceCode, ...m }) => (m.source === undefined ? { ...m, source: sourceCode } : m));
+    }
+  } else if (objectType === 'service') {
+    if (out.operations !== undefined) {
+      out.operations = mapRecords(out.operations, (o, i) => withFlags(o, ['enableIdempotence'], `operations[${i}]: `, problems));
     }
   } else if (objectType === 'map' || objectType === 'view') {
     if (out.fields !== undefined) {
       out.fields = mapRecords(out.fields, (f, i) =>
-        withInteger(f, 'stringSize', `fields[${i}]${typeof f.name === 'string' ? ` '${f.name}'` : ''}: `, problems));
+        withMember(
+          withInteger(f, 'stringSize', `fields[${i}]${typeof f.name === 'string' ? ` '${f.name}'` : ''}: `, problems),
+          'aggregation', VIEW_AGGREGATIONS, `fields[${i}]: `, problems));
+    }
+  } else if (objectType === 'query') {
+    if (out.ranges !== undefined) {
+      out.ranges = mapRecords(out.ranges, (r, i) =>
+        withMember(withFlags(r, ['enabled'], `ranges[${i}]: `, problems), 'status', RANGE_STATUSES, `ranges[${i}]: `, problems));
     }
   } else if (objectType === 'enum' || objectType === 'enum-extension') {
     out = withFlags(out, ['isExtensible', 'useEnumValue'], '', problems);
@@ -206,6 +254,7 @@ export function normalizeCreateSpecValues<T>(
     }
   } else if (objectType === 'security-policy') {
     out = withFlags(out, ['enabled', 'constrainedTable'], '', problems);
+    if (out.constrainedTables !== undefined) out.constrainedTables = constrainedSpecs(out.constrainedTables, 'constrainedTables', problems);
   } else if (objectType === 'report') {
     if (out.fields !== undefined) out.fields = reportFields(out.fields, 'fields', problems);
     if (out.datasets !== undefined) {
