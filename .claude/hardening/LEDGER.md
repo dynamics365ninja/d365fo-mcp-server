@@ -118,6 +118,11 @@ typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured
 vitest 10,079 passed, 0 failed, 6 skipped; coverage statements 81.74, branches 73.97, functions 85.00, lines 83.66 %;
 typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
 
+### 2026-12-16 · run 17 (branch claude/harden-config-bom, on top of #1465)
+
+vitest 10,103 passed, 0 failed, 6 skipped; coverage statements 81.74, branches 73.97, functions 85.01, lines 83.67 %;
+typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -180,7 +185,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-033 | S4 | incomplete result | Review: label queries with `%` or `_` go to a LIKE scan without an order, so the cap cuts at random (said as "only the 200 best matches were judged") | Exact-first order, measured |
 | H-035 | S2 | incomplete result | eval change-lifecycle, third run in a row: modify-property TitleField1 to the field TitleField2 already holds leaves both equal without a word; xppbp then raises BPErrorTableTitleField2NotDeclared | Note in the reply |
 | H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
-| H-058 | S2 | valid config refused | A d365fo-mcp.json saved with a byte order mark (Windows PowerShell 5.1 writes one) is refused as "not valid JSON": the server starts on defaults and extraction will not run. The message does not name the BOM. Seen on the VM's own config, 9 test files failed with it | Strip U+FEFF in readJson (configFile.ts), look at the other JSON readers |
+| H-071 | S4 | wording | An ENV_FILE naming a file that is not there is not reported; without any other configuration the first-run hint says "run setup", which is true but does not name the variable. JSON-only instances may set such an ENV_FILE, so it cannot simply count as unreadable | Name ENV_FILE in the first-run hint |
+| H-072 | S3 | encoding | A .env or JSON saved in the ANSI code page (Set-Content default in PowerShell 5.1) loses its non-ASCII characters, and an edit of the .env writes the loss back. By reading, not run | Refuse to rewrite a file that is not valid UTF-8 |
 | H-055 | S2 | valid write impossible | Neither create nor modify-property writes: query UserUpdate, enum Style, DisplayLength and HelpText, view ValidTimeStateEnabled and ConfigurationKey, map TableGroup, EDT ConfigurationKey (live, 8 of 16 tried are refused by modify). create on a privilege ignores entryPoints | Set any metamodel scalar through the metamodel instead of a list of names per type |
 | H-052 | S2 | unreadable write | Review of H-050: without the bridge, an EDT with edtType "Reel" gets i:type="Reel"; `<TableGroup></TableGroup>` in xmlContent passes the check; edt-extension stringSize and menu item extension values are written unchecked. Run on the builders, not against the platform | Check the base type; ask the metamodel what it does with an empty element |
 | H-053 | S2 | false assertion | create on a table calls occEnabled and aosAuthorization "not a known AxTable property"; the metamodel has both | Take the known names and the element order from the metamodel |
@@ -230,6 +236,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-065 | S1 | generated code shows a label that says something else, or no label | standardLabels | 6 wrong ids → 0, each read in the en-US SYS file; 4670aba4 |
 | H-066 | S1 | the staging pattern generates a copy that an import calls | dataEntityStagingPattern | instance method nobody calls → static method on the entity, dispatched by DMFEntityBase in a SysTest: 3 rows give [1,1], then [1,2]; 92af21ef |
 | H-068 | S2 | the service pattern validates on update and delete | serviceClassPattern | 2 of 3 writes unchecked → 0; the OData claim is gone; generated service ran in a SysTest; 981b6b90 |
+| H-058 | S2 | configuration saved by Windows PowerShell is read | userFileEncoding | 8 of the first 13 cases failed → 0; a UTF-16 .env parsed to nothing without an error; mixed encodings are reported; 1ded66be |
+| H-070 | S1 | an unreadable configuration is reported to the agent | firstRunHint, workspaceInfoNotSetUp | live server with a broken file: "not set up yet, run setup" → names the file; 3ef001bb |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -300,6 +308,12 @@ The first run showed that validateWrite does not check relations. One adversaria
 selected by hand only described in a comment); it opened H-068. Its claim that a select before ttsbegin fails was
 refuted by running it. The fixes after the review ran in the SysTest but were not reviewed again. Not tested: a whole
 import through Data management.
+
+Run 17 (focus H-058): files written by PowerShell 5.1 on the VM, a live stdio server before and after, two adversarial
+reviews (one per finding). They found: plain lines appended to a UTF-16 .env (fixed), JSON.parse quoting a secret into the
+hint (fixed), claims too strong for secrets.json and .env (reworded), get_workspace_info losing its diagnostics (fixed).
+The fixes after the reviews have tests but were not reviewed again. An HTTP server only logs an unreadable file. Left as it is: the CLI refuses on a
+mixed .env even when the JSON is complete. Opened H-070 to H-072, closed H-070.
 
 ## Rejected ideas
 
