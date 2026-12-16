@@ -41,6 +41,21 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`create` refuses a list it cannot read, instead of writing an object without it.**
+  `enumValues: "A,B"`, `fields: {name: "A"}` and the like gave an empty enum or table and the
+  answer "Created"; an entry without a name became `<Name>undefined</Name>`, and
+  `privileges: [{name: "A"}]` on a duty became `[object Object]`. Every list of every object type
+  is now checked before anything is written, with the property, the entry and the expected shape
+  in the message; `action="generate"` does the same. What can only mean one thing is accepted:
+  a list sent as JSON text, `enumValues: ["A", "B"]`, and "A, B" or `{name: "A"}` where plain
+  names are expected. Also refused: a relation without `constraints`, an index without `fields`,
+  a form section without `caption` (it was written as "undefined"), `mappings` of a map without
+  `mappingTable`, `fields` or `ranges` of a query without `dataSource`, `fields` of a view
+  without `query`. A privilege given an `accessLevel` but no `targetObject` or `dataEntity` says
+  that nothing was granted.
+- **A table whose fields come as JSON in `sourceCode` gets them.** With the bridge the JSON was
+  ignored and the table created without fields. For every other type JSON in `sourceCode` was
+  dropped and is now refused.
 - **Create names every property it did not write.** `d365fo_file(action="create")` answered
   "Created" and dropped what its writer does not read: `allowCrossCompany` on a query, `style`
   on an enum, `validTimeStateEnabled` on a view, `createdBy` on a table extension,

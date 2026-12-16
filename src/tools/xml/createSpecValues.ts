@@ -11,6 +11,7 @@
 import { RELATED_TABLE_CARDINALITIES, RELATION_CARDINALITIES, RELATIONSHIP_TYPES } from '../../utils/axEnumProperties.js';
 import { coerceNoYesFlag } from '../write/directXmlWriters.js';
 import { createProperty } from './metamodelScalars.js';
+import { normalizeCreateLists } from './createListSpecs.js';
 import { ON_DELETE_VALUES } from './tableBpDefaults.js';
 
 type Rec = Record<string, unknown>;
@@ -139,7 +140,7 @@ export function normalizeCreateSpecValues<T>(
 ): { properties: T; refusal?: undefined } | { properties: T; refusal: string } {
   if (!isRec(properties)) return { properties };
   const problems: string[] = [];
-  let out: Rec = { ...properties };
+  let out: Rec = normalizeCreateLists(String(objectType), properties, problems);
 
   // The object's own enum, NoYes and int values. The bridge threw on one that is no member
   // and the template then wrote it as it stood, into a file the platform cannot read.
@@ -176,6 +177,10 @@ export function normalizeCreateSpecValues<T>(
     }
     if (out.methods !== undefined) {
       // `source` is the key of both writers; `sourceCode` is what every other call of this tool says.
+      out.methods = mapRecords(out.methods, ({ sourceCode, ...m }) => (m.source === undefined ? { ...m, source: sourceCode } : m));
+    }
+  } else if (objectType === 'data-entity') {
+    if (out.methods !== undefined) {
       out.methods = mapRecords(out.methods, ({ sourceCode, ...m }) => (m.source === undefined ? { ...m, source: sourceCode } : m));
     }
   } else if (objectType === 'map' || objectType === 'view') {

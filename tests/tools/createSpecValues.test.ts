@@ -269,7 +269,7 @@ describe('the same flags on other objects', () => {
 
   it('reads disableAutoCreate:"No" on a report field as false', () => {
     const { properties } = normalizeCreateSpecValues('report', {
-      fields: [{ name: 'A', disableAutoCreate: 'No' }], datasets: [{ name: 'D', fields: [{ name: 'B', disableAutoCreate: 'Yes' }] }],
+      fields: [{ name: 'A', disableAutoCreate: 'No' }], datasets: [{ name: 'D', dpClassName: 'ContosoDP', tmpTableName: 'ContosoTmp', fields: [{ name: 'B', disableAutoCreate: 'Yes' }] }],
     }) as any;
     expect(properties.fields[0].disableAutoCreate).toBe(false);
     expect(properties.datasets[0].fields[0].disableAutoCreate).toBe(true);
@@ -594,5 +594,25 @@ describe('an alias is folded into the key the writers read', () => {
       expect(text).not.toContain('NOT in the file');
     }
     expect([...files.values()].some(x => x.includes('<Name>ContosoA</Name>'))).toBe(true);
+  });
+});
+
+describe('a list no writer can use', () => {
+  it('is refused by create and by generate, with nothing written', async () => {
+    const args = createArgs('enum', 'ContosoKind', { enumValues: 'A,B' });
+    for (const run of [handleCreateD365File, handleGenerateD365Xml as any]) {
+      const result = await run(request(args), context(bridge()));
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('enumValues must be a list');
+    }
+    expect([...files.keys()].some(p => p.includes('AxEnum'))).toBe(false);
+  });
+
+  it.each([['with the bridge', true], ['without the bridge', false]])('a table takes its fields from a JSON sourceCode, %s', async (_n, on) => {
+    const sourceCode = JSON.stringify({ label: '@SYS1', fields: [{ name: 'RentId', type: 'String' }], contosoTypo: 'x' });
+    const r = await handleCreateD365File(request(createArgs('table', 'ContosoRentLine', undefined, { sourceCode })), context(on ? bridge() : undefined));
+    expect(r.isError, r.content[0].text).toBeFalsy();
+    expect([...files].find(([p]) => p.endsWith('.xml'))?.[1]).toContain('<Name>RentId</Name>');
+    expect(r.content[0].text).toContain('contosoTypo');
   });
 });

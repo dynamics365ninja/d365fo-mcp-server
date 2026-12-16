@@ -33,6 +33,8 @@ const CLASS_HEADER_KEYS = new Set(['extends', 'implements', 'isfinal', 'isabstra
 /** Text properties stored as an element of the same name; metamodelScalars.ts lists no free text. */
 const TEXT_ELEMENTS = new Set(['label', 'helptext', 'title', 'description', 'developerdocumentation', 'configurationkey', 'countryregioncodes', 'formref']);
 
+const GRANT_KEYS = new Set(['accesslevel', 'objecttype']);
+
 const isBlank = (v: unknown): boolean =>
   v === undefined || v === null || v === '' || (typeof v === 'object' && Object.keys(v).length === 0);
 
@@ -130,6 +132,8 @@ export function unwrittenCreateKeys(input: {
     if (objectType.endsWith('-extension') && String(value).toLowerCase() === objectName.split('.')[0].toLowerCase()) return false;
     const header = root === 'AxClass' ? inClassHeader(xml, lower, value) : undefined;
     if (header !== undefined) return !header;
+    // A grant with nothing to grant on.
+    if (objectType === 'security-privilege' && GRANT_KEYS.has(lower)) return isBlank(properties.targetObject) && isBlank(properties.dataEntity);
     if (inFile(xml, root, key, value)) return false;
     if (!read.has(key)) return true;
     // Read and yet not there: certain only for a property that is an element of its own name,
@@ -163,8 +167,13 @@ export function unwrittenKeysNote(objectType: string, keys: readonly string[], s
   }
   const isClass = /^class(-extension)?$/.test(objectType);
   const header = isClass ? left.filter(k => CLASS_HEADER_KEYS.has(k.toLowerCase())) : [];
-  const rest = left.filter(k => !header.includes(k));
+  const grant = objectType === 'security-privilege' ? left.filter(k => GRANT_KEYS.has(k.toLowerCase())) : [];
+  const rest = left.filter(k => !header.includes(k) && !grant.includes(k));
   let note = '';
+  if (grant.length) {
+    note += `\n⚠️ Nothing is granted: ${grant.join(' and ')} has no effect without targetObject or dataEntity. ` +
+      'Pass one of them, or use operation="add-entry-point".';
+  }
   if (header.length) {
     note += `\n⚠️ NOT in the class header: ${header.join(', ')}. ` +
       'The compiler reads extends, implements, final and abstract from the X++ in sourceCode only: declare them there.';

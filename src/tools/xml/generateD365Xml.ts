@@ -58,6 +58,7 @@ const GenerateD365XmlArgsSchema = z.object({
  * ./xmlTemplateGenerator.ts for the list of fixes that never crossed the fork.
  */
 import { XmlTemplateGenerator } from './xmlTemplateGenerator.js';
+import { foldJsonTableSource } from './createListSpecs.js';
 import { normalizeCreateSpecValues } from './createSpecValues.js';
 import { withFieldBaseTypes } from '../write/edtFieldTypes.js';
 import { applyNestedCreateValues } from './createNestedValues.js';
@@ -73,6 +74,9 @@ export async function handleGenerateD365Xml(
 ): Promise<any> {
   try {
     const args = GenerateD365XmlArgsSchema.parse(request.params.arguments);
+    const folded = foldJsonTableSource(args);
+    if ('refusal' in folded) return { content: [{ type: 'text', text: folded.refusal }], isError: true };
+    Object.assign(args, folded);
     const specs = normalizeCreateSpecValues(args.objectType, args.properties);
     if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
     args.properties = specs.properties;

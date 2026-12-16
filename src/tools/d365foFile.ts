@@ -21,6 +21,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
 import { handleGenerateD365Xml } from './xml/generateD365Xml.js';
+import { foldJsonTableSource } from './xml/createListSpecs.js';
 import { normalizeCreateSpecValues } from './xml/createSpecValues.js';
 import { handleCreateD365File, type CreateOutcome } from './write/createD365File.js';
 import { handleDeleteD365File } from './write/deleteD365File.js';
@@ -662,6 +663,9 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     if (dsqRefusal) return { content: [{ type: 'text', text: dsqRefusal }], isError: true };
     // Asked here as well as in the create itself: the field types below are created first.
     if (!createArgs.xmlContent) {
+      const folded = foldJsonTableSource(createArgs);
+      if ('refusal' in folded) return { content: [{ type: 'text', text: folded.refusal }], isError: true };
+      Object.assign(createArgs, folded);
       const specs = normalizeCreateSpecValues(createArgs.objectType, createArgs.properties);
       if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
       if (specs.properties) createArgs.properties = specs.properties;

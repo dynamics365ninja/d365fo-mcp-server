@@ -15,6 +15,7 @@ import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
+import { foldJsonTableSource } from '../xml/createListSpecs.js';
 import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
 import { applyNestedCreateValues } from '../xml/createNestedValues.js';
 import * as path from 'path';
@@ -995,6 +996,11 @@ export async function handleCreateD365File(
   outcome: CreateOutcome = {},
 ): Promise<CreateReply> {
   const args = CreateD365FileArgsSchema.parse(request.params.arguments);
+  if (!args.xmlContent) {
+    const folded = foldJsonTableSource(args);
+    if ('refusal' in folded) return { content: [{ type: 'text', text: folded.refusal }], isError: true };
+    Object.assign(args, folded);
+  }
   const asked = args.properties;
   const result = await runCreate(args, context, outcome);
   const first = result.content[0];
