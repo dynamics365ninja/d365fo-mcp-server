@@ -186,3 +186,83 @@ describe('the rule names in the banner', () => {
     expect(r.content[0].text).toContain('── class:ConB ── ✅ clean');
   });
 });
+
+describe('what a whole-model run left out', () => {
+  const object = (folder: string, name: string) => {
+    const dir = path.join(store, 'Con', 'Con', folder);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, `${name}.xml`), '<a/>');
+  };
+  const all = (processed: number, rest = 'Warnings: 0\nErrors: 0\n') => `Enabled rules: *\n100 elements processed.\n${processed} elements processed.\n\n${rest}`;
+  const checkModel = (ctx: any = {}) => runBpCheckTool({}, ctx) as Promise<any>;
+
+  beforeEach(() => {
+    object('AxClass', 'ConA');
+    object('AxEdt', 'ConName');
+    object('AxLabelFile', 'Con_en-US');
+  });
+
+  it('a model xppbp checks completely just passes', async () => {
+    xppbpExits(all(2));
+    expect(firstLine(await checkModel())).toBe('✅ BP Check passed');
+  });
+
+  it('names the objects xppbp does not check on the verdict line', async () => {
+    object('AxEdtExtension', 'CustName.ConExt');
+    object('AxEnumExtension', 'NumberSeqModule.ConExt');
+    xppbpExits(all(2));
+    expect(firstLine(await checkModel())).toBe('✅ BP Check passed — NOT checked, xppbp does not check: ' +
+      'AxEdtExtension CustName.ConExt; AxEnumExtension NumberSeqModule.ConExt');
+  });
+
+  it('counts them per kind when there are many', async () => {
+    for (let i = 0; i < 9; i++) object('AxTile', `ConTile${i}`);
+    xppbpExits(all(2));
+    expect(firstLine(await checkModel())).toContain('does not check: 9 AxTile');
+  });
+
+  it('says so next to findings too', async () => {
+    object('AxTile', 'ConTile');
+    xppbpExits(all(2, FINDING + 'Warnings: 1\nErrors: 0\n'));
+    expect(firstLine(await checkModel())).toBe('⚠️ BP Check completed with issues — NOT checked, xppbp does not check: AxTile ConTile');
+  });
+
+  it('a lower count than the model has objects is no pass, and unchecked for the eval judge', async () => {
+    xppbpExits(all(1));
+    const r = await checkModel();
+    expect(firstLine(r)).not.toContain('✅');
+    expect(firstLine(r)).toContain('INCOMPLETE: xppbp processed 1 of 2 objects');
+    expect(replyLeavesBpUnchecked(r.content[0].text)).toBe(true);
+  });
+
+  it('a run that processed nothing says what the model holds', async () => {
+    rmSync(path.join(store, 'Con', 'Con', 'AxClass'), { recursive: true });
+    rmSync(path.join(store, 'Con', 'Con', 'AxEdt'), { recursive: true });
+    object('AxEnumExtension', 'NumberSeqModule.ConExt');
+    xppbpExits('Enabled rules: *\n0 elements processed.\n\nWarnings: 0\nErrors: 0\n');
+    const r = await checkModel();
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('no object xppbp checks, only: AxEnumExtension NumberSeqModule.ConExt.');
+    object('AxClass', 'ConA');
+    expect((await checkModel()).content[0].text).toContain('processed 0 of the 1 objects');
+  });
+
+  it('an incomplete run does not empty the findings baseline', async () => {
+    const ctx = { symbolIndex: { dataDir: store } };
+    xppbpExits(all(2, FINDING + 'Warnings: 1\nErrors: 0\n'));
+    await checkModel(ctx);
+    xppbpExits(all(1));
+    await checkModel(ctx);
+    xppbpExits(all(2, FINDING + 'Warnings: 1\nErrors: 0\n'));
+    expect((await checkModel(ctx)).content[0].text).toContain('0 new, 1 known');
+  });
+
+  it('a batch counts only the objects it checked', async () => {
+    execFileMock.mockImplementation((_f: string, a: string[], _o: any, cb: Function) =>
+      cb(null, { stdout: a.some(x => x.startsWith('enumextension:')) ? "The element type 'enumextension' is invalid." : CLEAN, stderr: '' }));
+    const r: any = await runBpCheckTool({ objects: [
+      { objectType: 'class', objectName: 'ConA' }, { objectType: 'enum-extension', objectName: 'NumberSeqModule.ConExt' },
+    ] }, {});
+    expect(firstLine(r)).toContain('1 object(s) were NOT checked — 1 objects checked, 0 with findings');
+  });
+});

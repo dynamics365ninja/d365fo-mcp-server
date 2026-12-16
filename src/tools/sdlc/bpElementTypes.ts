@@ -51,8 +51,20 @@ const BP_KINDS: BpKind[] = [
   { folder: 'AxConfigurationKey', token: 'configurationkey', index: ['configuration-key'], secondary: true },
   { folder: 'AxLicenseCode', token: 'licensecode', index: ['license-code'], secondary: true },
   { folder: 'AxCompositeDataEntityView', token: 'compositedataentityview', index: [], secondary: true },
+  { folder: 'AxAggregateDataEntity', token: 'aggregatedataentity', index: [], secondary: true },
   { folder: 'AxInfoPart', token: 'infopart', index: [], secondary: true },
+  // Left out on purpose: AggregateDimension, AggregateMeasurement and IgnoreList are accepted,
+  // but xppbp processes none of the objects there are.
 ];
+
+/** Content and settings, not objects anyone expects a best-practice verdict on. */
+const NO_OBJECT_FOLDERS = new Set([
+  'axlabelfile', 'axresource', 'axreference', 'axruleset', 'axignorediagnosticlist', 'axtypeforwarderlist', 'axupdate',
+]);
+
+export function holdsObjects(folder: string): boolean {
+  return /^Ax/i.test(folder) && !NO_OBJECT_FOLDERS.has(folder.toLowerCase());
+}
 
 const typesWhere = (secondary: boolean) =>
   BP_KINDS.filter(k => !!k.secondary === secondary).flatMap(k => k.index);

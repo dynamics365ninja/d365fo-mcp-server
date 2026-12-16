@@ -41,6 +41,16 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A model-wide best-practice check says what it did not check.** `build_d365fo_project(
+  bpCheck:true)` and `run_bp_check` answered `✅ BP Check passed` although xppbp does not
+  check EDT, enum, view, query and data entity extensions, tiles, workflow objects, security
+  policies and others, and passes over them in silence. The verdict line now names them (or
+  counts them per kind when there are more than 8). xppbp also skips objects of kinds it does
+  know, for example all 169 enums of the `Tax` model; when it processed fewer objects than the
+  model has, the verdict is `INCOMPLETE` with both numbers instead of a pass; a check of such an
+  object by name says that xppbp may have skipped it. With
+  `"git:<ref>"`, a change of only such objects is no longer reported as "no object differs",
+  and a batch no longer counts unchecked objects as checked.
 - **`run_bp_check` no longer reports a clean object as "completed with issues".** For a check
   of named objects xppbp prints the names of all enabled rules, and the reply read those
   `BPError…` names as findings. It now prints only their number, about 3,000 characters less

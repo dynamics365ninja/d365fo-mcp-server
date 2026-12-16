@@ -14,6 +14,7 @@ import { formDataSourcesAllLocal } from '../xml/formDataSourceDomain.js';
 import {
   CHECKABLE_INDEX_TYPES, PRIMARY_INDEX_TYPES, SECONDARY_INDEX_TYPES, elementTypeForHit, elementTypeForIndexType,
 } from './bpElementTypes.js';
+import { describeEmptyRun, describeUncheckable, processedElements, readModelCoverage } from './bpCoverage.js';
 import { splitChangedSince, changedFilesSince, objectsFromChangedFiles } from './bpChangedSince.js';
 import { compareAndStoreBaseline, bpBaselineEntry, type KeyedDelta } from '../../utils/warningBaseline.js';
 
@@ -115,7 +116,8 @@ export function describeNonRun(output: string, targetName?: string): string {
       `For anything else, pass xppbp's own element name in targetElementType (e.g. "DataEntityView").`;
   }
   if (/\b0 elements processed\b/i.test(output)) {
-    return `xppbp processed 0 elements — the filter matched nothing, so this result is not evidence of a clean object.`;
+    return 'xppbp processed 0 elements, so this result is not evidence of a clean object. Either the model has no such object, ' +
+      'or xppbp skipped it: it does that to some existing enums, services and configuration keys, and repeating the check does not help.';
   }
   // A missing object counts as "1 elements processed" with the error ItemNotFound.
   if (targetName) {
@@ -217,6 +219,8 @@ export function replyLeavesBpUnchecked(reply: string): boolean {
   return text === ''
     || text.startsWith('❌')
     || text.startsWith('✅ Nothing to check')
+    || text.startsWith('⚠️ Nothing was checked')
+    || / — INCOMPLETE: xppbp processed \d+ of \d+ objects/.test(text)
     || /^❌ BP Check\b|── ❌ NOT CHECKED|^⚠️ bpCheck requested but could not run/m.test(text)
     || /^--- Best practices \(bpCheck=true\)[^\n]*\n❌/m.test(text);
 }
@@ -763,6 +767,8 @@ export const runBpCheckTool = async (params: any, context: any) => {
     // answer (nothing to check); a long list is one whole-model run, which is cheaper than
     // dozens of per-object xppbp runs and a superset of them.
     let changedNote = '';
+    /** Objects in scope that xppbp does not check; belongs on the verdict line. */
+    let uncheckable: Array<{ folder: string; names: string[] }> = [];
     if (changedRef !== undefined) {
       const found = await changedFilesSince(changedRef, [
         configManager.getWorkspacePath(),
@@ -774,19 +780,20 @@ export const runBpCheckTool = async (params: any, context: any) => {
         return { content: [{ type: 'text', text: `❌ Cannot check "git:${changedRef}": ${found.error}` }], isError: true };
       }
       const { objects: changed, skipped } = objectsFromChangedFiles(found.files, modelName);
-      const skippedNote = skipped > 0 ? ` (${skipped} changed object(s) have no BP element type and were not checked)` : '';
+      uncheckable = skipped;
       if (changed.length === 0 && targets.length === 0) {
-        return { content: [{ type: 'text', text:
-          `✅ Nothing to check: no object of ${modelName} differs from ${changedRef}${skippedNote}.` }] };
+        return { content: [{ type: 'text', text: skipped.length > 0
+          ? `⚠️ Nothing was checked: what changed in ${modelName} since ${changedRef} is of kinds xppbp cannot check (${describeUncheckable(skipped)}).`
+          : `✅ Nothing to check: no object of ${modelName} differs from ${changedRef}.` }] };
       }
       if (changed.length > CHANGED_WHOLE_MODEL_THRESHOLD && targets.length === 0) {
         changedNote = `\nChanged since ${changedRef}: ${changed.length} objects, more than ${CHANGED_WHOLE_MODEL_THRESHOLD}, ` +
-          `so the whole model was checked in one run.${skippedNote}`;
+          `so the whole model was checked in one run.`;
       } else {
         for (const c of changed) {
           if (!targets.some(t => t.name === c.name && t.elementType === c.elementType)) targets.push(c);
         }
-        changedNote = `\nChanged since ${changedRef}: ${changed.length} object(s) checked.${skippedNote}`;
+        changedNote = `\nChanged since ${changedRef}: ${changed.length} object(s) checked.`;
       }
     }
 
@@ -996,6 +1003,23 @@ export const runBpCheckTool = async (params: any, context: any) => {
     });
     for (let i = 0; i < combinedByTarget.length; i++) combinedByTarget[i] += parity.appended[i];
 
+    // A whole-model run passes over the kinds xppbp does not know without a word, and now and
+    // then over kinds it does know: only its count tells.
+    let skippedByXppbp: { processed: number; checkable: number } | undefined;
+    if (runTargets[0] === null) {
+      const coverage = await readModelCoverage(path.join(metadataPath, modelName, modelName));
+      if (coverage) uncheckable = coverage.uncheckable;
+      const processed = processedElements(combinedByTarget[0]);
+      if (coverage && processed === 0 && !verdicts[0].brokeOff) nonRunByTarget[0] = describeEmptyRun(coverage);
+      else if (coverage && processed !== undefined && processed < coverage.checkable) {
+        skippedByXppbp = { processed, checkable: coverage.checkable };
+      }
+    }
+    const coverageNote = (skippedByXppbp
+      ? ` — INCOMPLETE: xppbp processed ${skippedByXppbp.processed} of ${skippedByXppbp.checkable} objects and does not say which it skipped`
+      : '') +
+      (uncheckable.length > 0 ? ` — NOT checked, xppbp does not check: ${describeUncheckable(uncheckable)}` : '');
+
     const header = `Model: ${modelName}` + (resolvedProjectPath ? `\nProject: ${resolvedProjectPath}` : '');
 
     // A clean xppbp run is routinely read as "the task is done". It is not a compile:
@@ -1007,7 +1031,8 @@ export const runBpCheckTool = async (params: any, context: any) => {
       ? buildFreshness(context.symbolIndex.dataDir, modelName, targetFiles)
       : undefined;
     const buildNote = freshness ? `\n\n${freshness.message}` : '';
-    const cleanVerdict = passVerdict(freshness?.status);
+    const cleanVerdict = skippedByXppbp && passVerdict(freshness?.status).startsWith('✅')
+      ? '⚠️ BP Check: no findings in what was checked' : passVerdict(freshness?.status);
 
     // New-vs-known: compare the findings with the model's recorded baseline, and record
     // this run. Only when every object ran and every output that reports issues was also
@@ -1022,14 +1047,15 @@ export const runBpCheckTool = async (params: any, context: any) => {
     let view: { delta: KeyedDelta<ParsedBpFinding>; freshKeys: Set<string> } | undefined;
     if (baselineSound) {
       const delta = compareAndStoreBaseline(dataDir!, bpBaselineEntry(modelName),
-        perTarget.flat(), bpFindingKey, runTargets[0] === null);
+        // A run that skipped objects says nothing about their findings either.
+        perTarget.flat(), bpFindingKey, runTargets[0] === null && !skippedByXppbp);
       if (delta.hadBaseline) view = { delta, freshKeys: new Set(delta.fresh.map(bpFindingKey)) };
     }
     const freshOf = (i: number) => perTarget[i].filter(f => view!.freshKeys.has(bpFindingKey(f)));
     // showKnown=true: the findings the baseline already knew, listed with path and message too.
     const showKnown = params?.showKnown === true || params?.showKnown === 'true';
     const knownOf = (i: number) => knownBpFindings(perTarget[i], view!.freshKeys);
-    const noNewVerdict = freshness?.status === 'never' || freshness?.status === 'stale'
+    const noNewVerdict = freshness?.status === 'never' || freshness?.status === 'stale' || skippedByXppbp
       ? cleanVerdict : '✅ BP Check: no new findings';
 
     // Single target (and the whole-model run) keep the original layout — there
@@ -1060,6 +1086,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
           type: 'text',
           text: `${view ? (view.delta.fresh.length > 0 ? '⚠️ BP Check completed with issues' : noNewVerdict)
             : hasIssues(combined) ? '⚠️ BP Check completed with issues' : cleanVerdict}` +
+            coverageNote +
             buildNote +
             `\n\n${header}` +
             (target ? `\nFilter: ${selector(target)}` : '') +
@@ -1117,7 +1144,8 @@ export const runBpCheckTool = async (params: any, context: any) => {
       content: [{
         type: 'text',
         text: `${verdict} — ` +
-          `${runTargets.length} objects checked, ${issueCount} with ${view ? 'new ' : ''}findings` +
+          `${runTargets.length - notRunCount} objects checked, ${issueCount} with ${view ? 'new ' : ''}findings` +
+          coverageNote +
           buildNote +
           `\n\n${header}` +
           changedNote +

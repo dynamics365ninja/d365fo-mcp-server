@@ -23,6 +23,15 @@ describe('xppbp element types', () => {
     for (const type of CHECKABLE_INDEX_TYPES) expect(SUPPORTED, type).toContain(normalizeElementType(type));
   });
 
+  it('every type xppbp supports is mapped, except the three it processes nothing of', () => {
+    const folders = ['AxClass', 'AxTable', 'AxForm', 'AxView', 'AxEnum', 'AxEdt', 'AxMenu', 'AxConfigurationKey', 'AxLicenseCode',
+      'AxMacroDictionary', 'AxMap', 'AxQuery', 'AxService', 'AxServiceGroup', 'AxMenuItemDisplay', 'AxMenuItemAction',
+      'AxMenuItemOutput', 'AxSecurityPrivilege', 'AxInfoPart', 'AxReport', 'AxSecurityRole', 'AxDataEntityView',
+      'AxAggregateDataEntity', 'AxSecurityDuty', 'AxCompositeDataEntityView', 'AxTableExtension', 'AxFormExtension', 'AxMenuExtension'];
+    expect(SUPPORTED.filter(t => !folders.some(f => elementTypeForFolder(f) === t)))
+      .toEqual(['ignorelist', 'aggregatedimension', 'aggregatemeasurement']);
+  });
+
   it('an EDT is an ExtendedDataType: `edt` is refused', () => {
     expect(normalizeElementType('edt')).toBe('extendeddatatype');
     expect(elementTypeForFolder('AxEdt')).toBe('extendeddatatype');
