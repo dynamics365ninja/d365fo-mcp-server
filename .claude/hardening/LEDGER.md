@@ -35,6 +35,11 @@ Not measured yet: p50 per tool against an index, EXPLAIN QUERY PLAN of the hot q
 vitest 9,610 passed, 0 failed, 6 skipped (701 files); coverage statements 81.29, branches 73.18, functions 84.50,
 lines 83.22 %; typecheck clean, lint 0 errors, 14 warnings. Startup and tools/list not measured again: no schema change.
 
+### 2026-12-16 · run 3
+
+vitest 9,641 passed, 0 failed, 6 skipped (701 files); coverage statements 81.38, branches 73.28, functions 84.58,
+lines 83.31 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured again: no schema change.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -43,8 +48,8 @@ in a hardening run, not that it is broken.
 | Scenario | Path | Status | Evidence |
 | --- | --- | --- | --- |
 | Enum, EDT, configuration key, table | create → build → BP | ✅ | eval data-model |
-| Table index flags, included columns, valid-time-state | create / add-index / modify-index | ⚠️ | createSpecValues, indexParameterHonesty, directXmlModifyIndex; no VM run since the change |
-| Table relations | add-relation | ⚠️ | relationParameterHonesty; no VM run since the change |
+| Table index flags, included columns, valid-time-state | create / add-index / modify-index | ⚠️ | createSpecValues, indexParameterHonesty, directXmlModifyIndex; create built on the VM in run 3, add-index / modify-index not |
+| Table relations | create / add-relation | ⚠️ | createSpecValues, relationParameterHonesty; create built on the VM in run 3, add-relation not |
 | Query, view, tile | create | ✅ | eval query-view-tile |
 | Maps, table inheritance, TempDB, aggregate entities | create / modify | ❓ | |
 | CoC, data event, delegate | extension_info → class | ✅ | eval coc-events |
@@ -82,7 +87,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-011 | S4 | accounting | Found in review: an in-place relation edit that changes nothing is counted as applied in a batch | Set `skipped` |
 | H-012 | S4 | contract | Found in review: add-index on a table-extension prefixes the name, so modify-index with the short name later in the same batch misses it | Apply the same prefix rule |
 | H-013 | S4 | static | tests/ and scripts/ under tsc: 2,015 errors, 1,394 of them TS2835 (missing .js suffix). Those in scripts/ include real type errors (oracles/aotMembers.ts 132–175) | Type-check scripts/ first |
-| H-015 | S1 | false assertion | Keys of a nested create spec that no writer reads are dropped under a success reply: without the bridge `fields[].stringSize: 37` and `indexes[].enabled: false` leave nothing in the XML and nothing in the reply (run against buildAxTableXml + reconcile); the bridge payload has no `enabled` either | Write both, then name every unread nested key in the reply |
+| H-017 | S2 | false assertion | Nested keys are only checked on table, table-extension, enum and enum-extension. Map, view, query, service, report, tile and business-event lists are not audited | Same check per builder |
+| H-018 | S4 | clarity | create with `xmlContent` and `properties` writes the XML as it is and says nothing about the ignored lists (table extension, enum); `sourceCode` on a table extension not checked either | One line in the reply |
 
 ## Closed findings
 
@@ -94,6 +100,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-004 | S1 | add-relation refuses enum values the metamodel does not have | relationParameterHonesty (5) | "Many" written verbatim by the on-disk writer → refused. Unreleased code |
 | H-005 | S1 (was S2) | create reads "No" as No in properties flags | createSpecValues | live bridge: "could not be converted to System.Boolean"; the template then wrote "No" as Yes (index flags, mandatory, enum isExtensible, security policy enabled) → converted once for both writers, unreadable values refused |
 | H-014 | S1 | create keeps includedColumn, valid-time-state and alternateKey=false | createSpecValues (index values …) | dropped or overridden in 4 of 6 cases → on disk in all 6 |
+| H-015 | S1 | create writes or names every value inside its lists | createSpecValues (values inside the lists …) | stringSize, enabled, cardinalities, methods and others gone without a word → on disk, the rest listed as NOT written; live bridge + full build, 0 errors |
+| H-016 | S1 | same commit | createSpecValues (a field that only names its EDT) | without the bridge AmountMST, TransDate → AxTableFieldString; now Real, Date (live `generate` reply) |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -101,6 +109,10 @@ probe, census of 24,581 shipped indexes, removal of the check as a mutation, one
 Run 2 (focus H-005): live bridge probe against a model that does not exist, census of 18,504 shipped tables
 (2,344 of 14,515 unique indexes are not alternate keys; 41 of 9,361 ReplacementKeys name one), mutation of the
 two lines in d365foFile.ts, one adversarial review (5 defects, all fixed before the commits).
+
+Run 3 (focus H-015): SDK reflection of the list types, census of all shipped StringSize fields (12,202, all on
+string fields) and enum values, two live sandbox runs of the working tree over stdio (`tsx src/index.ts` with the
+eval config; the connected eval server runs the older dist), one adversarial review (7 defects: 6 fixed, 1 is H-018).
 
 ## Rejected ideas
 
