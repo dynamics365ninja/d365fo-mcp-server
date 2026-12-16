@@ -15,6 +15,7 @@ import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
+import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
 import { fieldPropertiesFromSpecs, applyFieldPropertyPatches } from '../xml/tableFieldPropertyEdit.js';
 import * as path from 'path';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -874,6 +875,9 @@ async function tableBpOptions(
     edtRelations: await resolveEdtRelations(fieldEdtNames(xml), db),
     relationOnDelete: relationOnDeleteFromSpecs(props?.relations),
     callerRelatedFields: relationFieldsFromSpecs(props?.relations),
+    optionalFields: (Array.isArray(props?.fields) ? props.fields : [])
+      .filter((f: any) => f?.mandatory === false && typeof f.name === 'string')
+      .map((f: any) => f.name),
     dropWriterDeleteActions: writerXml,
   };
 }
@@ -964,6 +968,12 @@ export async function handleCreateD365File(
   const timer = createPhaseTimer();
   const args = CreateD365FileArgsSchema.parse(request.params.arguments);
   normalizeEnumValuesAlias(args.objectType, args.properties);
+  // Caller xmlContent is written as it is; `properties` does not shape it.
+  if (!args.xmlContent) {
+    const specs = normalizeCreateSpecValues(args.objectType, args.properties);
+    if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
+    args.properties = specs.properties;
+  }
 
   // Grounding enforcement: extension objects modify the behaviour of existing
   // code, so when GROUNDING_ENFORCE=true the model must prove (via prepare_change)

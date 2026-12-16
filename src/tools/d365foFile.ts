@@ -21,6 +21,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
 import { handleGenerateD365Xml } from './xml/generateD365Xml.js';
+import { normalizeCreateSpecValues } from './xml/createSpecValues.js';
 import { handleCreateD365File, type CreateOutcome } from './write/createD365File.js';
 import { handleDeleteD365File } from './write/deleteD365File.js';
 import { handleRenameObject } from './write/renameObject.js';
@@ -635,6 +636,12 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     // Refused before the create, so a call that cannot finish leaves no empty extension behind.
     const dsqRefusal = await dataSourceQueryRefusalForOperations(operations, createArgs, context.symbolIndex, 'create');
     if (dsqRefusal) return { content: [{ type: 'text', text: dsqRefusal }], isError: true };
+    // Asked here as well as in the create itself: the field types below are created first.
+    if (!createArgs.xmlContent) {
+      const specs = normalizeCreateSpecValues(createArgs.objectType, createArgs.properties);
+      if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
+      if (specs.properties) createArgs.properties = specs.properties;
+    }
     const outcome: CreateOutcome = {};
     // Stamped BEFORE the create so the refresh check below can tell "the bridge
     // rebuilt the provider as part of this create" from "the last rebuild was

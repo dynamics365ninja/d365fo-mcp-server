@@ -58,6 +58,7 @@ const GenerateD365XmlArgsSchema = z.object({
  * ./xmlTemplateGenerator.ts for the list of fixes that never crossed the fork.
  */
 import { XmlTemplateGenerator } from './xmlTemplateGenerator.js';
+import { normalizeCreateSpecValues } from './createSpecValues.js';
 export { XmlTemplateGenerator };
 
 /**
@@ -69,6 +70,9 @@ export async function handleGenerateD365Xml(
 ): Promise<any> {
   try {
     const args = GenerateD365XmlArgsSchema.parse(request.params.arguments);
+    const specs = normalizeCreateSpecValues(args.objectType, args.properties);
+    if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
+    args.properties = specs.properties;
 
     // Resolve model name: arg → mcp.json modelName → workspacePath segment
     const configManager = getConfigManager();

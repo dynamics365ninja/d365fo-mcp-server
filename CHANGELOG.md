@@ -41,6 +41,18 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`create` no longer turns `"No"` into `Yes`.** A flag inside `properties` given as text
+  (`indexes[].allowDuplicates` / `alternateKey`, `fields[].mandatory`, an enum's `isExtensible` /
+  `useEnumValue`, a security policy's `enabled` / `constrainedTable`, a report field's
+  `disableAutoCreate`) was read as true whenever it was not empty, and the C# bridge refuses text
+  for the index and field flags: `allowDuplicates: "No"` was written as
+  `<AllowDuplicates>Yes</AllowDuplicates>`, a policy with `enabled: "No"` was written enabled,
+  both under a success reply. `"Yes"`/`"No"` now mean what they say with and without the bridge,
+  `stringSize` and an enum value may be given as text, and an index accepts
+  `indexName`/`indexFields` and `{name}`/`{dataField}` fields. A key field with
+  `mandatory: false` stays optional, and the reply says so. A value that cannot be read, an index
+  or index field without a name, and `direction: "Desc"` on an index field are refused before
+  anything is written, also in `action="generate"`. Check objects you created with text flags.
 - **`add-relation` checks cardinality and relationship type before anything is written.** A valid
   `relationCardinality`, `relatedTableCardinality` or `relationshipType` is written in the
   platform's spelling whatever its case, and any other value is refused with the allowed ones,

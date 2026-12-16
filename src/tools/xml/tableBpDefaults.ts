@@ -74,6 +74,8 @@ export interface TableBpDefaultsOptions {
    * pass changes nothing.
    */
   callerRelatedFields?: readonly string[];
+  /** Fields the caller asked to be optional (mandatory: false): not made mandatory as key fields. */
+  optionalFields?: readonly string[];
   /** Remove the parent-pointing delete actions the smart writers add (see above). */
   dropWriterDeleteActions?: boolean;
 }
@@ -180,7 +182,9 @@ function keyFieldNames(xml: string, u: string): string[] {
   return [...names];
 }
 
-function applyKeyFields(xml: string, u: string, notes: string[]): string {
+function applyKeyFields(xml: string, u: string, optionalFields: readonly string[], notes: string[]): string {
+  const optional = new Set(optionalFields.map(n => n.toLowerCase()));
+  const left: string[] = [];
   const fields = readFields(xml, u);
   const byName = new Map(fields.map(f => [f.name.toLowerCase(), f]));
   const done: string[] = [];
@@ -192,6 +196,10 @@ function applyKeyFields(xml: string, u: string, notes: string[]): string {
       const r = upsertTableFieldProperty(xml, f.name, 'AllowEdit', 'No');
       if (r.ok) xml = r.xml!;
     }
+    if (optional.has(key.toLowerCase())) {
+      left.push(f.name);
+      continue;
+    }
     if (f.mandatory === undefined) {
       const r = upsertTableFieldProperty(xml, f.name, 'Mandatory', 'Yes');
       if (r.ok) xml = r.xml!;
@@ -199,6 +207,7 @@ function applyKeyFields(xml: string, u: string, notes: string[]): string {
     if (f.allowEdit === undefined || f.mandatory === undefined) done.push(f.name);
   }
   if (done.length > 0) notes.push(`key fields AllowEdit=No, Mandatory=Yes: ${done.join(', ')}`);
+  if (left.length > 0) notes.push(`key fields AllowEdit=No, left optional as asked (mandatory: false): ${left.join(', ')}`);
   return xml;
 }
 
@@ -474,7 +483,7 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
   const u = detectIndentUnit(x);
   const notes: string[] = [];
 
-  x = applyKeyFields(x, u, notes);
+  x = applyKeyFields(x, u, options.optionalFields ?? [], notes);
   x = applyFieldGroups(x, u, notes);
   if (options.edtRelations) x = applyEdtRelations(x, u, options.edtRelations, notes, options.callerRelatedFields);
   x = applyRelationProperties(x, u, options.relationOnDelete ?? {}, notes);
