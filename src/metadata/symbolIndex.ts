@@ -5342,7 +5342,9 @@ export class XppSymbolIndex {
           AND LOWER(l.language) = ?`;
       if (model)       sql += `\n          AND l.model = ?`;
       if (labelFileId) sql += `\n          AND l.label_file_id = ?`;
-      sql += `\n          ORDER BY f.rank\n          LIMIT ?`;
+      // Exact texts first: bm25 alone ranks a SYS "Draft" behind 20 other labels, and 296
+      // labels read exactly "Status", so a limit could cut every one a caller can use.
+      sql += `\n          ORDER BY LOWER(TRIM(l.text)) IN (LOWER(?), LOWER(?), LOWER(?), LOWER(?)) DESC, f.rank\n          LIMIT ?`;
       stmt = this.labelsDb.prepare(sql);
       this.labelsStmtCache.set(stmtKey, stmt);
     }
@@ -5350,7 +5352,10 @@ export class XppSymbolIndex {
     const params: any[] = [ftsQuery, language.toLowerCase()];
     if (model)       params.push(model);
     if (labelFileId) params.push(labelFileId);
-    params.push(limit);
+    // SQLite folds the case of ASCII only: pass the spellings "Účet" / "účet" differ by.
+    const text = query.trim();
+    const lower = text.toLowerCase();
+    params.push(text, lower, lower.charAt(0).toUpperCase() + lower.slice(1), text.toUpperCase(), limit);
 
     try {
       return stmt.all(...params) as any[];

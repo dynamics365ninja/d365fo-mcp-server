@@ -41,6 +41,16 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`labels(action="search")` no longer says "Nothing reusable here" when a usable label exists.**
+  The verdict came from the rows shown, in relevance order, so a search for "Draft" listed ten
+  labels of other models and advised creating one, although SYS has exactly that text further
+  down. Labels the model can use are now listed and recommended first, exact texts before partial
+  ones. A label counts as usable also when the model's descriptor references its package; until now
+  only core label files and the model's own did. "Nothing reusable here" is now said only after a
+  complete, unfiltered search with known references; otherwise the reply names what was not
+  checked. A `model` filter naming another model no longer makes its labels count as your own, and
+  the note on unreferenced packages says `BPErrorUnknownLabel` *may* follow (xppbp raised it on an
+  EDT but not in X++ code).
 - **`modify-property` on an extension no longer reports a correct write as failed.** On a table,
   enum, EDT or form extension the change to the base object is stored as a name/value pair, but the
   check after the write looked for an element of that name, so the reply said "✅ … ❌ Verification:

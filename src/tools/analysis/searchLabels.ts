@@ -18,8 +18,12 @@ import {
   formatLabelReference,
   isCoreLabelFile,
   isLabelLikelyResolvable,
+  labelFilePackage,
   labelProvenanceWarning,
 } from '../../utils/labelReference.js';
+import { isWorkspaceModel } from '../../workspace/workspaceModels.js';
+import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
+import { normalizeLabelText } from '../../utils/labelText.js';
 import { labelsMissingOnDisk } from '../../utils/labelDiskCheck.js';
 import { recordLabelSearch, repeatSearchNotice, searchBudgetNotice } from './labelSearchHistory.js';
 import { createPhaseTimer } from '../../utils/phaseTimer.js';
@@ -74,6 +78,13 @@ export const NO_REUSE_ADVICE =
  */
 export const SOME_REUSE_ADVICE =
   `➡️  If none of the hits above says what you need, create your own label and move on:\n` + CREATE_CALL_ADVICE;
+
+/**
+ * Marks an answer that found nothing usable without having established that nothing exists:
+ * a filtered or capped search, or a model whose references are not known. `labels` reads it
+ * back so a batch does not turn it into "create your own"; keep the two in step.
+ */
+export const NOT_CONCLUSIVE_MARKER = 'ℹ️ Not a "no such label" answer:';
 
 /**
  * Marks a listed row whose label the index has and the .label.txt does not.
@@ -194,14 +205,18 @@ const DEFAULT_MAX_RESULTS = 10;
  */
 const OVERFETCH_CAP = 200;
 
-/** Best-effort current model: explicit arg → configured model → env. Never throws. */
-function resolveCurrentModel(explicit?: string): string | undefined {
-  if (explicit) return explicit;
+/**
+ * Best-effort current model: a `model` filter naming a model of this workspace → configured
+ * model → env → the filter. Any other filter comes last: it names whose labels to list, so
+ * searching model="Foundation" must not make Foundation's labels the caller's own. Never throws.
+ */
+function resolveCurrentModel(filter?: string): string | undefined {
+  if (filter && isWorkspaceModel(filter)) return filter;
   try {
     const configured = getConfigManager().getModelName();
     if (configured) return configured;
   } catch { /* config not loaded — fall through */ }
-  return process.env.D365FO_MODEL_NAME || undefined;
+  return process.env.D365FO_MODEL_NAME || filter || undefined;
 }
 
 export async function searchLabelsTool(request: CallToolRequest, context: XppServerContext) {
@@ -221,8 +236,12 @@ export async function searchLabelsTool(request: CallToolRequest, context: XppSer
     // re-measure every call, which is what the 2026-08-25 audit needed and did
     // not have: a 5.6 s mean over 268 real calls that no aggregate could attribute.
     const timer = createPhaseTimer();
-    const results = await timer.time('label index query (FTS5)', async () =>
+    let results = await timer.time('label index query (FTS5)', async () =>
       symbolIndex.searchLabels(query, { language, model, labelFileId, limit: probeLimit }));
+
+    // Why finding nothing usable does not mean nothing exists, or '' when it does.
+    const filter = [labelFileId ? `label file "${labelFileId}"` : '', model ? `model "${model}"` : ''].filter(Boolean).join(' in ');
+    const filterNote = filter ? `only ${filter} was searched — without that filter every label file is searched at once` : '';
 
     if (results.length === 0) {
       // Named before the advice: a caller that has already tried five wordings
@@ -236,10 +255,10 @@ export async function searchLabelsTool(request: CallToolRequest, context: XppSer
             text:
               `${NO_HITS_MARKER} "${query}"` +
               (language !== 'en-US' ? ` in language "${language}"` : '') +
-              (model ? ` in model "${model}"` : '') +
+              (filter ? ` in ${filter}` : '') +
               '.\n\n' +
               (repeatNotice ? `${repeatNotice}\n` : '') +
-              NO_REUSE_ADVICE +
+              (filterNote ? `${NOT_CONCLUSIVE_MARKER} ${filterNote}.\n${SOME_REUSE_ADVICE}` : NO_REUSE_ADVICE) +
               `💡 To search a different language use the language parameter (e.g. "cs", "de", "sk").` +
               timer.render(),
           },
@@ -257,13 +276,37 @@ export async function searchLabelsTool(request: CallToolRequest, context: XppSer
       language: r.language,
       text: r.text,
       comment: r.comment ?? null,
+      filePath: r.file_path ?? r.filePath,
     });
 
     const currentModel = await timer.time('resolve current model', async () => resolveCurrentModel(args.model));
 
+    // Usable = a core label file, the caller's own model, or a package its descriptor references.
+    const visibility = resolverModelVisibility();
+    const isUsable = (r: ReturnType<typeof normalise>): boolean => {
+      const pkg = labelFilePackage(r.filePath);
+      return isLabelLikelyResolvable(r.labelFileId, r.model, currentModel,
+        pkg !== null && visibility?.visiblePackages.has(pkg.toLowerCase()) === true);
+    };
+
+    const atProbeCap = results.length >= probeLimit;
+    // "Nothing here is usable" must hold for every match, not for the rows that fit the probe.
+    if (atProbeCap && !model && !labelFileId && !results.some(r => isUsable(normalise(r)))) {
+      results = results.concat(await timer.time('label index query (SYS and own model)', async () => [
+        ...symbolIndex.searchLabels(query, { language, labelFileId: 'SYS', limit: maxResults }),
+        ...(currentModel && currentModel.toLowerCase() !== 'applicationplatform' ? symbolIndex.searchLabels(query, { language, model: currentModel, limit: maxResults }) : []),
+      ]));
+    }
+
+    // Usable labels first, exact texts before partial ones, otherwise the index order: the
+    // display cap must not hide a SYS label behind rows this model cannot reference.
+    const wanted = normalizeLabelText(query);
+    const ranked = results.map(normalise)
+      .map(r => ({ r, usable: isUsable(r), exact: normalizeLabelText(r.text ?? '') === wanted }))
+      .sort((a, b) => Number(b.usable) - Number(a.usable) || Number(b.exact) - Number(a.exact));
+
     // The index was queried past the display cap; only the first maxResults are rendered.
     const hidden = Math.max(0, results.length - maxResults);
-    const atProbeCap = results.length >= probeLimit;
     const total = `${results.length}${atProbeCap ? '+' : ''}`;
     const scope = `[language: ${language}${model ? `, model: ${model}` : ''}]`;
 
@@ -281,13 +324,14 @@ export async function searchLabelsTool(request: CallToolRequest, context: XppSer
       '',
     ];
 
-    const normalised = results.slice(0, maxResults).map(normalise);
+    const normalised = ranked.slice(0, maxResults).map(e => e.r);
 
     // Confirm the rows against disk before recommending any of them — an index
     // row is not proof the label exists. Timed like every other phase so a slow
     // check names itself instead of hiding in the total.
     const stale = await timer.time('label disk check', () => findStaleRows(normalised, symbolIndex));
     const staleRows = normalised.filter(r => stale.has(rowKey(r)));
+    const usableStale = staleRows.some(isUsable);
 
     // Owners of the flagged rows, in result order — named once below instead of
     // repeating the same sentence on every line (#832).
@@ -298,7 +342,7 @@ export async function searchLabelsTool(request: CallToolRequest, context: XppSer
       // X++ label reference syntax — never double-prefix an id that already
       // carries its label file id (#33/#41: `@SYS:@SYS67433` is rejected by xppbp).
       const ref = formatLabelReference(r.labelFileId, r.labelId);
-      const resolvable = isLabelLikelyResolvable(r.labelFileId, r.model, currentModel);
+      const resolvable = isUsable(r);
       if (!resolvable) {
         flaggedCount++;
         if (!flaggedModels.includes(r.model)) flaggedModels.push(r.model);
@@ -330,7 +374,8 @@ export async function searchLabelsTool(request: CallToolRequest, context: XppSer
     }
 
     // Once per result set, not once per label (#832).
-    if (flaggedCount > 0 && !verbose) lines.push(crossModelLabelWarning(flaggedModels, flaggedCount));
+    if (flaggedCount > 0 && !verbose) lines.push(crossModelLabelWarning(
+      flaggedModels, flaggedCount, visibility?.model));
     if (staleRows.length > 0) lines.push(staleRowsWarning(staleRows));
 
     // Only ever *recommend* a label the model can actually resolve — suggesting an
@@ -338,27 +383,33 @@ export async function searchLabelsTool(request: CallToolRequest, context: XppSer
     // …and never a phantom: a row the .label.txt does not declare is not reusable,
     // whatever the index says about it.
     const recommended = normalised.find(
-      r => isLabelLikelyResolvable(r.labelFileId, r.model, currentModel) && !stale.has(rowKey(r)),
+      r => isUsable(r) && !stale.has(rowKey(r)),
     );
     if (recommended) {
       const ref = formatLabelReference(recommended.labelFileId, recommended.labelId);
       lines.push(`${REUSABLE_MARKER}  literalStr("${ref}")`);
       lines.push(`💡 Or in metadata XML:  <Label>${ref}</Label>`);
     } else {
+      const open = [
+        filterNote,
+        atProbeCap && !filter ? `only the ${results.length} best matches were judged` : '',
+        visibility || usableStale ? '' : 'the package references of your model are not known here, so a label marked ⚠️ may resolve',
+        usableStale && hidden > 0 ? 'matches beyond the listed ones were not confirmed on disk' : '',
+      ].filter(Boolean).join('; ');
       // Two different reasons for "nothing to recommend", and they take different
       // next steps: a label owned elsewhere needs a package reference, a phantom
       // needs creating. Saying the first about the second sent a caller looking
       // for a reference problem that was not there.
       lines.push(
-        staleRows.length > 0
-          ? `⚠️ Every hit your model could have used is ${STALE_MARKER} — indexed but not on disk. ` +
+        usableStale
+          ? `⚠️ Every ${hidden > 0 ? 'listed ' : ''}hit your model could have used is ${STALE_MARKER} — indexed but not on disk. ` +
             `Nothing here is reusable as-is; create the label (see above) and move on.`
-          : `⚠️ None of these labels is in a core label file (SYS/…) or in your own model, so none is ` +
-            `recommended as-is: referencing one raises BPErrorUnknownLabel unless your model references ` +
-            `its package.`,
+          : `⚠️ None of these labels is in a core label file (SYS/…)${visibility ? ', in' : ' or in'} your own model` +
+            `${visibility ? ' or in a package it references' : ''}, so none is recommended as-is.`,
       );
+      if (open) lines.push(`${NOT_CONCLUSIVE_MARKER} ${open}.`);
       lines.push('');
-      lines.push(NO_REUSE_ADVICE.trimEnd());
+      lines.push((open ? SOME_REUSE_ADVICE : NO_REUSE_ADVICE).trimEnd());
     }
 
     lines.push(timer.render());
