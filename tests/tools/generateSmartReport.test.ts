@@ -82,6 +82,8 @@ describe('generate_object(scaffold, report) contract mandatory param', () => {
     // per-parameter attribute — the class this was hallucinated for does not exist.
     expect(text).not.toContain('SysOperationMandatoryAttribute');
     expect(text).toContain('public boolean validate()');
+    // SysOperationHelper::callContractInterfaceMethod skips a contract without the interface.
+    expect(text).toMatch(/public class \w+Contract implements SysOperationValidatable/);
     expect(text).toContain('checkFailed');
   });
 });

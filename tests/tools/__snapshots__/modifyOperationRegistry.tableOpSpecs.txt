@@ -150,7 +150,7 @@ mutationOneOf: null
 ## add-index
 Parameter spec for operation 'add-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-index").
   REQUIRED indexName (string): Index name.
-  REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc"), includedColumn? (boolean) }): Fields that make up the index. includedColumn:true = covering column (stored in the index, not keyed on), written after the key fields; at least one key field; not on the ClusteredIndex.
+  REQUIRED indexFields (array of { fieldName, includedColumn? (boolean) }): Fields that make up the index, always ascending (metadata has no sort direction). includedColumn:true = covering column (stored in the index, not keyed on), written after the key fields; at least one key field; not on the ClusteredIndex.
   optional indexAllowDuplicates (boolean): Allow duplicates (default: false = unique).
   optional indexAlternateKey (boolean): Mark the index as an alternate key.
   optional indexEnabled (boolean): Whether the index is enabled (default: true).
@@ -166,8 +166,11 @@ Parameter spec for operation 'modify-index' — pass these NESTED inside `params
   REQUIRED indexName (string): Index name.
   optional indexAlternateKey (boolean): Mark the index as an alternate key.
   optional indexAllowDuplicates (boolean): Allow duplicates (default: false = unique).
-Note: Changes AlternateKey and/or AllowDuplicates on an EXISTING index without touching its fields or any other property. Use this instead of remove-index + add-index to avoid dropping the PrimaryIndex back-reference. Only the named flags change; every other element of the <AxTableIndex> block is preserved. The index must already exist — an absent index is a failure, not a skip. Table and table-extension. Example: d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable", operation="modify-index", indexName="StagingIdx", params={"indexAlternateKey": true}).
-mutationOneOf: ["indexAlternateKey","indexAllowDuplicates"]
+  optional indexEnabled (boolean): Whether the index is enabled (default: true).
+  optional indexValidTimeStateKey (boolean): Date-effective tables only: mark this index as the ValidTimeStateKey (ValidTimeStateFieldType = Date/UtcDateTime requires a unique AlternateKey index over the business key + ValidFrom + ValidTo carrying this flag — xppc rejects the table without it).
+  optional indexValidTimeStateMode (string): "Gap" or "NoGap" — the valid-time-state mode of that key index.
+Note: Changes AlternateKey, AllowDuplicates, Enabled or ValidTimeStateKey/Mode on an EXISTING index without touching its fields or any other property. Use this instead of remove-index + add-index to avoid dropping the PrimaryIndex back-reference. Only the named flags change; every other element of the <AxTableIndex> block is preserved. The index must already exist — an absent index is a failure, not a skip. Table and table-extension. Example: d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable", operation="modify-index", params={"indexName": "StagingIdx", "indexAlternateKey": true}).
+mutationOneOf: ["indexAlternateKey","indexAllowDuplicates","indexEnabled","indexValidTimeStateKey","indexValidTimeStateMode"]
 
 ## remove-index
 Parameter spec for operation 'remove-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-index").
@@ -177,7 +180,7 @@ mutationOneOf: null
 ## add-full-text-index
 Parameter spec for operation 'add-full-text-index' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-full-text-index").
   REQUIRED indexName (string): Index name.
-  REQUIRED indexFields (array of { fieldName, direction? ("Asc"|"Desc"), includedColumn? (boolean) }): Fields that make up the index. includedColumn:true = covering column (stored in the index, not keyed on), written after the key fields; at least one key field; not on the ClusteredIndex.
+  REQUIRED indexFields (array of { fieldName, includedColumn? (boolean) }): Fields that make up the index, always ascending (metadata has no sort direction). includedColumn:true = covering column (stored in the index, not keyed on), written after the key fields; at least one key field; not on the ClusteredIndex.
 Note: <FullTextIndexes> is a separate collection from <Indexes> with its own element type — add-index cannot reach it. Table and table-extension.
 mutationOneOf: null
 

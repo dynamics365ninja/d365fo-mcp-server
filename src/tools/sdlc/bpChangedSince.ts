@@ -10,29 +10,11 @@
 import { execFile } from 'child_process';
 import path from 'path';
 import util from 'util';
+import { elementTypeForFolder, holdsObjects } from './bpElementTypes.js';
 
 const execFileAsync = util.promisify(execFile);
 
 export const CHANGED_SINCE_PREFIX = 'git:';
-
-/** AOT folder → the element type xppbp takes. Folders with no xppbp type are not checkable. */
-const FOLDER_TO_ELEMENT_TYPE: Record<string, string> = {
-  axclass: 'class',
-  axtable: 'table',
-  axtableextension: 'tableextension',
-  axform: 'form',
-  axformextension: 'formextension',
-  axenum: 'enum',
-  axedt: 'edt',
-  axview: 'view',
-  axquery: 'query',
-  axmap: 'map',
-  axdataentityview: 'dataentityview',
-  axreport: 'report',
-  axmenu: 'menu',
-  axservice: 'service',
-  axmacrodictionary: 'macro',
-};
 
 /** Pull a `git:<ref>` entry out of `objects`; the remaining entries stay as they were. */
 export function splitChangedSince(params: any): { ref?: string; rest: any } {
@@ -80,17 +62,23 @@ export function modelObjectFiles(
   return out;
 }
 
-/** Objects of `modelName` named by changed file paths; other files are counted, not dropped silently. */
+/** Objects of `modelName` named by changed file paths; objects of a kind xppbp cannot check are listed, not dropped silently. */
 export function objectsFromChangedFiles(
   files: string[],
   modelName: string,
-): { objects: Array<{ name: string; elementType: string }>; skipped: number } {
+): { objects: Array<{ name: string; elementType: string }>; skipped: Array<{ folder: string; names: string[] }> } {
   const seen = new Set<string>();
   const objects: Array<{ name: string; elementType: string }> = [];
-  let skipped = 0;
+  const skipped: Array<{ folder: string; names: string[] }> = [];
   for (const { axFolder, name } of modelObjectFiles(files, modelName)) {
-    const elementType = FOLDER_TO_ELEMENT_TYPE[axFolder.toLowerCase()];
-    if (!elementType) { skipped++; continue; }
+    if (!holdsObjects(axFolder)) continue;
+    const elementType = elementTypeForFolder(axFolder);
+    if (!elementType) {
+      const group = skipped.find(g => g.folder.toLowerCase() === axFolder.toLowerCase());
+      if (group) group.names.push(name);
+      else skipped.push({ folder: axFolder, names: [name] });
+      continue;
+    }
     const key = `${elementType}:${name.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);

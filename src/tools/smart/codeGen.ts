@@ -174,7 +174,7 @@ internal final class ${name}
 //   PublicCollectionName:   "${name}s" (OData plural name)
 //   IsPublic:               Yes  (expose via OData)
 //   DataManagementEnabled:  Yes  (enable DMF import/export)
-//   EntityCategory:         Master | Transaction | Document | Reference | Parameter
+//   EntityCategory:         Master | Transaction | Document | Reference | Parameters | Configuration
 //   PrimaryKey:             EntityKey (natural key index, NOT RecId)
 //
 // Datasource config:
@@ -1742,7 +1742,7 @@ public class ${name}Dialog
         dlgField2 = dialog.addField(extendedTypeStr(Description), "@MyModel:DescriptionLabel");
 
         // Set defaults
-        dlgField1.value(systemDateGet());
+        dlgField1.value(DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone()));
     }
 
     /// <summary>
@@ -2611,9 +2611,9 @@ public final class ${name}ServiceResponse
 /// <summary>
 /// Custom service operations for ${name}.
 /// Each public method becomes a service operation exposed via the AxService.
-/// Do NOT add [SysEntryPointAttribute] — it is deprecated in AX7/D365FO for
-/// custom services and only raises an "obsolete" BP warning; access rights are
-/// enforced without it. (SysOperation framework entry points still use it.)
+/// Do NOT add [SysEntryPointAttribute] — it is obsolete in D365FO and only
+/// raises a compiler and BP warning. Grant access with a privilege whose entry
+/// point is the service operation.
 /// </summary>
 public class ${name}Service
 {

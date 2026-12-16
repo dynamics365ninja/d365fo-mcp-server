@@ -15,7 +15,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
 import {
-  searchLabelsTool, REUSABLE_MARKER, NO_HITS_MARKER, NO_REUSE_ADVICE, SOME_REUSE_ADVICE,
+  searchLabelsTool, REUSABLE_MARKER, NO_HITS_MARKER, NOT_CONCLUSIVE_MARKER, NO_REUSE_ADVICE, SOME_REUSE_ADVICE,
 } from './analysis/searchLabels.js';
 import { createPhaseTimer } from '../utils/phaseTimer.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
@@ -277,6 +277,7 @@ async function batchSearch(
 
   const failed = runs.filter(r => r.failed);
   const searched = runs.length - failed.length;
+  const openAnswer = runs.some(r => !r.failed && r.text.includes(NOT_CONCLUSIVE_MARKER));
   const foundReusable = runs.some(r => !r.failed && r.text.includes(REUSABLE_MARKER));
 
   // A miss carries one bit of information wrapped in the same "create your own
@@ -292,7 +293,7 @@ async function batchSearch(
     sections.push(
       `## No match — ${missed.length} phrasing(s)\n\n` +
       `${missed.map(r => `"${r.query}"`).join(' · ')}\n\n` +
-      `Nothing in the index matches any of them. The advice below is the same for all of them, ` +
+      `Nothing in the index${args.labelFileId || args.model ? ' under this filter' : ''} matches any of them. The advice below is the same for all of them, ` +
       `so it is stated once.`,
     );
   }
@@ -345,14 +346,17 @@ async function batchSearch(
         `If none of them says what you need, do NOT rephrase and search again — nothing new will surface.\n` +
         priorWork +
         `\n${SOME_REUSE_ADVICE}`
-      : `**Verdict:** none of these ${searched} phrasings found a label this model can resolve. ` +
-        `Stop searching and create your own.\n` +
+      : `**Verdict:** none of these ${searched} phrasings found a label this model is known to resolve. ` +
+        (openAnswer
+          ? `That does not mean none exists — see "${NOT_CONCLUSIVE_MARKER}" below` +
+            `${missed.length > 0 && (args.labelFileId || args.model) ? ', and the labelFileId/model filter' : ''}.\n`
+          : `Stop searching and create your own.\n`) +
         (failed.length > 0
           ? `\n⚠️ ${failed.length} of ${runs.length} searches FAILED and were not part of that verdict: ` +
             `${failed.map(f => `"${f.query}"`).join(', ')}.\n`
           : '') +
         priorWork +
-        `\n${NO_REUSE_ADVICE}`;
+        `\n${openAnswer ? SOME_REUSE_ADVICE : NO_REUSE_ADVICE}`;
 
   return {
     content: [{ type: 'text', text: `${header}\n${verdict}\n---\n\n${sections.join('\n\n---\n\n')}` }],

@@ -88,7 +88,7 @@ export function registerCodeReviewPrompt(server: Server, context: XppServerConte
           arguments: [
             {
               name: 'entityCategory',
-              description: 'Entity category: parameter, reference, master, document, or transaction (optional)',
+              description: 'Entity category: Parameters, Configuration, Reference, Master, Document or Transaction (optional)',
               required: false,
             },
           ],
@@ -467,7 +467,6 @@ class MyOperationController extends SysOperationServiceController
 \`\`\`xpp
 class MyOperationService extends SysOperationServiceBase
 {
-    [SysEntryPointAttribute(true)]   // required for security
     public void processMyOperation(MyOperationDataContract _contract)
     {
         TransDate transDate = _contract.parmTransDate();
@@ -480,7 +479,7 @@ class MyOperationService extends SysOperationServiceBase
 \`\`\`
 
 **Rules:**
-- Service method MUST be marked \`[SysEntryPointAttribute(true)]\`
+- Do NOT mark the service method \`[SysEntryPointAttribute]\`: it is obsolete and xppc warns. Access comes from the privilege on the menu item
 - Use \`ttsbegin/ttscommit\` for all database writes
 - Never catch exceptions inside tts block — let the framework roll back
 
@@ -522,7 +521,6 @@ class MyOperationUIBuilder extends SysOperationAutomaticUIBuilder
 | Serialization | Automatic via DataContract | Manual pack()/unpack() |
 | Dialog | Auto-generated from parm methods | Manual dialogFields |
 | Batch support | Built-in | Manual canGoBatch() |
-| Security | \`[SysEntryPointAttribute]\` | Manual authorization |
 | Extensibility | CoC on service/controller | Hard to extend |
 | State management | Framework-managed | Manual container |
 
@@ -567,11 +565,12 @@ MyOperationController::main(new Args());
 
 | Category | Purpose | Example |
 |---|---|---|
-| \`parameter\` | System/module configuration | LedgerParameters |
-| \`reference\` | Lookup/master data without transactions | Currency |
-| \`master\` | Core business objects | Customer, Vendor |
-| \`document\` | Business transactions with header/lines | SalesOrder |
-| \`transaction\` | Posted/immutable records | GeneralJournalEntry |
+| \`Parameters\` | System/module configuration | LedgerParameters |
+| \`Reference\` | Lookup/master data without transactions | Currency |
+| \`Master\` | Core business objects | Customer, Vendor |
+| \`Document\` | Business transactions with header/lines | SalesOrder |
+| \`Transaction\` | Posted/immutable records | GeneralJournalEntry |
+| \`Configuration\` | Setup that other setup depends on; rare | |
 
 ## Checking Existing Entities
 \`\`\`
@@ -598,7 +597,7 @@ public class CustCustomerV3Entity extends common
 | \`PublicCollectionName\` | OData collection name (plural) |
 | \`IsPublic\` | Expose via OData endpoint |
 | \`DataManagementEnabled\` | Enable for DMF import/export |
-| \`EntityCategory\` | One of the 5 categories above |
+| \`EntityCategory\` | One of the categories above; no element means Master |
 | \`StagingTable\` | Auto-generated staging table for DMF |
 
 ## OData vs DMF Considerations

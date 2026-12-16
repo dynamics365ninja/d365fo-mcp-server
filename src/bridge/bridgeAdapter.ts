@@ -35,6 +35,7 @@ import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE } from '../metadata/binaryMod
 import { rankCustomFirst, isExactNameMatch } from '../utils/exactMatchRanking.js';
 import { COMPACT_METHODS_HINT, fullBodyHint } from '../utils/methodBodyHint.js';
 import { subscriberAccessLevelValue } from '../utils/subscriberAccessLevel.js';
+import { extensibleText, sharedEnumNumbersNote } from '../utils/axEnumProperties.js';
 import {
   pageFields, fieldsHeading, fieldsFooter,
   createControlBudget, chargeControl, chargeSkippedSubtree, controlsFooter,
@@ -472,7 +473,7 @@ export async function tryBridgeEnum(
     let out = `# Enum: ${en.name}\n\n`;
     if (en.label) out += `**Label:** ${en.label}\n`;
     if (en.model) out += `**Model:** ${en.model}\n`;
-    out += `**Extensible:** ${en.isExtensible ? 'Yes' : 'No'}\n`;
+    out += `**Extensible:** ${extensibleText(en.isExtensible)}\n`;
     out += `_Source: C# bridge (IMetadataProvider)_\n\n`;
 
     out += `## Values (${en.values.length})\n\n`;
@@ -480,6 +481,7 @@ export async function tryBridgeEnum(
       const lbl = v.label ? ` - ${v.label}` : '';
       out += `- **${v.name}** = ${v.value}${lbl}\n`;
     }
+    out += sharedEnumNumbersNote(en.values, en.isExtensible);
 
     return { content: [{ type: 'text', text: out }] };
   } catch (e) {

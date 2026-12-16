@@ -11,6 +11,10 @@ import { buildFreshness, type BuildFreshnessStatus } from '../../utils/buildMark
 import { validateMoniker, BP_MONIKER_CATALOG } from '../../knowledge/bpMonikers/index.js';
 import { pipelineParitySections } from './bpPipelineParity.js';
 import { formDataSourcesAllLocal } from '../xml/formDataSourceDomain.js';
+import {
+  CHECKABLE_INDEX_TYPES, PRIMARY_INDEX_TYPES, SECONDARY_INDEX_TYPES, elementTypeForHit, elementTypeForIndexType,
+} from './bpElementTypes.js';
+import { describeEmptyRun, describeUncheckable, processedElements, readModelCoverage } from './bpCoverage.js';
 import { splitChangedSince, changedFilesSince, objectsFromChangedFiles } from './bpChangedSince.js';
 import { compareAndStoreBaseline, bpBaselineEntry, type KeyedDelta } from '../../utils/warningBaseline.js';
 
@@ -25,48 +29,8 @@ const HELP_TEXT_PATTERN = /^usage:|BPCheck Tool|^xppbp\.exe|unrecognized|missing
 // Lines that carry an actual finding — never folded into the shared preamble.
 const FINDING_LINE_PATTERN = /BPError|BPWarning|<Diagnostic|BestPractices (Warning|Error):/i;
 
-/**
- * Symbol-index type → xppbp element-type token, used when the caller omits the
- * type (#828). A class extension is an AxClass file carrying [ExtensionOf], so
- * it checks as `class`; the remaining Ax*Extension kinds use the concatenated
- * AOT spelling. Index types with no xppbp equivalent are deliberately absent —
- * an unmapped name errors instead of being guessed at.
- */
-const INDEX_TYPE_TO_ELEMENT_TYPE: Record<string, string> = {
-  class:             'class',
-  'class-extension': 'class',
-  table:             'table',
-  'table-extension': 'tableextension',
-  form:              'form',
-  'form-extension':  'formextension',
-  enum:              'enum',
-  edt:               'edt',
-  // No enum-extension / edt-extension rows: xppbp has no element type for them.
-  // Its own rejection lists every type it knows — "Class, Table, Form, View, Enum,
-  // ExtendedDataType, …, TableExtension, FormExtension, MenuExtension" — and an
-  // enum or EDT extension is not among them (Phase F, L3-print-mgmt-doctype-extension,
-  // 2026-08-30: 'enumextension' came back "The element type 'enumextension' is
-  // invalid"). Advertising them as translatable sent callers in a circle; see
-  // XPPBP_UNCHECKABLE_EXTENSIONS for the message they get instead.
-  view:              'view',
-  // xppbp calls a data entity by its AOT element name, DataEntityView — the
-  // fall-through spelling `dataentity` is rejected outright. Grounded on a live
-  // run: targetElementType:"DataEntityView" checks the entity, `data-entity`
-  // (the token every other tool in this server takes) did not. Eval case
-  // L2-entity-query-range-roundtrip, 2026-08-23.
-  'data-entity':     'dataentityview',
-  query:             'query',
-  map:               'map',
-  report:            'report',
-  menu:              'menu',
-  service:           'service',
-  macro:             'macro',
-};
-
 /** More changed objects than this: one whole-model run instead of one xppbp run per object. */
 const CHANGED_WHOLE_MODEL_THRESHOLD = 25;
-
-const RESOLVABLE_INDEX_TYPES =Object.keys(INDEX_TYPE_TO_ELEMENT_TYPE);
 
 /**
  * Extension kinds xppbp cannot check at all (no element type exists for them), keyed
@@ -124,7 +88,7 @@ function passVerdict(status?: BuildFreshnessStatus): string {
  */
 export function normalizeElementType(raw: string): string {
   const kebab = raw.trim().toLowerCase();
-  const mapped = INDEX_TYPE_TO_ELEMENT_TYPE[kebab];
+  const mapped = elementTypeForIndexType(kebab);
   if (mapped) return mapped;
   return kebab.replace(/[-_\s]/g, '');
 }
@@ -148,11 +112,21 @@ export function describeNonRun(output: string, targetName?: string): string {
     // no row for it, so the advice was circular and unactionable. Name the
     // translatable set instead, and say what to do when the type is not in it.
     return `xppbp rejected the element type "${invalidType[1]}", so no rules were evaluated for this object. ` +
-      `Translatable objectTypes: ${RESOLVABLE_INDEX_TYPES.join(', ')}. ` +
+      `Translatable objectTypes: ${CHECKABLE_INDEX_TYPES.join(', ')}. ` +
       `For anything else, pass xppbp's own element name in targetElementType (e.g. "DataEntityView").`;
   }
   if (/\b0 elements processed\b/i.test(output)) {
-    return `xppbp processed 0 elements — the filter matched nothing, so this result is not evidence of a clean object.`;
+    return 'xppbp processed 0 elements, so this result is not evidence of a clean object. Either the model has no such object, ' +
+      'or xppbp skipped it: it does that to some existing enums, services and configuration keys, and repeating the check does not help.';
+  }
+  // A missing object counts as "1 elements processed" with the error ItemNotFound.
+  if (targetName) {
+    const missing = [...output.matchAll(/^BestPractices Error: (\w+) '([^']*)' not found\./gm)]
+      .find(m => m[2].toLowerCase() === targetName.toLowerCase());
+    if (missing) {
+      return `xppbp found no ${missing[1]} named "${missing[2]}" in this model, so nothing was checked. ` +
+        'Check the name, the objectType and modelName.';
+    }
   }
   // When xppbp cannot find an element's compiler metadata it still runs the metadata-only
   // rules and reports nothing for the rest — so a checked object can come back with no
@@ -165,6 +139,17 @@ export function describeNonRun(output: string, targetName?: string): string {
       `xppbp was given is not the root the build wrote its XppMetadata to.`;
   }
   return '';
+}
+
+/**
+ * The banner of a scoped run lists every enabled rule by name ("Enabled rules:
+ * BPErrorPreventDenyGrant;…", about 3,000 characters; a whole-model run prints `*`). Those
+ * names are no findings, but read as such they made every clean object "⚠️ issues". The
+ * count is all a reader needs.
+ */
+export function condenseRuleList(output: string): string {
+  return output.replace(/^(Enabled rules: )([^\r\n]*;[^\r\n]*)/gm,
+    (_, label: string, rules: string) => `${label}${rules.split(';').filter(r => r.trim()).length}`);
 }
 
 /** Does the output report anything — a finding line, or a non-zero tally? */
@@ -234,6 +219,8 @@ export function replyLeavesBpUnchecked(reply: string): boolean {
   return text === ''
     || text.startsWith('❌')
     || text.startsWith('✅ Nothing to check')
+    || text.startsWith('⚠️ Nothing was checked')
+    || / — INCOMPLETE: xppbp processed \d+ of \d+ objects/.test(text)
     || /^❌ BP Check\b|── ❌ NOT CHECKED|^⚠️ bpCheck requested but could not run/m.test(text)
     || /^--- Best practices \(bpCheck=true\)[^\n]*\n❌/m.test(text);
 }
@@ -626,14 +613,15 @@ export function resolveElementType(
     };
   }
 
-  let hits: Array<{ type: string }> = [];
+  let hits: Array<{ type: string; file_path?: string | null }> = [];
   try {
-    hits = lookupSymbolsNocase(db, name, { types: RESOLVABLE_INDEX_TYPES, limit: 5 });
+    hits = lookupSymbolsNocase(db, name, { types: PRIMARY_INDEX_TYPES, limit: 5 });
+    if (hits.length === 0) hits = lookupSymbolsNocase(db, name, { types: SECONDARY_INDEX_TYPES, limit: 5 });
   } catch {
     /* index unusable — treated the same as "not found" below */
   }
 
-  const elementTypes = [...new Set(hits.map(h => INDEX_TYPE_TO_ELEMENT_TYPE[h.type]).filter(Boolean))];
+  const elementTypes = [...new Set(hits.flatMap(h => elementTypeForHit(h) ?? []))];
   if (elementTypes.length === 1) return { elementType: elementTypes[0] };
 
   if (elementTypes.length > 1) {
@@ -779,6 +767,8 @@ export const runBpCheckTool = async (params: any, context: any) => {
     // answer (nothing to check); a long list is one whole-model run, which is cheaper than
     // dozens of per-object xppbp runs and a superset of them.
     let changedNote = '';
+    /** Objects in scope that xppbp does not check; belongs on the verdict line. */
+    let uncheckable: Array<{ folder: string; names: string[] }> = [];
     if (changedRef !== undefined) {
       const found = await changedFilesSince(changedRef, [
         configManager.getWorkspacePath(),
@@ -790,19 +780,20 @@ export const runBpCheckTool = async (params: any, context: any) => {
         return { content: [{ type: 'text', text: `❌ Cannot check "git:${changedRef}": ${found.error}` }], isError: true };
       }
       const { objects: changed, skipped } = objectsFromChangedFiles(found.files, modelName);
-      const skippedNote = skipped > 0 ? ` (${skipped} changed object(s) have no BP element type and were not checked)` : '';
+      uncheckable = skipped;
       if (changed.length === 0 && targets.length === 0) {
-        return { content: [{ type: 'text', text:
-          `✅ Nothing to check: no object of ${modelName} differs from ${changedRef}${skippedNote}.` }] };
+        return { content: [{ type: 'text', text: skipped.length > 0
+          ? `⚠️ Nothing was checked: what changed in ${modelName} since ${changedRef} is of kinds xppbp cannot check (${describeUncheckable(skipped)}).`
+          : `✅ Nothing to check: no object of ${modelName} differs from ${changedRef}.` }] };
       }
       if (changed.length > CHANGED_WHOLE_MODEL_THRESHOLD && targets.length === 0) {
         changedNote = `\nChanged since ${changedRef}: ${changed.length} objects, more than ${CHANGED_WHOLE_MODEL_THRESHOLD}, ` +
-          `so the whole model was checked in one run.${skippedNote}`;
+          `so the whole model was checked in one run.`;
       } else {
         for (const c of changed) {
           if (!targets.some(t => t.name === c.name && t.elementType === c.elementType)) targets.push(c);
         }
-        changedNote = `\nChanged since ${changedRef}: ${changed.length} object(s) checked.${skippedNote}`;
+        changedNote = `\nChanged since ${changedRef}: ${changed.length} object(s) checked.`;
       }
     }
 
@@ -970,7 +961,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
         return results;
       },
     );
-    const combinedByTarget = runs.map(r => r.output);
+    const combinedByTarget = runs.map(r => condenseRuleList(r.output));
 
     // If the first target still shows help text, no flag style works on this
     // xppbp at all — report that once rather than per object.
@@ -987,10 +978,10 @@ export const runBpCheckTool = async (params: any, context: any) => {
     // Judged once, on xppbp's own output: a rejection it explains (describeNonRun),
     // else a run that broke off (describeFailedRun).
     const verdicts = runs.map((r, i) => {
-      const rejected = describeNonRun(r.output, runTargets[i]?.name);
+      const rejected = describeNonRun(combinedByTarget[i], runTargets[i]?.name);
       return rejected
         ? { reason: rejected, brokeOff: false }
-        : { reason: describeFailedRun(r.output, r.failure), brokeOff: true };
+        : { reason: describeFailedRun(combinedByTarget[i], r.failure), brokeOff: true };
     });
     const nonRunByTarget = verdicts.map(v => v.reason);
 
@@ -1003,13 +994,31 @@ export const runBpCheckTool = async (params: any, context: any) => {
       metadataPath,
       modelName,
       targets: runTargets,
-      outputs: combinedByTarget,
+      // The raw text: a newer xppbp names the rules it ships in the list condensed above.
+      outputs: runs.map(r => r.output),
       skip: nonRunByTarget.map(Boolean),
       indexFormAllLocal: db ? form => formDataSourcesAllLocal(form, db) : undefined,
       labelsCompiled: labelResult.success,
       parse: parseBpFindings,
     });
     for (let i = 0; i < combinedByTarget.length; i++) combinedByTarget[i] += parity.appended[i];
+
+    // A whole-model run passes over the kinds xppbp does not know without a word, and now and
+    // then over kinds it does know: only its count tells.
+    let skippedByXppbp: { processed: number; checkable: number } | undefined;
+    if (runTargets[0] === null) {
+      const coverage = await readModelCoverage(path.join(metadataPath, modelName, modelName));
+      if (coverage) uncheckable = coverage.uncheckable;
+      const processed = processedElements(combinedByTarget[0]);
+      if (coverage && processed === 0 && !verdicts[0].brokeOff) nonRunByTarget[0] = describeEmptyRun(coverage);
+      else if (coverage && processed !== undefined && processed < coverage.checkable) {
+        skippedByXppbp = { processed, checkable: coverage.checkable };
+      }
+    }
+    const coverageNote = (skippedByXppbp
+      ? ` — INCOMPLETE: xppbp processed ${skippedByXppbp.processed} of ${skippedByXppbp.checkable} objects and does not say which it skipped`
+      : '') +
+      (uncheckable.length > 0 ? ` — NOT checked, xppbp does not check: ${describeUncheckable(uncheckable)}` : '');
 
     const header = `Model: ${modelName}` + (resolvedProjectPath ? `\nProject: ${resolvedProjectPath}` : '');
 
@@ -1022,7 +1031,8 @@ export const runBpCheckTool = async (params: any, context: any) => {
       ? buildFreshness(context.symbolIndex.dataDir, modelName, targetFiles)
       : undefined;
     const buildNote = freshness ? `\n\n${freshness.message}` : '';
-    const cleanVerdict = passVerdict(freshness?.status);
+    const cleanVerdict = skippedByXppbp && passVerdict(freshness?.status).startsWith('✅')
+      ? '⚠️ BP Check: no findings in what was checked' : passVerdict(freshness?.status);
 
     // New-vs-known: compare the findings with the model's recorded baseline, and record
     // this run. Only when every object ran and every output that reports issues was also
@@ -1037,14 +1047,15 @@ export const runBpCheckTool = async (params: any, context: any) => {
     let view: { delta: KeyedDelta<ParsedBpFinding>; freshKeys: Set<string> } | undefined;
     if (baselineSound) {
       const delta = compareAndStoreBaseline(dataDir!, bpBaselineEntry(modelName),
-        perTarget.flat(), bpFindingKey, runTargets[0] === null);
+        // A run that skipped objects says nothing about their findings either.
+        perTarget.flat(), bpFindingKey, runTargets[0] === null && !skippedByXppbp);
       if (delta.hadBaseline) view = { delta, freshKeys: new Set(delta.fresh.map(bpFindingKey)) };
     }
     const freshOf = (i: number) => perTarget[i].filter(f => view!.freshKeys.has(bpFindingKey(f)));
     // showKnown=true: the findings the baseline already knew, listed with path and message too.
     const showKnown = params?.showKnown === true || params?.showKnown === 'true';
     const knownOf = (i: number) => knownBpFindings(perTarget[i], view!.freshKeys);
-    const noNewVerdict = freshness?.status === 'never' || freshness?.status === 'stale'
+    const noNewVerdict = freshness?.status === 'never' || freshness?.status === 'stale' || skippedByXppbp
       ? cleanVerdict : '✅ BP Check: no new findings';
 
     // Single target (and the whole-model run) keep the original layout — there
@@ -1075,6 +1086,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
           type: 'text',
           text: `${view ? (view.delta.fresh.length > 0 ? '⚠️ BP Check completed with issues' : noNewVerdict)
             : hasIssues(combined) ? '⚠️ BP Check completed with issues' : cleanVerdict}` +
+            coverageNote +
             buildNote +
             `\n\n${header}` +
             (target ? `\nFilter: ${selector(target)}` : '') +
@@ -1132,7 +1144,8 @@ export const runBpCheckTool = async (params: any, context: any) => {
       content: [{
         type: 'text',
         text: `${verdict} — ` +
-          `${runTargets.length} objects checked, ${issueCount} with ${view ? 'new ' : ''}findings` +
+          `${runTargets.length - notRunCount} objects checked, ${issueCount} with ${view ? 'new ' : ''}findings` +
+          coverageNote +
           buildNote +
           `\n\n${header}` +
           changedNote +

@@ -167,7 +167,7 @@ If \`tfvc\` is published, the model is under TFVC: fetch its contract first. Che
 | \`workflow\` | WorkflowDocument/Type/Approval structure |
 | \`sysextension\` | SysPlugin/SysExtension strategy dispatch |
 | \`security-privileges-duties\` | Privilege/duty/role authoring |
-| \`custom-services\` | Custom services & OData actions (SysEntryPointAttribute, service groups) |
+| \`custom-services\` | Custom services & OData actions (operations, service groups) |
 | \`table-inheritance\` | SupportInheritance/Extends, InstanceRelationType discriminator |
 | \`async-retryable-batch\` | BatchRetryable/isRetryable, runAsync, SysOperationSandbox |
 | \`occ-unitofwork\` | OCC (OccEnabled/RecVersion/UpdateConflict) and UnitOfWork |

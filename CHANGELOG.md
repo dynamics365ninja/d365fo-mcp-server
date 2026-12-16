@@ -41,6 +41,245 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Knowledge topics no longer contradict each other on twelve points.** Each was settled by a
+  test run, the platform source or Microsoft Learn. Now everywhere: `forUpdate` and
+  `selectForUpdate` take no lock under optimistic concurrency; the `skip*` flags do prevent their
+  own cause of a set-based fallback; changing a configuration key needs maintenance mode and a
+  database synchronisation, not a recompilation; static class methods can be wrapped with Chain of
+  Command; an extension class is `final`, or `static` when it holds only static methods; a test
+  method needs `[SysTestMethod]` or a name starting with `test`, either will do; the entity categories are
+  `Master` (the default), `Reference`, `Document`, `Transaction`, `Parameters` and
+  `Configuration`, also in the data entity prompt; print settings may be fetched before `super()`.
+- **Three knowledge examples follow the rules of their own topics.** Direct SQL passes its values
+  with `executeQueryWithParameters` instead of building the text, parallel batch adds SysOperation
+  tasks with `addTask` to a new job, and the financial dimension examples read the dimension from
+  a parameter instead of a hard-coded name.
+- **Knowledge topics no longer name APIs the compiler refuses.** Corrected: `NotExistsJoin` to
+  `NoExistsJoin`, `SecurityRights::hasMenuItemAccess(menuItemStr(X), ...)` to the global
+  `hasMenuItemAccess(menuItemDisplayStr(X), ...)`, `SysGlobalObjectCache.set()` and a
+  four-argument `find()` to `insert()` and `find(owner, key)`. The print management topic told
+  you to override three controller methods that do not exist and swapped the enum
+  `PrintMgmtDocumentType` with the class `PrintMgmtDocType`. The advice to `return error()` from
+  a posting `validate()` is now `checkFailed()`: `error()` counts as true and let posting go on.
+- **The `validate()` of a generated report contract now runs.** The report generator wrote the
+  mandatory and date range checks into the contract but not `implements
+  SysOperationValidatable`, and the framework calls `validate()` only through that interface, so
+  a report started with empty mandatory parameters. The contract example of the
+  `sysoperation-ui-attributes` topic had the same gap. For contracts generated earlier, add the
+  interface to the class declaration.
+- **The server no longer recommends `SysEntryPointAttribute` for SysOperation services.** The
+  `deprecated`, `custom-services` and batch topics and the SysOperation prompt called it required
+  or correct, as did a comment in the custom service template, while the
+  `sysoperation-ui-attributes` topic forbade it. The compiler warns that it is obsolete there
+  too, so all of them now say to leave it out.
+- **Examples and templates no longer use two other obsolete calls.** The dialog template and the
+  currency conversion example used `systemDateGet()`, which the best practice check reports as
+  `BPUpgradeCodeSystemDate`; they use `DateTimeUtil::getSystemDate(...)`. The SysDa examples used
+  `SysDaSearchStatement.next()`; they use `findNext()`.
+- **The `sysextension` topic no longer contradicts itself about `ExportMetadataAttribute`.** One
+  rule said the attribute registers a class with SysExtension, another that it does not exist.
+  It exists, and belongs to the other plug-in framework, `SysPluginFactory`. The topic now tells
+  the two apart, names the `using System.ComponentModel.Composition;` the attribute needs, and
+  has a compiled and executed SysPlugin example.
+- **A security policy made by `create` filters the tables in `constrainedTables`.** They were
+  listed without `<Constrained>Yes</Constrained>`, and the platform reads that as No: the policy
+  built clean and restricted nothing. Every listed table is now constrained; pass
+  `constrained: false` for a table that only leads to the ones nested under it. Policies created
+  by an earlier version need `Constrained` set to Yes on each such table.
+- **`create` no longer drops keys inside list entries without a word.** A view field with its own
+  `dataSource` was bound to the query's root data source, a query range with `enabled: false` was
+  written active, a data entity's field lost `label`, `mandatory` and `allowEdit`, and the tables
+  nested under a security policy's `constrainedTables` were left out. These are now written, as
+  are `aggregation`, `label` and `helpText` of a view field and `status` and `label` of a query
+  range. A key the create still does not write is listed in the reply with the entry it is in, for
+  every object type. A data entity field that names a `dataSource` other than `primaryTable` is
+  refused: a new entity has no other. So is an object with more than a name where the list takes
+  plain names (`gridFields`, `primaryKeyFields`, `duties`, …): the rest was dropped.
+- **Flags and enum values inside those entries are checked.** `unmapped: "Yes"` on a data entity
+  field made a mapped field, and an unreadable `autoPopulate` of a field group or
+  `enableIdempotence` of a service operation was ignored. Yes/No, true/false and their text
+  forms are accepted; anything else is refused.
+- **`mandatory: true` on a field of a data entity extension is written as `Yes`.** It was written
+  as `true`, which the platform cannot read.
+- **A query field with a `name` of its own keeps it.** `fields: [{name: "Amount", field:
+  "AmountCur"}]` was written under the name `AmountCur`.
+- **`create` refuses a list it cannot read, instead of writing an object without it.**
+  `enumValues: "A,B"`, `fields: {name: "A"}` and the like gave an empty enum or table and the
+  answer "Created"; an entry without a name became `<Name>undefined</Name>`, and
+  `privileges: [{name: "A"}]` on a duty became `[object Object]`. Every list of every object type
+  is now checked before anything is written, with the property, the entry and the expected shape
+  in the message; `action="generate"` does the same. What can only mean one thing is accepted:
+  a list sent as JSON text, `enumValues: ["A", "B"]`, and "A, B" or `{name: "A"}` where plain
+  names are expected. Also refused: a relation without `constraints`, an index without `fields`,
+  a form section without `caption` (it was written as "undefined"), `mappings` of a map without
+  `mappingTable`, `fields` or `ranges` of a query without `dataSource`, `fields` of a view
+  without `query`. A privilege given an `accessLevel` but no `targetObject` or `dataEntity` says
+  that nothing was granted.
+- **A table whose fields come as JSON in `sourceCode` gets them.** With the bridge the JSON was
+  ignored and the table created without fields. For every other type JSON in `sourceCode` was
+  dropped and is now refused.
+- **Create names every property it did not write.** `d365fo_file(action="create")` answered
+  "Created" and dropped what its writer does not read: `allowCrossCompany` on a query, `style`
+  on an enum, `validTimeStateEnabled` on a view, `createdBy` on a table extension,
+  `description` on a role, `entryPoints` on a privilege, anything nested under `Properties`, and
+  any misspelled key. The reply now lists them as "NOT in the file", for every object type, with
+  or without the bridge, and so does `action="generate"`. `extends`, `isFinal` and `isAbstract`
+  of a class are listed as missing from the X++ class header, the only place the compiler reads
+  them. With `xmlContent` the reply lists the `properties` it ignored. The values themselves are
+  still not written. `action="modify"` sets some of them afterwards (a query's
+  `AllowCrossCompany`, a role's `Description`, a table extension's `CreatedBy`) and refuses the
+  others (an enum's `Style`, a view's `ValidTimeStateEnabled`).
+- **An EDT created with `baseType` gets that type.** Only `edtType` was read, so
+  `baseType: "Real"` created a string EDT and said nothing. `baseType` is now taken as `edtType`.
+- **`create` refuses a value the platform cannot read, instead of writing an unreadable file.**
+  `tableGroup`, `cacheLookup` or `tableType` `99`, `createdBy: "maybe"` on a table and
+  `stringSize: "abc"` on an EDT were written as they stood and answered "✅ Created"; the platform
+  cannot open such a file. `saveDataPerCompany: "maybe"` was written as `No`, and a wrong value on
+  a query, view, map or privilege vanished without a word. The enum, Yes/No and whole-number
+  `properties` of these types and of enums, menu items, data entities, duties, roles and table
+  extensions are now checked against the metamodel first. The refusal names the valid values and
+  nothing is written. A member given by number or in another case is written in the platform's
+  spelling, `Report` on a menu item as `SSRSReport`. The same check runs on `xmlContent`, and on
+  `tableGroup` and `tableType` of `generate_object` for a table.
+  Without the bridge, `saveDataPerCompany: false` was written as `false`, and a key in PascalCase
+  (`TableGroup`) was ignored and `Main` written; both now land as asked.
+- **`modify-property` refuses a value the platform cannot read, instead of damaging the file.**
+  `tableGroup=99` made the platform's serializer throw halfway through the file: the table kept
+  its first 520 bytes and lost its fields, indexes and methods. `needsRecord=true` on a menu item
+  was written as `true`, which the platform cannot read back (it takes `Yes`), so the object no
+  longer opened; `createdBy=maybe` was written as `No`. Enum, Yes/No and whole-number values are
+  now checked against the metamodel before anything is written, on tables, views, maps, enums,
+  EDTs, queries, menu items, data entities and table extensions. A wrong one is refused with the valid values, and
+  a right one is written in the platform's spelling (`1` → `Yes`, `RegularTable` → `Regular`).
+  On a data entity `EnableSetBasedSqlOperations` takes `No` or `Auto`: `Yes` was written although
+  no such value exists, and `Auto` was refused.
+- **A `modify` whose write breaks off halfway puts the original file back.** The reply says the
+  write failed and nothing was changed. Before, the cut-off file stayed on disk.
+- **`modify-property` no longer calls a correct write failed when the value is the default.**
+  The platform writes no element for a property at its default, and the check after the write
+  knew the defaults of only some table and data entity properties. So `isExtensible=false` or
+  `useEnumValue=Yes` on an enum, `createdBy=No` and the other audit fields on a table,
+  `allowCrossCompany=No` on a query, `objectType=Form` or `openMode=Auto` on a menu item and
+  `stringSize=10` on an EDT were written and then reported as "NOT in the file … Treat this
+  write as failed". A Yes/No given as `1`, or an enum given by number, got the same answer.
+  The defaults now come from the platform metamodel for tables, views, maps, enums, EDTs,
+  queries, menu items, data entities, classes, privileges, duties and roles. Modifying an enum
+  also stops saying it restored `UseEnumValue=Yes`, which was never lost.
+- **A model-wide best-practice check says what it did not check.** `build_d365fo_project(
+  bpCheck:true)` and `run_bp_check` answered `✅ BP Check passed` although xppbp does not
+  check EDT, enum, view, query and data entity extensions, tiles, workflow objects, security
+  policies and others, and passes over them in silence. The verdict line now names them (or
+  counts them per kind when there are more than 8). xppbp also skips objects of kinds it does
+  know, for example all 169 enums of the `Tax` model; when it processed fewer objects than the
+  model has, the verdict is `INCOMPLETE` with both numbers instead of a pass; a check of such an
+  object by name says that xppbp may have skipped it. With
+  `"git:<ref>"`, a change of only such objects is no longer reported as "no object differs",
+  and a batch no longer counts unchecked objects as checked.
+- **`run_bp_check` no longer reports a clean object as "completed with issues".** For a check
+  of named objects xppbp prints the names of all enabled rules, and the reply read those
+  `BPError…` names as findings. It now prints only their number, about 3,000 characters less
+  per object, and the findings baseline is recorded for clean objects too.
+- **`run_bp_check` can check an EDT.** It passed `edt` to xppbp, which refuses that type (its
+  name is `ExtendedDataType`), so every EDT came back `NOT CHECKED`. A name given without
+  `objectType` now also finds menu items, menu extensions, security privileges, duties and
+  roles, service groups, configuration keys and license codes, and `"git:<ref>"` checks them
+  instead of counting them as having "no BP element type". A data entity given without its type
+  is checked as an entity, not looked up as a view. When xppbp finds no object of the name, the
+  reply says nothing was checked instead of "completed with issues".
+- **`get_object_info(objectType="enum")` reports the number each member stores, not its
+  position in the list.** For an enum with `UseEnumValue=No` (every extensible enum) the C#
+  bridge answered 0, 1, 2 in declaration order: `AtlIntercompanyOrderType` read as
+  PurchaseOrder=1, SalesOrder=2, while the metadata and AXDB hold 2 and 1. Over the 8,228
+  shipped enums, 2,894 of 37,415 members in 413 enums were wrong; now none. The reply also
+  says that a database may number an extensible enum differently, and names members that store
+  the same number (usually a forgotten `<Value>`). Without the bridge, the reader called every
+  extensible enum `Extensible: No` and an enum with no `<UseEnumValue>` `No` instead of the
+  default `Yes`; both are corrected. The `extensible-enums` knowledge topic and the `enum`
+  op-spec now say what unnumbered members really do: a full build refuses them
+  (`Duplicate value '0' detected`) unless `UseEnumValue=No`; then a closed enum's members are
+  all 0, and an extensible enum's are numbered apart by the database synchronization.
+  **Rebuild the C# bridge** to get the corrected numbers (see docs/SETUP.md).
+- **`modify-enum-value` no longer calls a good write failed.** The check after the write
+  answered `❌ Verification: … is NOT in the file … Treat this write as failed` when
+  `enumValueInt` was 0 (the file leaves a 0 out), when the same call renamed the member (it
+  looked for the old name), and when the name was passed in another case.
+- **`labels(action="search")` no longer says "Nothing reusable here" when a usable label exists.**
+  The verdict came from the rows shown, in relevance order, so a search for "Draft" listed ten
+  labels of other models and advised creating one, although SYS has exactly that text further
+  down. Labels the model can use are now listed and recommended first, exact texts before partial
+  ones. A label counts as usable also when the model's descriptor references its package; until now
+  only core label files and the model's own did. "Nothing reusable here" is now said only after a
+  complete, unfiltered search with known references; otherwise the reply names what was not
+  checked. A `model` filter naming another model no longer makes its labels count as your own, and
+  the note on unreferenced packages says `BPErrorUnknownLabel` *may* follow (xppbp raised it on an
+  EDT but not in X++ code).
+- **`modify-property` on an extension no longer reports a correct write as failed.** On a table,
+  enum, EDT or form extension the change to the base object is stored as a name/value pair, but the
+  check after the write looked for an element of that name, so the reply said "✅ … ❌ Verification:
+  … is NOT in the file … Treat this write as failed". It now looks for the pair. The same false
+  alarm came, on any object, for a value containing `&`, `<` or a Windows line break.
+- **`modify` creates a missing extension of a standard EDT, data entity or menu too.** The base was
+  looked up in the configured model only, so `CustGroupId.ContosoExtension` was answered with "File
+  not found" and lookup options that could not help, although the same call on a table or form
+  extension creates it. The index and the other packages are now asked for every type.
+- **`modify` no longer leaves an empty extension behind when there was nothing to edit.** Naming an
+  extension that does not exist creates it first, for every operation. `remove-*`, `rename-*`,
+  `modify-field`, `modify-index`, `modify-enum-value`, `replace-code`, `move-control` and
+  `wrap-controls` only work on what an extension already declares, so they then failed and left an
+  empty object in the model and the project. They are now refused before anything is written, with
+  the operation that does change a base member where there is one. `add-*`, `modify-property` and
+  `replace-all-fields` still create the extension; when the operation then fails without writing
+  anything, the empty extension and its project entry are removed again and the reply says so.
+- **`create` writes the values inside `properties` lists, and names the ones it cannot.** On
+  tables and table extensions these were dropped under a success reply, depending on whether the
+  C# bridge or the XML template wrote the file: a relation's `cardinality`,
+  `relatedTableCardinality` and `relationshipType` (a table got the defaults instead), an index's
+  `enabled`, a field's `stringSize`, `helpText`, `allowEditOnCreate` and, on an extension,
+  `allowEdit` and `ignoreEdtRelation`, and `properties.methods` without the bridge. They are
+  written now, and an enum value keeps `countryRegionCodes`. Every other key in those lists is
+  listed as `NOT written`. A relation value the metamodel does not have, or a constraint without
+  `field`/`relatedField`, is refused before anything is written; an unknown `onDelete` used to
+  become Restricted. Also in `action="generate"`.
+- **`helpText` on an enum value is no longer offered by `create`.** `AxEnumValue` has no such
+  property, so the platform dropped it when reading the file. Passing it is answered with a note.
+- **A table field that only names its EDT gets the EDT's type without the bridge too.** With the
+  bridge unavailable, or in `action="generate"`, `{name, edt: "AmountMST"}` became a string field,
+  and a table extension ignored `type` as well. The type now comes from the index, then from the
+  EDT's name. An EDT given as `type` is kept as the field's EDT on both routes.
+- **`create` no longer turns `"No"` into `Yes`.** A flag inside `properties` given as text
+  (`indexes[].allowDuplicates` / `alternateKey`, `fields[].mandatory`, an enum's `isExtensible` /
+  `useEnumValue`, a security policy's `enabled` / `constrainedTable`, a report field's
+  `disableAutoCreate`) was read as true whenever it was not empty, and the C# bridge refuses text
+  for the index and field flags: `allowDuplicates: "No"` was written as
+  `<AllowDuplicates>Yes</AllowDuplicates>`, a policy with `enabled: "No"` was written enabled,
+  both under a success reply. `"Yes"`/`"No"` now mean what they say with and without the bridge,
+  `stringSize` and an enum value may be given as text, and an index accepts
+  `indexName`/`indexFields` and `{name}`/`{dataField}` fields. A key field with
+  `mandatory: false` stays optional, and the reply says so. A value that cannot be read, an index
+  or index field without a name, and `direction: "Desc"` on an index field are refused before
+  anything is written, also in `action="generate"`. Check objects you created with text flags.
+- **`create` keeps every index value it was given.** On a table extension the bridge dropped
+  `includedColumn`, `validTimeStateKey` and `validTimeStateMode` without a word; without the
+  bridge the last two were dropped on tables too. A unique index with `alternateKey: false` was
+  written as an alternate key; it is now written as asked (2,344 of the 14,515 unique indexes on
+  shipped tables are not alternate keys). Without `alternateKey` a unique index on a table still
+  becomes one.
+- **`add-relation` checks cardinality and relationship type before anything is written.** A valid
+  `relationCardinality`, `relatedTableCardinality` or `relationshipType` is written in the
+  platform's spelling whatever its case, and any other value is refused with the allowed ones,
+  also when the table has not been compiled yet or the table extension does not exist.
+  `relationOnDelete`, `validate` or `tags` on a relation that already exists still changes only
+  those, and the reply now names the cardinality or type it did not apply.
+- **`add-index` writes `indexEnabled` and refuses index values it cannot write.** The parameter
+  was documented but never read: `indexEnabled: false` reported success and left an enabled
+  index. It now writes `<Enabled>No</Enabled>`. A flag that is neither true/false nor "Yes"/"No"
+  (`indexAllowDuplicates: "unique"`) was silently taken as the default, and
+  `direction: "Desc"` in `indexFields` was dropped, although index metadata has no sort
+  direction. A wrong `indexValidTimeStateMode` was answered with "nothing was written" after the
+  index had been added, and the corrected call was then skipped because the index existed. All of
+  these are now refused before anything is written. When the index already exists, the reply
+  names the properties it did not apply (a different `indexAlternateKey` or
+  `indexAllowDuplicates` included) and points to `modify-index`.
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
   every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed
@@ -516,14 +755,15 @@ those are called out explicitly below.
   neither the service of an operation nor entity permissions. Their duties and roles come
   from the model files and the index, as for menu items.
 - **New `modify-index` operation for `d365fo_file` on table and table-extension objects.**
-  Changes `AlternateKey` and/or `AllowDuplicates` on an existing index without touching its
-  field list or any other property. The previous workaround — `remove-index` + `add-index` —
+  Changes `AlternateKey`, `AllowDuplicates`, `Enabled`, `ValidTimeStateKey` and/or
+  `ValidTimeStateMode` on an existing index without touching its field list or any other property. The previous workaround — `remove-index` + `add-index` —
   silently drops the table's `PrimaryIndex` back-reference, requiring a repair `modify-property`
-  call afterwards. `modify-index` patches only the named flag(s) in the `<AxTableIndex>` block
-  in place. At least one of `indexAlternateKey` or `indexAllowDuplicates` is required; a
-  missing index is a failure, not a skip.
+  call afterwards. `modify-index` patches only the named properties in the `<AxTableIndex>`
+  block in place, in the platform's element order. At least one of `indexAlternateKey`,
+  `indexAllowDuplicates`, `indexEnabled`, `indexValidTimeStateKey` or
+  `indexValidTimeStateMode` is required; a missing index is a failure, not a skip.
   Example: `d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable",
-  operation="modify-index", indexName="StagingIdx", params={"indexAlternateKey": true})`.
+  operation="modify-index", params={"indexName": "StagingIdx", "indexAlternateKey": true})`.
 - **`d365fo_file(action="create")` writes workflow categories, workflow types and workflow
   approvals.** New objectTypes `workflow-category` (AxWorkflowCategory), `workflow-type`
   (AxWorkflowTemplate, "Workflow Type" in Visual Studio) and `workflow-approval`

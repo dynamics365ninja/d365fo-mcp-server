@@ -74,6 +74,8 @@ export interface TableBpDefaultsOptions {
    * pass changes nothing.
    */
   callerRelatedFields?: readonly string[];
+  /** Fields the caller asked to be optional (mandatory: false): not made mandatory as key fields. */
+  optionalFields?: readonly string[];
   /** Remove the parent-pointing delete actions the smart writers add (see above). */
   dropWriterDeleteActions?: boolean;
 }
@@ -98,7 +100,7 @@ const RELATION_ELEMENT_ORDER = [
   'RelatedTableRole', 'RelationshipType', 'Role', 'UseDefaultRoleNames', 'Validate', 'Constraints', 'Index',
 ];
 
-const ON_DELETE_VALUES = ['None', 'Restricted', 'Cascade', 'CascadeRestricted'];
+export const ON_DELETE_VALUES = ['None', 'Restricted', 'Cascade', 'CascadeRestricted'];
 
 function esc(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -180,7 +182,9 @@ function keyFieldNames(xml: string, u: string): string[] {
   return [...names];
 }
 
-function applyKeyFields(xml: string, u: string, notes: string[]): string {
+function applyKeyFields(xml: string, u: string, optionalFields: readonly string[], notes: string[]): string {
+  const optional = new Set(optionalFields.map(n => n.toLowerCase()));
+  const left: string[] = [];
   const fields = readFields(xml, u);
   const byName = new Map(fields.map(f => [f.name.toLowerCase(), f]));
   const done: string[] = [];
@@ -192,6 +196,10 @@ function applyKeyFields(xml: string, u: string, notes: string[]): string {
       const r = upsertTableFieldProperty(xml, f.name, 'AllowEdit', 'No');
       if (r.ok) xml = r.xml!;
     }
+    if (optional.has(key.toLowerCase())) {
+      left.push(f.name);
+      continue;
+    }
     if (f.mandatory === undefined) {
       const r = upsertTableFieldProperty(xml, f.name, 'Mandatory', 'Yes');
       if (r.ok) xml = r.xml!;
@@ -199,6 +207,7 @@ function applyKeyFields(xml: string, u: string, notes: string[]): string {
     if (f.allowEdit === undefined || f.mandatory === undefined) done.push(f.name);
   }
   if (done.length > 0) notes.push(`key fields AllowEdit=No, Mandatory=Yes: ${done.join(', ')}`);
+  if (left.length > 0) notes.push(`key fields AllowEdit=No, left optional as asked (mandatory: false): ${left.join(', ')}`);
   return xml;
 }
 
@@ -437,6 +446,17 @@ function applyRelationProperties(
   return xml;
 }
 
+/** Set `<element>` of the relation `name` to `value`, in serialised order; no such relation, no change. */
+export function setRelationChild(xml: string, u: string, name: string, element: string, value: string): string {
+  const { section: s, relations } = readRelations(xml, u);
+  const r = relations.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!s || !r) return xml;
+  const u3 = u.repeat(3);
+  const without = r.block.text.replace(new RegExp(`^${esc(u3)}<${element}>[^<]*</${element}>[ \\t]*\\n`, 'm'), '');
+  const at = s.start + r.block.start;
+  return xml.slice(0, at) + upsertRelationChild(without, u3, element, value) + xml.slice(at + r.block.text.length);
+}
+
 function dropWriterDeleteActions(xml: string, u: string, notes: string[]): string {
   const s = section(xml, u, 'DeleteActions');
   if (!s || s.text.trimEnd().endsWith('/>')) return xml;
@@ -474,7 +494,7 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
   const u = detectIndentUnit(x);
   const notes: string[] = [];
 
-  x = applyKeyFields(x, u, notes);
+  x = applyKeyFields(x, u, options.optionalFields ?? [], notes);
   x = applyFieldGroups(x, u, notes);
   if (options.edtRelations) x = applyEdtRelations(x, u, options.edtRelations, notes, options.callerRelatedFields);
   x = applyRelationProperties(x, u, options.relationOnDelete ?? {}, notes);

@@ -110,16 +110,16 @@ export const TABLE_OP_SPECS = {
   'remove-index': { required: ['indexName'], optional: [] },
   'modify-index': {
     required: ['indexName'],
-    optional: ['indexAlternateKey', 'indexAllowDuplicates'],
-    mutationOneOf: ['indexAlternateKey', 'indexAllowDuplicates'],
+    optional: ['indexAlternateKey', 'indexAllowDuplicates', 'indexEnabled', 'indexValidTimeStateKey', 'indexValidTimeStateMode'],
+    mutationOneOf: ['indexAlternateKey', 'indexAllowDuplicates', 'indexEnabled', 'indexValidTimeStateKey', 'indexValidTimeStateMode'],
     note:
-      'Changes AlternateKey and/or AllowDuplicates on an EXISTING index without touching its ' +
+      'Changes AlternateKey, AllowDuplicates, Enabled or ValidTimeStateKey/Mode on an EXISTING index without touching its ' +
       'fields or any other property. Use this instead of remove-index + add-index to avoid ' +
       'dropping the PrimaryIndex back-reference. Only the named flags change; every other ' +
       'element of the <AxTableIndex> block is preserved. The index must already exist — an ' +
       'absent index is a failure, not a skip. Table and table-extension. ' +
       'Example: d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable", ' +
-      'operation="modify-index", indexName="StagingIdx", params={"indexAlternateKey": true}).',
+      'operation="modify-index", params={"indexName": "StagingIdx", "indexAlternateKey": true}).',
   },
   'add-full-text-index': {
     required: ['indexName', 'indexFields'],

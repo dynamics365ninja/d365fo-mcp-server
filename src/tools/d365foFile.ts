@@ -21,6 +21,8 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
 import { handleGenerateD365Xml } from './xml/generateD365Xml.js';
+import { foldJsonTableSource } from './xml/createListSpecs.js';
+import { normalizeCreateSpecValues } from './xml/createSpecValues.js';
 import { handleCreateD365File, type CreateOutcome } from './write/createD365File.js';
 import { handleDeleteD365File } from './write/deleteD365File.js';
 import { handleRenameObject } from './write/renameObject.js';
@@ -42,7 +44,7 @@ import {
   provisionFieldTypes, renderProvisionNotes, slotFromAddField, slotsFromFieldSpecs,
   type FieldTypeSlot, type ProvisionResult,
 } from './write/fieldTypeProvisioning.js';
-import { writeFile } from 'fs/promises';
+import { readFile, writeFile } from 'fs/promises';
 import {
   isModelDescriptorType, handleCreateModel, handleDeleteModel, handleModelProperty, moduleReferenceCycleNote,
 } from './write/modelLifecycle.js';
@@ -269,7 +271,9 @@ async function modifyWithExtensionAutoCreate(
   }
 
   const finalName = createOutcome.finalObjectName ?? pending.objectName;
-  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createOutcome.filePath };
+  const createdPath = createOutcome.filePath;
+  const emptyBytes = await readFile(createdPath).catch(() => null);
+  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createdPath };
   const retry = await modifyD365FileTool(
     subRequest('modify_d365fo_file', {
       ...args,
@@ -286,6 +290,28 @@ async function modifyWithExtensionAutoCreate(
   // write that did not happen and saying nothing about the empty object now on
   // disk and registered in the project.
   const retryFailed = (retry as { isError?: boolean }).isError === true;
+  // Nobody asked for an empty extension: take it back, through the ordinary delete (project
+  // entries included), but only while its bytes are still the ones the create wrote.
+  if (retryFailed && emptyBytes && (await readFile(createdPath).catch(() => null))?.equals(emptyBytes)) {
+    const removed = await handleDeleteD365File(subRequest('delete_d365fo_file', {
+      objectType: pending.objectType, objectName: finalName, filePath: createdPath,
+      modelName: args.modelName, packagePath: args.packagePath, projectPath: args.projectPath,
+      groundingToken: args.groundingToken,
+    }), context);
+    if (!removed.isError) {
+      // An atomic batch would otherwise write the empty file back when it rolls back.
+      outcome.createdExtension = undefined;
+      outcome.originalBytes = undefined;
+      return {
+        content: [{
+          type: 'text',
+          text: `❌ ${args.operation} NOT applied. ${pending.objectType} "${finalName}" does not exist; it was ` +
+            `created for this operation and removed again when the operation failed.\n\n---\n\n${resultText(retry)}`,
+        }],
+        isError: true,
+      };
+    }
+  }
   const headline = retryFailed
     ? `⚠️ ${pending.objectType} "${finalName}" did not exist, so it was created (empty, via ` +
       `the ordinary create path) — but the ${args.operation} below then FAILED. The empty ` +
@@ -635,6 +661,15 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     // Refused before the create, so a call that cannot finish leaves no empty extension behind.
     const dsqRefusal = await dataSourceQueryRefusalForOperations(operations, createArgs, context.symbolIndex, 'create');
     if (dsqRefusal) return { content: [{ type: 'text', text: dsqRefusal }], isError: true };
+    // Asked here as well as in the create itself: the field types below are created first.
+    if (!createArgs.xmlContent) {
+      const folded = foldJsonTableSource(createArgs);
+      if ('refusal' in folded) return { content: [{ type: 'text', text: folded.refusal }], isError: true };
+      Object.assign(createArgs, folded);
+      const specs = normalizeCreateSpecValues(createArgs.objectType, createArgs.properties);
+      if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
+      if (specs.properties) createArgs.properties = specs.properties;
+    }
     const outcome: CreateOutcome = {};
     // Stamped BEFORE the create so the refresh check below can tell "the bridge
     // rebuilt the provider as part of this create" from "the last rebuild was
@@ -690,6 +725,7 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     const batch = await runModifyBatch({
       objectType: createArgs.objectType,
       modelName: createArgs.modelName,
+      packagePath: createArgs.packagePath,
       // The written name, not the requested one.
       objectName: outcome.finalObjectName,
       operations,

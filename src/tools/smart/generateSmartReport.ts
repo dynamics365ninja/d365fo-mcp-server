@@ -686,7 +686,8 @@ export async function handleGenerateSmartReport(
     `/// Defines dialog parameters shown to the user before report execution.`,
     `/// </summary>`,
     contractClassAttr,
-    `public class ${contractClassName}`,
+    // The framework calls validate() only through this interface.
+    `public class ${contractClassName}${needsValidate ? ' implements SysOperationValidatable' : ''}`,
     `{`,
     contractMemberDecls || '    // No dialog parameters',
     `}`,
