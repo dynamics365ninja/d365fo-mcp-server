@@ -22,6 +22,7 @@ import Database from '../../src/database/sqlite.js';
 import { describe, it, expect } from 'vitest';
 import { KNOWLEDGE_BASE } from '../../src/tools/knowledge/xppKnowledge';
 import { extractKnowledgeRefs } from '../../src/eval/audit/knowledgeRefs';
+import { promptEntries } from '../../src/eval/audit/promptEntries';
 import { openSymbolLookup } from '../../src/eval/audit/symbolLookup';
 import {
   auditRefs,
@@ -67,7 +68,7 @@ function isFullStandardIndex(dbPath: string): boolean {
   }
 }
 
-const refs = extractKnowledgeRefs(KNOWLEDGE_BASE);
+const refs = extractKnowledgeRefs([...KNOWLEDGE_BASE, ...await promptEntries()]);
 const hasFullDb = fs.existsSync(DB_PATH) && isFullStandardIndex(DB_PATH);
 const hasSnapshot = fs.existsSync(SNAPSHOT_PATH);
 

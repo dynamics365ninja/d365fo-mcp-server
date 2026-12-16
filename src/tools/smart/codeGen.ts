@@ -167,7 +167,7 @@ internal final class ${name}
 // D365FO Data Entity: ${name}Entity
 // ══════════════════════════════════════════════════════════════════
 // Data entities are AxDataEntityView XML objects (NOT X++ classes).
-// Use d365fo_file(action="create", objectType="view") or the VS designer.
+// Use d365fo_file(action="create", objectType="data-entity") or the VS designer.
 //
 // Key properties to set in XML:
 //   PublicEntityName:       "${name}"  (OData singular name)
@@ -182,17 +182,18 @@ internal final class ${name}
 //   Join datasources: Additional tables via inner/outer joins
 //
 // Example computed column (for cross-datasource or calculated fields):
-//   private static server str computeDisplayName()
+//   private static str computeDisplayName()
 //   {
 //       return SysComputedColumn::returnField(
-//           tableStr(DirPartyTable), identifierStr(Name));
+//           tableStr(${name}Entity),
+//           dataEntityDataSourceStr(${name}Entity, DirPartyTable),
+//           fieldStr(DirPartyTable, Name));
 //   }
 //
 // Workflow:
 //   1. get_object_info(objectType="data-entity", name="similar entity")  → study structure
-//   2. generate_object(mode="scaffold", objectType="data-entity", ...)  → preview XML
-//   3. d365fo_file(action="create", objectType="view", ...)  → create file
-//   4. After deployment: refresh entity list in Data Management workspace
+//   2. d365fo_file(action="create", objectType="data-entity", ...)  → create file
+//   3. After deployment: refresh entity list in Data Management workspace
 `,
 
   'batch-job': (name) => `
@@ -2831,8 +2832,8 @@ export async function codeGenTool(request: CallToolRequest) {
           `  Linked to entry point: ${targetMenuItem}\n\n` +
           `💡 Next steps:\n` +
           `1. Replace @TODO:LabelId_View and @TODO:LabelId_Maintain with actual label IDs\n` +
-          `2. Create a duty referencing both privileges\n` +
-          `3. Assign the duty to an appropriate role`;
+          `2. Reference them from duties: the View privilege from an Inquire duty, the Maintain one from a Maintain duty\n` +
+          `3. Assign each duty to an appropriate role`;
       } else {
         // menu-item
         const targetObject = args.targetObject || args.name;

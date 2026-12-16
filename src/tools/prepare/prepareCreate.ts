@@ -439,7 +439,7 @@ function suggestEdtsForFields(
       lines.push(
         rows.length > 0
           ? `  ${field} → ${rows.map(r => r.name + (r.signature ? ` (extends ${r.signature})` : '')).join(', ')}`
-          : `  ${field} → (no EDT match — use suggest_edt("${field}") or base it on a primitive + label)`,
+          : `  ${field} → (no EDT match — search for one or base it on a primitive + label)`,
       );
     }
   } catch {

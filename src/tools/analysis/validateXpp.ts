@@ -1786,7 +1786,7 @@ function checkFieldEdt(code: string, stats?: PropertyStatsProvider): ValidationV
       rule: 'XML004',
       severity: 'warning',
       excerpt: `<AxTableField> ${name} — no <ExtendedDataType> or <EnumType>`,
-      fix: `Base field "${name}" on an EDT (use suggest_edt to find one) or an enum. ` +
+      fix: `Base field "${name}" on an EDT (prepare(mode="create", fieldsHint=[...]) suggests one) or an enum. ` +
         `Primitive-typed fields lose label, help text, and length governance. Evidence: ${rule.evidence}.`,
     });
   }

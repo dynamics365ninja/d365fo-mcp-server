@@ -41,6 +41,21 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The prompts show X++ that compiles, and names that exist.** `xpp_data_entity_guide` put four
+  attributes on the entity class that the platform does not have, left out an argument of
+  `SysComputedColumn::returnField`, created the entity as a `view` and named the wrong
+  property for the OData URL (it is `PublicCollectionName`). `xpp_sysoperation_guide` made
+  `postBuild` and `postRun` protected, which the compiler refuses, used labels that do not
+  exist, swallowed an exception and tested through the dialog; it now lists
+  `ReliableAsynchronous` too. `xpp_security_guide` named a role and duties no build has and
+  never wrote the privileges; it now creates menu item, privileges and duties with
+  `d365fo_file`. The `data-entity` pattern of `generate_object` had the same mistakes.
+- **The `security-privileges-duties` topic names privileges as Microsoft does.** The access level
+  is a suffix, `MyObjectView` and `MyObjectMaintain`, as the privilege generator already
+  writes it. Its XML example had elements a privilege does not have, and its table check called
+  a method that does not compile; it is the global `hasTableAccess(tableNum(X), AccessType::View)`.
+- **The server no longer recommends `suggest_edt`, a tool it does not publish.** The system prompt
+  and two messages name `prepare(mode="create", fieldsHint=[...])` instead.
 - **Knowledge topics no longer contradict each other on twelve points.** Each was settled by a
   test run, the platform source or Microsoft Learn. Now everywhere: `forUpdate` and
   `selectForUpdate` take no lock under optimistic concurrency; the `skip*` flags do prevent their

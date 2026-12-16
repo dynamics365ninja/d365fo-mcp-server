@@ -2444,7 +2444,7 @@ public class ConDemoErDataProvider
       'Duties group related privileges by business function. Roles group duties by job function.',
     rules: [
       'Hierarchy: Role (job function) → Duty (business function) → Privilege (single operation) → Entry Point',
-      'Always create two privilege variants: ViewMyObject (Read) and MaintainMyObject (Update+Create+Delete)',
+      'Always create two privilege variants: MyObjectView (Read) and MyObjectMaintain (Update+Create+Delete) — the access level is a suffix',
       'Entry point on privilege = menu item name; access level: Read | Create | Update | Delete | Correct | View | NoAccess',
       'Duty: groups related privileges for a business task (e.g. "Maintain customer invoices")',
       'Role: assigned to user; groups duties for a complete job function (e.g. "Accounts receivable clerk")',
@@ -2472,7 +2472,7 @@ else
 }
 
 // Check table-level access (read permission)
-if (SecurityRights::hasTableAccess(tableNum(MyCustomTable), AccessType::Read))
+if (hasTableAccess(tableNum(MyCustomTable), AccessType::View))
 {
     // Has at least read access to MyCustomTable
 }`,
@@ -2481,13 +2481,17 @@ if (SecurityRights::hasTableAccess(tableNum(MyCustomTable), AccessType::Read))
         label: 'Privilege XML structure (View variant)',
         code: `<?xml version="1.0" encoding="utf-8"?>
 <AxSecurityPrivilege xmlns:i="...">
-  <Name>ViewMyCustomTable</Name>
-  <Label>@MyModel:ViewMyCustomTable</Label>
+  <Name>MyCustomTableView</Name>
+  <Label>@MyModel:MyCustomTableView</Label>
   <EntryPoints>
     <AxSecurityEntryPointReference>
-      <EntryPointName>MyCustomFormMenuItem</EntryPointName>
-      <EntryPointType>MenuItemDisplay</EntryPointType>
-      <PermissionGroup>Read</PermissionGroup>
+      <Name>MyCustomForm</Name>
+      <Grant>
+        <Read>Allow</Read>
+      </Grant>
+      <ObjectName>MyCustomForm</ObjectName>
+      <ObjectType>MenuItemDisplay</ObjectType>
+      <Forms />
     </AxSecurityEntryPointReference>
   </EntryPoints>
 </AxSecurityPrivilege>`,

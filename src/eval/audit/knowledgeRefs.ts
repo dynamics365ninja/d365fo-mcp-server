@@ -160,6 +160,12 @@ export function extractEntryRefs(entry: KnowledgeEntry): KnowledgeRef[] {
       if (m[1].includes('::')) continue;
       const attr = m[1].match(new RegExp(`^\\s*(${IDENT})\\s*(?:\\(|$)`));
       if (attr) push(acc, entry.id, field, 'attribute', attr[1]);
+      // Several in one bracket: [AAttribute, BAttribute('x')]. Only the full spelling
+      // counts there, because a container or a field list reads the same.
+      const bare = m[1].replace(/"[^"]*"|'[^']*'/g, '');
+      for (const one of bare.matchAll(/(?:^|,)\s*([A-Z]\w*Attribute)\s*(?=[,(]|$)/g)) {
+        push(acc, entry.id, field, 'attribute', one[1]);
+      }
     }
 
     // classStr(Foo), tableStr(Foo), ...
