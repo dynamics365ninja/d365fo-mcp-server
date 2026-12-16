@@ -84,6 +84,12 @@ vitest 9,842 passed, 0 failed, 6 skipped (709 files); coverage statements 81.58,
 lines 83.51 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change.
 No eval run.
 
+### 2026-12-16 · run 11
+
+vitest 9,963 passed, 0 failed, 6 skipped (710 files); coverage statements 81.62, branches 73.78, functions 84.79,
+lines 83.54 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change.
+No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -146,7 +152,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-033 | S4 | incomplete result | Review: label queries with `%` or `_` go to a LIKE scan without an order, so the cap cuts at random (said as "only the 200 best matches were judged") | Exact-first order, measured |
 | H-035 | S2 | incomplete result | eval change-lifecycle, third run in a row: modify-property TitleField1 to the field TitleField2 already holds leaves both equal without a word; xppbp then raises BPErrorTableTitleField2NotDeclared | Note in the reply |
 | H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
-| H-054 | S1 | false assertion | create reads a value it cannot use and says nothing: enum `enumValues:"A,B"`, table-extension `fields` as an object (empty `<Fields />`), a privilege with accessLevel and no target (empty EntryPoints), map mappings without mappingTable, a misspelled key inside a JSON sourceCode. Review of H-051, run without the bridge | Refuse a list property that is no list; compare the collections of the request with the file |
+| H-056 | S1 | false assertion | create drops keys inside list entries without a word for every type but table and enum: a view field with its own dataSource is bound to the view-wide one, a query range with enabled:false is written active, a data entity's mapped field loses label and mandatory, nested constrainedTables of a security policy become empty. Review of H-054, run without the bridge | Record the keys read inside entries too (createKeyAccounting.ts), or extend READ_KEYS of createNestedValues.ts |
 | H-055 | S2 | valid write impossible | Neither create nor modify-property writes: query UserUpdate, enum Style, DisplayLength and HelpText, view ValidTimeStateEnabled and ConfigurationKey, map TableGroup, EDT ConfigurationKey (live, 8 of 16 tried are refused by modify). create on a privilege ignores entryPoints | Set any metamodel scalar through the metamodel instead of a list of names per type |
 | H-052 | S2 | unreadable write | Review of H-050: without the bridge, an EDT with edtType "Reel" gets i:type="Reel"; `<TableGroup></TableGroup>` in xmlContent passes the check; edt-extension stringSize and menu item extension values are written unchecked. Run on the builders, not against the platform | Check the base type; ask the metamodel what it does with an empty element |
 | H-053 | S2 | false assertion | create on a table calls occEnabled and aosAuthorization "not a known AxTable property"; the metamodel has both | Take the known names and the element order from the metamodel |
@@ -182,6 +188,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-048 | S1 | a write that breaks off halfway puts the original file back | modifyPropertyValueGate | cut-off file kept on disk → original bytes restored; mocked bridge only, its one known live trigger is closed by H-047 (same commit) |
 | H-050 | S1 | create refuses a value the platform cannot read | createSpecValues, code-generation | live matrix of 70 creates: 6 unreadable files answered "Created" → refused, nothing written; shipped files refused by the check: 0 of 174,300 |
 | H-051 | S1 | create names every property it did not write | createKeyAccounting, createSpecValues | 25 successful live creates over as many types, each with a misspelled scalar, a misspelled list and a nested block: 1 reply named all three → all do; EDT baseType Real: string EDT → AxEdtReal |
+| H-054 | S1 | create refuses a list it cannot read | createListSpecs, createSpecValues | 301 combinations of type, list and wrong shape on the builders: 238 silent, garbage or TypeError → 0; live through the bridge, 13 creates: 11 → 0 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -224,6 +231,10 @@ preview relies on the check of `properties` alone).
 Run 10 (focus H-051): live creates of 27 object types before and after; live modify-property on 16 of the dropped
 properties (8 written, 8 refused); one adversarial review (4 false alarms, 9 remaining drops, 3 wrong texts: fixed
 except H-054 and a modelName inside `properties`, which is still ignored without a note).
+
+Run 11 (focus H-054): table of 43 lists times 7 wrong shapes, before and after; live creates through the bridge, 13
+before and 17 after; one adversarial review (10 points: 9 fixed, one is H-056). Not checked: the payloads that
+generate_object builds itself (generateSmartTable, generateSmartReport), which skip this check.
 
 ## Rejected ideas
 
