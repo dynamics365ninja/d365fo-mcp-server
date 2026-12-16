@@ -1,6 +1,6 @@
 {
-  "capturedAt": "2026-09-03T08:22:30.504Z",
-  "indexedAt": "2026-09-02T11:35:19.356Z",
+  "capturedAt": "2026-12-16T16:27:29.520Z",
+  "indexedAt": "2026-12-16T16:22:17.344Z",
   "ok": [
     "alerts-business-events|attribute|DataContract",
     "alerts-business-events|attribute|DataContractAttribute",
@@ -360,11 +360,11 @@
     "sysda|new|SysDaSearchStatement",
     "sysda|new|SysDaValueExpression",
     "sysda|static-call|SysDaJoinKind::InnerJoin",
-    "sysextension|attribute|ExportMetadata",
-    "sysextension|attribute|ExportMetadataAttribute",
+    "sysextension|attribute|ExportAttribute",
+    "sysextension|declaration|SysPluginMetadataCollection",
     "sysextension|extends|SysAttribute",
     "sysextension|extends|SysExtensionIAttribute",
-    "sysextension|intrinsic|SalesTable",
+    "sysextension|new|SysPluginMetadataCollection",
     "sysextension|static-call|SysExtensionAppClassFactory::getClassFromSysAttribute",
     "sysextension|static-call|SysPluginFactory::Instance",
     "sysoperation-ui-attributes|attribute|DataMemberAttribute",

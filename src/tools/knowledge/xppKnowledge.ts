@@ -2102,24 +2102,24 @@ str emailAddr = email.Locator;`,
   {
     id: 'sysextension',
     title: 'SysExtension Framework — plug-in pattern without if/else chains',
-    keywords: ['sysextension', 'sysextensionappclassfactory', 'sysextensioniattribute', 'sysattribute', 'plugin', 'plug-in', 'factory', 'decorator', 'extensible enum', 'sysplugin'],
+    keywords: ['sysextension', 'sysextensionappclassfactory', 'sysextensioniattribute', 'sysattribute', 'plugin', 'plug-in', 'factory', 'decorator', 'extensible enum', 'sysplugin', 'syspluginfactory', 'exportmetadata', 'exportmetadataattribute'],
     summary:
       'SysExtension allows registering and resolving implementations keyed by an extensible enum without modifying ' +
       'the base code. Replaces if/switch chains. Consists of: a base class or interface, an extensible enum, a ' +
       'factory ATTRIBUTE class (extends SysAttribute implements SysExtensionIAttribute) that each concrete class ' +
       'is decorated with, and a lookup via SysExtensionAppClassFactory.',
     rules: [
-      '[ExportMetadataAttribute] is how a class advertises itself to the extension framework, and it is widespread: 1,248 uses across 1,099 shipped classes (the short spelling [ExportMetadata] works too). It takes TWO arguments — a key and a value — and shipped code writes the key with an INTRINSIC rather than a string: [ExportMetadataAttribute(identifierStr(TableName), tableStr(SalesTable))]. That is what makes a typo a build error instead of a silent miss, because a key that does not match the factory lookup produces no error and no instance, just a null the caller usually does not check',
       'Define an interface (or abstract base class) for the strategy: interface IMyStrategy { void execute(); }',
       'Create an extensible enum (IsExtensible=Yes) with one value per strategy',
       'Write ONE factory attribute per strategy family: `class MyProcessorAttribute extends SysAttribute implements SysExtensionIAttribute`, taking the enum value in new() and returning a unique parmCacheKey()',
       'Decorate each concrete class with that attribute: [MyProcessorAttribute(MyProcessorType::Express)]',
       'Resolve at runtime: SysExtensionAppClassFactory::getClassFromSysAttribute(classStr(MyProcessorBase), new MyProcessorAttribute(_type))',
-      'There is no ExportMetadataAttribute and no SysExtensionAppSuiteDecoratorForward class in D365FO — both are AX2012-era/MEF names that do not resolve',
-      'SysPluginFactory::Instance(namespace, className, metadataCollection) is the .NET-plugin sibling — different mechanism, do not mix the two',
+      'The second framework is SysPlugin, and the two do not mix: SysPluginFactory finds a class by .NET attributes, SysExtensionAppClassFactory by the SysExtensionIAttribute you wrote. Use SysPlugin when the base you extend is already resolved that way (its factory calls SysPluginFactory::Instance), SysExtension for a new strategy family of your own',
+      'A SysPlugin class carries [ExportAttribute(identifierStr(Dynamics.AX.Application.<BaseOrInterface>)), ExportMetadataAttribute(<key>, <value>)]. Both live in System.ComponentModel.Composition, so the class needs `using System.ComponentModel.Composition;` — without it xppc answers "Class \'ExportMetadataAttribute\' was not found. Are you missing a module reference?". They are .NET types, so search and get_object_info do not find them in the AOT',
+      'Write the key of ExportMetadataAttribute with an intrinsic, not a string: ExportMetadataAttribute(enumStr(MyProcessorType), MyProcessorType::Express). The lookup must pass the same key and value; a mismatch gives no error, SysPluginFactory::Instance() just returns null, so check for it',
       'Adding a new strategy = new class + new enum value, ZERO changes to base code',
       'Use classStr() / enumStr() — never string literals — for refactor-safety',
-      'Works for both class and table contexts; interface must be implemented on the class',
+      'The base passed to getClassFromSysAttribute may be a class or an interface: classStr() takes both',
       'NEVER use this pattern for a single implementation — only when multiple strategies needed',
     ],
     examples: [
@@ -2181,8 +2181,38 @@ public static void runProcessor(MyTable _record, MyProcessorType _type)
     }
 }`,
       },
+      {
+        label: 'SysPlugin — a class found by its export metadata',
+        code: `using System.ComponentModel.Composition;
+
+[ExportAttribute(identifierStr(Dynamics.AX.Application.MyIProcessor)),
+ ExportMetadataAttribute(enumStr(MyProcessorType), MyProcessorType::Express)]
+public class MyExpressPlugin implements MyIProcessor
+{
+    public void process(MyTable _record)
+    {
+        // Express processing logic
+    }
+}
+
+// The lookup, in the factory class: same key, same value
+public static MyIProcessor construct(MyProcessorType _type)
+{
+    SysPluginMetadataCollection metadata = new SysPluginMetadataCollection();
+    metadata.SetManagedValue(enumStr(MyProcessorType), _type);
+
+    return SysPluginFactory::Instance(
+        identifierStr(Dynamics.AX.Application),
+        classStr(MyIProcessor),
+        metadata) as MyIProcessor;      // null when nothing matches
+}`,
+      },
     ],
     related: ['coc', 'coc-authoring', 'sysoperation'],
+    sources: [
+      { kind: 'xppc', version: '7.0.7996.33', date: '2026-12-16', note: 'both examples compiled; exports without the using fail' },
+      { kind: 'runtime', platform: '10.0.39', date: '2026-12-16', note: 'SysTest: both lookups find their class, a wrong key or value returns null' },
+    ],
   },
 
   // ── Currency / Exchange Rates ───────────────────────────────────────────

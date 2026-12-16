@@ -93,4 +93,30 @@ describe('KNOWLEDGE_BASE structural integrity', () => {
     }
     expect(bad, `\n${bad.join('\n')}`).toEqual([]);
   });
+
+  /**
+   * sysextension taught `[ExportMetadataAttribute]` in its first rule and said "There is no
+   * ExportMetadataAttribute" six rules later (H-041). A name some rule says does not exist may
+   * only appear elsewhere in a sentence that denies it too.
+   */
+  it('no rule denies a name that another rule or an example uses', () => {
+    const NAME = '[\\[`]*([A-Za-z]\\w*[a-z][A-Z]\\w*)';
+    const denial = new RegExp(`\\b[Tt]here (?:is|are) (?:no|NO) ${NAME}(?:(?:,| and| or) (?:no )?${NAME})?`, 'g');
+    const texts = KNOWLEDGE_BASE.flatMap(e => [
+      { at: `${e.id} summary`, text: e.summary },
+      ...e.rules.map((text, i) => ({ at: `${e.id} rule ${i}`, text })),
+      ...(e.examples ?? []).map(x => ({ at: `${e.id} example "${x.label}"`, text: x.code })),
+    ]);
+    const sentences = texts.flatMap(({ at, text }) => text.split(/(?<=[.;])\s+|\s—\s|\n/).map(sentence => ({ at, sentence })));
+    // Denied for one kind of object only: a warehouse mobile app flow has no FormRun.
+    const SCOPED = new Set(['warehouse-mobile-app FormRun']);
+    const denied = new Map<string, string>();
+    for (const { at, text } of texts) for (const m of text.matchAll(denial)) for (const n of [m[1], m[2]]) if (n && !SCOPED.has(`${at.split(' ')[0]} ${n}`)) denied.set(n, at);
+    expect(denied.size).toBeGreaterThan(3);
+
+    const clashes = [...denied].flatMap(([name, at]) => sentences
+      .filter(s => new RegExp(`\\b${name}\\b`).test(s.sentence) && !/\b(?:no|not|never|nor|none|without|invented)\b/i.test(s.sentence))
+      .map(s => `${at} denies ${name}, ${s.at} uses it: ${s.sentence.slice(0, 120)}`));
+    expect(clashes).toEqual([]);
+  });
 });

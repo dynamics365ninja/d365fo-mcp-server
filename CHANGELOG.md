@@ -41,6 +41,11 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The `sysextension` topic no longer contradicts itself about `ExportMetadataAttribute`.** One
+  rule said the attribute registers a class with SysExtension, another that it does not exist.
+  It exists, and belongs to the other plug-in framework, `SysPluginFactory`. The topic now tells
+  the two apart, names the `using System.ComponentModel.Composition;` the attribute needs, and
+  has a compiled and executed SysPlugin example.
 - **A security policy made by `create` filters the tables in `constrainedTables`.** They were
   listed without `<Constrained>Yes</Constrained>`, and the platform reads that as No: the policy
   built clean and restricted nothing. Every listed table is now constrained; pass
