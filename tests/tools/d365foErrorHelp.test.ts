@@ -30,11 +30,11 @@ describe('d365foErrorHelp scoring — stopword false-positive regression', () =>
     expect(result?.title).not.toBe('TTS Level Mismatch');
   });
 
-  it('reports no match (rather than a confident wrong answer) for unrelated error text', () => {
-    // With stopwords/numbers excluded from the fallback, no entry in the DB has any
-    // real keyword overlap with this message, so the tool should say so honestly.
+  it('correctly diagnoses the assembly-reference error as a missing ModuleReferences entry', () => {
+    // Gap 2 fix: ERROR_DB now has an entry for this error. The hint should tell the
+    // agent to call d365fo_file add-module-reference rather than guess or fall back.
     const response = d365foErrorHelpTool(req({ errorText: missingReferenceError }));
-    expect(textOf(response)).toContain('No matching error pattern found');
+    expect(textOf(response)).toContain('ModuleReferences');
   });
 
   it('still correctly matches a genuine TTS error (no regression on real matches)', () => {
