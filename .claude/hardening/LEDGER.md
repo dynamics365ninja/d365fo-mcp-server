@@ -78,6 +78,12 @@ lines 83.42 %; typecheck clean, lint 0 errors, 14 warnings. Two earlier full run
 VM was loaded (8, then 1 by its 120 s timeout); each of those files passed alone, and two full runs after that were
 green. tools/list and startup not measured: no schema change. No eval run.
 
+### 2026-12-16 · run 10
+
+vitest 9,842 passed, 0 failed, 6 skipped (709 files); coverage statements 81.58, branches 73.68, functions 84.75,
+lines 83.51 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change.
+No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -140,7 +146,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-033 | S4 | incomplete result | Review: label queries with `%` or `_` go to a LIKE scan without an order, so the cap cuts at random (said as "only the 200 best matches were judged") | Exact-first order, measured |
 | H-035 | S2 | incomplete result | eval change-lifecycle, third run in a row: modify-property TitleField1 to the field TitleField2 already holds leaves both equal without a word; xppbp then raises BPErrorTableTitleField2NotDeclared | Note in the reply |
 | H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
-| H-051 | S1 | false assertion | create answers "Created" and drops valid scalar properties without a word: query allowCrossCompany and userUpdate, enum style, view validTimeStateEnabled, table-extension createdBy, anything nested under `Properties`. Live in run 9 | In findReadBackMisses treat a metamodel scalar that is absent and not the default as a miss (isOmittedDefault); read the name/value pair on a table extension |
+| H-054 | S1 | false assertion | create reads a value it cannot use and says nothing: enum `enumValues:"A,B"`, table-extension `fields` as an object (empty `<Fields />`), a privilege with accessLevel and no target (empty EntryPoints), map mappings without mappingTable, a misspelled key inside a JSON sourceCode. Review of H-051, run without the bridge | Refuse a list property that is no list; compare the collections of the request with the file |
+| H-055 | S2 | valid write impossible | Neither create nor modify-property writes: query UserUpdate, enum Style, DisplayLength and HelpText, view ValidTimeStateEnabled and ConfigurationKey, map TableGroup, EDT ConfigurationKey (live, 8 of 16 tried are refused by modify). create on a privilege ignores entryPoints | Set any metamodel scalar through the metamodel instead of a list of names per type |
 | H-052 | S2 | unreadable write | Review of H-050: without the bridge, an EDT with edtType "Reel" gets i:type="Reel"; `<TableGroup></TableGroup>` in xmlContent passes the check; edt-extension stringSize and menu item extension values are written unchecked. Run on the builders, not against the platform | Check the base type; ask the metamodel what it does with an empty element |
 | H-053 | S2 | false assertion | create on a table calls occEnabled and aosAuthorization "not a known AxTable property"; the metamodel has both | Take the known names and the element order from the metamodel |
 | H-049 | S2 | valid write impossible | modify-property on a class accepts extends, isAbstract and isFinal, the bridge reports success and the declaration never changes (the metamodel does not serialize them; live, 5 of 5). The reply says failed, also for isAbstract=false on a class that is not abstract, where it is wrong | Edit the class header in the declaration, or refuse and name the way that works |
@@ -174,6 +181,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-047 | S1 | modify-property refuses or respells a value the platform cannot read | modifyPropertyValueGate | live: tableGroup=99 left 520 bytes of the table → refused, file untouched; needsRecord=true written as `true` → `Yes` |
 | H-048 | S1 | a write that breaks off halfway puts the original file back | modifyPropertyValueGate | cut-off file kept on disk → original bytes restored; mocked bridge only, its one known live trigger is closed by H-047 (same commit) |
 | H-050 | S1 | create refuses a value the platform cannot read | createSpecValues, code-generation | live matrix of 70 creates: 6 unreadable files answered "Created" → refused, nothing written; shipped files refused by the check: 0 of 174,300 |
+| H-051 | S1 | create names every property it did not write | createKeyAccounting, createSpecValues | 25 successful live creates over as many types, each with a misspelled scalar, a misspelled list and a nested block: 1 reply named all three → all do; EDT baseType Real: string EDT → AxEdtReal |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -212,6 +220,10 @@ adversarial reviews (H-040: 5 points, 4 fixed, one is H-049; H-047/H-048: 7 defe
 Run 9 (focus H-050): live matrix of 70 creates over 11 object types before and after; census of the XML check over
 all shipped files of the covered types; one adversarial review (6 defects: 5 fixed, the rest of one is H-052; the XML
 preview relies on the check of `properties` alone).
+
+Run 10 (focus H-051): live creates of 27 object types before and after; live modify-property on 16 of the dropped
+properties (8 written, 8 refused); one adversarial review (4 false alarms, 9 remaining drops, 3 wrong texts: fixed
+except H-054 and a modelName inside `properties`, which is still ignored without a note).
 
 ## Rejected ideas
 
