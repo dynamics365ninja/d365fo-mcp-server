@@ -40,6 +40,14 @@ lines 83.22 %; typecheck clean, lint 0 errors, 14 warnings. Startup and tools/li
 vitest 9,641 passed, 0 failed, 6 skipped (701 files); coverage statements 81.38, branches 73.28, functions 84.58,
 lines 83.31 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured again: no schema change.
 
+### 2026-12-16 · run 4
+
+vitest 9,683 passed, 0 failed, 6 skipped (703 files); coverage statements 81.39, branches 73.30, functions 84.58,
+lines 83.32 %; typecheck clean, lint 0 errors, 14 warnings. modifyD365File.ts ceiling 3,188 → 3,106 lines.
+tools/list and startup not measured again: no schema change. Evals extensions,
+change-lifecycle and data-model passed (claude-opus-5-5) on a dist with runs 1-3, without the commits of run 4; the
+records name the HEAD of the repository (f0486601), not the build that ran.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -80,7 +88,6 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | ID | Sev | Class | Evidence | Next step |
 | --- | --- | --- | --- | --- |
 | H-006 | S2 | VALIDATOR_GAP | eval entity-security: an entity reusing a standard entity's label got no warning; xppbp raised DataEntityDuplicateLabelCheck | Check the label against indexed entities on create |
-| H-007 | S2 | false assertion | Found in review: modify-* / remove-* on a missing extension creates an empty one, then fails "not found" | Auto-create only for add-* operations |
 | H-008 | S2 | half write | Found in review: create with operations[] creates the object before the values of its operations are checked | Ask `refuse` for every entry before the create |
 | H-009 | S3 | performance | First get_workspace_info 11.2 s median after start, against 3.1 s for tools/list | Profile; bridge start suspected, not shown |
 | H-010 | S3 | tokens | tools/list is 5 chars under its ceiling | Trim before the next schema addition |
@@ -89,6 +96,17 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-013 | S4 | static | tests/ and scripts/ under tsc: 2,015 errors, 1,394 of them TS2835 (missing .js suffix). Those in scripts/ include real type errors (oracles/aotMembers.ts 132–175) | Type-check scripts/ first |
 | H-017 | S2 | false assertion | Nested keys are only checked on table, table-extension, enum and enum-extension. Map, view, query, service, report, tile and business-event lists are not audited | Same check per builder |
 | H-018 | S4 | clarity | create with `xmlContent` and `properties` writes the XML as it is and says nothing about the ignored lists (table extension, enum); `sourceCode` on a table extension not checked either | One line in the reply |
+| H-021 | S1 | false assertion | eval change-lifecycle + rerun: labels search "Draft" shows 4 of 200+ and says none of "these labels" is in a core file, "Nothing reusable here — create your own label", while SYS has an exact "Draft" (@SYS101294) and "Closed" (@SYS101446) | Rank exact text in SYS/own model first; judge all matches, not the rows shown |
+| H-022 | S2 | false assertion | Review: modify-property Label on a data-entity-extension falls back to the XML writer, which overwrites the first <Label> of the file, e.g. a field's. Read from the code, not reproduced | Reproduce with an added field; write the pair or refuse |
+| H-023 | S2 | incomplete result | eval change-lifecycle: add-index with indexAlternateKey leaves ReplacementKey unset and says nothing; BPTableWithRecIdIndexMissingReplacementKey at build. ReplacementKey works but is not in the op-spec's table names | Name it in the reply and the spec |
+| H-024 | S2 | wrong guidance | eval extensions: prepare(mode=change) for an EDT or enum offers a class extension, never the edt-/enum-extension | Add the metadata extension per type |
+| H-025 | S4 | false assertion | eval change-lifecycle: the BP summary says "printed no element path" for a rule whose path is in the same output; delete speaks of "project entries removed above" when none were; the batch field-group hint names a field the batch removed | One fix per text |
+| H-026 | S4 | clarity | eval extensions: raw helpText stays text with no note while raw label becomes a label id; the hint "autoCorrect=false" suggests all raw text was handled | Same treatment or a note |
+| H-027 | S4 | half write | Review: an atomic batch whose later operation fails leaves the empty extension it created (said in the reply); the claim check can also be satisfied by an equal pair under FieldModifications, and misfires on a form-extension data source property removed because it is the default | Take the file back in the batch rollback; anchor the pair |
+| H-028 | S2 | wrong guidance | eval data-model: the op-spec says configuration-key takes no extra properties, yet `label` works and is needed; the table contract omits configurationKey, and create writes ReplacementKey, SubscriberAccessLevel and AutoLookup defaults it does not report | Correct the contracts; list the defaults |
+| H-029 | S2 | wrong guidance | eval data-model / extensions: prepare(mode=create) looks labels up by object name ("no matching labels"), names unpublished get_table_info / get_class_info | Search by goal text; name published tools |
+| H-030 | S4 | error text | eval data-model: labels delete without model answers with a raw validation dump although the schema calls model optional; a raw label equal to a SYS text creates a duplicate without saying only the own model was searched | Default the model; say what was searched |
+| H-031 | S4 | eval | Eval records stamp the repository HEAD as serverSha, not the build the server runs | Stamp the sha into dist at build |
 
 ## Closed findings
 
@@ -102,6 +120,9 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-014 | S1 | create keeps includedColumn, valid-time-state and alternateKey=false | createSpecValues (index values …) | dropped or overridden in 4 of 6 cases → on disk in all 6 |
 | H-015 | S1 | create writes or names every value inside its lists | createSpecValues (values inside the lists …) | stringSize, enabled, cardinalities, methods and others gone without a word → on disk, the rest listed as NOT written; live bridge + full build, 0 errors |
 | H-016 | S1 | same commit | createSpecValues (a field that only names its EDT) | without the bridge AmountMST, TransDate → AxTableFieldString; now Real, Date (live `generate` reply) |
+| H-007 | S2 | modify leaves no empty extension behind when it had nothing to edit | missingExtension, modifyExtensionAutoCreate (the operation fails on …) | live matrix: 11 operations left an empty extension → 0; an operation that fails later takes the file back (3 of 3 live) |
+| H-019 | S1 | modify-property on an extension stops calling a good write failed | claimCheckExtensions (9) | "NOT in the file … Treat this write as failed" on table, enum and EDT extensions, value on disk → no such line in the live rerun |
+| H-020 | S2 | modify finds the base of an EDT, data entity or menu extension | missingExtension (finds a base …) | "File not found" → extension created and edited in one call (live) |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -113,6 +134,9 @@ two lines in d365foFile.ts, one adversarial review (5 defects, all fixed before 
 Run 3 (focus H-015): SDK reflection of the list types, census of all shipped StringSize fields (12,202, all on
 string fields) and enum values, two live sandbox runs of the working tree over stdio (`tsx src/index.ts` with the
 eval config; the connected eval server runs the older dist), one adversarial review (7 defects: 6 fixed, 1 is H-018).
+
+Run 4 (focus H-007): live matrix of 23 modify calls on missing extensions, before and after; mutation of the atomic
+rollback; two adversarial reviews (10 defects: 8 fixed or folded into the design, rest H-022 and H-027); evals.
 
 ## Rejected ideas
 
