@@ -398,6 +398,32 @@ catch (Exception::CLRError)
     ],
     related: ['number-sequences'],
   },
+  {
+    patterns: [
+      'reference to',
+      'required to compile this module',
+      'dynamics.ax.',
+    ],
+    title: 'Missing Model Reference — Add to <ModuleReferences>',
+    explanation:
+      'xppc cannot resolve a .NET assembly produced by another X++ model. ' +
+      'The assembly name follows the pattern "Dynamics.AX.<ModelName>", so ' +
+      '"Dynamics.AX.TaxEngine" means the TaxEngine model must be listed in ' +
+      '<ModuleReferences> inside your model descriptor.',
+    fix: [
+      'Open src/Metadata/{YourModel}/Descriptor/{YourModel}.xml',
+      'Add the missing model inside <ModuleReferences>: <d2p1:string>ModelName</d2p1:string>',
+      'Derive the model name by stripping the "Dynamics.AX." prefix from the assembly name ' +
+        '— e.g. "Dynamics.AX.TaxEngine" → model "TaxEngine"',
+      'Rebuild after saving the descriptor',
+    ],
+    example: `<!-- src/Metadata/ContosoExt/Descriptor/ContosoExt.xml -->
+<ModuleReferences xmlns:d2p1="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+  <d2p1:string>ApplicationSuite</d2p1:string>
+  <d2p1:string>TaxEngine</d2p1:string>  <!-- ← add the missing model here -->
+</ModuleReferences>`,
+    related: [],
+  },
 ];
 
 // Excluded from the word-level partial-match fallback below — filler/numeric tokens

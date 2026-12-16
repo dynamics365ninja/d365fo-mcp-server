@@ -41,6 +41,13 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`build_d365fo_project` now surfaces a `💡` fix hint for the "assembly reference required"
+  compiler error.** When xppc reports `A reference to 'Dynamics.AX.<Model>' is required to
+  compile this module`, the structured-diagnostics block now appends: open the descriptor,
+  strip the `Dynamics.AX.` prefix to get the model name, and add it to `<ModuleReferences>`.
+  Previously the error was listed with no hint, so an AI agent searching for the missing model
+  typically concluded the model did not exist and fell back to a less appropriate hook.
+
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
   every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed
