@@ -41,6 +41,11 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify-property` on an extension no longer reports a correct write as failed.** On a table,
+  enum, EDT or form extension the change to the base object is stored as a name/value pair, but the
+  check after the write looked for an element of that name, so the reply said "✅ … ❌ Verification:
+  … is NOT in the file … Treat this write as failed". It now looks for the pair. The same false
+  alarm came, on any object, for a value containing `&`, `<` or a Windows line break.
 - **`modify` creates a missing extension of a standard EDT, data entity or menu too.** The base was
   looked up in the configured model only, so `CustGroupId.ContosoExtension` was answered with "File
   not found" and lookup options that could not help, although the same call on a table or form

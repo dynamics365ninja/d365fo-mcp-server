@@ -206,7 +206,7 @@ export function claimedMarkerFor(
       if (name.includes('.') || name.includes('/')) return null;
       // SubscriberAccessLevel is written as child elements, one per permission
       // ("NoAccess" → six <X>Deny</X>), never as the text passed in.
-      if (name.toLowerCase() === 'subscriberaccesslevel') return subscriberAccessLevelMarker(value);
+      if (name.toLowerCase() === 'subscriberaccesslevel' && !String(args.objectType ?? '').endsWith('-extension')) return subscriberAccessLevelMarker(value);
       // Tags are normalised and combined by tagsMode; tagsApply.ts already reports what it wrote.
       if (name.toLowerCase() === 'tags') return null;
       // An EDT's ReferenceField is the <RelatedField> of its table reference
@@ -220,11 +220,17 @@ export function claimedMarkerFor(
       }
       // A NoYes property passed as true/false is written Yes/No: accept either spelling.
       const noYes = noYesSpelling(value);
-      const valueRe = noYes === 'Yes' ? '(?:Yes|true)' : noYes === 'No' ? '(?:No|false)' : escapeRe(value);
+      const valueRe = noYes === 'Yes' ? '(?:Yes|true)' : noYes === 'No' ? '(?:No|false)' : xmlTextRe(value);
+      // Attributes allowed: a form's Design properties are written <Pattern xmlns="">…</Pattern>.
+      const element = `<${escapeRe(name)}(?:\\s[^>]*)?>\\s*${valueRe}\\s*</${escapeRe(name)}>`;
+      // An extension stores a change to its base as an <AxPropertyModification> name/value pair.
+      // A form extension has both: the element on a control or data source of its own.
+      const pair = `<Name>\\s*${escapeRe(name)}\\s*</Name>\\s*<Value>\\s*${valueRe}\\s*</Value>`;
+      const type = String(args.objectType ?? '');
       return {
         label: `${name}=${value}`,
-        // Attributes allowed: a form's Design properties are written <Pattern xmlns="">…</Pattern>.
-        pattern: new RegExp(`<${escapeRe(name)}(?:\\s[^>]*)?>\\s*${valueRe}\\s*</${escapeRe(name)}>`, 'i'),
+        pattern: new RegExp(
+          /^(table|enum|edt)-extension$/.test(type) ? pair : type.endsWith('-extension') ? `${element}|${pair}` : element, 'i'),
         property: { name, value },
       };
     }
@@ -279,6 +285,12 @@ function subscriberAccessLevelMarker(value: string): { label: string; pattern: R
 
 function escapeRe(v: string): string {
   return v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Matches `v` as XML text: special characters escaped or not, line ends as LF (renderClaimCheck). */
+function xmlTextRe(v: string): string {
+  const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
+  return escapeRe(v.replace(/\r\n/g, '\n')).replace(/[&<>"']/g, ch => `(?:${entities[ch]}|${ch})`);
 }
 
 /** The warning an unfulfilled claim earns. Empty when the claim held (or none was checkable). */
