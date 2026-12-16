@@ -100,9 +100,9 @@ export async function missingExtensionVerdict(
   let baseFound: string | null = null;
   for (const candidate of baseObjectNameCandidates(objectName, modelName)) {
     baseFound = await resolveFile(symbolIndex, baseType, candidate, undefined, packagePath);
-    // The name lookup reads security types in the configured model only, and the
-    // base of a role extension is usually Microsoft's: ask the index as well.
-    if (!baseFound && baseType.startsWith('security-')) baseFound = await findBaseObjectXml(baseType, candidate, symbolIndex);
+    // The name lookup reads most types in the configured model only, and the base
+    // of an extension is usually Microsoft's: ask the index as well.
+    if (!baseFound) baseFound = await findBaseObjectXml(baseType, candidate, symbolIndex);
     if (baseFound) break;
   }
   // Nothing to extend — fall through to the ordinary "file not found" answer,

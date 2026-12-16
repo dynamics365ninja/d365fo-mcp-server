@@ -62,4 +62,12 @@ describe('modify on an extension that does not exist', () => {
     expect(Object.keys(D365FO_FILE_OP_SPECS).filter(op => !op.startsWith('add-') && startsAnExtension(op)).sort())
       .toEqual(['modify-property', 'replace-all-fields']);
   });
+
+  it.each([['edt-extension', 'edt'], ['data-entity-extension', 'data-entity'], ['menu-extension', 'menu']])(
+    '%s: finds a base the name lookup does not see in another model', async (objectType, baseType) => {
+      findBaseObjectXml.mockImplementation(async (...a: unknown[]) => (a[0] === baseType && a[1] === 'CustGroup' ? '<Ax/>' : null));
+      const operation = objectType === 'menu-extension' ? 'add-submenu' : 'modify-property';
+      expect((await verdict(objectType, operation, null)).createFirst).toEqual({ objectType, objectName: 'CustGroup.ContosoExtension' });
+      findBaseObjectXml.mockImplementation(async () => null);
+    });
 });

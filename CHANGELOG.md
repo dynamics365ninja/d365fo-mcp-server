@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify` creates a missing extension of a standard EDT, data entity or menu too.** The base was
+  looked up in the configured model only, so `CustGroupId.ContosoExtension` was answered with "File
+  not found" and lookup options that could not help, although the same call on a table or form
+  extension creates it. The index and the other packages are now asked for every type.
 - **`modify` no longer leaves an empty extension behind when there was nothing to edit.** Naming an
   extension that does not exist creates it first, for every operation. `remove-*`, `rename-*`,
   `modify-field`, `modify-index`, `modify-enum-value`, `replace-code`, `move-control` and
