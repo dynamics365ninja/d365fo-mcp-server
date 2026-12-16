@@ -41,6 +41,18 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`create` refuses a value the platform cannot read, instead of writing an unreadable file.**
+  `tableGroup`, `cacheLookup` or `tableType` `99`, `createdBy: "maybe"` on a table and
+  `stringSize: "abc"` on an EDT were written as they stood and answered "✅ Created"; the platform
+  cannot open such a file. `saveDataPerCompany: "maybe"` was written as `No`, and a wrong value on
+  a query, view, map or privilege vanished without a word. The enum, Yes/No and whole-number
+  `properties` of these types and of enums, menu items, data entities, duties, roles and table
+  extensions are now checked against the metamodel first. The refusal names the valid values and
+  nothing is written. A member given by number or in another case is written in the platform's
+  spelling, `Report` on a menu item as `SSRSReport`. The same check runs on `xmlContent`, and on
+  `tableGroup` and `tableType` of `generate_object` for a table.
+  Without the bridge, `saveDataPerCompany: false` was written as `false`, and a key in PascalCase
+  (`TableGroup`) was ignored and `Main` written; both now land as asked.
 - **`modify-property` refuses a value the platform cannot read, instead of damaging the file.**
   `tableGroup=99` made the platform's serializer throw halfway through the file: the table kept
   its first 520 bytes and lost its fields, indexes and methods. `needsRecord=true` on a menu item

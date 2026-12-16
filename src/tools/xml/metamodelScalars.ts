@@ -208,6 +208,8 @@ export function canonicalScalarValue(property: ScalarProperty, value: string): s
   const lower = v.toLowerCase();
   // The name X++ and the docs give TableType's default; the metamodel member is Regular.
   if (property.type === 'TableType' && lower === 'regulartable') return 'Regular';
+  // What everyone calls an SSRS report; the metamodel has no Report.
+  if (property.type === 'MenuItemObjectType' && lower === 'report') return 'SSRSReport';
   switch (property.type) {
     case 'string':
       return v;
@@ -253,5 +255,44 @@ export function checkScalarValue(
   const canonical = canonicalScalarValue(property, value);
   if (canonical !== null) return { value: canonical };
   const valid = property.type === 'NoYes' ? 'Yes or No' : property.members?.join(', ') ?? (property.type === 'bool' ? 'true, false' : 'a whole number');
-  return { refusal: `'${value}' is not a value of ${type}.${property.name}. Valid values: ${valid}.` };
+  return { refusal: `'${value}' is not a value of ${type?.replace(/^AxEdt\w+$/, 'AxEdt')}.${property.name}. Valid values: ${valid}.` };
+}
+
+/** objectType of a create → the metamodel types its scalar `properties` are read from. */
+const CREATE_ROOTS: Record<string, readonly string[]> = {
+  table: ['AxTable'], 'table-extension': ['AxTableExtension'], view: ['AxView'], map: ['AxMap'],
+  enum: ['AxEnum'], query: ['AxQuerySimple'], 'data-entity': ['AxDataEntityView'],
+  'menu-item-display': ['AxMenuItemDisplay'], 'menu-item-action': ['AxMenuItemAction'],
+  'menu-item-output': ['AxMenuItemOutput'], 'security-privilege': ['AxSecurityPrivilege'],
+  'security-duty': ['AxSecurityDuty'], 'security-role': ['AxSecurityRole'], class: ['AxClass'],
+  // The subtype follows from baseType or extends, and a property has one type in all that have it.
+  edt: Object.keys(ROOTS).filter(r => r.startsWith('AxEdt')),
+};
+
+/** Other names a create takes for a scalar property. */
+const CREATE_ALIASES: Record<string, string> = { targettype: 'objectType' };
+
+/**
+ * One of a create's `properties` as the writers take it: the key in camelCase (the XML
+ * builders read no other) and the value in the metamodel's spelling, a boolean of a NoYes
+ * property as Yes/No. `value` is undefined for a blank one, which means the default.
+ * Undefined when the metamodel data does not know the property.
+ */
+export function createProperty(
+  objectType: unknown, name: string, value: unknown,
+): { key: string; value?: string | boolean } | { refusal: string } | undefined {
+  if (value !== null && !['string', 'number', 'boolean'].includes(typeof value)) return undefined;
+  const roots = typeof objectType === 'string' && Object.hasOwn(CREATE_ROOTS, objectType) ? CREATE_ROOTS[objectType] : [];
+  const menuItem = typeof objectType === 'string' && objectType.startsWith('menu-item-');
+  const wanted = (menuItem && CREATE_ALIASES[name.toLowerCase()]) || name;
+  for (const root of roots) {
+    const property = scalarProperty(root === 'AxTableExtension' ? 'AxTable' : root, wanted);
+    if (!property || property.type === 'string') continue;
+    const key = property.name[0].toLowerCase() + property.name.slice(1);
+    if (value === null || String(value).trim() === '') return { key };
+    const checked = checkScalarValue(root, wanted, String(value));
+    if (checked && 'refusal' in checked) return checked;
+    return { key, value: property.type === 'bool' ? checked!.value === 'true' : checked!.value };
+  }
+  return undefined;
 }

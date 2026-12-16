@@ -946,6 +946,15 @@ describe('generate_smart_table', () => {
     expect(result?.content[0].text).toMatch(/Description|Amount/);
   });
 
+  it('refuses a table group or type the metamodel does not have, and spells the one it has (H-050)', async () => {
+    const make = async (args: Record<string, string>) =>
+      handleGenerateSmartTable({ name: 'MyCustomTable', modelName: 'MyModel', fieldsHint: 'Description', ...args }, ctx.symbolIndex);
+    expect((await make({ tableGroup: '99' })).isError).toBe(true);
+    expect((await make({ tableType: 'Bogus' })).content[0].text).toContain("'Bogus' is not a value of AxTable.TableType");
+    expect((await make({ tableGroup: 'transaction', tableType: 'tempdb' })).content[0].text).toMatch(/<TableGroup>Transaction<[\s\S]*<TableType>TempDB</);
+    expect((await make({ tableType: 'RegularTable' })).content[0].text).not.toContain('<TableType>');
+  });
+
   // eval #21: fieldsHint carries only names, so an enum-backed field or an explicit
   // EDT could not be expressed and was silently mis-typed as a String EDT.
   it('accepts structured fields[] and keeps enum fields as AxTableFieldEnum', async () => {

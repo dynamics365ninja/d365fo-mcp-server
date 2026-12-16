@@ -298,6 +298,21 @@ describe('values that cannot be read', () => {
     ['security-policy', { enabled: 'Maybe' }, /enabled must be/],
     ['enum', { isExtensible: 'Maybe' }, /isExtensible must be/],
     ['enum', { enumValues: [{ name: 'Open', value: 'one' }] }, /value must be a whole number/],
+    ['table', { tableGroup: '99' }, /'99' is not a value of AxTable\.TableGroup\. Valid values: Miscellaneous, /],
+    ['table', { tableGroup: 99, cacheLookup: 'Bogus' }, /AxTable\.TableGroup.*; 'Bogus' is not a value of AxTable\.CacheLookup/],
+    ['table', { createdBy: 'maybe' }, /AxTable\.CreatedBy\. Valid values: Yes or No/],
+    ['table', { SaveDataPerCompany: 'maybe' }, /AxTable\.SaveDataPerCompany/],
+    ['table-extension', { createdBy: 'maybe' }, /AxTable\.CreatedBy/],
+    ['edt', { baseType: 'String', stringSize: 'abc' }, /AxEdt\.StringSize\. Valid values: a whole number/],
+    ['edt', { baseType: 'Real', showZero: 'Bogus' }, /ShowZero\. Valid values: No, Yes, Auto/],
+    ['menu-item-display', { object: 'CustTable', openMode: '99' }, /AxMenuItemDisplay\.OpenMode/],
+    ['data-entity', { primaryTable: 'CustGroup', isPublic: 'maybe' }, /AxDataEntityView\.IsPublic/],
+    ['query', { allowCrossCompany: 'maybe' }, /AxQuerySimple\.AllowCrossCompany/],
+    ['map', { fields: [{ name: 'A', type: 'String', stringSize: 'abc' }] }, /fields\[0\] 'A': stringSize must be a whole number/],
+    ['menu-item-action', { targetType: 'Bogus' }, /AxMenuItemAction\.ObjectType/],
+    ['view', { tableGroup: 'Bogus' }, /AxView\.TableGroup/],
+    ['map', { visible: 'maybe' }, /AxMap\.Visible/],
+    ['security-privilege', { enabled: 'maybe' }, /AxSecurityPrivilege\.Enabled/],
   ])('%s: refuses %j and writes nothing', async (type, properties, message) => {
     const br = bridge();
     const r = await create(type, 'ContosoRentLine', properties, br);
@@ -307,6 +322,39 @@ describe('values that cannot be read', () => {
     expect(files.size).toBe(0);
     expect(br.createSmartTable).not.toHaveBeenCalled();
     expect(br.createObject).not.toHaveBeenCalled();
+  });
+
+  it('hands the writer a member given by number, in another case or by its usual name', () => {
+    const of = (type: string, properties: Record<string, unknown>) => normalizeCreateSpecValues(type, properties).properties;
+    expect(of('table', { tableGroup: 3, cacheLookup: 'found', tableType: 'RegularTable', createdBy: '1', saveDataPerCompany: false }))
+      .toEqual({ tableGroup: 'Main', cacheLookup: 'Found', tableType: 'Regular', createdBy: 'Yes', saveDataPerCompany: 'No' });
+    expect(of('menu-item-output', { objectType: 'Report' })).toEqual({ objectType: 'SSRSReport' });
+    expect(of('table', { tableGroup: '', label: '99' })).toEqual({ label: '99' });
+    expect(of('table', { TableGroup: 'group', SupportInheritance: true })).toEqual({ tableGroup: 'Group', supportInheritance: 'Yes' });
+    expect(of('menu-item-action', { targetType: 'class' })).toEqual({ objectType: 'Class' });
+    expect(of('edt', { baseType: 'String', stringSize: '' })).toEqual({ baseType: 'String' });
+    expect(of('edt', { noOfDecimalsIsExtensible: 'Yes' })).toEqual({ noOfDecimalsIsExtensible: true });
+  });
+
+  it.each([['with the bridge', true], ['without the bridge', false]])('writes a boolean of the object as Yes/No, %s', async (_n, on) => {
+    const r = await create('table', 'ContosoRentLine', { fields: [{ name: 'A', type: 'String' }], saveDataPerCompany: false, supportInheritance: true }, on ? bridge() : undefined);
+    expect(r.isError, r.text).toBeFalsy();
+    expect(r.xml).toContain('<SaveDataPerCompany>No</SaveDataPerCompany>');
+    expect(r.xml).toContain('<SupportInheritance>Yes</SupportInheritance>');
+  });
+
+  it('refuses xmlContent the platform could not read, and writes the same file once it can', async () => {
+    const xml = (props: string) => `<?xml version="1.0" encoding="utf-8"?>\n<AxView xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\n\t<Name>ContosoRentView</Name>\n${props}\t<Fields />\n</AxView>\n`;
+    const write = (content: string) =>
+      handleCreateD365File(request(createArgs('view', 'ContosoRentView', undefined, { xmlContent: content })), context());
+    for (const bad of ['<TableGroup>99</TableGroup>', '<IsPublic>true</IsPublic>', '<TableGroup>main</TableGroup>']) {
+      const r = await write(xml(`\t${bad}\n`));
+      expect(r.isError, bad).toBe(true);
+      expect(r.content[0].text).toMatch(/could not read this view.*Nothing was written/);
+      expect(files.size).toBe(0);
+    }
+    expect((await write(xml('\t<IsPublic>Yes</IsPublic>\n\t<TableGroup>Main</TableGroup>\n'))).isError).toBeFalsy();
+    expect(files.size).toBe(1);
   });
 
   it('refuses before the field types of the table are created', async () => {

@@ -24,6 +24,7 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { describePackagesRootScan } from '../../utils/packagesRoot.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
+import { unreadableScalars } from './serializerOmittedDefaults.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
 import { roundTripNote } from './roundTripDrops.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
@@ -2247,6 +2248,13 @@ export async function handleCreateD365File(
       });
       xmlContent = r.xml;
       tableHonestyReport = renderMenuItemBpNote(r);
+    }
+
+    // Whatever the source of the text (the template, or the caller's own xmlContent).
+    const unreadable = unreadableScalars(xmlContent);
+    if (unreadable.length) {
+      const text = `❌ The platform could not read this ${args.objectType}: ${unreadable.join(' ')} Nothing was written.`;
+      return { content: [{ type: 'text', text }], isError: true };
     }
 
     // Why this writer ran at all. Only set when a bridge create threw — an

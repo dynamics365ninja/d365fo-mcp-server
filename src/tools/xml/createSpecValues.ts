@@ -10,11 +10,15 @@
 
 import { RELATED_TABLE_CARDINALITIES, RELATION_CARDINALITIES, RELATIONSHIP_TYPES } from '../../utils/axEnumProperties.js';
 import { coerceNoYesFlag } from '../write/directXmlWriters.js';
+import { createProperty } from './metamodelScalars.js';
 import { ON_DELETE_VALUES } from './tableBpDefaults.js';
 
 type Rec = Record<string, unknown>;
 
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** An enum's two flags have their own conversion to a boolean below, and their own message. */
+const isEnumFlag = (objectType: unknown, key: string): boolean =>
+  objectType === 'enum' && (key === 'isExtensible' || key === 'useEnumValue');
 const isAbsent = (v: unknown): boolean => v === undefined || v === null || v === '';
 
 /** `rec` with `keys` as booleans; a key without a value is left out, so the writer's default applies. */
@@ -127,7 +131,7 @@ const mapRecords = (list: unknown, fn: (rec: Rec, i: number) => Rec): unknown =>
 
 /**
  * `properties` with its typed values converted, or the refusal naming every value that cannot
- * be. The input is not changed. Object types without such values pass through.
+ * be. The input is not changed.
  */
 export function normalizeCreateSpecValues<T>(
   objectType: unknown,
@@ -136,6 +140,21 @@ export function normalizeCreateSpecValues<T>(
   if (!isRec(properties)) return { properties };
   const problems: string[] = [];
   let out: Rec = { ...properties };
+
+  // The object's own enum, NoYes and int values. The bridge threw on one that is no member
+  // and the template then wrote it as it stood, into a file the platform cannot read.
+  for (const [key, raw] of Object.entries(out)) {
+    if (isEnumFlag(objectType, key)) continue;
+    const property = createProperty(objectType, key, raw);
+    if (!property) continue;
+    if ('refusal' in property) { problems.push(property.refusal.replace(/\.$/, '')); continue; }
+    if (property.key !== key) {
+      if (property.key in properties) continue; // given twice: the name the writers read stands
+      delete out[key];
+    }
+    if (property.value === undefined) delete out[property.key];
+    else out[property.key] = property.value;
+  }
 
   if (objectType === 'table' || objectType === 'table-extension') {
     if (out.fields !== undefined) {
@@ -159,6 +178,11 @@ export function normalizeCreateSpecValues<T>(
       // `source` is the key of both writers; `sourceCode` is what every other call of this tool says.
       out.methods = mapRecords(out.methods, ({ sourceCode, ...m }) => (m.source === undefined ? { ...m, source: sourceCode } : m));
     }
+  } else if (objectType === 'map' || objectType === 'view') {
+    if (out.fields !== undefined) {
+      out.fields = mapRecords(out.fields, (f, i) =>
+        withInteger(f, 'stringSize', `fields[${i}]${typeof f.name === 'string' ? ` '${f.name}'` : ''}: `, problems));
+    }
   } else if (objectType === 'enum' || objectType === 'enum-extension') {
     out = withFlags(out, ['isExtensible', 'useEnumValue'], '', problems);
     for (const key of ['enumValues', 'values']) {
@@ -172,7 +196,7 @@ export function normalizeCreateSpecValues<T>(
       out.datasets = mapRecords(out.datasets, (ds, i) =>
         (ds.fields === undefined ? ds : { ...ds, fields: reportFields(ds.fields, `datasets[${i}].fields`, problems) }));
     }
-  } else {
+  } else if (!problems.length && Object.keys({ ...properties, ...out }).every(k => out[k] === properties[k])) {
     return { properties };
   }
 

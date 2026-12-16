@@ -14,7 +14,8 @@
  * AllowCrossCompany=No, a display menu item's ObjectType=Form) was a false alarm.
  */
 
-import { canonicalScalarValue, scalarProperty } from '../xml/metamodelScalars.js';
+import { scanXmlLeaves } from '../../utils/xmlScan.js';
+import { canonicalScalarValue, checkScalarValue, scalarProperty } from '../xml/metamodelScalars.js';
 
 /**
  * A NoYes value as the serializer spells it. Callers pass `true`/`false` (the tool
@@ -65,4 +66,22 @@ export function holdsScalarValue(
   if (actual === undefined) return isOmittedDefault(root, name, wanted);
   // An int is read whatever its leading zeros; an enum member only in its own spelling.
   return (property.type === 'int' ? canonicalScalarValue(property, actual) : actual.trim()) === canonical;
+}
+
+/**
+ * The object's own scalar elements whose text the platform cannot read back, each with the
+ * values it takes. One is enough to make the file unreadable as a whole. Checked against
+ * the 174,300 shipped files of the types in metamodelScalars.ts (136,314 values): none is named.
+ */
+export function unreadableScalars(xml: string): string[] {
+  const root = rootElementOf(xml);
+  return scanXmlLeaves(xml).filter(leaf => leaf.depth === 1).flatMap(leaf => {
+    const checked = checkScalarValue(root, leaf.name, leaf.text);
+    if (!checked) return [];
+    if ('refusal' in checked) return [checked.refusal];
+    const property = scalarProperty(root, leaf.name);
+    // An xs:int or xs:boolean has several spellings; an enum member has one.
+    if (checked.value === leaf.text.trim() || property?.type === 'int' || (property?.type === 'bool' && /^[01]$/.test(leaf.text.trim()))) return [];
+    return [`<${leaf.name}> says '${leaf.text.trim()}', which the platform reads only as '${checked.value}'.`];
+  });
 }
