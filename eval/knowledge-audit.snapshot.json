@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-16T16:43:43.031Z",
+  "capturedAt": "2026-12-16T16:46:47.528Z",
   "indexedAt": "2026-12-16T16:22:17.344Z",
   "ok": [
     "alerts-business-events|attribute|DataContract",
@@ -379,6 +379,7 @@
     "sysoperation-ui-attributes|attribute|SysOperationHelpTextAttribute",
     "sysoperation-ui-attributes|attribute|SysOperationLabelAttribute",
     "sysoperation-ui-attributes|extends|SysOperationInitializable",
+    "sysoperation-ui-attributes|extends|SysOperationValidatable",
     "sysoperation-ui-attributes|static-call|DateTimeUtil::date",
     "sysoperation-ui-attributes|static-call|DateTimeUtil::utcNow",
     "sysoperation|attribute|AifQueryTypeAttribute",

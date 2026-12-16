@@ -119,4 +119,13 @@ describe('KNOWLEDGE_BASE structural integrity', () => {
       .map(s => `${at} denies ${name}, ${s.at} uses it: ${s.sentence.slice(0, 120)}`));
     expect(clashes).toEqual([]);
   });
+
+  it('a contract example that declares validate() or initialize() implements the interface that calls it', () => {
+    const contracts = KNOWLEDGE_BASE.flatMap(e => e.examples ?? []).filter(x => /\[\s*DataContract(?:Attribute)?\b/.test(x.code));
+    expect(contracts.length).toBeGreaterThan(2);
+    for (const { label, code } of contracts) {
+      if (/public boolean validate\(\)/.test(code)) expect(code, label).toMatch(/implements [^{]*SysOperationValidatable/);
+      if (/public void initialize\(\)/.test(code)) expect(code, label).toMatch(/implements [^{]*SysOperationInitializable/);
+    }
+  });
 });

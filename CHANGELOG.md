@@ -41,6 +41,12 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The `validate()` of a generated report contract now runs.** The report generator wrote the
+  mandatory and date range checks into the contract but not `implements
+  SysOperationValidatable`, and the framework calls `validate()` only through that interface, so
+  a report started with empty mandatory parameters. The contract example of the
+  `sysoperation-ui-attributes` topic had the same gap. For contracts generated earlier, add the
+  interface to the class declaration.
 - **The server no longer recommends `SysEntryPointAttribute` for SysOperation services.** The
   `deprecated`, `custom-services` and batch topics and the SysOperation prompt called it required
   or correct, as did a comment in the custom service template, while the

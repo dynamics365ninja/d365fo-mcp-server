@@ -5443,7 +5443,7 @@ public edit MyNote editInternalNote(boolean _set, MyNote _value)
       'Order within a group: [SysOperationDisplayOrderAttribute(\'1\')] — a STRING, not an int',
       'Visibility: [SysOperationControlVisibilityAttribute(false)] hides a contract member that must exist but not be shown (a value the caller sets in code)',
       'Attributes stack in one bracket, comma-separated, on the same parm method. All of the above compile together (xppc-verified)',
-      'Validation belongs in the contract\'s validate() — return false after checkFailed(...) and the dialog will not close',
+      'Validation belongs in the contract\'s validate() — return false after checkFailed(...) and the operation does not run. The class MUST say `implements SysOperationValidatable`: the framework casts the contract to that interface and skips it when the cast fails, so without it validate() compiles and is never called',
       'Implement SysOperationInitializable on the contract when it needs to fill defaults before the dialog is shown; its initialize() runs first',
       'Reach for a UI builder ([SysOperationContractProcessing(classStr(MyUIBuilder))]) only when the attributes cannot express it — a custom lookup, a field that reacts to another, or a control the framework does not generate. See ssrs-ui-builder',
       'Do NOT put [SysEntryPointAttribute] on the service method: xppc answers "\'SysEntryPointAttribute\' is obsolete: This attribute is deprecated in AX7."',
@@ -5453,7 +5453,7 @@ public edit MyNote editInternalNote(boolean _set, MyNote _value)
         label: 'A contract whose dialog needs no dialog code',
         code: `[DataContractAttribute,
  SysOperationGroupAttribute('Dates', "@MyModel:Dates", '1')]
-public class MyPostingContract implements SysOperationInitializable
+public class MyPostingContract implements SysOperationInitializable, SysOperationValidatable
 {
     private TransDate fromDate;
     private NoYes     includeposted;
