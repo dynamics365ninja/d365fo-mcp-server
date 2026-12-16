@@ -216,6 +216,12 @@ const CHARS_PER_TOKEN = 4;
 // leaving out `openWorldHint: false` on the two tools that do reach the cloud
 // (true is the spec default). Measured payload after: 45_083. The ceiling holds.
 //
+// get_object_info's objectType enum gained security-privilege, the new read path
+// for AxSecurityPrivilege: label, tags, entry-point permissions, and the duties
+// that reference it. The enum value appears once in objectType's enum array and
+// once in the tool description. No new tool, no new parameter. Measured payload
+// after: 45_117. Ceiling raised DELIBERATELY to the next round hundred: 45_200.
+//
 // d365fo_file's operation enum gained add-duty, remove-duty, add-privilege and
 // remove-privilege (+60). Paid for in `properties`, whose description listed example
 // properties the op-spec it points to returns, and said "creation" under a [create]
@@ -262,6 +268,11 @@ const CHARS_PER_TOKEN = 4;
 // hand-write. Paid for in the same schema: objectName and modelName no longer restate
 // the description's "Model + prefix auto-applied." Measured payload after: 45_093. The
 // ceiling holds.
+//
+// get_object_info's objectType enum gained security-privilege. Paid for by trimming
+// the *-extension description in get_object_info: "base object name or a full extension
+// name (the dot suffix is stripped automatically)" → "base name, or full extension (dot
+// suffix stripped)". The ceiling holds.
 const TOTAL_BUDGET = 45_100;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

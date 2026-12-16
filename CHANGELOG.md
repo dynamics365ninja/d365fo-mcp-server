@@ -39,6 +39,13 @@ those are called out explicitly below.
   Correct+Create+Delete+Read+Update, default `view`; any other value is refused, not
   degraded to Read). Idempotent on the entity name, case-insensitively. It writes the XML
   directly, like `add-entry-point`: security objects have no bridge write path.
+- **`get_object_info` now supports `objectType="security-privilege"`.** Returns the
+  privilege's label, tags (when indexed), model, file path, and all indexed entry-point
+  permissions (name, object type, access level). Also lists the duties that include
+  the privilege. `options={"include":"xml"}` returns the raw AOT XML and its path, the
+  same as for every other type. Before this, inspecting an AxSecurityPrivilege via MCP
+  was impossible — developers had to guess at the XML content or read files by hand,
+  which led to blind overwrites and regressions.
 
 ### Fixed
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
