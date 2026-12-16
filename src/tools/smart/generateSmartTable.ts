@@ -896,7 +896,7 @@ export async function handleGenerateSmartTable(
             ...unbuildable.map(u => `  • Field "${u.field}" → EDT "${u.edt}" (not found)`),
             ``,
             `Writing now would produce a table that fails to build. Fix the EDT name(s) — use`,
-            `suggest_edt or search to find the correct one. For a same-session custom EDT, create`,
+            `prepare(mode="create", fieldsHint=[...]) or search to find the correct one. For a same-session custom EDT, create`,
             `the EDT first (and call \`update_symbol_index\` on its file), then re-run scaffold.`,
           ].join('\n'),
         }],

@@ -79,6 +79,14 @@ describe('knowledge reference extraction', () => {
   });
 });
 
+describe('attribute lists', () => {
+  it('reads every attribute of a list, also over several lines', () => {
+    const code = "[DataContractAttribute,\n SysFooAttribute('a, b'), SysBarAttribute]\nclass X {}\n[fieldStr(CustTable, AccountNum), Foo]";
+    const refs = extractEntryRefs(entry({ examples: [{ label: 'x', code }] })).filter(r => r.kind === 'attribute');
+    expect(refs.map(r => r.name)).toEqual(['DataContractAttribute', 'SysFooAttribute', 'SysBarAttribute']);
+  });
+});
+
 describe('reference auditing', () => {
   it('flags a type that is not in the index', () => {
     const refs = extractEntryRefs(entry({ rules: ['Call SysRunnable::run() to start it'] }));

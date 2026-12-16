@@ -108,6 +108,11 @@ vitest 10,055 passed, 0 failed, 6 skipped (712 files); coverage statements 81.69
 lines 83.61 %; typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change.
 No eval run.
 
+### 2026-12-16 · run 15 (branch claude/harden-prompts, after the merge of #1463)
+
+vitest 10,071 passed, 0 failed, 6 skipped; coverage statements 81.74, branches 73.97, functions 85, lines 83.66 %;
+typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -175,7 +180,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-052 | S2 | unreadable write | Review of H-050: without the bridge, an EDT with edtType "Reel" gets i:type="Reel"; `<TableGroup></TableGroup>` in xmlContent passes the check; edt-extension stringSize and menu item extension values are written unchecked. Run on the builders, not against the platform | Check the base type; ask the metamodel what it does with an empty element |
 | H-053 | S2 | false assertion | create on a table calls occEnabled and aosAuthorization "not a known AxTable property"; the metamodel has both | Take the known names and the element order from the metamodel |
 | H-049 | S2 | valid write impossible | modify-property on a class accepts extends, isAbstract and isFinal, the bridge reports success and the declaration never changes (the metamodel does not serialize them; live, 5 of 5). The reply says failed, also for isAbstract=false on a class that is not abstract, where it is wrong | Edit the class header in the declaration, or refuse and name the way that works |
-| H-064 | S1 | false assertion | The data entity prompt (codeReview.ts, "Structure Pattern") shows an entity as an X++ class with [DataEntityViewAttribute, SysOperationContractAttribute, PublicCollectionNameAttribute, PublicEntityNameAttribute]; none of the four has an AOT class. Prompts are in no audit: knowledge audit and example validation read KNOWLEDGE_BASE only | Compile every xpp block of src/prompts in the sandbox, fix, and run the same gates over prompts |
+| H-066 | S1 | dead code generated | The data-entity-staging pattern puts copyCustomStagingToTarget as an instance method returning boolean on a class of its own (extends DMFEntityBase). DMFEntityBase looks for a STATIC method returning container on the entity, so the import never calls it | Move it to the entity as `public static container`, compile it in the sandbox on a real entity, then run an import |
+| H-067 | S4 | audit gap | knowledgeRefs.ts does not read attributes in a bracket that holds `::`, short attribute names after a comma, fieldStr(Table, ...), nor static calls to instance methods (SecurityRights::hasTableAccess passed as ok) | Extend the extractor and the lookup one by one; each may surface defects |
 | H-042 | S4 | wrong figures | The extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here). The false "Restored after the write: UseEnumValue=Yes" note is gone since H-040 | Recount |
 | H-045 | S2 | incomplete result | xppbp processes 0 existing enums of Ledger, GeneralLedger, Tax, Currency, Dimensions and SourceDocumentationTypes, but all of Leave, PersonnelCore and the sandbox; also some services and a configuration key. Reported as INCOMPLETE since H-036, cause unknown | Find what those modules share; a custom model may be hit too |
 | H-046 | S4 | wrong guidance | run_bp_check on an explicit type xppbp lacks (view-extension, tile, …) advises "pass xppbp's own element name", which does not exist for it; only enum and EDT extensions get a real explanation | One sentence for every unsupported kind |
@@ -215,6 +221,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-061 | S1 | a generated report contract's validate() runs | generateSmartReport, entryIntegrity | no `implements SysOperationValidatable`, so never called → implemented; read from the platform source, not run on a deployed report |
 | H-062 | S1 | topics name only APIs the compiler accepts | entryIntegrity | 8 wrong forms taught → 0; 16 probes, 0 surprises; `return error()` yields true (SysTest 1 of 1) |
 | H-063 | S1 | twelve contradictions between topics settled | entryIntegrity | 12 pairs of opposite rules → 0 (the 12 rows fail on the old topics); decided by 8 SysTest methods, xppc, an AOT count, platform source and Learn; e608d122 |
+| H-064 | S1 | prompts show X++ that compiles and names that exist | promptContent, knowledgeAudit, apiSymbols | audited references 491 → 524, defects 0; 20 xppc probes, 0 surprises; 7 test rows fail on the old prompts; 5511b2b6 |
+| H-065 | S1 | generated code shows a label that says something else, or no label | standardLabels | 6 wrong ids → 0, each read in the en-US SYS file; 4670aba4 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -274,6 +282,11 @@ Run 14 (focus H-063): Learn pages, platform source, a count of 5,856 entities, 8
 the new SQL and batch examples executed. One adversarial review of H-061, H-062 and H-063 (9 points on H-063, all
 fixed, not reviewed again; of the H-062 diff it read only the first part). Opened H-064. Not tested: code running with
 a configuration key switched off.
+
+Run 15 (focus H-064): prompts read as knowledge entries, 20 compile probes, one adversarial review (9 points: 7 fixed
+under H-064, one closed as H-065, one opened as H-066; its gate gaps partly fixed, the rest is H-067). The fixes after
+the review and H-065 were not reviewed again. CI of #1463 found two defects Windows hides: a read by the display path,
+and a regex that hangs (bda6b7ba). Run CI before calling a run done.
 
 ## Rejected ideas
 

@@ -67,7 +67,7 @@ You are an AI assistant with access to D365FO MCP tools, assisting with Dynamics
 | Which extension mechanism | \`extension_info(mode="strategy", goal)\` BEFORE any extension work |
 | Existing CoC / event handlers | \`extension_info(mode="coc"|"events"|"points", target)\` |
 | Labels | \`labels(action="search")\` (reuse first) → \`labels(action="create")\` |
-| EDT for a new field | \`suggest_edt(fieldName)\` (included in \`prepare(mode="create")\`) |
+| EDT for a new field | \`prepare(mode="create", fieldsHint=[...])\` |
 | Scaffold via template | \`generate_object(mode="pattern", pattern, name)\`, \`generate_object(mode="scaffold", objectType="table"|"form"|"report", name)\` |
 | Security objects | \`security_info(mode="coverage")\` → \`generate_object(mode="pattern", pattern='security-privilege'/'menu-item')\` → \`security_info(mode="artifact")\` |
 

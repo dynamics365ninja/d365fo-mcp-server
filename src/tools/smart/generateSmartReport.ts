@@ -650,14 +650,14 @@ export async function handleGenerateSmartReport(
   const mandatoryChecks = mandatoryContractParams.map(p => [
     `        if (!${p.name})`,
     `        {`,
-    `            ret = checkFailed(strFmt("@SYS53419", "${p.name}"));`,
+    `            ret = checkFailed(strFmt("@SYS110217", "${p.name}"));`,
     `        }`,
   ].join('\n')).join('\n');
 
   const dateRangeCheck = (fromDateParam && toDateParam) ? [
     `        if (${fromDateParam.name} && ${toDateParam.name} && ${fromDateParam.name} > ${toDateParam.name})`,
     `        {`,
-    `            ret = checkFailed(strFmt("@SYS300396", "${fromDateParam.name}"));`,
+    `            ret = checkFailed("@SYS120590");`,
     `        }`,
   ].join('\n') : '';
 
