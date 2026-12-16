@@ -209,3 +209,18 @@ describe('serializerOmittedDefaults helpers', () => {
     expect(isOmittedDefault(null, 'EntityCategory', 'Master')).toBe(false);
   });
 });
+
+describe('rootElementOf', () => {
+  it('reads the root behind any prolog', () => {
+    const prolog = '\uFEFF<?xml version="1.0"?>\n<!-- <AxEnum> -->\n';
+    expect(rootElementOf(`${prolog}<AxTable xmlns="">`)).toBe('AxTable');
+    expect(rootElementOf(`${prolog}<AxEdt i:type="AxEdtString">`)).toBe('AxEdtString');
+    expect(rootElementOf('<!-- <AxTable> ')).toBeNull();
+    expect(rootElementOf('')).toBeNull();
+  });
+
+  // One expression for the prolog took minutes on 7 kB of these and blocked the server.
+  it.each(['<!--' + '--><!--'.repeat(5000), '<?' + '?><?'.repeat(5000)])('answers at once on an unclosed run', xml => {
+    expect(rootElementOf(xml)).toBeNull();
+  });
+});

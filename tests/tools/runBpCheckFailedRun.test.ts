@@ -36,7 +36,7 @@ import { runBpCheckTool, describeFailedRun, replyLeavesBpUnchecked } from '../..
 const CLEAN = 'Enabled rules: *\n1 elements processed.\n\nWarnings: 0\nErrors: 0\n';
 const FINDING = 'BestPractices Warning: AxClass dynamics://Class/ConA: BPXmlDocNoDocumentationComments: No documentation.\n';
 /** The banner of a scoped run names the enabled rules; a whole-model run prints `*`. */
-const CLEAN_SCOPED = CLEAN.replace('*', 'BPErrorPreventDenyGrant;BPErrorFormCaptionIsEmpty;BPXmlDocMalformed');
+const CLEAN_SCOPED = CLEAN.replace('rules: *', 'rules: BPErrorPreventDenyGrant;BPErrorFormCaptionIsEmpty;BPXmlDocMalformed');
 const FATAL = "MetadataProvider Fatal Error: No module with the name 'Con' could be found.\n\nWarnings: 0\nErrors: 1\n";
 
 let store: string;

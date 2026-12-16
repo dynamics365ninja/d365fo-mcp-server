@@ -987,6 +987,8 @@ function tableFromNameNote(table: string | undefined): string {
 export interface CreateOutcome {
   finalObjectName?: string;
   filePath?: string;
+  /** The same file as this OS opens it; `filePath` keeps backslashes for display. */
+  diskPath?: string;
   /** The object was already on disk and overwrite was not set: nothing was written. */
   alreadyExisted?: boolean;
 }
@@ -1007,7 +1009,7 @@ export async function handleCreateD365File(
   const first = result.content[0];
   if (result.isError || outcome.alreadyExisted || !first) return result;
   // Last, over the finished file: both writers, the patches after them and their own notes are done.
-  first.text += await unwrittenNote(outcome.filePath, args, outcome.finalObjectName ?? args.objectName, asked, first.text);
+  first.text += await unwrittenNote(outcome.diskPath, args, outcome.finalObjectName ?? args.objectName, asked, first.text);
   return result;
 }
 
@@ -1508,7 +1510,7 @@ async function runCreate(
     // every step from here (bridge, project, index) works on that model.
     actualModelName = target.modelName;
     const targetNote = packageAliasNote + target.notes.map(n => `\n${n}`).join('');
-    if (outcome) outcome.filePath = normalizedFullPath;
+    if (outcome) Object.assign(outcome, { filePath: normalizedFullPath, diskPath });
 
     // Ensure directory exists (create if needed)
     const directory = path.dirname(diskPath);

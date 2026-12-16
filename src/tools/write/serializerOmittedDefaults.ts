@@ -33,8 +33,18 @@ export function noYesSpelling(value: string): 'Yes' | 'No' | null {
  * subtype it names where the element is the abstract one (`<AxEdt i:type="AxEdtString">`).
  */
 export function rootElementOf(xml: string): string | null {
-  // Anchored behind the prolog, so a comment that names another type is not the root.
-  const root = /^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*<(Ax\w+)([^>]*)>/.exec(xml.replace(/^\uFEFF/, ''));
+  // Behind the prolog, so a comment that names another type is not the root. Walked, because one
+  // expression for the whole prolog backtracks exponentially on a run of unclosed comments.
+  let at = xml.startsWith('\uFEFF') ? 1 : 0;
+  for (;;) {
+    while (/\s/.test(xml.charAt(at))) at++;
+    const close = xml.startsWith('<?', at) ? '?>' : xml.startsWith('<!--', at) ? '-->' : null;
+    if (!close) break;
+    const end = xml.indexOf(close, at + (close === '-->' ? 4 : 2));
+    if (end < 0) return null;
+    at = end + close.length;
+  }
+  const root = /^<(Ax\w+)([^>]*)>/.exec(xml.slice(at));
   if (!root) return null;
   return /\si:type="(Ax\w+)"/.exec(root[2])?.[1] ?? root[1];
 }
