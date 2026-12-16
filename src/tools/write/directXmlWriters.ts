@@ -1330,8 +1330,8 @@ export const directXmlAddIndex = serializedOnFile(async (
  *
  * The C# bridge has no ModifyIndex operation. The workaround of remove-index +
  * add-index drops the table's PrimaryIndex back-reference, requiring a follow-up
- * modify-property call to restore it. This writer patches only the two boolean
- * flags on the existing index block, leaving the field list and every other
+ * modify-property call to restore it. This writer patches only the properties the
+ * caller names on the existing index block, leaving the field list and every other
  * element untouched.
  *
  * Returns null when the file is not an AxTable / AxTableExtension so the caller
@@ -1343,8 +1343,9 @@ export const directXmlModifyIndex = serializedOnFile(async (
   indexName: string,
   allowDuplicates: boolean | undefined,
   alternateKey: boolean | undefined,
+  more: { enabled?: boolean; validTimeStateKey?: boolean; validTimeStateMode?: string } = {},
 ): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
-  if (allowDuplicates === undefined && alternateKey === undefined) return null;
+  if ([allowDuplicates, alternateKey, ...Object.values(more)].every(v => v === undefined)) return null;
 
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
@@ -1382,15 +1383,18 @@ export const directXmlModifyIndex = serializedOnFile(async (
     let patchedBlock = targetBlock;
     const changes: string[] = [];
 
-    const set = (property: IndexProperty, wanted: boolean | undefined): void => {
+    const set = (property: IndexProperty, wanted: boolean | string | undefined): void => {
       if (wanted === undefined) return;
-      const value = wanted ? 'Yes' : 'No';
+      const value = typeof wanted === 'string' ? wanted : wanted ? 'Yes' : 'No';
       const r = setIndexProperty(patchedBlock, property, value);
       changes.push(r.block === patchedBlock ? `${property} already ${value}` : `${property}=${value} (was ${r.previous})`);
       patchedBlock = r.block;
     };
     set('AllowDuplicates', allowDuplicates);
     set('AlternateKey', alternateKey);
+    set('Enabled', more.enabled);
+    set('ValidTimeStateKey', more.validTimeStateKey);
+    set('ValidTimeStateMode', more.validTimeStateMode);
 
     if (patchedBlock === targetBlock) {
       return {

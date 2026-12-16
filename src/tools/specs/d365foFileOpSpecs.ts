@@ -294,9 +294,9 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   // indexes
   indexName: { type: 'string', description: 'Index name.' },
   indexFields: {
-    type: 'array of { fieldName, direction? ("Asc"|"Desc"), includedColumn? (boolean) }',
+    type: 'array of { fieldName, includedColumn? (boolean) }',
     description:
-      'Fields that make up the index. includedColumn:true = covering column (stored in the index, not keyed on), ' +
+      'Fields that make up the index, always ascending (metadata has no sort direction). includedColumn:true = covering column (stored in the index, not keyed on), ' +
       'written after the key fields; at least one key field; not on the ClusteredIndex.',
   },
   indexAllowDuplicates: { type: 'boolean', description: 'Allow duplicates (default: false = unique).' },

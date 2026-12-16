@@ -17,7 +17,9 @@ const INDEX_ELEMENT_ORDER = [
 ] as const;
 
 /** The properties modify-index sets, with the value the serializer omits. */
-const OMITTED_DEFAULT = { AllowDuplicates: 'No', AlternateKey: 'No' } as const;
+const OMITTED_DEFAULT = {
+  AllowDuplicates: 'No', AlternateKey: 'No', Enabled: 'Yes', ValidTimeStateKey: 'No', ValidTimeStateMode: 'NoGap',
+} as const;
 
 export type IndexProperty = keyof typeof OMITTED_DEFAULT;
 

@@ -41,6 +41,15 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`add-index` writes `indexEnabled` and refuses index values it cannot write.** The parameter
+  was documented but never read: `indexEnabled: false` reported success and left an enabled
+  index. It now writes `<Enabled>No</Enabled>`. A flag that is neither true/false nor "Yes"/"No"
+  (`indexAllowDuplicates: "unique"`) was silently taken as the default, and
+  `direction: "Desc"` in `indexFields` was dropped, although index metadata has no sort
+  direction. A wrong `indexValidTimeStateMode` was answered with "nothing was written" after the
+  index had been added, and the corrected call was then skipped because the index existed. All of
+  these are now refused before the first write. When the index already exists, the reply names
+  the properties it did not apply and points to `modify-index`.
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
   every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed
@@ -516,14 +525,15 @@ those are called out explicitly below.
   neither the service of an operation nor entity permissions. Their duties and roles come
   from the model files and the index, as for menu items.
 - **New `modify-index` operation for `d365fo_file` on table and table-extension objects.**
-  Changes `AlternateKey` and/or `AllowDuplicates` on an existing index without touching its
-  field list or any other property. The previous workaround — `remove-index` + `add-index` —
+  Changes `AlternateKey`, `AllowDuplicates`, `Enabled`, `ValidTimeStateKey` and/or
+  `ValidTimeStateMode` on an existing index without touching its field list or any other property. The previous workaround — `remove-index` + `add-index` —
   silently drops the table's `PrimaryIndex` back-reference, requiring a repair `modify-property`
-  call afterwards. `modify-index` patches only the named flag(s) in the `<AxTableIndex>` block
-  in place. At least one of `indexAlternateKey` or `indexAllowDuplicates` is required; a
-  missing index is a failure, not a skip.
+  call afterwards. `modify-index` patches only the named properties in the `<AxTableIndex>`
+  block in place, in the platform's element order. At least one of `indexAlternateKey`,
+  `indexAllowDuplicates`, `indexEnabled`, `indexValidTimeStateKey` or
+  `indexValidTimeStateMode` is required; a missing index is a failure, not a skip.
   Example: `d365fo_file(action="modify", objectType="table", objectName="ContosoRentTable",
-  operation="modify-index", indexName="StagingIdx", params={"indexAlternateKey": true})`.
+  operation="modify-index", params={"indexName": "StagingIdx", "indexAlternateKey": true})`.
 - **`d365fo_file(action="create")` writes workflow categories, workflow types and workflow
   approvals.** New objectTypes `workflow-category` (AxWorkflowCategory), `workflow-type`
   (AxWorkflowTemplate, "Workflow Type" in Visual Studio) and `workflow-approval`
