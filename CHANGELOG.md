@@ -41,6 +41,15 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The server no longer recommends `SysEntryPointAttribute` for SysOperation services.** The
+  `deprecated`, `custom-services` and batch topics and the SysOperation prompt called it required
+  or correct, as did a comment in the custom service template, while the
+  `sysoperation-ui-attributes` topic forbade it. The compiler warns that it is obsolete there
+  too, so all of them now say to leave it out.
+- **Examples and templates no longer use two other obsolete calls.** The dialog template and the
+  currency conversion example used `systemDateGet()`, which the best practice check reports as
+  `BPUpgradeCodeSystemDate`; they use `DateTimeUtil::getSystemDate(...)`. The SysDa examples used
+  `SysDaSearchStatement.next()`; they use `findNext()`.
 - **The `sysextension` topic no longer contradicts itself about `ExportMetadataAttribute`.** One
   rule said the attribute registers a class with SysExtension, another that it does not exist.
   It exists, and belongs to the other plug-in framework, `SysPluginFactory`. The topic now tells

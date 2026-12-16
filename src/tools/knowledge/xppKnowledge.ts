@@ -202,7 +202,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
       'The framework separates concerns: DataContract (parameters), Service (logic), Controller (execution).',
     migration: {
       ax2012: 'class MyBatch extends RunBaseBatch { dialog(), run(), pack/unpack }',
-      d365fo: 'DataContract + Service class + Controller (or just [SysEntryPointAttribute] service)',
+      d365fo: 'DataContract + Service class + Controller',
     },
     rules: [
       'The two interfaces a data contract can implement, both read from ApplicationFoundation and both with exactly ONE method: SysOperationValidatable declares `public boolean validate()` and SysOperationInitializable declares `public void initialize()`. validate() returning false stops the operation before it runs and is where a contract refuses its own bad input; initialize() runs before the dialog is shown and is where defaults belong. Neither is a base class — implement them, do not extend them',
@@ -854,7 +854,7 @@ class MyReportDP extends SrsReportDataProviderBase
       'Wrapping pack()/unpack() from an [ExtensionOf] class cannot use the macros (they are private to the class), so extend the container instead: next pack() then conIns/conPoke your own values at a fixed position, and mirror it in unpack. Adding a field to someone else\'s RunBase state is the one place where a version bump is not yours to make — prefer a SysOperation of your own',
       'Do not port a RunBase class to SysOperation just to modernise it: the batch records already saved carry the packed RunBase container, and they cannot be deserialised into a contract',
       'systemDateGet() → see the datetime-timezones topic — BPUpgradeCodeSystemDate',
-      'SysEntryPointAttribute on CUSTOM SERVICE operations → obsolete in AX7 ("This attribute is deprecated in AX7"); still REQUIRED on SysOperation service entry points — see the custom-services topic',
+      'SysEntryPointAttribute → remove it, on custom service operations and on SysOperation service methods alike: xppc warns "This attribute is deprecated in AX7" and xppbp raises BPUpgradeCodeSysEntryPointAttribute. Access comes from the privilege on the menu item or the service operation',
       '[SysObsolete] attribute: ALWAYS read the message — it names the replacement',
       'When a method read with include:"source" carries [SysObsolete], do NOT call it — use the stated replacement',
       // Everything below is a deprecation an agent is likely to "remember" but that
@@ -2242,7 +2242,7 @@ public static MyIProcessor construct(MyProcessorType _type)
         code: `// Convert an amount from transaction currency to accounting currency
 CurrencyExchangeHelper  exchangeHelper;
 CurrencyCode            fromCurrency = salesLine.CurrencyCode;
-TransDate               rateDate     = systemDateGet();
+TransDate               rateDate     = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
 ExchRate                rate;
 AmountMST               amountMST;
 
@@ -3721,8 +3721,8 @@ if (controller is SalesFormLetter_Invoice)
       'Use "select/while select" for static, known-at-compile-time queries (cleaner, faster to read, compile-time field validation).',
     rules: [
       'SysDaQueryObject: root query builder — set table buffer via constructor: new SysDaQueryObject(custTable)',
-      'SysDaSearchObject / SysDaSearchStatement: a SysDaQueryObject is NOT executable on its own — wrap it first (new SysDaSearchObject(queryObject)), then loop with searchStatement.next(searchObject). The iterator methods take a SysDaSearchObject, never the SysDaQueryObject',
-      'SysDaSearchStatement.next() compiles but the compiler marks it obsolete in favour of findNext() — prefer findNext() when you can verify the signature on your platform version',
+      'SysDaSearchObject / SysDaSearchStatement: a SysDaQueryObject is NOT executable on its own — wrap it first (new SysDaSearchObject(queryObject)), then loop with searchStatement.findNext(searchObject). The iterator methods take a SysDaSearchObject, never the SysDaQueryObject',
+      'SysDaSearchStatement.next() compiles but is marked obsolete ("Use the findNext method instead of this method"): same argument, same boolean result',
       'An X++ enum passed to SysDaValueExpression must go through enum2int() — the parameter is System.Object and will not accept the enum directly',
       'SysDaFindObject / SysDaFindStatement: firstOnly equivalent — returns true/false, populates buffer',
       'SysDaUpdateObject / SysDaUpdateStatement: set-based update without row-by-row fetch',
@@ -3745,7 +3745,7 @@ qe.whereClause(new SysDaEqualsExpression(
 // A query object is not executable — wrap it in a search object first.
 var so = new SysDaSearchObject(qe);
 var ss = new SysDaSearchStatement();
-while (ss.next(so))
+while (ss.findNext(so))
 {
     info(custTable.AccountNum);
 }`,
@@ -3764,7 +3764,7 @@ qMain.joinClause(SysDaJoinKind::InnerJoin, qJoin);
 
 var so = new SysDaSearchObject(qMain);
 var ss = new SysDaSearchStatement();
-while (ss.next(so))
+while (ss.findNext(so))
 {
     info(custTable.AccountNum);
 }`,
@@ -4082,7 +4082,7 @@ finally
       'OData actions are the entity-bound alternative for verbs that do not fit CRUD.',
     rules: [
       'Service class: a normal X++ class whose PUBLIC methods become operations; each parameter/return type is a [DataContract] class or a primitive',
-      'Authorization: do NOT put [SysEntryPointAttribute] on custom service operations — it is deprecated in AX7/D365FO and xppc emits "\'SysEntryPointAttribute\' is obsolete: This attribute is deprecated in AX7." for it (a BP warning that fails a clean build). Modern JSON/SOAP service endpoints enforce access rights without it, so OMIT it. (It IS still the correct pattern for SysOperation framework entry points — this exception applies only to custom services.)',
+      'Authorization: do NOT put [SysEntryPointAttribute] on custom service operations — it is deprecated in AX7/D365FO and xppc emits "\'SysEntryPointAttribute\' is obsolete: This attribute is deprecated in AX7." for it (a BP warning that fails a clean build). Modern JSON/SOAP service endpoints enforce access rights without it, so OMIT it. The same holds for SysOperation service methods',
       'AxService object: <Name>, <Class> (the service class), <ExternalName>, and <ServiceOperations> holding one <AxServiceOperation> per exposed method — each with <Name> (the external operation name) and <Method> (the X++ method). NOT a flat <Operations> list of names',
       'AxServiceGroup object: groups one or more services via <Services><AxServiceGroupService><Name>+<Service>; its name is the URL segment — endpoint is /api/services/<ServiceGroup>/<Service>/<Operation>. Set <AutoDeploy>Yes</AutoDeploy> to publish it without a manual deployment step',
       'Create both through d365fo_file(action="create", objectType="service" | "service-group") — do not hand-write the XML',
@@ -4090,7 +4090,7 @@ finally
       'OData actions (entity-bound verbs): add a public static method on the data entity decorated with [SysODataActionAttribute("ActionName", true)]; first parameter type controls bound (entity) vs unbound (collection) — call at /data/Entities/Microsoft.Dynamics.DataEntities.ActionName',
       'Return a strongly-typed contract or a container — never raw text; keep operations idempotent where possible',
       'NEVER put long-running work in a synchronous service operation — schedule a SysOperation batch and return a job reference',
-      'Custom services run under the caller\'s security context — enforce access with security privileges/duties granted on the service group, not with hand-rolled checks or the deprecated SysEntryPointAttribute',
+      'Custom services run under the caller\'s security context — enforce access with security privileges/duties granted on the service operation (entry point type ServiceOperation), not with hand-rolled checks or the deprecated SysEntryPointAttribute',
     ],
     examples: [
       {

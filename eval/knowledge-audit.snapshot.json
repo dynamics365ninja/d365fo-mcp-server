@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-16T16:27:29.520Z",
+  "capturedAt": "2026-12-16T16:43:43.031Z",
   "indexedAt": "2026-12-16T16:22:17.344Z",
   "ok": [
     "alerts-business-events|attribute|DataContract",
@@ -57,6 +57,8 @@
     "currency-exchange-rates|declaration|TransDate",
     "currency-exchange-rates|static-call|CompanyInfo::find",
     "currency-exchange-rates|static-call|CurrencyExchangeHelper::newExchangeDate",
+    "currency-exchange-rates|static-call|DateTimeUtil::getSystemDate",
+    "currency-exchange-rates|static-call|DateTimeUtil::getUserPreferredTimeZone",
     "currency-exchange-rates|static-call|ExchangeRateHelper::getExchangeRate1_Static",
     "currency-exchange-rates|static-call|Ledger::current",
     "custom-services|attribute|DataContract",
@@ -382,7 +384,6 @@
     "sysoperation|attribute|AifQueryTypeAttribute",
     "sysoperation|attribute|DataContractAttribute",
     "sysoperation|attribute|DataMemberAttribute",
-    "sysoperation|attribute|SysEntryPointAttribute",
     "sysoperation|declaration|TransDate",
     "sysoperation|extends|RunBaseBatch",
     "sysoperation|extends|SysOperationServiceController",
