@@ -32,6 +32,8 @@ export interface BridgeReadyPayload {
   status: 'ready';
   packagesPath: string;
   referencePackagesPath?: string;
+  /** Absent from a bridge built before the read-only roots existed. */
+  additionalPackagesPaths?: string[];
   metadataAvailable: boolean;
   xrefAvailable: boolean;
 }

@@ -33,6 +33,7 @@ namespace D365MetadataBridge
     static class Program
     {
         private static string _packagesPath = string.Empty;
+        private static readonly List<string> _additionalPackagesPaths = new(); // read-only roots of other repositories, in order
         private static string? _referencePackagesPath = null; // UDE: Microsoft FrameworkDirectory packages path
         private static string? _binPath = null;               // Explicit bin path (UDE: microsoftPackagesPath/bin)
         private static string _xrefServer = "localhost";
@@ -58,6 +59,9 @@ namespace D365MetadataBridge
                         break;
                     case "--reference-packages-path" when i + 1 < args.Length:
                         _referencePackagesPath = args[++i];
+                        break;
+                    case "--additional-packages-path" when i + 1 < args.Length:
+                        _additionalPackagesPaths.Add(args[++i]);
                         break;
                     case "--bin-path" when i + 1 < args.Length:
                         _binPath = args[++i];
@@ -160,7 +164,7 @@ namespace D365MetadataBridge
             {
                 try
                 {
-                    writeService = new Services.MetadataWriteService(metadataService.Provider, _packagesPath);
+                    writeService = new Services.MetadataWriteService(metadataService.Provider, _packagesPath, _additionalPackagesPaths);
                     // Keep write service provider in sync when read service refreshes
                     metadataService.OnProviderRefreshed = (newProvider) => writeService.UpdateProvider(newProvider);
                     Log.WriteLine("[INFO] MetadataWriteService initialized");
@@ -185,6 +189,7 @@ namespace D365MetadataBridge
                     status = "ready",
                     packagesPath = _packagesPath,
                     referencePackagesPath = _referencePackagesPath,
+                    additionalPackagesPaths = _additionalPackagesPaths,
                     metadataAvailable = metadataService != null,
                     xrefAvailable = xrefService != null,
                     axdbSqlAvailable = axdbService.Enabled
@@ -206,7 +211,9 @@ namespace D365MetadataBridge
                 Log.WriteLine($"[INFO] Initializing MetadataProvider from: {_packagesPath}");
                 if (_referencePackagesPath != null)
                     Log.WriteLine($"[INFO] Reference packages path (UDE): {_referencePackagesPath}");
-                var svc = new Services.MetadataReadService(_packagesPath, _referencePackagesPath);
+                foreach (var path in _additionalPackagesPaths)
+                    Log.WriteLine($"[INFO] Additional packages path (read-only): {path}");
+                var svc = new Services.MetadataReadService(_packagesPath, _referencePackagesPath, _additionalPackagesPaths);
                 Log.WriteLine("[INFO] MetadataProvider initialized successfully");
                 return svc;
             }
@@ -558,6 +565,8 @@ Options:
   --reference-packages-path <path>  UDE: secondary packages path (Microsoft FrameworkDirectory). Objects not found in
                                     the primary path are looked up here, enabling resolution of both custom and
                                     Microsoft-shipped metadata in UDE environments.
+  --additional-packages-path <path> Read-only root of another repository, searched after the primary path. Repeatable,
+                                    first root that holds a package wins. Writes into its models are refused.
   --bin-path <path>                 Explicit DLL directory (UDE: microsoftPackagesPath\bin). If omitted, uses {packages-path}\bin.
   --xref-server <server>            SQL Server for cross-reference DB (default: localhost)
   --xref-database <db>              Cross-reference database name, e.g. DYNAMICSXREFDB
