@@ -18,8 +18,9 @@
  */
 
 import * as path from 'path';
-import { realpathSync } from 'fs';
 import { getConfigManager, fallbackPackagePath } from './configManager.js';
+import { isAbsoluteCrossPlatform, lexicalNorm, realNorm, startsUnder } from './pathForms.js';
+import { additionalMetadataRoots, readOnlyPathRefusal } from './additionalMetadataPaths.js';
 
 export interface PathContainmentResult {
   ok: boolean;
@@ -40,107 +41,9 @@ export interface PathContainmentResult {
   modelSegment?: string;
 }
 
-/**
- * True when `p` looks absolute on either POSIX or Windows, regardless of host
- * OS. The server routinely runs on Windows but tests (and Azure proxy) run on
- * Linux/macOS against Windows-style paths — using only `path.isAbsolute` would
- * reject valid production paths in those cross-platform contexts.
- */
-function isAbsoluteCrossPlatform(p: string): boolean {
-  if (!p) return false;
-  if (path.isAbsolute(p)) return true;
-  // Windows drive letter (C:\...) or UNC (\\server\share\...)
-  return /^[a-zA-Z]:[\\/]/.test(p) || /^\\\\[^\\/]+[\\/][^\\/]+/.test(p);
-}
-
-function toAbsolute(p: string): string {
-  // Already-absolute input is NOT handed to path.resolve: on POSIX it would treat
-  // a Windows-style "C:\…" path as relative and prefix the cwd, and this server is
-  // routinely asked about Windows paths from a Linux host (tests, Azure proxy).
-  // `..` collapsing is therefore done lexically by lexicalResolve below, which is
-  // what actually neutralises traversal — see the note there.
-  return isAbsoluteCrossPlatform(p) ? p : path.resolve(p);
-}
-
-/** Split an absolute path into its root prefix (`C:/`, `//server/share/`, `/`) and the rest. */
-function splitRoot(p: string): { root: string; rest: string } {
-  const s = p.replace(/\\/g, '/');
-  const unc = /^(\/\/[^/]+\/[^/]+)(?:\/|$)/.exec(s);
-  if (unc) return { root: unc[1] + '/', rest: s.slice(unc[0].length) };
-  const drive = /^([a-zA-Z]:)\//.exec(s);
-  if (drive) return { root: drive[1] + '/', rest: s.slice(drive[0].length) };
-  if (s.startsWith('/')) return { root: '/', rest: s.slice(1) };
-  return { root: '', rest: s };
-}
-
-/**
- * Absolute, POSIX-separated, with `.` and `..` segments collapsed lexically.
- *
- * This is the step that makes containment sound. Without it an already-absolute
- * path kept its `..` segments all the way through both the root check and the
- * AOT-shape check — `<root>/Pkg/Model/AxTable/a.xml/../../../../../evil/x.xml`
- * starts under an allowed root and its first four segments are shaped like a
- * valid AOT path, so it passed every guard and Win32 collapsed it only at the
- * moment of the write, landing anywhere on disk.
- *
- * Returns null when the path climbs above its own root: such a path has no
- * meaning as a target here and is rejected outright rather than clamped.
- */
-function lexicalResolve(p: string): string | null {
-  if (!p) return null;
-  const { root, rest } = splitRoot(toAbsolute(p));
-  const out: string[] = [];
-  for (const seg of rest.split('/')) {
-    if (!seg || seg === '.') continue;
-    if (seg === '..') {
-      if (out.length === 0) return null; // escapes above the root
-      out.pop();
-      continue;
-    }
-    out.push(seg);
-  }
-  return (root + out.join('/')).replace(/\/+$/, '');
-}
-
-/** Absolute + POSIX separators, WITHOUT symlink resolution (the as-given form). */
-function lexicalNorm(p: string): string {
-  return lexicalResolve(p) ?? '';
-}
-
-/**
- * Absolute + POSIX separators WITH symlink resolution (realpath).
- *
- * A write target usually does not exist yet, so realpathSync throws on the full
- * path; we then resolve the deepest ancestor that DOES exist and re-append the
- * remainder, so a new file under a symlinked model directory still resolves
- * through that symlink instead of silently falling back to the lexical form.
- */
-function realNorm(p: string): string {
-  const lex = lexicalResolve(p);
-  if (lex === null) return '';
-  const posix = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '');
-  try { return posix(realpathSync(lex)); } catch { /* target may not exist yet */ }
-  const { root, rest } = splitRoot(lex);
-  const segs = rest.split('/').filter(Boolean);
-  for (let i = segs.length - 1; i > 0; i--) {
-    try {
-      const real = posix(realpathSync(root + segs.slice(0, i).join('/')));
-      return [real, ...segs.slice(i)].join('/');
-    } catch { /* keep climbing */ }
-  }
-  return lex;
-}
-
 /** Back-compat alias — defaults to the realpath form. */
 function normalise(p: string): string {
   return realNorm(p);
-}
-
-function startsUnder(child: string, parent: string): boolean {
-  if (!parent) return false;
-  const c = child.toLowerCase();
-  const p = parent.toLowerCase();
-  return c === p || c.startsWith(p + '/');
 }
 
 /**
@@ -212,7 +115,29 @@ async function getAllowedRoots(extraRoots?: (string | null | undefined)[]): Prom
 export async function assertWritePathAllowed(
   filePath: string,
   modelHint?: string,
-  opts?: { extraRoots?: (string | null | undefined)[]; allowDescriptor?: boolean },
+  opts?: ContainmentOptions,
+): Promise<PathContainmentResult> {
+  return checkPath(filePath, modelHint, opts, 'write');
+}
+
+/**
+ * The same check for a file that is only read: a read-only metadata root is allowed
+ * here, and refused by assertWritePathAllowed.
+ */
+export async function assertReadPathAllowed(filePath: string, modelHint?: string): Promise<PathContainmentResult> {
+  return checkPath(filePath, modelHint, undefined, 'read');
+}
+
+interface ContainmentOptions {
+  extraRoots?: (string | null | undefined)[];
+  allowDescriptor?: boolean;
+}
+
+async function checkPath(
+  filePath: string,
+  modelHint: string | undefined,
+  opts: ContainmentOptions | undefined,
+  access: 'read' | 'write',
 ): Promise<PathContainmentResult> {
   if (!filePath || typeof filePath !== 'string') {
     return { ok: false, reason: 'filePath is empty' };
@@ -228,13 +153,21 @@ export async function assertWritePathAllowed(
   if (!fileLex) {
     return {
       ok: false,
-      reason: `Refusing to write to a path that traverses above its own root: "${filePath}"`,
+      reason: `Refusing to ${access === 'write' ? 'write to' : 'read'} a path that traverses above its own root: "${filePath}"`,
     };
   }
   const fileReal = realNorm(filePath);
 
+  // 0. Read-only roots. Before containment, so neither extraRoots nor a junction under
+  // the packages root makes one of them writable.
+  if (access === 'write') {
+    const readOnly = readOnlyPathRefusal(filePath);
+    if (readOnly) return { ok: false, reason: `Refusing to write: ${readOnly}` };
+  }
+
   // 1. Root containment
-  const roots = await getAllowedRoots(opts?.extraRoots);
+  const roots = await getAllowedRoots(
+    access === 'read' ? [...(opts?.extraRoots ?? []), ...additionalMetadataRoots()] : opts?.extraRoots);
   let matchedRoot: string | undefined;
   let canonical = fileReal;
   for (const r of roots) {
@@ -267,7 +200,7 @@ export async function assertWritePathAllowed(
     return {
       ok: false,
       reason:
-        `Refusing to write outside configured D365FO package roots.\n` +
+        `Refusing to ${access} outside configured D365FO package roots.\n` +
         // Normalized path shown (forward slashes) — comparison is case-insensitive
         // with separators normalized, so raw input slashes are irrelevant.
         `  resolved path: ${canonical}\n` +
@@ -396,7 +329,7 @@ export async function assertReadRootAllowed(dirPath: string): Promise<PathContai
 
   // dirPath is passed raw (not pre-realpath'd) so isUnder can match it lexically
   // against an allowed root reached through a model-dir symlink.
-  const roots = await getAllowedRoots();
+  const roots = await getAllowedRoots(additionalMetadataRoots());
   const matchedRoot = roots.find(r => isUnder(dirPath, r));
   const canonical = normalise(dirPath);
   if (!matchedRoot) {

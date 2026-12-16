@@ -6,6 +6,7 @@
  */
 
 import * as path from 'path';
+import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { modelDependency, type ModelDependency } from '../../metadata/modelDescriptor.js';
 
@@ -28,7 +29,7 @@ export async function resolveModelDependency(
     const modelIdx = parts.findIndex((p, i) => p.toLowerCase() === owningModel.toLowerCase() && /^Ax/i.test(parts[i + 1] ?? ''));
     if (modelIdx >= 2) roots.push(parts.slice(0, modelIdx - 1).join(path.sep));
     const cm = getConfigManager() as Partial<ReturnType<typeof getConfigManager>>;
-    roots.push(await cm.getCustomPackagesPath?.(), cm.getPackagePath?.());
+    roots.push(await cm.getCustomPackagesPath?.(), ...additionalMetadataRoots(), cm.getPackagePath?.());
     return modelDependency(roots, owningModel, activeModel);
   } catch {
     return null;

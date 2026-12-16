@@ -11,6 +11,7 @@ import * as os from 'os';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { autoDetectD365Project, detectD365Project, scanAllD365Projects, extractModelNameFromProject, detectGitBranch, isMicrosoftDemoModel, distinctCustomModels, type D365ProjectInfo } from './workspaceDetector.js';
 import { registerCustomModel } from './modelClassifier.js';
+import { additionalMetadataRoots } from './additionalMetadataPaths.js';
 import { scanDescriptors } from '../metadata/modelInventory.js';
 import { XppConfigProvider, type XppEnvironmentConfig } from './xppConfigProvider.js';
 import { FALLBACK_PACKAGES_ROOT, findPackagesRoot, warmPackagesRoots } from './packagesRoot.js';
@@ -925,6 +926,9 @@ class ConfigManager {
     // Microsoft standard model until some later operation happens to register it.
     if (!this.configuredModelsRegistered) {
       this.configuredModelsRegistered = true;
+      // The models of the read-only roots are custom because of where they are, on UDE and
+      // on a traditional VM alike.
+      for (const root of additionalMetadataRoots()) this.registerCustomRootModels(root);
 
       const configuredModel = this.getContext()?.modelName?.trim();
       if (configuredModel) {

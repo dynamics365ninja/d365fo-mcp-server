@@ -9,6 +9,7 @@
 
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { additionalMetadataRoots } from './additionalMetadataPaths.js';
 import { getConfigManager, fallbackPackagePath } from './configManager.js';
 import { PackageResolver } from './packageResolver.js';
 import { findDescriptorPath } from '../metadata/modelDescriptor.js';
@@ -54,6 +55,7 @@ export async function findModelDescriptorPath(
   const roots = [
     explicitPackagePath,
     await configManager.getCustomPackagesPath().catch(() => null),
+    ...additionalMetadataRoots(),
     configManager.getPackagePath() || fallbackPackagePath(),
   ].filter(Boolean) as string[];
 
@@ -89,6 +91,7 @@ export async function moduleExistenceNote(
   const roots = [
     explicitPackagePath,
     await configManager.getCustomPackagesPath().catch(() => null),
+    ...additionalMetadataRoots(),
     configManager.getPackagePath(),
     await configManager.getMicrosoftPackagesPath().catch(() => null),
   ].filter(Boolean) as string[];
@@ -221,7 +224,7 @@ export async function findD365FileOnDisk(
   try {
     const envType = await configManager.getDevEnvironmentType();
     const msPath = envType === 'ude' ? await configManager.getMicrosoftPackagesPath() : null;
-    const roots = [explicitPackagePath, customWritePath, msPath, configPackagePath].filter(Boolean) as string[];
+    const roots = [explicitPackagePath, customWritePath, ...additionalMetadataRoots(), msPath, configPackagePath].filter(Boolean) as string[];
     const resolver = new PackageResolver(roots);
     const resolved = await resolver.resolve(resolvedModel);
     if (resolved) {
@@ -318,6 +321,7 @@ export async function findD365FileViaIndex(
     await configManager.ensureLoaded();
     roots = [
       await configManager.getCustomPackagesPath(),
+      ...additionalMetadataRoots(),
       configManager.getPackagePath() || fallbackPackagePath(),
       await configManager.getMicrosoftPackagesPath(),
     ].filter((r): r is string => !!r);
@@ -394,6 +398,7 @@ export async function findAotFilesInAllPackages(aotFolder: string, match: (fileN
   await configManager.ensureLoaded();
   const roots = [...new Set([
     await configManager.getCustomPackagesPath(),
+    ...additionalMetadataRoots(),
     (await configManager.getDevEnvironmentType()) === 'ude' ? await configManager.getMicrosoftPackagesPath() : null,
     configManager.getPackagePath() || fallbackPackagePath(),
   ].filter((r): r is string => !!r))];
@@ -517,7 +522,7 @@ export async function expectedD365FilePath(
   // The package that actually carries this model, when it can be determined —
   // package == model is only the common case, not the rule.
   try {
-    const roots = [explicitPackagePath, customWritePath, configPackagePath].filter(Boolean) as string[];
+    const roots = [explicitPackagePath, customWritePath, ...additionalMetadataRoots(), configPackagePath].filter(Boolean) as string[];
     if (roots.length > 0) {
       const resolved = await new PackageResolver(roots).resolve(resolvedModel);
       if (resolved) {

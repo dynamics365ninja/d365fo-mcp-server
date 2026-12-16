@@ -70,6 +70,7 @@ Which developer box this is and where its X++ packages live.
 | `environment.customModels` | setup | `CUSTOM_MODELS` | — | Your own (non-Microsoft) models, comma-separated. They are indexed with priority and treated as writable. Find them in VS → Dynamics 365 → Model Management → View models. UDE detects these automatically. Re-read from the config file (or `.env`) while the server runs, so an edit applies without a restart. |
 | `environment.xppConfigName` | setup | `XPP_CONFIG_NAME` | — | Name of a config file in %LOCALAPPDATA%\\Microsoft\\Dynamics365\\XPPConfig. Pinning one keeps the server on a specific environment/version; leave empty to always use the newest config. |
 | `environment.customPackagesPath` | advanced | `D365FO_CUSTOM_PACKAGES_PATH` | — | Where custom model XML is written and tracked by git. Normally read from the XPP config — override only when your working tree lives somewhere else. |
+| `environment.additionalMetadataPaths` | advanced | `D365FO_ADDITIONAL_METADATA_PATHS` | — | Folders with other teams' models, for example a foundation repo and a regional repo. Their models are indexed and readable, and every write into them is refused. Order matters: after the writable root, the first folder that holds a package wins. Separated by ; in the environment variable. Re-index after changing it. |
 | `environment.microsoftPackagesPath` | advanced | `D365FO_MICROSOFT_PACKAGES_PATH` | — | Read-only Microsoft packages folder. Normally read from the XPP config. |
 | `environment.dataverseUrl` | setup | `D365FO_DATAVERSE_URL` | — | URL of the Dataverse environment your UDE belongs to, e.g. https://contoso-dev.crm.dynamics.com — not the Finance and Operations URL. run_systest_class sends tests to the cloud runtime through it, signing in as you in the browser. `pac org list` or the Power Platform admin center shows it. |
 | — | — | `D365FO_DATAVERSE_TOKEN_CACHE` | — | Where the Dataverse sign-in of run_systest_class and the UDE deploy is kept between server processes, encrypted for the current Windows user (DPAPI, like az and pac). Default `%LOCALAPPDATA%/d365fo-mcp/dataverse-token-cache.bin`, so the browser opens only for the first sign-in and when the refresh token expires, which lets an unattended agent run tests. `off` keeps it in memory only, one browser sign-in per server process. Windows only. |
@@ -254,6 +255,7 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "customModels": "ContosoRobotics,ContosoBank",
     "xppConfigName": "",
     "customPackagesPath": "",
+    "additionalMetadataPaths": [],
     "microsoftPackagesPath": "",
     "dataverseUrl": "https://contoso-dev.crm.dynamics.com",
     "dataverseClientId": "51f81489-12ee-4a9e-aaae-a2591f45987d",

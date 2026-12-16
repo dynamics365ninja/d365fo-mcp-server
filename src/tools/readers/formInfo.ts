@@ -24,7 +24,7 @@ import {
 import { describeBridgeStartup } from '../../bridge/bridgeReadiness.js';
 import * as path from 'path';
 import { diskFallbackNote, indexFromDisk, prependNote } from './diskFallback.js';
-import { assertWritePathAllowed } from '../../utils/pathContainment.js';
+import { assertReadPathAllowed } from '../../utils/pathContainment.js';
 import {
   createControlBudget, chargeControl, chargeSkippedSubtree, controlsFooter,
   DEFAULT_MAX_CONTROLS, type ControlBudget,
@@ -108,7 +108,7 @@ export async function getFormInfoTool(request: CallToolRequest, context: XppServ
     if (explicitFilePath) {
       // Validate the path is within a configured D365FO package root before reading —
       // otherwise a prompt-injection attack could read arbitrary local files.
-      const containment = await assertWritePathAllowed(explicitFilePath);
+      const containment = await assertReadPathAllowed(explicitFilePath);
       if (!containment.ok) {
         return {
           content: [{ type: 'text', text:

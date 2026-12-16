@@ -17,6 +17,8 @@
 
 import { crossModelWriteRefusal } from '../../utils/crossModelWriteGuard.js';
 import { getConfigManager } from '../../utils/configManager.js';
+import { readOnlyPathRefusal } from '../../utils/additionalMetadataPaths.js';
+import { readOnlyModelRefusal } from '../../utils/metadataRoots.js';
 import { resolveModelDependency } from './modelDependencyResolver.js';
 import { refreshWorkspaceModels, type WorkspaceModelsConfig } from '../../workspace/workspaceModels.js';
 
@@ -60,6 +62,8 @@ export interface ScaffoldWriteTarget {
   objectType: string;
   /** Model the generator resolved and is about to write into. */
   targetModel: string | null | undefined;
+  /** Packages root it writes under, when the caller can choose one. */
+  packagePath?: string;
 }
 
 /**
@@ -70,6 +74,9 @@ export interface ScaffoldWriteTarget {
  * to compare against and stays silent — never a refusal on a guess.
  */
 export async function scaffoldWriteRefusal(target: ScaffoldWriteTarget): Promise<string | null> {
+  const readOnly = (target.packagePath ? readOnlyPathRefusal(target.packagePath) : null)
+    ?? await readOnlyModelRefusal(target.targetModel, target.packagePath);
+  if (readOnly) return `⛔ ${target.objectName} was not created: ${readOnly}\nNothing was written.`;
   return crossModelWriteRefusal(await scaffoldWriteCheck(target));
 }
 

@@ -36,6 +36,7 @@ import { labelPrefixNote } from '../../utils/labelPrefix.js';
 import { renameDisclosure, resolveCreateObjectName, applyRenameToContent } from './createObjectName.js';
 import { resolvePackageNameAsModel, resolveWriteTarget } from './resolveWriteTarget.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
+import { readOnlyModelRefusal } from '../../utils/metadataRoots.js';
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
 import { xppMethodSourceForXml } from '../../utils/xppFormat.js';
 import { bridgeValidateAfterWrite, canBridgeCreate, bridgeCreateObject, bridgeCreateSmartTable, isBridgeFailure, describeBridgeFailure, rejectedBridgeInput } from '../../bridge/index.js';
@@ -1320,6 +1321,15 @@ async function runCreate(
               `Never use "MyModel", "MyPackage" or similar placeholders as modelName.`,
           },
         ],
+        isError: true,
+      };
+    }
+
+    // A model of a read-only root: refused first, because no setting makes it writable.
+    const readOnlyRefusal = await readOnlyModelRefusal(actualModelName, args.packagePath);
+    if (readOnlyRefusal) {
+      return {
+        content: [{ type: 'text', text: `⛔ Not created: ${readOnlyRefusal}\nNothing was written.` }],
         isError: true,
       };
     }

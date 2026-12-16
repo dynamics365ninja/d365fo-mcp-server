@@ -7,6 +7,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { defaultPackagesRoot } from '../../utils/packagesRoot.js';
 import { PackageResolver } from '../../utils/packageResolver.js';
+import { readOnlyWriteRefusal } from '../../utils/metadataRoots.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
 import { resolveAnchorModel } from './writeAnchorGuard.js';
 import { ProjectFileManager, ProjectFileFinder } from '../../workspace/projectFile.js';
@@ -100,6 +101,12 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     } else {
       resolvedPackagePath = args.packagePath || configManager.getPackagePath() || defaultPackagesRoot();
       resolvedPackageName = model;
+    }
+
+    const readOnlyRefusal = await readOnlyWriteRefusal(
+      path.join(resolvedPackagePath, resolvedPackageName, model), model, args.packagePath);
+    if (readOnlyRefusal) {
+      return { content: [{ type: 'text', text: `⛔ Label file not deleted: ${readOnlyRefusal}\nNothing was written.` }], isError: true };
     }
 
     const crossModelCheck = {
