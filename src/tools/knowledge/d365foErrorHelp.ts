@@ -412,11 +412,11 @@ catch (Exception::CLRError)
       '"Dynamics.AX.TaxEngine" means the TaxEngine model must be listed in ' +
       '<ModuleReferences> inside your model descriptor.',
     fix: [
-      'Open src/Metadata/{YourModel}/Descriptor/{YourModel}.xml',
-      'Add the missing model inside <ModuleReferences>: <d2p1:string>ModelName</d2p1:string>',
       'Derive the model name by stripping the "Dynamics.AX." prefix from the assembly name ' +
         '— e.g. "Dynamics.AX.TaxEngine" → model "TaxEngine"',
-      'Rebuild after saving the descriptor',
+      'Add it to the descriptor with: d365fo_file(action="modify", objectType="model-descriptor", ' +
+        'modelName="<YourModel>", operation="add-module-reference", params:{moduleReference:"<ModelName>"})',
+      'Rebuild after the descriptor is saved',
     ],
     example: `<!-- src/Metadata/ContosoExt/Descriptor/ContosoExt.xml -->
 <ModuleReferences xmlns:d2p1="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
