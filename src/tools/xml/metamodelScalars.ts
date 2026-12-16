@@ -206,11 +206,14 @@ export function scalarProperty(root: string | null, name: string): ScalarPropert
 export function canonicalScalarValue(property: ScalarProperty, value: string): string | null {
   const v = value.trim();
   const lower = v.toLowerCase();
+  // The name X++ and the docs give TableType's default; the metamodel member is Regular.
+  if (property.type === 'TableType' && lower === 'regulartable') return 'Regular';
   switch (property.type) {
     case 'string':
       return v;
     case 'int':
-      return /^[+-]?\d+$/.test(v) ? String(Number(v)) : null;
+      // The metamodel's int is an Int32.
+      return /^[+-]?\d+$/.test(v) && Math.abs(Number(v)) <= 0x7fffffff ? String(Number(v)) : null;
     case 'bool':
     case 'NoYes': {
       const on = ['true', 'yes', '1'].includes(lower);
@@ -220,8 +223,35 @@ export function canonicalScalarValue(property: ScalarProperty, value: string): s
     }
     default: {
       const members = ENUMS[property.type].split(' ').map(m => m.split('='));
+      // AutoNo and AutoNoYes have a Yes or a No among their members: true/false mean those.
+      const wanted = lower === 'true' ? 'yes' : lower === 'false' ? 'no' : lower;
       const number = /^[+-]?\d+$/.test(v) ? String(Number(v)) : null;
-      return members.find(([m, n]) => m.toLowerCase() === lower || n === number)?.[0] ?? null;
+      return members.find(([m, n]) => m.toLowerCase() === wanted || n === number)?.[0] ?? null;
     }
   }
+}
+
+/**
+ * `value` for property `name` of a `root` document, checked before anything writes it.
+ * `value` in the reply is the spelling to write. Undefined when the metamodel data has no
+ * such property, or the value is empty (which removes the property): nothing to check.
+ *
+ * Every writer needs this, the bridge too: it took a number that is no member
+ * (TableGroup=99), threw while serializing and left the table's file cut off at that
+ * element, and it read any unknown word for a NoYes (CreatedBy=maybe) as No. The XML
+ * writers wrote NeedsRecord=true as it stood, which the platform cannot read back.
+ *
+ * A dotted `name` counts by its last segment, as the generic XML writer reads it. A table
+ * extension stores the base table's property as text, so it takes the table's values.
+ */
+export function checkScalarValue(
+  root: string | null, name: string, value: string,
+): { value: string } | { refusal: string } | undefined {
+  const type = root === 'AxTableExtension' ? 'AxTable' : root;
+  const property = scalarProperty(type, name.split(/[./]/).pop()!);
+  if (!property || property.type === 'string' || value.trim() === '') return undefined;
+  const canonical = canonicalScalarValue(property, value);
+  if (canonical !== null) return { value: canonical };
+  const valid = property.type === 'NoYes' ? 'Yes or No' : property.members?.join(', ') ?? (property.type === 'bool' ? 'true, false' : 'a whole number');
+  return { refusal: `'${value}' is not a value of ${type}.${property.name}. Valid values: ${valid}.` };
 }

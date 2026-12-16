@@ -186,7 +186,8 @@ describe('layer direction', () => {
     // Raised 3,187 -> 3,188 for add-data-entity-permission: ONE schema line (dataEntityName); the
     // operation itself lives in write/ops/security/entryPoints.ts.
     // Lowered 3,188 -> 3,106 when the missing-extension decision moved to write/missingExtension.ts.
-    expect(src.split('\n').length).toBeLessThan(3106);
+    // Lowered 3,106 -> 3,077 when the checks after the write moved to write/writtenFileGuard.ts.
+    expect(src.split('\n').length).toBeLessThan(3077);
   });
 
   it('keeps each module of the modify operation registry small', () => {

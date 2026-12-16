@@ -41,6 +41,18 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify-property` refuses a value the platform cannot read, instead of damaging the file.**
+  `tableGroup=99` made the platform's serializer throw halfway through the file: the table kept
+  its first 520 bytes and lost its fields, indexes and methods. `needsRecord=true` on a menu item
+  was written as `true`, which the platform cannot read back (it takes `Yes`), so the object no
+  longer opened; `createdBy=maybe` was written as `No`. Enum, Yes/No and whole-number values are
+  now checked against the metamodel before anything is written, on tables, views, maps, enums,
+  EDTs, queries, menu items, data entities and table extensions. A wrong one is refused with the valid values, and
+  a right one is written in the platform's spelling (`1` → `Yes`, `RegularTable` → `Regular`).
+  On a data entity `EnableSetBasedSqlOperations` takes `No` or `Auto`: `Yes` was written although
+  no such value exists, and `Auto` was refused.
+- **A `modify` whose write breaks off halfway puts the original file back.** The reply says the
+  write failed and nothing was changed. Before, the cut-off file stayed on disk.
 - **`modify-property` no longer calls a correct write failed when the value is the default.**
   The platform writes no element for a property at its default, and the check after the write
   knew the defaults of only some table and data entity properties. So `isExtensible=false` or

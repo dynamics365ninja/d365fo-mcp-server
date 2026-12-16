@@ -14,7 +14,7 @@
  * AllowCrossCompany=No, a display menu item's ObjectType=Form) was a false alarm.
  */
 
-import { canonicalScalarValue, scalarProperty } from './metamodelScalars.js';
+import { canonicalScalarValue, scalarProperty } from '../xml/metamodelScalars.js';
 
 /**
  * A NoYes value as the serializer spells it. Callers pass `true`/`false` (the tool

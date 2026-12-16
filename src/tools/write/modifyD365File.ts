@@ -31,12 +31,9 @@ import {
   bridgeRefreshProvider,
 } from '../../bridge/index.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
-import {
-  claimedMarkerFor,
-  preserveDroppedProperties,
-  renderClaimCheck,
-  renderPreservationNote,
-} from './preserveMetadataElements.js';
+import { guardWrittenFile, readOriginal, restoreCutOffFile, settleCutOff, type OriginalFile } from './writtenFileGuard.js';
+import { rootElementOf } from './serializerOmittedDefaults.js';
+import { checkScalarValue } from '../xml/metamodelScalars.js';
 import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
@@ -1039,8 +1036,10 @@ export async function modifyD365FileTool(
   context: XppServerContext,
   outcome?: ModifyOutcome,
 ) {
-  const backup: BackupSlot = {};
-  const result = await runModify(request, context, outcome, backup);
+  const backup: BackupSlot & { original?: OriginalFile | null } = {};
+  // The bridge may have thrown while serializing and left half a file, whatever the operation made of it afterwards.
+  const ran = await runModify(request, context, outcome, backup);
+  const result = await settleCutOff(backup.original, ran);
   // Every path that returns before the success response — a refusal, a bridge
   // error, a throw — lands here with the backup still pending.
   if (backup.pending && !backup.settled) {
@@ -1055,7 +1054,7 @@ async function runModify(
   request: CallToolRequest,
   context: XppServerContext,
   outcome: ModifyOutcome | undefined,
-  backup: BackupSlot,
+  backup: BackupSlot & { original?: OriginalFile | null },
 ) {
   const timer = createPhaseTimer();
   try {
@@ -1718,6 +1717,7 @@ async function runModify(
      */
     const preImage: string | null = await timer.time('pre-write image',
       async () => readForMatching(actualFilePath).catch(() => null));
+    backup.original = await readOriginal(actualFilePath);
     if (outcome?.captureOriginal && outcome.originalBytes === undefined) outcome.originalBytes = await fs.readFile(actualFilePath).catch(() => null);
     // The form as it was, so the DataMethods this write introduces can be judged (formDataMethodGate.ts).
     const formBefore = objectType === 'form' || objectType === 'form-extension' ? await fs.readFile(actualFilePath, 'utf-8').catch(() => null) : null;
@@ -1741,6 +1741,10 @@ async function runModify(
           // OperationalDomain / SubscriberAccessLevel on a table or menu item: XML only, never the bridge.
           const bpWrite = await directXmlSetBpAccessProperty(actualFilePath, objectType, objectName, args.propertyPath, args.propertyValue);
           if (bpWrite) { if (!bpWrite.success) return { content: [{ type: 'text', text: bpWrite.message }], isError: true }; bridgeResult = viaXmlFallback(bpWrite); break; }
+          // Enum, NoYes and int values, against the metamodel, before the bridge or an XML writer sees them.
+          const scalar = preImage ? checkScalarValue(rootElementOf(preImage), args.propertyPath, String(args.propertyValue)) : undefined;
+          if (scalar && 'refusal' in scalar) return { content: [{ type: 'text', text: `❌ ${scalar.refusal} Nothing was written.` }], isError: true };
+          if (scalar) args.propertyValue = scalar.value;
           // ReferenceField on an EDT: a child of <TableReferences>, XML only as well.
           const edtRef = await directXmlSetEdtTableReference(actualFilePath, objectType, objectName, args.propertyPath, args.propertyValue);
           if (edtRef) { if (!edtRef.success) return { content: [{ type: 'text', text: edtRef.message }], isError: true }; bridgeResult = viaXmlFallback(edtRef); break; }
@@ -1832,6 +1836,7 @@ async function runModify(
           // bridge outright for modify-property even though the property is a
           // plain text element trivially editable by string replacement.
           if (!bridgeResult || !bridgeResult.success) {
+            await restoreCutOffFile(backup.original); // the fallback edits the whole file, not what a throw left of it
             const xmlFallbackResult = await directXmlModifyProperty(
               actualFilePath, args.propertyPath, String(args.propertyValue),
               describeBridgeFallbackReason(context.bridge, objectType, 'modify-property', bridgeResult),
@@ -2273,42 +2278,8 @@ async function runModify(
       }
     }
 
-    // Did this write drop a property it was never asked about? Both halves of the
-    // 2026-08-31 L4-headerlines-document-slice defect looked exactly like a
-    // successful write from here — the note is what turns that silence into an
-    // answer, and the restore is what keeps the value.
-    let preservationNote = '';
-    if (preImage) {
-      try {
-        let postImage = await readForMatching(actualFilePath);
-        if (postImage) {
-          const preserved = preserveDroppedProperties(
-            preImage,
-            postImage,
-            operation,
-            (args as any).propertyPath,
-          );
-          if (preserved.restored.length > 0) {
-            await writeFileAtomic(actualFilePath, normalizeD365Xml(preserved.xml));
-            console.error(
-              `[modify_d365fo_file] 🔧 restored after '${operation}': ${preserved.restored.join(', ')}`,
-            );
-            preservationNote = renderPreservationNote(preserved.restored);
-            postImage = preserved.xml;
-          }
-          // …and did the thing the caller actually asked for survive? Same file
-          // read, the other half of the question.
-          preservationNote += renderClaimCheck(
-            claimedMarkerFor(operation, args as unknown as Record<string, unknown>),
-            postImage,
-          );
-        }
-      } catch (e) {
-        // Advisory. A guard that turns a good write into a reported failure is a
-        // worse defect than the one it guards against.
-        console.error(`[modify_d365fo_file] preservation guard skipped: ${e}`);
-      }
-    }
+    // Did this write drop a property it was never asked about, and did the asked-for value land?
+    const preservationNote = await guardWrittenFile(actualFilePath, preImage, operation, args as unknown as Record<string, unknown>);
 
     // Advisory X++ select-statement lint on the source just written (add-method /
     // replace-code etc.). Non-blocking: surfaces a likely "WHERE after join" mistake

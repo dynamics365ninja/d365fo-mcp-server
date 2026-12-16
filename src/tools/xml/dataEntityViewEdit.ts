@@ -13,7 +13,7 @@
  */
 
 import { escapeXml } from '../../utils/xmlEscape.js';
-import { ENTITY_CATEGORIES } from '../../utils/axEnumProperties.js';
+import { checkScalarValue } from './metamodelScalars.js';
 import { buildAxDataEntityViewFieldXml } from './dataEntityViewExtensionXml.js';
 import { yesNo, detectIndentUnit } from './tableFieldPropertyEdit.js';
 import { createXmlTokenScanner } from '../../utils/xmlScan.js';
@@ -59,12 +59,6 @@ export const ENTITY_SCALAR_PROPERTIES: ReadonlySet<string> = new Set([
   'DataManagementEnabled', 'DataManagementStagingTable', 'AllowArchival', 'AllowRetention',
   'EnableSetBasedSqlOperations', 'EntityCategory', 'IsPublic', 'IsReadOnly',
   'PrimaryCompanyContext', 'PrimaryKey', 'PublicCollectionName', 'PublicEntityName',
-  'SupportsSetBasedSqlOperations', 'ValidTimeStateEnabled',
-]);
-
-const ENTITY_NOYES_PROPERTIES: ReadonlySet<string> = new Set([
-  'AllowArchival', 'AllowRetention', 'AllowRowVersionChangeTracking', 'AutoCreateDataverse',
-  'DataManagementEnabled', 'EnableSetBasedSqlOperations', 'IsObsolete', 'IsPublic', 'IsReadOnly',
   'SupportsSetBasedSqlOperations', 'ValidTimeStateEnabled',
 ]);
 
@@ -120,20 +114,11 @@ export function upsertDataEntityProperty(xml: string, name: string, value: strin
       `${[...ENTITY_SCALAR_PROPERTIES].join(', ')}.`,
     );
   }
-  // A NoYes property written as anything else is dropped by the deserializer without a word.
-  let written = value;
-  if (ENTITY_NOYES_PROPERTIES.has(canonical)) {
-    const v = yesNo(value);
-    if (!v) return fail(`${canonical} takes Yes or No, not '${value}'.`);
-    written = v;
-  }
-  // EntityCategory is an enum: a value outside it is one the deserializer cannot read.
+  // A value outside the property's enum or NoYes is one the deserializer cannot read.
   // Empty is let through: it means "back to the default", and the caller drops the element.
-  if (canonical === 'EntityCategory' && value.trim() !== '') {
-    const v = ENTITY_CATEGORIES.find(c => c.toLowerCase() === value.trim().toLowerCase());
-    if (!v) return fail(`EntityCategory takes one of ${ENTITY_CATEGORIES.join(', ')}, not '${value}'.`);
-    written = v;
-  }
+  const checked = checkScalarValue('AxDataEntityView', canonical, value);
+  if (checked && 'refusal' in checked) return fail(checked.refusal);
+  const written = checked?.value ?? value;
   const u = detectIndentUnit(xml);
   const text = `<${canonical}>${escapeXml(written)}</${canonical}>`;
 
