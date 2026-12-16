@@ -55,6 +55,12 @@ lines 83.33 %; typecheck clean, lint 0 errors, 14 warnings. Label query on the f
 nine words, 707 → 762 ms for "the" (single runs). tools/list and startup not measured again: no schema change. Evals
 change-lifecycle and extensions passed (claude-opus-5-5) on a dist with runs 1-4, without this run's commit.
 
+### 2026-12-16 · run 6
+
+vitest 9,712 passed, 0 failed, 6 skipped (706 files); coverage statements 81.42, branches 73.39, functions 84.59,
+lines 83.35 %; typecheck clean, lint 0 errors, 14 warnings. Bridge built and attested against metamodel 7.0.7996.33 (this
+VM; the previous attestation was made on 7.0.8358.21). tools/list and startup not measured: no schema change. No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -115,10 +121,12 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-031 | S4 | eval | Eval records stamp the repository HEAD as serverSha, not the build the server runs | Stamp the sha into dist at build |
 | H-032 | S4 | stale cache | Review: a module reference added outside the server stays unknown to getModelVisibility until a restart, so label search and resolve_references judge by the old set; resolverModelVisibility also knows only roots named PackagesLocalDirectory | Key the cache by descriptor mtime; use the configured roots |
 | H-033 | S4 | incomplete result | Review: label queries with `%` or `_` go to a LIKE scan without an order, so the cap cuts at random (said as "only the 200 best matches were judged") | Exact-first order, measured |
-| H-034 | S1 | false assertion | eval change-lifecycle, confirmed: get_object_info(enum) reports the position as the value when UseEnumValue=No. AtlIntercompanyOrderType stores PurchaseOrder=2, SalesOrder=1; the reply says 1 and 2. MetadataReadService.ReadEnum, contradicting knowledge topic extensible-enums. The XML fallback tests IsExtensible === 'Yes' although files store `true` | Settle the compiled value (kernel / EnumValueTable), then fix ReadEnum and enumInfo.ts |
 | H-035 | S2 | incomplete result | eval change-lifecycle, third run in a row: modify-property TitleField1 to the field TitleField2 already holds leaves both equal without a word; xppbp then raises BPErrorTableTitleField2NotDeclared | Note in the reply |
 | H-036 | S1 | false assertion | eval extensions: build_d365fo_project(bpCheck) says "BP Check passed" while xppbp has no element type for EDT and enum extensions, so two of five objects were never checked; run_bp_check names them NOT CHECKED, and then counts "5 objects checked" | Name the uncheckable objects of the model in the whole-model verdict (XPPBP_UNCHECKABLE_EXTENSIONS) |
 | H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
+| H-040 | S1 | false assertion | Review: modify-property is still called failed when the value is a default the serializer omits on types outside serializerOmittedDefaults (enum isExtensible=false and useEnumValue=Yes, display menu item objectType=Form, query allowCrossCompany=No, table createdBy … = No), and for a boolean passed as `1`. Read from the code and shipped-file counts, not run | Reproduce on the sandbox; take the defaults from the metamodel |
+| H-041 | S1 | false assertion | Topic SysExtension says both "ExportMetadataAttribute is widespread: 1,248 uses" and "There is no ExportMetadataAttribute in D365FO" | Settle by the AOT census, drop the false rule; search for other self-contradicting topics |
+| H-042 | S4 | tokens | modify on a closed enum created here always reports "Restored after the write: UseEnumValue=Yes", an explicit default the round trip omits; the extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here) | Do not report a dropped default; recount |
 
 ## Closed findings
 
@@ -136,6 +144,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-019 | S1 | modify-property on an extension stops calling a good write failed | claimCheckExtensions (9) | "NOT in the file … Treat this write as failed" on table, enum and EDT extensions, value on disk → no such line in the live rerun |
 | H-020 | S2 | modify finds the base of an EDT, data entity or menu extension | missingExtension (finds a base …) | "File not found" → extension created and edited in one call (live) |
 | H-021 | S1 | labels search lists usable labels first and judges all of them | labelSearchUsableFirst (10) | live, "Draft" / "Closed" / "Status" with 4 rows: "Nothing reusable here" → usable exact texts; 14,236 → 8,091 bytes for the same four calls |
+| H-034 | S1 | get_object_info(enum) reports the stored number, not the position | enumStoredValues | bridge reply against the XML of 8,228 shipped enums: 2,894 of 37,415 members wrong → 0. Needs the rebuilt bridge |
+| H-039 | S1 | modify-enum-value stops calling a good write failed | claimCheckEnumValue | live: value 0 and rename + number answered "Treat this write as failed" → pass; found in review of H-034 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -155,6 +165,13 @@ Run 5 (focus H-021): rank census of ten words on the full label index, live repl
 11 labels in X++ and 3 on EDTs (all 5 of referenced packages accepted; of 4 unreferenced, none reported in X++, the
 one tried on an EDT reported; enum value labels are not checked at all), one adversarial review (9 defects: 7 fixed,
 rest H-032 and H-033).
+
+Run 6 (focus H-034): three oracles for an enum member's value: constants in shipped assemblies (four closed enums),
+AXDB EnumValueTable (10,936 of 11,021 uniquely numbered members of extensible enums as stored), xppc probe on the
+sandbox with two unnumbered members (UseEnumValue absent: "Duplicate value '0' detected"; No: both compile to 0;
+extensible: builds). Live replies with the new bridge, two adversarial reviews (H-034: 4 defects, one fixed, one closed as
+H-039, the advice on an ISV's enum left because the write guard refuses it, the figures are H-042; H-039: one
+regression fixed, the other is H-040).
 
 ## Rejected ideas
 
