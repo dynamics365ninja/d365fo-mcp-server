@@ -251,12 +251,19 @@ export function claimedMarkerFor(
       return { label: `enum value ${name}`, pattern: new RegExp(`<Name>${escapeRe(name)}</Name>`) };
     }
     case 'modify-enum-value': {
-      const name = str(args.enumValueName);
+      // The file holds the new name after a rename, spelled as given; the bridge finds the old one in any case.
+      const newName = str(args.enumValueNewName);
+      const name = newName ?? str(args.enumValueName);
       const value = args.enumValueInt;
       if (!name || typeof value !== 'number') return null;
       return {
         label: `enum value ${name} = ${value}`,
-        pattern: new RegExp(`<Name>${escapeRe(name)}</Name>(?:\\s*<[^>]+>[^<]*</[^>]+>)*?\\s*<Value>${value}</Value>`),
+        // Anchored to the member, because an enum can have one of its own name (Voided).
+        // The serializer writes no <Value> for 0: the member's end without one is the claimed 0.
+        pattern: new RegExp(
+          `<AxEnumValue\\b[^>]*>\\s*<Name>${escapeRe(name)}</Name>(?:(?!<Value>|</AxEnumValue>)[\\s\\S])*` +
+          (value === 0 ? '(?:<Value>0</Value>|</AxEnumValue>)' : `<Value>${value}</Value>`), newName ? '' : 'i',
+        ),
       };
     }
     default:

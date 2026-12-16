@@ -54,6 +54,10 @@ those are called out explicitly below.
   (`Duplicate value '0' detected`) unless `UseEnumValue=No`; then a closed enum's members are
   all 0, and an extensible enum's are numbered apart by the database synchronization.
   **Rebuild the C# bridge** to get the corrected numbers (see docs/SETUP.md).
+- **`modify-enum-value` no longer calls a good write failed.** The check after the write
+  answered `❌ Verification: … is NOT in the file … Treat this write as failed` when
+  `enumValueInt` was 0 (the file leaves a 0 out), when the same call renamed the member (it
+  looked for the old name), and when the name was passed in another case.
 - **`labels(action="search")` no longer says "Nothing reusable here" when a usable label exists.**
   The verdict came from the rows shown, in relevance order, so a search for "Draft" listed ten
   labels of other models and advised creating one, although SYS has exactly that text further
