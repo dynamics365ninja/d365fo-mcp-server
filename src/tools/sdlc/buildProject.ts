@@ -22,6 +22,10 @@ import { updateWarningBaseline, describeWarningDelta, warningKey, type WarningDe
 import { monotonicProgress, type ProgressReporter, startProgressHeartbeat } from '../../utils/progressReporter.js';
 import { restartAosRuntime, type RuntimeRestartResult } from './aosRuntime.js';
 import { localAosUrl } from './aosWebConfig.js';
+import {
+  describeUncompiledReferences, readOnlyBuildRefusal, readOnlyReferenceFolders, uncompiledReferences,
+  type UncompiledReference,
+} from './readOnlyBuildReferences.js';
 
 const execFileAsync = util.promisify(execFile);
 
@@ -288,6 +292,8 @@ interface BuildJobState {
   // OData actions (see odataActionGuard.ts) and does not recompile the users of a changed
   // table, EDT or enum (see schemaChangeGuard.ts). Absent when fullBuild was requested.
   autoFullBuild?: AutoFullBuildReason;
+  /** Referenced packages of read-only roots that were never compiled; explains a failed build. */
+  uncompiledReferences?: UncompiledReference[];
   // Declared OData actions that ODataExtends.runtime still lacks after this build.
   odataActionsMissing?: MissingODataActions[];
   // Forms of the package that break their pattern: a pipeline build rejects them (formPatternGuard.ts).
@@ -1422,6 +1428,10 @@ async function spawnXppcForState(ctx: XppcBuildContext, state: BuildJobState): P
 
   await removeStaleFrameworkCompilerMetadata(ctx, modelName);
 
+  const uncompiled = await uncompiledReferences(
+    modelName, customPackagesPath, [microsoftPackagesPath, ...ctx.extraReferenceFolders]);
+  if (uncompiled.length > 0) state.uncompiledReferences = uncompiled;
+
   // Before the prune below, which deletes the metadata this compares against. Recorded on the
   // state itself — the caller's initState too — so everything that reads it reports a full build.
   if (!useFullBuild && modelName === targetModel) {
@@ -1872,6 +1882,7 @@ async function renderFinishedBuildResult(
       text: `${statusIcon} (${finalState.tool}, ${buildMode}, ${duration}s)\n\nModel: ${targetModel}\n` +
         odataSection +
         incrementalScopeCaveat(succeeded, !!finalState.fullBuild) + '\n' +
+        (!succeeded && finalState.uncompiledReferences ? `${describeUncompiledReferences(finalState.uncompiledReferences)}\n\n` : '') +
         (unexplained ? `${unexplained}\n\n` : '') +
         (structured ? `${structured}\n\n` : '') +
         (warningDelta ? describeWarningDelta(warningDelta) : '') +
@@ -2728,6 +2739,7 @@ const buildProjectInternal = async (params: any, context: any, onProgress: Progr
       microsoftPackagesPath = xppConfig.microsoftPackagesPath;
       extraReferenceFolders = xppConfig.referencePackagesPaths ?? [];
     }
+    extraReferenceFolders = [...extraReferenceFolders, ...await readOnlyReferenceFolders()];
 
     // Priority 2: configManager explicit methods (.mcp.json overrides)
     if (!customPackagesPath)    customPackagesPath    = await configManager.getCustomPackagesPath();
@@ -2799,6 +2811,11 @@ const buildProjectInternal = async (params: any, context: any, onProgress: Progr
     }
 
     const targetModel = modelName;
+
+    const readOnlyRefusal = await readOnlyBuildRefusal(targetModel, customPackagesPath);
+    if (readOnlyRefusal) {
+      return { content: [{ type: 'text', text: `❌ ${readOnlyRefusal}` }], isError: true };
+    }
 
     // ------------------------------------------------------------------
     // Check for an existing background build (keyed by targetModel)

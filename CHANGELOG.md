@@ -45,6 +45,14 @@ those are called out explicitly below.
   read-only root. It opens those roots read-only, so not even an empty folder is created
   there. Rebuild the bridge after updating: an older one ignores the roots, the server says so
   at startup, and their objects are answered from the index.
+  read-only root. Rebuild the bridge after updating: an older one ignores the roots, the server
+  says so at startup, and their objects are answered from the index.
+- **Builds compile against models in the additional metadata roots.**
+  `build_d365fo_project` passes every root of `environment.additionalMetadataPaths` that exists
+  to `xppc` as a reference folder. The compiler needs the referenced packages compiled, source is
+  not enough, so a failed build names the ones that are source only instead of leaving "class
+  does not exist" to be read as a code error. Building a model of a read-only root is refused.
+  `get_workspace_info` lists the roots and marks a missing one.
 - **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
   data entity to an existing security privilege.** Until now the only route was
   `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a
