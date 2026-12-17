@@ -174,6 +174,12 @@ describe('the reserved enum value 255', () => {
     ).toThrow(/255.*reserved/);
   });
 
+  it('refuses an explicit 255 on an enum extension too', () => {
+    expect(() =>
+      XmlTemplateGenerator.generateAxEnumExtensionXml('ContosoBig.ContosoExt', { enumValues: [{ name: 'A', value: 255 }] }),
+    ).toThrow(/255.*reserved/);
+  });
+
   it('add-enum-value goes from 254 to 256', () => {
     expect(nextEnumValue('<AxEnumValue><Name>A</Name><Value>254</Value></AxEnumValue>')).toBe(256);
   });

@@ -2288,6 +2288,7 @@ ${defaultParamGroupXml}
     const enumValueSpecs: Array<{
       name: string; label?: string; value?: number; countryRegionCodes?: string;
     }> = Array.isArray(properties?.enumValues) ? properties.enumValues : [];
+    for (const v of enumValueSpecs) assertEnumValueNotReserved(v.value, name, v.name);
 
     let enumValuesXml: string;
     if (enumValueSpecs.length === 0) {

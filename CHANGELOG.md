@@ -210,7 +210,7 @@ those are called out explicitly below.
   enums of 300 members compile, extensible or not (xppc 7.0.8358.21). What it does refuse is the
   value 255 ("Value '255' is reserved and cannot be used"), which nothing here knew. Automatic
   numbering in `create` and `add-enum-value` now goes from 254 to 256, and an explicit 255 is
-  refused with nothing written.
+  refused with nothing written, on an enum extension too.
 - **Two `get_knowledge` rules no longer repeat errors in the Microsoft reference.** An invalid `as`
   between tables returns null, and `new` on a static class compiles and returns an object.
 - **The prompts show X++ that compiles, and names that exist.** `xpp_data_entity_guide` put four
