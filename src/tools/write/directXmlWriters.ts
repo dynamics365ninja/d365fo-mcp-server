@@ -62,6 +62,7 @@ import {
   ENTITY_FIELD_ELEMENT_ORDER, type EntityDataSourceSpec, type EntityMappedFieldSpec,
 } from '../xml/dataEntityViewEdit.js';
 import { addDataEntityRelation, removeDataEntityRelation, type EntityRelationSpec } from '../xml/dataEntityRelationEdit.js';
+import { addServiceOperation, removeServiceOperation } from '../xml/serviceXml.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { methodSourceSpans, occurrencesInSpans } from '../../utils/methodSourceSpans.js';
 import { upsertTableFieldProperty } from '../xml/tableFieldPropertyEdit.js';
@@ -4596,5 +4597,115 @@ export const directXmlRemoveDataEntityField = serializedOnFile(async (
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlRemoveDataEntityField failed: ${err}`);
     return { success: false, message: `❌ remove-field: could not edit ${filePath}: ${err instanceof Error ? err.message : err} — nothing was written.` };
+  }
+});
+
+/**
+ * add-service-operation on an AxService, written straight to the XML.
+ *
+ * AxService has no bridge write path for <ServiceOperations>, so this is
+ * XML-only, parallel to directXmlAddEntryPoint.  The insert lives in
+ * serviceXml.ts, next to the remove helper, so the two halves of one shape
+ * cannot drift apart.
+ */
+export const directXmlAddServiceOperation = serializedOnFile(async (
+  filePath: string,
+  spec: { operationName: string; methodName?: string },
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+
+    const outcome = addServiceOperation(content, spec);
+
+    switch (outcome.kind) {
+      case 'unsupported':
+        return {
+          success: false,
+          message:
+            `${filePath} is not an AxService, so it has no service operations. ` +
+            `add-service-operation applies to objectType="service" only.`,
+        };
+      case 'no-collection':
+        return {
+          success: false,
+          message:
+            `${filePath} has no <ServiceOperations> collection to add to — nothing was written. ` +
+            `A service written by this tool or by Visual Studio always has one; a hand-edited file may not.`,
+        };
+      case 'already-present': {
+        const { operationName } = outcome.existing;
+        return {
+          success: true,
+          message:
+            `ℹ️ Service operation '${operationName}' is already on the service — ` +
+            `nothing written (idempotent). File: ${filePath}`,
+        };
+      }
+    }
+
+    await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+    const { operationName, methodName } = outcome.added;
+    console.error(`[modify_d365fo_file] ✅ directXmlAddServiceOperation: added '${operationName}' to ${filePath}`);
+    return {
+      success: true,
+      message:
+        `✅ Service operation '${operationName}' (method: ${methodName}) added to the service. ` +
+        `File: ${filePath}`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlAddServiceOperation failed: ${err}`);
+    return null;
+  }
+});
+
+/**
+ * remove-service-operation on an AxService, written straight to the XML.
+ *
+ * The inverse of directXmlAddServiceOperation.  Matching and the collapse of
+ * an emptied <ServiceOperations> live in serviceXml.ts, next to the add
+ * helper.
+ */
+export const directXmlRemoveServiceOperation = serializedOnFile(async (
+  filePath: string,
+  spec: { operationName: string },
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+
+    const outcome = removeServiceOperation(content, spec);
+
+    switch (outcome.kind) {
+      case 'unsupported':
+        return {
+          success: false,
+          message:
+            `${filePath} is not an AxService, so it has no service operations. ` +
+            `remove-service-operation applies to objectType="service" only.`,
+        };
+      case 'not-found':
+        return {
+          success: false,
+          message:
+            `Service operation '${spec.operationName}' is not in ${filePath} — nothing was removed.\n` +
+            (outcome.present.length > 0
+              ? `Operations defined: ${outcome.present.join(', ')}.`
+              : `The service defines no operations.`),
+        };
+    }
+
+    await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+    const { operationName } = outcome.removed;
+    console.error(`[modify_d365fo_file] ✅ directXmlRemoveServiceOperation: removed '${operationName}' from ${filePath}`);
+    return {
+      success: true,
+      message:
+        `✅ Service operation '${operationName}' removed from the service. ` +
+        `File: ${filePath}`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlRemoveServiceOperation failed: ${err}`);
+    return null;
   }
 });

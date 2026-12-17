@@ -1,5 +1,6 @@
 /**
- * Shared builders for AxService / AxServiceGroup XML.
+ * Shared builders for AxService / AxServiceGroup XML, plus string-level editors
+ * for adding and removing <AxServiceOperation> entries from an existing file.
  *
  * Element shapes verified against the real AOT on the dev VM
  * (`ApplicationSuite/Foundation/AxService/*.xml`, `.../AxServiceGroup/*.xml`):
@@ -134,4 +135,127 @@ export function buildAxServiceGroupXml(groupName: string, properties?: Record<st
 ${servicesBlock}
 </AxServiceGroup>
 `;
+}
+
+// ─── String-level editors ────────────────────────────────────────────────────
+
+/** Text of the first `<tag>…</tag>` inside `block`, or '' when absent. */
+function childText(block: string, tag: string): string {
+  const m = new RegExp(String.raw`<${tag}>([\s\S]*?)</${tag}>`).exec(block);
+  return m ? m[1].trim() : '';
+}
+
+/** Every <AxServiceOperation> in the XML, with its byte range. */
+function scanServiceOperations(xml: string): Array<{ name: string; from: number; to: number }> {
+  const found: Array<{ name: string; from: number; to: number }> = [];
+  const re = /[\t ]*<AxServiceOperation>[\s\S]*?<\/AxServiceOperation>\n?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    const block = m[0];
+    found.push({
+      name: childText(block, 'Name'),
+      from: m.index,
+      to: m.index + block.length,
+    });
+  }
+  return found;
+}
+
+// ─── add-service-operation ───────────────────────────────────────────────────
+
+export type AddServiceOperationResult =
+  | { kind: 'added'; xml: string; added: { operationName: string; methodName: string } }
+  /** An operation with that <Name> is already there — idempotent no-op. */
+  | { kind: 'already-present'; existing: { operationName: string } }
+  /** No <ServiceOperations> collection to insert into. */
+  | { kind: 'no-collection' }
+  /** Not an AxService; the caller declines. */
+  | { kind: 'unsupported' };
+
+/**
+ * Add one <AxServiceOperation> to an AxService.
+ *
+ * Shape: <Name> then <Method>, both required.  methodName defaults to
+ * operationName (they are equal in the vast majority of shipped services).
+ * Idempotent on operationName (case-insensitive).
+ */
+export function addServiceOperation(
+  xml: string,
+  spec: { operationName: string; methodName?: string },
+): AddServiceOperationResult {
+  if (!/<AxService\b/.test(xml)) return { kind: 'unsupported' };
+
+  const operationName = String(spec.operationName).trim();
+  const methodName = (spec.methodName ?? operationName).trim();
+
+  const existing = scanServiceOperations(xml).find(
+    op => op.name.toLowerCase() === operationName.toLowerCase(),
+  );
+  if (existing) return { kind: 'already-present', existing: { operationName: existing.name } };
+
+  const block =
+    `\t\t<AxServiceOperation>\n` +
+    `\t\t\t<Name>${operationName}</Name>\n` +
+    `\t\t\t<Method>${methodName}</Method>\n` +
+    `\t\t</AxServiceOperation>\n`;
+
+  // Handle both empty spellings: self-closing and paired empty.
+  const empty = /<ServiceOperations>\s*<\/ServiceOperations>|<ServiceOperations\s*\/>/;
+  if (empty.test(xml)) {
+    return {
+      kind: 'added',
+      xml: xml.replace(empty, `<ServiceOperations>\n${block}\t</ServiceOperations>`),
+      added: { operationName, methodName },
+    };
+  }
+
+  const close = xml.indexOf('</ServiceOperations>');
+  if (close < 0) return { kind: 'no-collection' };
+
+  // Insert before the closing tag, consuming the whitespace run that is the tag's indent.
+  let from = close;
+  while (from > 0 && /\s/.test(xml[from - 1])) from--;
+  return {
+    kind: 'added',
+    xml: `${xml.slice(0, from)}\n${block}\t${xml.slice(close)}`,
+    added: { operationName, methodName },
+  };
+}
+
+// ─── remove-service-operation ────────────────────────────────────────────────
+
+export type RemoveServiceOperationResult =
+  | { kind: 'removed'; xml: string; removed: { operationName: string } }
+  /** No operation matched. `present` lists the ones there are, for the error. */
+  | { kind: 'not-found'; present: string[] }
+  /** Not an AxService; the caller declines. */
+  | { kind: 'unsupported' };
+
+/**
+ * Remove one <AxServiceOperation> from an AxService by name.
+ *
+ * When the last operation goes, <ServiceOperations> is collapsed to the
+ * self-closing form the Microsoft serializer uses for an empty collection.
+ */
+export function removeServiceOperation(
+  xml: string,
+  spec: { operationName: string },
+): RemoveServiceOperationResult {
+  if (!/<AxService\b/.test(xml)) return { kind: 'unsupported' };
+
+  const operationName = String(spec.operationName).trim();
+  const entries = scanServiceOperations(xml);
+  const present = entries.map(e => e.name);
+
+  const hit = entries.find(e => e.name.toLowerCase() === operationName.toLowerCase());
+  if (!hit) return { kind: 'not-found', present };
+
+  let updated = xml.slice(0, hit.from) + xml.slice(hit.to);
+
+  // Last one out — collapse to self-closing.
+  if (entries.length === 1) {
+    updated = updated.replace(/<ServiceOperations>\s*<\/ServiceOperations>/, '<ServiceOperations />');
+  }
+
+  return { kind: 'removed', xml: updated, removed: { operationName: hit.name } };
 }

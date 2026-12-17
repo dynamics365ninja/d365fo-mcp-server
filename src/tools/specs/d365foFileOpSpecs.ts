@@ -18,6 +18,7 @@ import { METHOD_OP_SPECS } from '../write/ops/methods/specs.js';
 import { ENUM_OP_SPECS } from '../write/ops/enum/specs.js';
 import { SECURITY_OP_SPECS } from '../write/ops/security/specs.js';
 import { FORM_OP_SPECS } from '../write/ops/form/specs.js';
+import { SERVICE_OP_SPECS } from '../write/ops/service/specs.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
 export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description: string }> = {
@@ -871,6 +872,8 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   'remove-duty': SECURITY_OP_SPECS['remove-duty'],
   'add-privilege': SECURITY_OP_SPECS['add-privilege'],
   'remove-privilege': SECURITY_OP_SPECS['remove-privilege'],
+  'add-service-operation': SERVICE_OP_SPECS['add-service-operation'],
+  'remove-service-operation': SERVICE_OP_SPECS['remove-service-operation'],
   'remove-diagnostic-suppression': {
     required: ['diagnosticPath'],
     optional: ['diagnosticMoniker'],

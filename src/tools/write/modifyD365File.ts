@@ -276,6 +276,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'modify-property',
     'add-control', 'remove-control', 'rename-control',
     'add-entry-point', 'remove-entry-point', 'add-data-entity-permission', 'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
+    'add-service-operation', 'remove-service-operation',
     'remove-diagnostic-suppression', 'add-diagnostic-suppression',
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
