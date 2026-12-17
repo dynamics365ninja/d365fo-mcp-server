@@ -195,7 +195,7 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     description:
       'Property name to set. Supported names by objectType:\n' +
       '    table: TableGroup, TitleField1/2, TableType (TempDB/InMemory/RegularTable), CacheLookup, ' +
-      'ClusteredIndex, PrimaryIndex, SaveDataPerCompany, Label, Extends, SystemTable.\n' +
+      'ClusteredIndex, PrimaryIndex, ReplacementKey, SaveDataPerCompany, Label, Extends, SystemTable.\n' +
       '    table-extension (stored as <AxPropertyModification>): the table names above plus ' +
       'ModifiedDateTime, CreatedDateTime, ModifiedBy, CreatedBy (Yes/No), CountryRegionCodes ("CZ,SK").\n' +
       '    edt: Extends, StringSize, Label, HelpText, ReferenceTable, ReferenceField (the related field ' +

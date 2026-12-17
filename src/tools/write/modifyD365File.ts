@@ -790,7 +790,7 @@ export const ModifyD365FileArgsSchema = z.object({
   // three fields repeated the identical 350-char BPErrorTableFieldNotInFieldGroup
   // paragraph three times, because an entry can only ever see itself.
   batchAdvice: z.object({
-    suppressFieldGroupNote: z.boolean().optional(), suppressTitleFieldNote: z.boolean().optional(),
+    suppressFieldGroupNote: z.boolean().optional(), suppressTitleFieldNote: z.boolean().optional(), setsReplacementKey: z.boolean().optional(),
     fieldGroupNoteFields: z.array(z.string()).optional(),
   }).optional().describe('Internal: batch-level rendering decisions.'),
 });
@@ -2272,7 +2272,7 @@ async function runModify(
     }
 
     // Did this write drop a property it was never asked about, and did the asked-for value land?
-    const preservationNote = await guardWrittenFile(actualFilePath, preImage, operation, args as unknown as Record<string, unknown>);
+    const preservationNote = await guardWrittenFile(actualFilePath, preImage, operation, args as unknown as Record<string, unknown>, symbolIndex);
 
     // Advisory X++ select-statement lint on the source just written (add-method /
     // replace-code etc.). Non-blocking: surfaces a likely "WHERE after join" mistake

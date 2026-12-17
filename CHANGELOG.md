@@ -41,6 +41,11 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`add-index` with `indexAlternateKey` says when the table has no ReplacementKey.** Only the
+  build told (`BPTableWithRecIdIndexMissingReplacementKey`). The reply names the call that sets
+  it, unless a later entry of the same batch does. The note about two equal title fields now
+  also covers a table extension that repeats a title field of its base table, and a batch that
+  stops halfway.
 - **`modify-property` sets any plain-value property of a member, in the place where the
   platform reads it.** An absent property of a field, index, relation or enum value
   (`Fields.Description.AllowEditOnCreate`, `Relations.CustTable.Validate`) was refused or left

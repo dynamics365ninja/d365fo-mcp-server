@@ -17,7 +17,7 @@
  * files stay where they are — only the MCP surface is consolidated.
  */
 
-import { setsTitleField } from './write/titleFieldNote.js';
+import { setsTitleField, titleFieldNoteFor } from './write/titleFieldNote.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
@@ -432,8 +432,18 @@ async function runModifyBatch(
 
   for (let i = 0; i < operations.length; i++) {
     const entry = operations[i];
+  /** A later entry for the same object as entry `i`. */
+  const later = (i: number, is: (e: unknown) => boolean): boolean => {
+    const target = (e: unknown): string =>
+      (entryParam(e, 'filePath') ?? entryParam(e, 'objectName') ?? shared.filePath ?? shared.objectName ?? '').toString().toLowerCase();
+    return operations.slice(i + 1).some(e => target(e) === target(operations[i]) && is(e));
+  };
+  /** Files whose title-field note waits for a later entry. */
+  const titleNotePending = new Set<string>();
+
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       results.push({ label: `#${i + 1}`, ok: false, text: 'entry is not an object — expected { operation, … }' });
+    const titleSetLater = later(i, e => setsTitleField(entryParam(e, 'operation'), entryParam(e, 'propertyPath')));
       stoppedAt = i;
       break;
     }
@@ -454,7 +464,8 @@ async function runModifyBatch(
       batchAdvice: {
         suppressFieldGroupNote: i !== adviceIndex,
         // A later entry may still change the pair: the last one judges it.
-        suppressTitleFieldNote: operations.slice(i + 1).some(e => setsTitleField(entryParam(e, 'operation'), entryParam(e, 'propertyPath'))),
+        suppressTitleFieldNote: titleSetLater,
+        setsReplacementKey: later(i, e => /^replacementkey$/i.test(entryParam(e, 'propertyPath') ?? '')),
         ...(i === adviceIndex ? { fieldGroupNoteFields: fieldsNeedingGroup } : {}),
       },
     };
@@ -491,6 +502,10 @@ async function runModifyBatch(
 
     // Stop on the first failure. These operations are ordered on purpose — a
     // field group references a field added two operations earlier — so carrying
+    if (ok && outcome.filePath && setsTitleField(opName, entryParam(entry, 'propertyPath'))) {
+      titleNotePending[titleSetLater ? 'add' : 'delete'](outcome.filePath);
+    }
+
     // on past a failure produces a cascade of confusing secondary errors on top
     // of a half-applied change.
     if (!ok) { stoppedAt = i; break; }
@@ -530,6 +545,14 @@ async function runModifyBatch(
 
   const head =
     `${failed === 0 ? (declined ? '⏭️' : '✅') : '⚠️'} d365fo_file(action="${calledAs}") — ` +
+  // The entry that was to judge the pair was never reached, and what came before it stays.
+  let titleNotes = '';
+  if (failed > 0 && !atomic) {
+    for (const file of titleNotePending) {
+      titleNotes += await titleFieldNoteFor(await readFile(file, 'utf-8').catch(() => ''), context.symbolIndex);
+    }
+  }
+
     (rolledBack.length > 0
       ? `0/${operations.length} operation(s) applied (${succeeded} rolled back)`
       : `${succeeded}/${operations.length} operation(s) applied`) +
@@ -608,7 +631,7 @@ async function runModifyBatch(
       : '');
 
   return {
-    content: [{ type: 'text', text: head + body + tail + trailer }],
+    content: [{ type: 'text', text: head + body + tail + titleNotes + trailer }],
     isError: failed > 0,
   };
 }
