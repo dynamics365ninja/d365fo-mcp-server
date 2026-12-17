@@ -43,7 +43,13 @@ those are called out explicitly below.
   model there, also through a junction, and `packagePath` or `D365FO_ALLOW_CROSS_MODEL_WRITE`
   do not lift that. `doctor` reports a root that is missing, empty, overlapping, or repeats a
   package. On a traditional VM with the list set, `D365FO_CUSTOM_PACKAGES_PATH` is indexed too.
-  Without the setting nothing changes. The C# bridge does not read these roots yet.
+  Without the setting nothing changes.
+- **The C# bridge reads the additional metadata roots too, so live lookups cover every
+  repository.** It searches the writable root, then `environment.additionalMetadataPaths` in
+  order, then Microsoft packages, and refuses to create or change an object in a model of a
+  read-only root. It opens those roots read-only, so not even an empty folder is created
+  there. Rebuild the bridge after updating: an older one ignores the roots, the server says so
+  at startup, and their objects are answered from the index.
 - **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
   data entity to an existing security privilege.** Until now the only route was
   `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a

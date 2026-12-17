@@ -245,6 +245,12 @@ export interface BridgeClientOptions {
    */
   referencePackagesPath?: string;
   /**
+   * Read-only roots of other repositories (environment.additionalMetadataPaths), searched after
+   * packagesPath and before referencePackagesPath. Not a launch path: no platform change moves
+   * them, so they stay as given across a restart.
+   */
+  additionalPackagesPaths?: string[];
+  /**
    * Explicit path to the D365FO bin directory containing Microsoft.Dynamics.*.dll.
    * Traditional: omit — defaults to {packagesPath}/bin.
    * UDE: set to microsoftPackagesPath/bin (the FrameworkDirectory bin folder).
@@ -364,6 +370,9 @@ export class BridgeClient extends EventEmitter {
     ];
     if (this.options.referencePackagesPath) {
       args.push('--reference-packages-path', this.options.referencePackagesPath);
+    }
+    for (const root of this.options.additionalPackagesPaths ?? []) {
+      args.push('--additional-packages-path', root);
     }
     if (this.options.binPath) {
       args.push('--bin-path', this.options.binPath);
@@ -1250,6 +1259,7 @@ export async function createBridgeClient(options: {
   axdb?: AxDbConfig;
   packagesPath?: string;
   referencePackagesPath?: string;
+  additionalPackagesPaths?: string[];
   binPath?: string;
   bridgeExePath?: string;
   xrefServer?: string;
@@ -1277,7 +1287,10 @@ export async function createBridgeClient(options: {
   });
 
   try {
-    await client.initialize();
+    const ready = await client.initialize();
+    if (options.additionalPackagesPaths?.length && !ready.additionalPackagesPaths) {
+      console.error('[BridgeClient] ⚠️ The built bridge does not know additional metadata roots — rebuild it with d365fo-mcp setup. Until then their objects are answered from the index.');
+    }
     return client;
   } catch (err) {
     console.error(`[BridgeClient] Initialization failed: ${err}`);

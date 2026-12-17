@@ -555,6 +555,15 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
       }
     }
 
+    // Other repositories' read-only roots, between the writable root and Microsoft's.
+    const { existsSync: rootExists } = await import('fs');
+    const { additionalMetadataRoots } = await import('./utils/additionalMetadataPaths.js');
+    const additionalPackagesPaths = additionalMetadataRoots().filter(root => {
+      if (rootExists(root)) return true;
+      console.error(`[Bridge] ⚠️ Additional metadata root not found, skipped: ${root}`);
+      return false;
+    });
+
     // Pass xref connection details: configured (traditional VM) or the XPP config (UDE)
     const xrefServer = await configMgr.getXrefDbServer() ?? undefined;
     const xrefDatabase = await configMgr.getXrefDbName() ?? undefined;
@@ -585,6 +594,7 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
       axdb,
       packagesPath,
       referencePackagesPath,
+      additionalPackagesPaths,
       binPath,
       resolveLaunchPaths,
       xrefServer,

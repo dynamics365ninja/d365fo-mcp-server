@@ -31,8 +31,15 @@ namespace D365MetadataBridge.Services
         // since the last refresh may be the one that finally resolves.
         private readonly Dictionary<string, string> _packageNameCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        public MetadataWriteService(IMetadataProvider provider, string packagesPath)
+        /// <summary>Roots the provider reads and no write may reach — see AssertNotReadOnly.</summary>
+        private readonly string[] _readOnlyPaths;
+
+        /// <summary>Model name -> the read-only root it lives in, or null. Cleared in UpdateProvider.</summary>
+        private readonly Dictionary<string, string?> _readOnlyRootCache = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+        public MetadataWriteService(IMetadataProvider provider, string packagesPath, IEnumerable<string>? readOnlyPaths = null)
         {
+            _readOnlyPaths = readOnlyPaths?.ToArray() ?? Array.Empty<string>();
             _provider = provider;
             _packagesPath = packagesPath;
         }
@@ -74,6 +81,7 @@ namespace D365MetadataBridge.Services
             _provider = newProvider;
             _modelCache.Clear();
             _microsoftModelCache.Clear();
+            _readOnlyRootCache.Clear();
             _objectModelCache.Clear();
             _packageNameCache.Clear();
         }
@@ -97,6 +105,7 @@ namespace D365MetadataBridge.Services
         /// </summary>
         public ModelSaveInfo? ResolveModelSaveInfo(string modelName)
         {
+            AssertNotReadOnly(modelName);
             if (_modelCache.TryGetValue(modelName, out var cached))
                 return cached;
 
@@ -267,6 +276,48 @@ namespace D365MetadataBridge.Services
             throw new InvalidOperationException(
                 $"Refusing {operation} on '{objectName}': it belongs to Microsoft-shipped model '{msi.Name}'. " +
                 $"Writing into the base application is not repeatable — the next platform update overwrites it. {alternative}");
+        }
+
+        /// <summary>
+        /// Refuses a write into a model of a read-only root (--additional-packages-path).
+        ///
+        /// The provider spans those roots so that objects there can be read and extended, and
+        /// it writes wherever a name lives. Both ways to a ModelSaveInfo come through here, so
+        /// no create or update can reach such a model, whatever the caller checked before.
+        /// </summary>
+        private void AssertNotReadOnly(string? modelName)
+        {
+            var root = ReadOnlyRootOf(modelName);
+            if (root == null) return;
+            throw new InvalidOperationException(
+                $"Refusing to write into model '{modelName}': it is in the read-only metadata root {root}. " +
+                "Create an extension in your own model instead.");
+        }
+
+        private string? ReadOnlyRootOf(string? modelName)
+        {
+            if (_readOnlyPaths.Length == 0 || string.IsNullOrWhiteSpace(modelName)) return null;
+            if (_readOnlyRootCache.TryGetValue(modelName!, out var cached)) return cached;
+
+            // The writable root wins when it holds the model too, but not through a linked
+            // package folder: with the model also in a read-only root, the link leads there.
+            var root = _readOnlyPaths.FirstOrDefault(p => RootDeclaresModel(p, modelName!, followLinks: true));
+            if (root != null && RootDeclaresModel(_packagesPath, modelName!, followLinks: false)) root = null;
+            return _readOnlyRootCache[modelName!] = root;
+        }
+
+        private static bool RootDeclaresModel(string root, string modelName, bool followLinks)
+        {
+            if (!Directory.Exists(root)) return false;
+            foreach (var packageDir in Directory.GetDirectories(root))
+            {
+                if (!followLinks && (File.GetAttributes(packageDir) & FileAttributes.ReparsePoint) != 0) continue;
+                var descriptorDir = Path.Combine(packageDir, "Descriptor");
+                if (Directory.Exists(descriptorDir)
+                    && Directory.GetFiles(descriptorDir, "*.xml").Any(f => DescriptorDeclaresModel(f, modelName)))
+                    return true;
+            }
+            return false;
         }
 
         // ========================
@@ -4980,6 +5031,7 @@ namespace D365MetadataBridge.Services
                 return cachedForObject;
 
             var resolved = ResolveModelSaveInfoForObjectUncached(collection, objectName);
+            AssertNotReadOnly(resolved?.Name);
             if (resolved != null) _objectModelCache[cacheKey] = resolved;
             return resolved!;
         }

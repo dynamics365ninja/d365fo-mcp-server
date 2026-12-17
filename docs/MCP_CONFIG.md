@@ -234,7 +234,9 @@ contains package folders. On UDE leave `customPackagesPath` out when the XPP con
 - **Order counts.** Your writable root comes first, then the list, then Microsoft's packages. A
   package in two roots is read from the first. `d365fo-mcp doctor` names such packages and any
   folder that is missing or overlaps another.
-- **The C# bridge does not read these folders yet.** Objects in them are answered from the index.
+- **Read by the C# bridge too.** It looks in the same order, and refuses to create or change an
+  object in a model of these folders. Rebuild the bridge once after updating (`d365fo-mcp setup`).
+  An older one ignores the list, and objects there are then answered from the index.
 
 ---
 
