@@ -41,6 +41,8 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`add-relation` on an existing relation that already has the values sent is reported as skipped.**
+  It was counted as an applied operation, with nothing written.
 - **An operation on an extension finds the member an earlier one renamed.** `add-field`, `add-index`
   and `add-enum-value` on an extension add the model's prefix. `modify-index`, `remove-index`,
   `modify-field`, `modify-enum-value` and others with the short name answered "not found", and

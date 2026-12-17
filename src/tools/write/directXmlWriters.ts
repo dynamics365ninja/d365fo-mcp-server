@@ -224,7 +224,7 @@ export const directXmlEditExistingRelation = serializedOnFile(async (
   objectName: string,
   relationName: string,
   edit: { onDelete?: string; validate?: unknown; want?: { relatedTable?: string; constraints?: Array<{ field?: string; relatedField?: string }> } },
-): Promise<{ success: boolean; message: string; tagsOnly?: boolean } | null> => {
+): Promise<{ success: boolean; message: string; tagsOnly?: boolean; unchanged?: boolean } | null> => {
   const before = (await fs.readFile(filePath, 'utf-8')).replace(/^﻿/, '');
   const mismatch = edit.want ? relationDefinitionMismatch(before, relationName, edit.want) : null;
   if (mismatch) {
@@ -254,6 +254,7 @@ export const directXmlEditExistingRelation = serializedOnFile(async (
   if (xml !== before) await writeFileAtomic(filePath, normalizeD365Xml(xml));
   return {
     success: true,
+    unchanged: xml === before,
     message: `${xml !== before ? '✅' : 'ℹ️'} Relation '${relationName}' on ${objectName}: ${lines.join(', ')}; nothing else changed ` +
       `(direct XML, canonical element order). File: ${filePath}`,
   };

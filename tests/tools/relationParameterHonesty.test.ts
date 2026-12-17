@@ -163,4 +163,12 @@ describe('add-relation refuses values the metamodel does not have', () => {
     expect(lastWritten()).toContain('<RelationshipType>Association</RelationshipType>');
     expect(text(r)).toMatch(/Not applied: relationshipType/);
   });
+
+  it('an in-place edit that changes nothing is skipped, not applied (H-011)', async () => {
+    await add({ relationOnDelete: 'Cascade' });
+    const written = tableWrites().length;
+    const r = await add({ relationOnDelete: 'Cascade' });
+    expect(text(r)).toContain('SKIPPED, nothing was written');
+    expect(tableWrites()).toHaveLength(written);
+  });
 });
