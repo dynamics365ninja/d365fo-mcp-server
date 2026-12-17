@@ -14,7 +14,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { buildAxServiceXml, buildAxServiceGroupXml } from '../../src/tools/xml/serviceXml';
+import {
+  buildAxServiceXml, buildAxServiceGroupXml,
+  addServiceOperation, removeServiceOperation,
+} from '../../src/tools/xml/serviceXml';
 
 describe('buildAxServiceXml', () => {
   it('emits the AOT element shape: Name, Class, ExternalName, ServiceOperations', () => {
@@ -158,5 +161,156 @@ describe('service cross-references are written verbatim (never auto-prefixed)', 
   it('passes a Microsoft service reference through untouched — why verbatim is correct', () => {
     const xml = buildAxServiceGroupXml('ContosoFinancialServices', { services: ['DimensionService'] });
     expect(xml).toContain('<Service>DimensionService</Service>');
+  });
+});
+
+// ─── addServiceOperation ─────────────────────────────────────────────────────
+
+/** Minimal AxService XML with one existing operation — the base for most tests. */
+const BASE_SERVICE_XML = buildAxServiceXml('ContosoRentEquipmentService', {
+  serviceClass: 'ContosoRentEquipmentService',
+  operations: ['getEquipment'],
+});
+
+describe('addServiceOperation', () => {
+  it('adds an operation to a service that already has one', () => {
+    const result = addServiceOperation(BASE_SERVICE_XML, { operationName: 'createRental' });
+    expect(result.kind).toBe('added');
+    if (result.kind !== 'added') return;
+    expect(result.xml).toContain('<Name>createRental</Name>');
+    expect(result.xml).toContain('<Method>createRental</Method>');
+    // Original operation must still be there.
+    expect(result.xml).toContain('<Name>getEquipment</Name>');
+    expect(result.added).toEqual({ operationName: 'createRental', methodName: 'createRental' });
+  });
+
+  it('defaults methodName to operationName', () => {
+    const result = addServiceOperation(BASE_SERVICE_XML, { operationName: 'createRental' });
+    expect(result.kind).toBe('added');
+    if (result.kind !== 'added') return;
+    expect(result.xml).toContain('<Method>createRental</Method>');
+  });
+
+  it('honours an explicit methodName distinct from operationName', () => {
+    const result = addServiceOperation(BASE_SERVICE_XML, {
+      operationName: 'CreateRental',
+      methodName: 'create',
+    });
+    expect(result.kind).toBe('added');
+    if (result.kind !== 'added') return;
+    expect(result.xml).toContain('<Name>CreateRental</Name>');
+    expect(result.xml).toContain('<Method>create</Method>');
+    expect(result.added).toEqual({ operationName: 'CreateRental', methodName: 'create' });
+  });
+
+  it('is idempotent — returns already-present when the name exists (case-insensitive)', () => {
+    const result = addServiceOperation(BASE_SERVICE_XML, { operationName: 'GETEQUIPMENT' });
+    expect(result.kind).toBe('already-present');
+    if (result.kind !== 'already-present') return;
+    // Returns the original casing, not the caller's.
+    expect(result.existing.operationName).toBe('getEquipment');
+  });
+
+  it('adds an operation to a service with a self-closing <ServiceOperations />', () => {
+    const empty = buildAxServiceXml('ContosoRentEquipmentService');
+    expect(empty).toContain('<ServiceOperations />');
+    const result = addServiceOperation(empty, { operationName: 'getEquipment' });
+    expect(result.kind).toBe('added');
+    if (result.kind !== 'added') return;
+    expect(result.xml).toContain('<Name>getEquipment</Name>');
+    expect(result.xml).not.toContain('<ServiceOperations />');
+    expect(result.xml).toContain('<ServiceOperations>');
+  });
+
+  it('adds an operation to a service with a paired-empty <ServiceOperations></ServiceOperations>', () => {
+    const xml = BASE_SERVICE_XML.replace('<ServiceOperations />', '<ServiceOperations></ServiceOperations>');
+    const result = addServiceOperation(xml, { operationName: 'getEquipment' });
+    // BASE_SERVICE_XML already has getEquipment, so this tests the paired-empty path with
+    // a different base; build a truly empty paired-empty form first.
+    const emptyPaired = buildAxServiceXml('ContosoRentEquipmentService')
+      .replace('<ServiceOperations />', '<ServiceOperations></ServiceOperations>');
+    const r2 = addServiceOperation(emptyPaired, { operationName: 'getEquipment' });
+    expect(r2.kind).toBe('added');
+    if (r2.kind !== 'added') return;
+    expect(r2.xml).toContain('<Name>getEquipment</Name>');
+    expect(r2.xml).not.toContain('<ServiceOperations></ServiceOperations>');
+  });
+
+  it('places the new block inside <ServiceOperations>, not after it', () => {
+    const result = addServiceOperation(BASE_SERVICE_XML, { operationName: 'createRental' });
+    expect(result.kind).toBe('added');
+    if (result.kind !== 'added') return;
+    const open = result.xml.indexOf('<ServiceOperations>');
+    const close = result.xml.indexOf('</ServiceOperations>');
+    const newOp = result.xml.indexOf('<Name>createRental</Name>');
+    expect(newOp).toBeGreaterThan(open);
+    expect(newOp).toBeLessThan(close);
+  });
+
+  it('returns unsupported for an AxServiceGroup file', () => {
+    const groupXml = buildAxServiceGroupXml('ContosoRentServiceGroup', { services: ['ContosoRentEquipmentService'] });
+    expect(addServiceOperation(groupXml, { operationName: 'getEquipment' }).kind).toBe('unsupported');
+  });
+});
+
+// ─── removeServiceOperation ──────────────────────────────────────────────────
+
+describe('removeServiceOperation', () => {
+  it('removes an existing operation by name', () => {
+    const xml = buildAxServiceXml('ContosoRentEquipmentService', {
+      operations: ['getEquipment', 'createRental'],
+    });
+    const result = removeServiceOperation(xml, { operationName: 'createRental' });
+    expect(result.kind).toBe('removed');
+    if (result.kind !== 'removed') return;
+    expect(result.xml).not.toContain('<Name>createRental</Name>');
+    expect(result.xml).toContain('<Name>getEquipment</Name>');
+    expect(result.removed.operationName).toBe('createRental');
+  });
+
+  it('is case-insensitive on operationName', () => {
+    const result = removeServiceOperation(BASE_SERVICE_XML, { operationName: 'GETEQUIPMENT' });
+    expect(result.kind).toBe('removed');
+    if (result.kind !== 'removed') return;
+    // Returns the original casing from the file.
+    expect(result.removed.operationName).toBe('getEquipment');
+  });
+
+  it('collapses <ServiceOperations> to self-closing when the last operation is removed', () => {
+    const result = removeServiceOperation(BASE_SERVICE_XML, { operationName: 'getEquipment' });
+    expect(result.kind).toBe('removed');
+    if (result.kind !== 'removed') return;
+    expect(result.xml).toContain('<ServiceOperations />');
+    expect(result.xml).not.toContain('<Name>getEquipment</Name>');
+  });
+
+  it('returns not-found with the present list when the name does not exist', () => {
+    const result = removeServiceOperation(BASE_SERVICE_XML, { operationName: 'nonExistent' });
+    expect(result.kind).toBe('not-found');
+    if (result.kind !== 'not-found') return;
+    expect(result.present).toContain('getEquipment');
+  });
+
+  it('returns not-found with an empty list when <ServiceOperations> is empty', () => {
+    const empty = buildAxServiceXml('ContosoRentEquipmentService');
+    const result = removeServiceOperation(empty, { operationName: 'getEquipment' });
+    expect(result.kind).toBe('not-found');
+    if (result.kind !== 'not-found') return;
+    expect(result.present).toHaveLength(0);
+  });
+
+  it('returns unsupported for an AxServiceGroup file', () => {
+    const groupXml = buildAxServiceGroupXml('ContosoRentServiceGroup', { services: ['ContosoRentEquipmentService'] });
+    expect(removeServiceOperation(groupXml, { operationName: 'getEquipment' }).kind).toBe('unsupported');
+  });
+
+  it('round-trips: add then remove leaves the XML unchanged', () => {
+    const added = addServiceOperation(BASE_SERVICE_XML, { operationName: 'createRental' });
+    expect(added.kind).toBe('added');
+    if (added.kind !== 'added') return;
+    const removed = removeServiceOperation(added.xml, { operationName: 'createRental' });
+    expect(removed.kind).toBe('removed');
+    if (removed.kind !== 'removed') return;
+    expect(removed.xml).toBe(BASE_SERVICE_XML);
   });
 });
