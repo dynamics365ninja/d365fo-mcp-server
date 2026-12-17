@@ -74,6 +74,15 @@ those are called out explicitly below.
   `d365fo-mcp.json` were lost, and an edit of the `.env` saved the loss. The first tool result
   now names the file; save it as UTF-8. `ENV_FILE` naming a file that does not exist is named
   in the first-run hint, which only said to run setup.
+- **Creating a class keeps every field and comment of its body.** With the methods inside the
+  class braces, `d365fo_file(action="create")` dropped a field whose line had a `(` (a literal
+  such as `'(none)'`, `new Map(…)`), a comment behind the `;`, or a second line, and every
+  comment and attribute above a field. It reported success, and the build then said the field
+  is not declared. Fields now stay as written. Check classes created this way for lost fields.
+- **A table create with its own `AutoReport` (or another standard) field group works through
+  the bridge.** The bridge failed on the second group of that name, and the fallback writer left
+  out `ReplacementKey`. The caller's group now replaces the default one, and the fallback sets
+  the key too. Needs the new bridge build.
 - **The duplicate-label warning for a data entity compares label texts, as xppbp does.** It
   compared label ids, so `@SYS333909` passed next to `CustCustomerEntity`, whose `@SYS11307`
   says "Customers" too, and the build then reported `DataEntityDuplicateLabelCheck`. Entities
