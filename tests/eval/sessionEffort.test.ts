@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { AgentSession } from '../../src/cli/session/sessionLog';
-import { effortFromSession, newestSessionLog } from '../../src/eval/sessionEffort';
+import { effortFromLogs, effortFromSession, newestSessionLogs } from '../../src/eval/sessionEffort';
 
 const call = (ts: number, name: string, failed = false) => ({ ts, name, durationMs: 1, resultChars: 1, failed });
 const request = (ts: number, model: string) => ({
@@ -47,6 +47,32 @@ describe('effortFromSession', () => {
   });
 
   it('has no log to read for an unknown harness', () => {
-    expect(newestSessionLog('some-other-host', process.cwd())).toBeUndefined();
+    expect(newestSessionLogs('some-other-host', process.cwd())).toEqual([]);
+  });
+
+  it('counts the agent that ran the task, not the session that started it', () => {
+    const by = (agent: string, ts: number, failed = false) => ({ ...call(ts, 'mcp__d365fo-eval__search', failed), agent });
+    const logged = effortFromSession(session({
+      toolCalls: [by('main', 110, true), by('helper1', 120), by('helper1', 130)],
+      requests: [105, 106, 107].map(ts => ({ ...request(ts, 'model-main'), agent: 'main' }))
+        .concat({ ...request(115, 'model-helper'), agent: 'helper1' }),
+    }), 100, 200);
+
+    expect(logged).toEqual({ toolCalls: 2, failedToolCalls: 0, model: 'model-helper' });
+  });
+
+  it('passes over a newer log without eval calls, and one it cannot read', () => {
+    const logs: Record<string, AgentSession> = {
+      other: session({ toolCalls: [call(110, 'Bash')] }),
+      run: session({ toolCalls: [call(110, 'mcp__d365fo-eval__search')] }),
+    };
+    const read = (file: string) => {
+      if (!logs[file]) throw new Error(`Unrecognised session log: ${file}`);
+      return logs[file];
+    };
+
+    expect(effortFromLogs(['broken', 'other', 'run'], read, 100, 200)?.toolCalls).toBe(1);
+    expect(effortFromLogs(['broken', 'other'], read, 100, 200)).toBeNull();
+    expect(() => effortFromLogs(['broken'], read, 100, 200)).toThrow('Unrecognised session log');
   });
 });

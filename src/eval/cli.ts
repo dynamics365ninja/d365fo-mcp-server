@@ -21,7 +21,7 @@ import { sandboxResidue } from './assertions.js';
 import {
   DEFECT_CLASSES, evaluateRun, readRuns, reasons, renderReport, type DefectClass, type Effort,
 } from './run.js';
-import { effortFromSession, newestSessionLog } from './sessionEffort.js';
+import { effortFromLogs, newestSessionLogs } from './sessionEffort.js';
 import { loadTasks, REPO_ROOT, RUNS_DIR } from './tasks.js';
 
 const USAGE = 'usage: npm run eval -- list | clean <modelDir> | check <taskId> --model-dir <dir> --harness <name> [options] | report';
@@ -74,15 +74,15 @@ function measureEffort(
     console.error(`note: ${why}; keeping the typed call counts.`);
     return { effort: reported };
   };
-  const file = source.log === 'auto' ? newestSessionLog(source.harness, REPO_ROOT) : source.log;
-  if (!file) return fallback(`no readable session log found for ${source.harness}`);
-  let logged: ReturnType<typeof effortFromSession>;
+  const files = source.log === 'auto' ? newestSessionLogs(source.harness, REPO_ROOT) : [source.log];
+  if (files.length === 0) return fallback(`no readable session log found for ${source.harness}`);
+  let logged: ReturnType<typeof effortFromLogs>;
   try {
-    logged = effortFromSession(readSessionLog(file), Date.parse(source.started), source.now.getTime());
+    logged = effortFromLogs(files, readSessionLog, Date.parse(source.started), source.now.getTime());
   } catch (error) {
     return fallback((error as Error).message);
   }
-  if (!logged) return fallback(`${path.basename(file)} holds no eval server call since --started`);
+  if (!logged) return fallback(`${files.map(f => path.basename(f)).join(', ')} holds no eval server call since --started`);
   const { model, ...calls } = logged;
   return { effort: { ...typed, ...calls, source: 'log' }, model };
 }

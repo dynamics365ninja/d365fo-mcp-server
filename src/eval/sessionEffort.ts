@@ -29,12 +29,19 @@ export interface LoggedEffort {
  */
 export function effortFromSession(session: AgentSession, from: number, to: number): LoggedEffort | null {
   const within = (ts: number) => ts >= from && ts <= to;
-  const calls = session.toolCalls.filter(c => within(c.ts) && mcpServerOf(c.name) === EVAL_SERVER);
-  if (calls.length === 0) return null;
+  const evalCalls = session.toolCalls.filter(c => within(c.ts) && mcpServerOf(c.name) === EVAL_SERVER);
+  if (evalCalls.length === 0) return null;
+
+  // A wave's log holds the session that runs it and one helper per task. The task is the
+  // work of one agent: the one with the most calls in its window, not the sum of all.
+  const byAgent = new Map<string | undefined, number>();
+  for (const c of evalCalls) byAgent.set(c.agent, (byAgent.get(c.agent) ?? 0) + 1);
+  const agent = [...byAgent.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const calls = evalCalls.filter(c => c.agent === agent);
 
   const byModel = new Map<string, number>();
   for (const request of session.requests) {
-    if (within(request.ts) && request.model) {
+    if (within(request.ts) && request.agent === agent && request.model) {
       byModel.set(request.model, (byModel.get(request.model) ?? 0) + 1);
     }
   }
@@ -47,8 +54,37 @@ export function effortFromSession(session: AgentSession, from: number, to: numbe
   };
 }
 
-/** The newest session log the harness wrote for this project, if it writes one we can read. */
-export function newestSessionLog(harness: string, project: string): string | undefined {
+/** Newest logs tried for `--session-log auto`. */
+const LOGS_TRIED = 5;
+
+/** The newest session logs the harness wrote for this project, newest first; none if we cannot read its logs. */
+export function newestSessionLogs(harness: string, project: string): string[] {
   const host = LOG_HOSTS[harness];
-  return host ? locateSessionLogs({ host, project, last: 1 }).files[0] : undefined;
+  return host ? locateSessionLogs({ host, project, last: LOGS_TRIED }).files : [];
+}
+
+/**
+ * The effort in the first of `files` that holds eval calls in the window. The newest log need
+ * not be the run's: another session in the project, or the one that started it, may write later.
+ * A log that cannot be read is passed over; if none can, its error is thrown.
+ */
+export function effortFromLogs(
+  files: string[],
+  read: (file: string) => AgentSession,
+  from: number,
+  to: number,
+): LoggedEffort | null {
+  let readable = 0;
+  let failure: unknown;
+  for (const file of files) {
+    try {
+      const logged = effortFromSession(read(file), from, to);
+      readable++;
+      if (logged) return logged;
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (readable === 0 && failure !== undefined) throw failure;
+  return null;
 }

@@ -174,6 +174,9 @@ those are called out explicitly below.
 - **A scaffolded form keeps the field order of the table.** It was alphabetical. A DetailsMaster shows each
   field on one tab instead of both, and the warning about a missing `Overview` field group
   appears only when the table has none.
+- **`get_workspace_info` lists only model files as recent or uncommitted.** Any XML in the opened folder
+  counted, such as a build file or test data. Now the file must be in an `Ax…` or `Descriptor`
+  folder and not under `fixtures`.
 - **`labels(action="info")` without a filter lists your own model's label files first.** It listed all
   installed ones alphabetically and was cut off before reaching yours. It now shows 40 and says
   how many more there are.
