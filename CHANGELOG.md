@@ -41,6 +41,8 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`create` of a data entity says when another entity has the same label.** Only xppbp told
+  (`DataEntityDuplicateLabelCheck`). The reply names the entities.
 - **`create` with `operations[]` writes nothing when an entry can never run.** An unknown
   operation, an invalid value or an entry that changes nothing was found when its turn came,
   with the object already on disk and the rest not attempted. Every entry's arguments are now

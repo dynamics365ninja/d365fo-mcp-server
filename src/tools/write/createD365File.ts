@@ -4,6 +4,7 @@
  */
 
 import { edtExtensionCreateRefusal } from '../xml/edtExtensionGuard.js';
+import { entityLabelNote } from './entityLabelNote.js';
 import { sameTitleFieldsNote } from './titleFieldNote.js';
 import * as fs from 'fs/promises';
 import { aotFolderFor } from '../../metadata/aotFolders.js';
@@ -964,12 +965,13 @@ async function unwrittenNote(
   objectName: string,
   asked: unknown,
   said: string,
+  symbolIndex?: CreateContext['symbolIndex'],
 ): Promise<string> {
   const xml = filePath ? await fs.readFile(filePath, 'utf-8').catch(() => '') : '';
   if (typeof xml !== 'string' || !xml) return '';
   const source = args.xmlContent ? 'xmlContent' : 'create';
   const keys = unwrittenCreateKeys({ objectType: args.objectType, objectName, properties: args.properties, asked, xml, source });
-  return unwrittenKeysNote(args.objectType, keys, said, source) + sameTitleFieldsNote(xml) +
+  return unwrittenKeysNote(args.objectType, keys, said, source) + sameTitleFieldsNote(xml) + entityLabelNote(xml, objectName, symbolIndex) +
     (args.xmlContent ? '' : unreadEntryKeysNote(unreadEntryKeys(args.objectType, objectName, args.properties)));
 }
 
@@ -1016,7 +1018,7 @@ export async function handleCreateD365File(
   const first = result.content[0];
   if (result.isError || outcome.alreadyExisted || !first) return result;
   // Last, over the finished file: both writers, the patches after them and their own notes are done.
-  first.text += await unwrittenNote(outcome.diskPath, args, outcome.finalObjectName ?? args.objectName, asked, first.text);
+  first.text += await unwrittenNote(outcome.diskPath, args, outcome.finalObjectName ?? args.objectName, asked, first.text, context?.symbolIndex);
   if (args.xmlContent && args.sourceCode?.trim()) first.text += '\n⚠️ Ignored sourceCode: xmlContent is the whole file. Put the code in its <SourceCode>, or add it with operation="add-method".';
   return result;
 }
