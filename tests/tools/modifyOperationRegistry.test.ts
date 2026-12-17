@@ -42,10 +42,12 @@ const SECURITY_OPERATION_NAMES = [
   'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
 ];
+const SERVICE_OPERATION_NAMES = [
+  'add-service-operation', 'remove-service-operation',
+];
 const FORM_OPERATION_NAMES = [
   'add-control', 'rename-control', 'remove-control', 'move-control', 'wrap-controls',
 ];
-const SERVICE_OPERATION_NAMES = ['add-service-operation', 'remove-service-operation'];
 
 /** The published op-spec text of `ops`, plus the operation order and the op-spec index. */
 function renderPublishedSpecs(ops: string[]): string {
@@ -82,6 +84,10 @@ describe('modify operation registry', () => {
 
   it('publishes the same op-spec text for every form operation', async () => {
     await expect(renderPublishedSpecs(FORM_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.formOpSpecs.txt');
+  });
+
+  it('publishes the same op-spec text for every service operation', async () => {
+    await expect(renderPublishedSpecs(SERVICE_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.serviceOpSpecs.txt');
   });
 
   it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {

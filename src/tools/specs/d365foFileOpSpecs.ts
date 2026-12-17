@@ -31,12 +31,6 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       '"ControlName.methodName" (e.g. "PostButton.clicked"). add-service-operation: the method of the ' +
       'service class to call, operationName when omitted.',
   },
-  operationName: {
-    type: 'string',
-    description:
-      'add-service-operation / remove-service-operation: REQUIRED — <Name> of the service operation. ' +
-      'Matched case-insensitively.',
-  },
   methodCode: {
     type: 'string',
     description:
@@ -564,6 +558,14 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     description:
       'add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to ' +
       '(e.g. "ContosoVendReceiptLineV2Entity"). Matched case-insensitively for idempotency.',
+  },
+  // service operations
+  operationName: {
+    type: 'string',
+    description:
+      'add-service-operation / remove-service-operation: REQUIRED — externally visible name of the ' +
+      '<AxServiceOperation> to add or remove. Matched case-insensitively. add-service-operation is ' +
+      'idempotent: if a matching name is already present, nothing is written.',
   },
   // security role/duty references
   dutyName: {
