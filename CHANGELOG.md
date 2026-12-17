@@ -41,6 +41,20 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify-property` no longer writes a table's property onto one of its fields.** `Visible` on a
+  table that does not state it changed the `Visible` of its only field that did, and reported
+  success. On tables, EDTs, enums, queries, views, maps, data entities and security objects a
+  name now means the object's own property. One it does not have is refused with the list of
+  those it has.
+- **Every plain-value property can be set on a table, EDT, enum, query, view, map, data entity and
+  menu item.** `create` and `modify-property` knew a handful of names per type and left out or
+  refused the rest, for example `userUpdate` of a query, `style`, `displayLength` and `helpText`
+  of an enum, `configurationKey` of a view or an EDT and `tableGroup` of a map. Maps can be
+  changed with `modify-property` now. `StateMachine` on a display or output menu item is refused:
+  only action items have it.
+- **`create` of a security privilege takes `entryPoints`.** The list was ignored. Each entry is
+  `{objectName, objectType?, name?, accessLevel?}`; type and level default to the privilege's own.
+  A wrong type or level is refused and nothing is written.
 - **A property is written where Visual Studio reads it.** The platform drops an element that stands
   out of order, or one next to it, without an error, and the order kept here for tables and data
   entities was wrong in places. Adding `Modules` to a table lost its `ModifiedBy` and

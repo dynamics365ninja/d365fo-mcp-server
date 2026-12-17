@@ -133,12 +133,19 @@ describe('upsertMenuProperty on a menu item', () => {
   it('adds the metamodel properties of a menu item, and not the ones it does not have', () => {
     // ExtendedDataSecurity is carried by standard menu items; DisabledImage is a
     // metamodel property of AxMenuItem (both used to be refused).
-    for (const p of ['NormalResource', 'DisabledResource', 'FeatureClass', 'IsObsolete', 'CountryConfigurationKey', 'Visibility', 'StateMachine', 'ExtendedDataSecurity', 'DisabledImage']) {
+    for (const p of ['NormalResource', 'DisabledResource', 'FeatureClass', 'CountryConfigurationKey', 'DisabledImage']) {
       expect(ok(upsertMenuProperty(ITEM('AxMenuItemDisplay'), p.toLowerCase(), 'x')).xml).toContain(`\t<${p}>x</${p}>\n`);
     }
-    for (const p of ['SetCompany', 'ShortCut', 'MenuItemName']) {
+    for (const [p, v] of [['IsObsolete', 'Yes'], ['Visibility', 'Internal'], ['ExtendedDataSecurity', 'Yes']]) {
+      expect(ok(upsertMenuProperty(ITEM('AxMenuItemDisplay'), p, v)).xml).toContain(`\t<${p}>${v}</${p}>\n`);
+    }
+    // The metamodel has StateMachine on action items only (H-055).
+    for (const p of ['SetCompany', 'ShortCut', 'MenuItemName', 'StateMachine']) {
       expect(upsertMenuProperty(ITEM('AxMenuItemDisplay'), p, 'x')).toMatchObject({ ok: false });
     }
+    // The trio stands behind every other property (H-073).
+    expect(ok(upsertMenuProperty(ITEM('AxMenuItemAction', '\t<StateMachine>Claim</StateMachine>\n'), 'UpdatePermissions', 'No')).xml)
+      .toContain('\t<UpdatePermissions>No</UpdatePermissions>\n\t<StateMachine>');
     const xml = ok(upsertMenuProperty(ITEM('AxMenuItemAction', '\t<StateMachineDataSource>Claim</StateMachineDataSource>\n'), 'StateMachine', 'ContosoClaimState')).xml;
     expect(xml).toContain('\t<ObjectType>Class</ObjectType>\n\t<StateMachine>ContosoClaimState</StateMachine>\n\t<StateMachineDataSource>');
   });
@@ -345,9 +352,11 @@ describe('d365fo_file modify-property behind a bridge that has no case for the p
           buildContext(),
         );
         expect((r as any).isError, textOf(r)).toBeFalsy();
-        expect(textOf(r)).toContain(`${root} property ${propertyPath}='${propertyValue}' via direct XML`);
+        expect(textOf(r)).toContain(`✅ ${propertyPath}='${propertyValue}' (the element did not exist`);
+        expect(textOf(r)).not.toContain('bridge errored');
       }
-      expect(mockBridgeSetProperty).toHaveBeenCalledTimes(2);
+      // Known to have no case for them, so it is not asked (H-055).
+      expect(mockBridgeSetProperty).not.toHaveBeenCalled();
       expect(files.get(filePath)).toMatch(
         /<Name>ContosoClaimMatch<\/Name>\r?\n\t<EnumTypeParameter>NoYes<\/EnumTypeParameter>\r?\n\t<Label>[^\n]*\n\t<Object>[^\n]*\n\t<ObjectType>Class<\/ObjectType>\r?\n\t<Parameters>Posted<\/Parameters>\r?\n<\/AxMenuItem/,
       );

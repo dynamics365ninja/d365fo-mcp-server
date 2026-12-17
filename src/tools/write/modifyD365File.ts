@@ -32,8 +32,6 @@ import {
 } from '../../bridge/index.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
 import { guardWrittenFile, readOriginal, restoreCutOffFile, settleCutOff, type OriginalFile } from './writtenFileGuard.js';
-import { rootElementOf } from './serializerOmittedDefaults.js';
-import { checkScalarValue } from '../xml/metamodelScalars.js';
 import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
@@ -84,7 +82,7 @@ import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js'
 import { isRawLabelText } from '../../utils/labelReference.js';
 // The direct-XML writers moved to their own module; this file dispatches to them.
 import {
-  directXmlModifyProperty, directXmlSetBpAccessProperty, directXmlSetEdtTableReference,
+  directXmlModifyProperty, setRootScalar, directXmlSetBpAccessProperty, directXmlSetEdtTableReference,
   directXmlAddMenuItemToMenu,
   directXmlAddMenuItemToMenuExtension,
   directXmlAddSubmenu,
@@ -249,7 +247,7 @@ export const ModifyD365FileArgsSchema = z.object({
   objectType: z.enum([
     'class', 'table', 'form', 'enum', 'query', 'view', 'edt', 'data-entity', 'report',
     'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-    'data-entity-extension', 'query-extension',
+    'data-entity-extension', 'query-extension', 'map',
     'menu-item-display', 'menu-item-action', 'menu-item-output',
     'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
     'menu', 'menu-extension',
@@ -1741,10 +1739,11 @@ async function runModify(
           // OperationalDomain / SubscriberAccessLevel on a table or menu item: XML only, never the bridge.
           const bpWrite = await directXmlSetBpAccessProperty(actualFilePath, objectType, objectName, args.propertyPath, args.propertyValue);
           if (bpWrite) { if (!bpWrite.success) return { content: [{ type: 'text', text: bpWrite.message }], isError: true }; bridgeResult = viaXmlFallback(bpWrite); break; }
-          // Enum, NoYes and int values, against the metamodel, before the bridge or an XML writer sees them.
-          const scalar = preImage ? checkScalarValue(rootElementOf(preImage), args.propertyPath, String(args.propertyValue)) : undefined;
-          if (scalar && 'refusal' in scalar) return { content: [{ type: 'text', text: `❌ ${scalar.refusal} Nothing was written.` }], isError: true };
-          if (scalar) args.propertyValue = scalar.value;
+          // The value against the metamodel, before the bridge or an XML writer sees it. What the bridge has no case for is written here.
+          const rootSet = await setRootScalar(actualFilePath, objectType, args.propertyPath, String(args.propertyValue), !!(args.controlName || args.dataSourceName));
+          if ('refusal' in rootSet) return { content: [{ type: 'text', text: rootSet.refusal }], isError: true };
+          args.propertyPath = rootSet.name; args.propertyValue = rootSet.value;
+          if (rootSet.written) { bridgeResult = viaXmlFallback(rootSet.written); break; }
           // ReferenceField on an EDT: a child of <TableReferences>, XML only as well.
           const edtRef = await directXmlSetEdtTableReference(actualFilePath, objectType, objectName, args.propertyPath, args.propertyValue);
           if (edtRef) { if (!edtRef.success) return { content: [{ type: 'text', text: edtRef.message }], isError: true }; bridgeResult = viaXmlFallback(edtRef); break; }

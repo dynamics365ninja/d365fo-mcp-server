@@ -25,6 +25,7 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { describePackagesRootScan } from '../../utils/packagesRoot.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
+import { bridgeSetsProperty } from '../xml/rootScalarWrite.js';
 import { unreadEntryKeys, unreadEntryKeysNote, unwrittenCreateKeys, unwrittenKeysNote } from './createKeyAccounting.js';
 import { unreadableScalars } from './serializerOmittedDefaults.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
@@ -933,7 +934,8 @@ function writtenAfterBridgeCreate(objectType: string, key: string): boolean {
   const k = key.toLowerCase();
   if (k === 'tags') return true; // written by tagsApply.ts for every type
   if (objectType === 'table') return k === 'operationaldomain';
-  if (menuItemKindOf(objectType)) return k === 'operationaldomain' || k === 'subscriberaccesslevel';
+  // The rest is written by finishNestedValues.
+  if (objectType === 'edt' || objectType === 'enum' || menuItemKindOf(objectType)) return !bridgeSetsProperty(objectType, k);
   return false;
 }
 
@@ -2058,10 +2060,11 @@ async function runCreate(
             : args.objectType === 'table-extension'
               ? await stampCreatedIndexes(bridgeResult.filePath, args.properties)
                 + await finishNestedValues(bridgeResult.filePath, args.objectType, args.properties)
-            : args.objectType === 'enum' || args.objectType === 'enum-extension'
+            : /^(enum|enum-extension|edt)$/.test(args.objectType)
               ? await finishNestedValues(bridgeResult.filePath, args.objectType, args.properties)
             : menuItemKindOf(args.objectType)
-              ? await reconcileCreatedMenuItem(bridgeResult.filePath, args.properties, readDbOf(context))
+              ? await finishNestedValues(bridgeResult.filePath, args.objectType, args.properties)
+                + await reconcileCreatedMenuItem(bridgeResult.filePath, args.properties, readDbOf(context))
               : '';
 
           // Refresh only after the reconcile — see the smart-table path for what

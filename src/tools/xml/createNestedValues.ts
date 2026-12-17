@@ -1,6 +1,7 @@
 /**
- * What a table, table-extension or enum create was asked for INSIDE its lists, against the XML
- * that was written.
+ * What a create was asked for and its writer left out: the object's own plain-value properties
+ * (every type), and what stands INSIDE the lists of a table, table-extension or enum, against
+ * the XML that was written.
  *
  * Both writers read a fixed set of keys per entry and skip the rest without a word: the bridge
  * has no member for a relation's cardinality, an index's Enabled or a field's AllowEdit, the XML
@@ -11,6 +12,7 @@
 import { findIndexBlock } from '../../utils/tableIndexFieldsXml.js';
 import { applyFieldPropertyPatches, detectIndentUnit, fieldPropertiesFromSpecs } from './tableFieldPropertyEdit.js';
 import { findDroppedTableCollections } from './createTablePropertyHonesty.js';
+import { addMissingRootScalars } from './rootScalarWrite.js';
 import { setRelationChild } from './tableBpDefaults.js';
 import { setIndexProperty } from './tableIndexProperties.js';
 
@@ -77,8 +79,11 @@ export function applyNestedCreateValues(
   /** Name the list members missing from a table too. The create leaves that to its reconcile. */
   nameMissing = objectType === 'table-extension',
 ): { xml: string; note: string } {
-  if (!LISTS_OF[objectType] || typeof properties !== 'object' || properties === null) return { xml, note: '' };
+  if (typeof properties !== 'object' || properties === null) return { xml, note: '' };
   const props = properties as Rec;
+  // A table's go through its reconcile, which also names what it cannot place.
+  if (objectType !== 'table') xml = addMissingRootScalars(xml, props);
+  if (!LISTS_OF[objectType]) return { xml, note: '' };
   const lines: string[] = [];
 
   if (objectType === 'table' || objectType === 'table-extension') {
