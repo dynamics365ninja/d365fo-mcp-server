@@ -242,6 +242,19 @@ describe('label files and the active project', () => {
     expect(after.replace(/^[ \t]*<ItemGroup>\r?\n[ \t]*<Folder Include="Label Files\\" \/>\r?\n[ \t]*<\/ItemGroup>\r?\n/m, '')).toBe(before);
   });
 
+  // Failed now and then: the parsed project was cached by mtime alone.
+  it('a project changed twice in the same instant is read again', async () => {
+    const at = new Date('2026-01-01T00:00:00Z');
+    const xml = await fs.readFile(a, 'utf-8');
+    await fs.writeFile(a, xml.replace('</Project>', '<ItemGroup><Content Include="AxClass\\ContosoOne" /></ItemGroup></Project>'));
+    await fs.utimes(a, at, at);
+    expect(await has(a, 'AxClass\\ContosoOne')).toBe(true);
+    await fs.writeFile(a, xml.replace('</Project>', '<ItemGroup><Content Include="AxClass\\ContosoTwo" /></ItemGroup></Project>'));
+    await fs.utimes(a, at, at);
+    expect(await has(a, 'AxClass\\ContosoOne')).toBe(false);
+    expect(await has(a, 'AxClass\\ContosoTwo')).toBe(true);
+  });
+
   it('remove-object with languages[] removes only those, and leaves a label file with a longer id alone', async () => {
     const pkg = await labelTree(['en-US', 'fi']);
     const model = path.join(pkg, 'ContosoCore', 'ContosoCore', 'AxLabelFile');

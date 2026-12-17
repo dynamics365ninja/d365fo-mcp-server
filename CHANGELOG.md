@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A project file is read again after every change.** The list of objects in a `.rnrproj` was
+  cached by the time of its last change only. After two writes within one clock tick the server
+  went on using the older list, so an object just added or removed could be reported the
+  wrong way round.
 - **Configuration saved by Windows PowerShell is read.** PowerShell 5.1 writes a byte order mark
   (`-Encoding utf8`) or UTF-16 (`>`). `d365fo-mcp.json`, `secrets.json` and `.mcp.json` in
   either form were refused as invalid JSON, and a UTF-16 `.env` counted as empty without a
