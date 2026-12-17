@@ -237,10 +237,18 @@ contains package folders. On UDE leave `customPackagesPath` out when the XPP con
 - **Read by the C# bridge too.** It looks in the same order, and refuses to create or change an
   object in a model of these folders. Rebuild the bridge once after updating (`d365fo-mcp setup`).
   An older one ignores the list, and objects there are then answered from the index.
+- **Referenced by builds.** `build_d365fo_project` passes these folders to `xppc`. The compiler reads
+  a referenced package from its `bin` folder, not from its source, so the packages you reference must
+  be compiled: build them in their own workspace, or list a folder that holds them compiled. A failed
+  build names the packages that are source only. Building a model of these folders is refused.
 
 ---
 
 ## Symlink / junction layouts
+
+> [!TIP]
+> To only read and reference other teams' repositories, no junctions are needed: see
+> [Several metadata repositories, one writable](#several-metadata-repositories-one-writable).
 
 A common D365FO setup keeps custom metadata in a **Git working tree** and exposes it to the AOS by
 **junctioning** the package into `PackagesLocalDirectory`:

@@ -96,3 +96,25 @@ describe('get_workspace_info module references', () => {
     expect(text).toContain(path.join('IsvPackage', 'Descriptor', `${MODEL}.xml`));
   });
 });
+
+describe('get_workspace_info read-only metadata roots', () => {
+  const read = async (diagnostics: boolean) => {
+    const result: any = await getWorkspaceInfoTool(
+      { method: 'tools/call', params: { name: 'get_workspace_info', arguments: { diagnostics } } }, buildContext());
+    return String(result.content[0].text);
+  };
+
+  it('lists them in both forms, marks a missing one, and says nothing without the setting', async () => {
+    expect(await read(false)).not.toContain('Read-only   :');
+    const gone = path.join(state.root, 'gone');
+    vi.stubEnv('D365FO_ADDITIONAL_METADATA_PATHS', `${state.root};${gone}`);
+    try {
+      expect(await read(false)).toContain(`Read-only   : ${state.root}, ${gone} (⚠️ not found)`);
+      const full = await read(true);
+      expect(full).toContain(`Read-only root  : ${state.root}  (environment.additionalMetadataPaths)`);
+      expect(full).toContain(`Read-only root  : ${gone}  (environment.additionalMetadataPaths — ⚠️ not found)`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
