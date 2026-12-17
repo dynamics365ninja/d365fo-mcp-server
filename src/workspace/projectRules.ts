@@ -22,8 +22,9 @@
  * A missing or unreadable folder is logged once and otherwise ignored.
  */
 
-import { readdirSync, readFileSync, statSync } from 'fs';
+import { readdirSync, statSync } from 'fs';
 import path from 'path';
+import { readTextSync } from '../utils/textFile.js';
 
 /** Ceiling on the rules text one reply carries. Longer rules are cut, with a pointer to the file. */
 export const MAX_RULES_CHARS = 4_000;
@@ -108,7 +109,7 @@ function loadRules(): ProjectRule[] {
       if (!st.isFile()) continue;
       let entry = cache.get(file);
       if (!entry || entry.mtimeMs !== st.mtimeMs || entry.size !== st.size) {
-        entry = { mtimeMs: st.mtimeMs, size: st.size, rule: parseRule(file, readFileSync(file, 'utf8'), st.mtimeMs) };
+        entry = { mtimeMs: st.mtimeMs, size: st.size, rule: parseRule(file, readTextSync(file), st.mtimeMs) };
         cache.set(file, entry);
       }
       if (entry.rule) rules.push(entry.rule);

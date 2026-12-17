@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { runExe } from '../exec.js';
 import { askConfirm, askSelect, askText, ensure, p } from '../ui.js';
+import { readTextSync } from '../../utils/textFile.js';
 
 /** Server name written into every editor config — matches the docs. */
 const SERVER_NAME = 'd365fo-mcp-tools';
@@ -265,7 +266,7 @@ export async function connectCommand(urlArg: string | undefined, opts: ConnectOp
 
   // 5. Merge into the editor config.
   const { file, key } = clientTarget(client);
-  const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  const existing = fs.existsSync(file) ? readTextSync(file) : null;
   const merged = mergeConfig(existing, key, SERVER_NAME, entry);
   if (!merged) {
     p.log.error(`${file} exists but is not valid JSON — fix or move it, then re-run.`);

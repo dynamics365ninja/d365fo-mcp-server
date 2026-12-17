@@ -16,7 +16,7 @@ import type { XppServerContext } from '../../src/types/context';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
 const { mockBridgeReplaceAllFields } = vi.hoisted(() => ({
-  mockBridgeReplaceAllFields: vi.fn(async () => ({
+  mockBridgeReplaceAllFields: vi.fn(async (..._args: any[]) => ({
     success: true,
     message: '✅ Fields replaced',
     fieldsAdded: 1,
@@ -151,7 +151,7 @@ const req = (name: string, args: Record<string, unknown> = {}): CallToolRequest 
 
 const createMockDb = () => {
   const stmt = { all: vi.fn(() => []), get: vi.fn(() => undefined), run: vi.fn() };
-  return { prepare: vi.fn(() => stmt), stmt };
+  return { prepare: vi.fn((..._args: any[]) => stmt), stmt };
 };
 
 const buildContext = (): XppServerContext => ({
@@ -163,11 +163,6 @@ const buildContext = (): XppServerContext => ({
     getReadDb: vi.fn(function(this: any) { return this.db; }),
   } as any,
   parser: {} as any,
-  cache: {
-    get: vi.fn(async () => null),
-    set: vi.fn(async () => {}),
-    generateSearchKey: vi.fn((q: string) => `k:${q}`),
-  } as any,
   workspaceScanner: {} as any,
   hybridSearch: {} as any,
 });
@@ -602,7 +597,7 @@ describe('create_d365fo_file', () => {
     // <Fields />. Fields must be forwarded AND normalized to the bridge's WriteFieldParam
     // keys — which are `type`/`edt` (JsonPropertyName), NOT fieldType/extendedDataType.
     // Emitting the wrong keys produced a bare AxTableFieldString with no EDT (eval L2).
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTableExtension\\CustTable.MyExt.xml',
       api: 'IMetaTableExtensionProvider.Create',
@@ -647,7 +642,7 @@ describe('create_d365fo_file', () => {
     // "AC_RentDailyRate" }` (EDT extends AmountCur, a Real EDT) was written as
     // i:type="AxTableFieldString" — no build error, just silently wrong, until later X++ against
     // the field (e.g. Qty * DailyRate) fails to compile.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTable\\MyTable.xml',
       api: 'IMetaTableProvider.Create',
@@ -691,7 +686,7 @@ describe('create_d365fo_file', () => {
     // field `{ name: "Posted", edt: "Posted" }` (no explicit enumType) was written as
     // i:type="AxTableFieldString" with ExtendedDataType=Posted — no build error, just silently
     // the wrong storage kind.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTable\\MyTable.xml',
       api: 'IMetaTableProvider.Create',
@@ -751,7 +746,7 @@ describe('create_d365fo_file', () => {
     // naturally maps to — never did, silently producing a BP-defaults-free skeleton. Fixed by
     // trying createSmartTable first for objectType==='table' and only falling back to the generic
     // path if it's unavailable/fails.
-    const createSmartTable = vi.fn(async () => ({
+    const createSmartTable = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTable\\MyTable.xml',
       api: 'IMetaTableProvider.Create (Smart)',
@@ -763,7 +758,7 @@ describe('create_d365fo_file', () => {
         clusteredIndex: 'NoteIdx',
       },
     }));
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTable\\MyTable.xml',
       api: 'IMetaTableProvider.Create',
@@ -815,7 +810,7 @@ describe('create_d365fo_file', () => {
     // Same defect as above, opposite side: an older/degraded bridge that only exposes the
     // generic createObject RPC (no createSmartTable) must still succeed via the pre-existing
     // fallback path — the smart-table routing must never be a hard requirement.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTable\\MyTable.xml',
       api: 'IMetaTableProvider.Create',
@@ -846,7 +841,7 @@ describe('create_d365fo_file', () => {
     // undefined (see edt-resolution.test.ts for the root cause), so with no index entry
     // for the EDT either, a field `{ name: "PostedAt", edt: "TransDateTime" }` fell all the
     // way through to the bridge's AxTableFieldString default instead of AxTableFieldUtcDateTime.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTable\\MyTable.xml',
       api: 'IMetaTableProvider.Create',
@@ -887,7 +882,7 @@ describe('create_d365fo_file', () => {
     // so System.Text.Json silently drops both — create still reports success, but the written
     // index has an empty Name and empty Fields, which xppc rejects at build time ("the name of
     // the '1st' index is not valid"). Reproduced live against a real table create.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxTable\\MyTable.xml',
       api: 'IMetaTableProvider.Create',
@@ -925,7 +920,7 @@ describe('create_d365fo_file', () => {
     // <EnumValues /> came back empty on disk. Reproduced live: adding a "Rent" value to the
     // standard NumberSeqModule enum via objectType="enum-extension" wrote an empty
     // <EnumValues /> despite enumValues:[{name:"Rent"}] being passed.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxEnumExtension\\NumberSeqModule.MyExt.xml',
       api: 'IMetaEnumExtensionProvider.Create',
@@ -959,7 +954,7 @@ describe('create_d365fo_file', () => {
     // suggest_edt / prepare / d365fo_file docs), so it never matched and every bridge-created
     // EDT silently defaulted to AxEdtString no matter what type was requested. Verified live:
     // edtType:"Real" + extends:"AmountCur" wrote i:type="AxEdtString" to disk.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxEdt\\MyDailyRate.xml',
       api: 'IMetaEdtProvider.Create',
@@ -991,7 +986,7 @@ describe('create_d365fo_file', () => {
   it('edt create takes the base type from the EDT it extends when edtType is omitted', async () => {
     // extends:"AmountCur" alone reached CreateEdt with no BaseType and was written as
     // AxEdtString — a string EDT extending a real one, and every field on it mistyped.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxEdt\\MyRebateAmount.xml',
       api: 'IMetaEdtProvider.Create',
@@ -1020,7 +1015,7 @@ describe('create_d365fo_file', () => {
 
   it('edt create accepts edtType in the AxEdt* form the XML uses', async () => {
     // The C# switch knows `real`, not `axedtreal` — the prefixed spelling fell through to AxEdtString.
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxEdt\\MyRebatePct.xml',
       api: 'IMetaEdtProvider.Create',
@@ -1348,7 +1343,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addIndex = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addIndex = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = {
       isReady: true,
       metadataAvailable: true,
@@ -1392,7 +1387,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addRelation = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addRelation = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = {
       isReady: true,
       metadataAvailable: true,
@@ -1428,7 +1423,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addIndex = vi.fn(async () => {
+    const addIndex = vi.fn(async (..._args: any[]) => {
       throw new Error("Bridge error [BadRequest]: index 'EquipmentIdx' already exists");
     });
     const refreshProvider = vi.fn(async () => ({ refreshed: true, elapsedMs: 1 }));
@@ -1461,7 +1456,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addIndex = vi.fn(async () => {
+    const addIndex = vi.fn(async (..._args: any[]) => {
       throw new Error("Bridge error [NotFound]: Table 'ContosoRentEquipmentTable' not found");
     });
     const refreshProvider = vi.fn(async () => ({ refreshed: true, elapsedMs: 1 }));
@@ -1495,7 +1490,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addIndex = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addIndex = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = { isReady: true, metadataAvailable: true, addIndex, refreshProvider: vi.fn() };
 
     const result = await modifyD365FileTool(
@@ -1624,7 +1619,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addIndex = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addIndex = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = { isReady: true, metadataAvailable: true, addIndex, refreshProvider: vi.fn() };
 
     try {
@@ -1673,7 +1668,7 @@ describe('modify_d365fo_file', () => {
     (fsMod.readFile as any).mockResolvedValueOnce(
       `<?xml version="1.0"?><AxTable><Name>ContosoRentParameters</Name></AxTable>`,
     );
-    const addMethod = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addMethod = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = { isReady: true, metadataAvailable: true, addMethod, refreshProvider: vi.fn(), validateObject: vi.fn(async () => null) };
 
     const result = await modifyD365FileTool(
@@ -1705,7 +1700,7 @@ describe('modify_d365fo_file', () => {
     (fsMod.readFile as any).mockResolvedValueOnce(
       `<?xml version="1.0"?><AxClass><Name>ContosoRentAgreementTable_Extension</Name></AxClass>`,
     );
-    const addMethod = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addMethod = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = { isReady: true, metadataAvailable: true, addMethod, refreshProvider: vi.fn(), validateObject: vi.fn(async () => null) };
 
     const classDecl = `[ExtensionOf(tableStr(ContosoRentAgreementTable))]\nfinal class ContosoRentAgreementTable_Extension\n{\n}`;
@@ -1765,7 +1760,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addIndex = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addIndex = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = {
       isReady: true,
       metadataAvailable: true,
@@ -1807,7 +1802,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addRelation = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addRelation = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = {
       isReady: true,
       metadataAvailable: true,
@@ -1848,7 +1843,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxEnum><Name>ConDemoModStatus</Name></AxEnum>`,
     );
 
-    const modifyEnumValue = vi.fn(async () => ({ success: true, api: 'IMetaEnumProvider.Update' }));
+    const modifyEnumValue = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaEnumProvider.Update' }));
     (ctx as any).bridge = { isReady: true, metadataAvailable: true, modifyEnumValue, refreshProvider: vi.fn() };
 
     const result = await modifyD365FileTool(
@@ -1877,7 +1872,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxEnum><Name>ConDemoModStatus</Name></AxEnum>`,
     );
 
-    const modifyEnumValue = vi.fn(async () => ({ success: true, api: 'IMetaEnumProvider.Update' }));
+    const modifyEnumValue = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaEnumProvider.Update' }));
     (ctx as any).bridge = { isReady: true, metadataAvailable: true, modifyEnumValue, refreshProvider: vi.fn() };
 
     const result = await modifyD365FileTool(
@@ -1904,7 +1899,7 @@ describe('modify_d365fo_file', () => {
       `<?xml version="1.0"?><AxTable><Name>ContosoRentEquipmentTable</Name></AxTable>`,
     );
 
-    const addIndex = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addIndex = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     (ctx as any).bridge = { isReady: true, metadataAvailable: true, addIndex, validateObject: vi.fn(async () => null) };
 
     const result = await modifyD365FileTool(
@@ -2799,15 +2794,10 @@ describe('replace-all-fields EDT base type resolution', () => {
         searchSymbols: vi.fn(() => []),
         getSymbolByName: vi.fn(() => undefined),
         getCustomModels: vi.fn(() => ['MyModel']),
-        db: { prepare: vi.fn(() => stmt), stmt },
+        db: { prepare: vi.fn((..._args: any[]) => stmt), stmt },
         getReadDb: vi.fn(function (this: any) { return this.db; }),
       } as any,
       parser: {} as any,
-      cache: {
-        get: vi.fn(async () => null),
-        set: vi.fn(async () => {}),
-        generateSearchKey: vi.fn((q: string) => `k:${q}`),
-      } as any,
       workspaceScanner: {} as any,
       hybridSearch: {} as any,
       bridge: { isReady: true, metadataAvailable: true } as any,
@@ -2924,7 +2914,7 @@ describe('write-path provider refresh', () => {
     metadataAvailable: true,
     refreshProvider: vi.fn(async () => ({ refreshed: true, elapsedMs: 7 })),
     validateObject: vi.fn(async () => null),
-    createObject: vi.fn(async () => ({
+    createObject: vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\Contoso\\Contoso\\AxClass\\ContosoLatencyProbe.xml',
       message: 'IMetadataProvider.Create',
@@ -2976,7 +2966,7 @@ describe('write-path provider refresh', () => {
     );
 
     const ctx = buildContext();
-    const addIndex = vi.fn(async () => ({ success: true, api: 'IMetaTableProvider.Update' }));
+    const addIndex = vi.fn(async (..._args: any[]) => ({ success: true, api: 'IMetaTableProvider.Update' }));
     const bridge = bridgeWithRefresh({ addIndex });
     (ctx as any).bridge = bridge;
 
@@ -3028,7 +3018,7 @@ describe('EDT base-type resolution cost', () => {
       return { baseType: name === 'ContosoWhen' ? 'Date' : 'Real' };
     });
     const ctx = buildContext();
-    const createObject = vi.fn(async () => ({
+    const createObject = vi.fn(async (..._args: any[]) => ({
       success: true,
       filePath: 'K:\\PackagesLocalDirectory\\Contoso\\Contoso\\AxTableExtension\\ContosoEdtProbe.Extension.xml',
       message: 'IMetadataProvider.Create',

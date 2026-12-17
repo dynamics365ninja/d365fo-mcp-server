@@ -157,45 +157,22 @@ describe('validateEdtExtensionProperty — StringSize on derived EDT', () => {
     expect(r.message).toMatch(/inherited/i);
   });
 
-  it('also refuses DisplayLength on derived EDT', () => {
-    const r = validateEdtExtensionProperty(
-      { edtName: 'Foo', extends: 'Bar', stringSize: '10' },
-      'DisplayLength',
-      '40',
-    );
-    expect(r.ok).toBe(false);
-    expect(r.message).toMatch(/inherited/i);
+  it('allows it where the chain says StringSizeIsExtensible', () => {
+    expect(validateEdtExtensionProperty({ edtName: 'Foo', extends: 'Bar', stringSize: '10', sizeIsExtensible: true }, 'StringSize', '40').ok).toBe(true);
+  });
+
+  // A shipped extension of InvoiceId, a derived EDT, sets it.
+  it('allows DisplayLength on a derived EDT', () => {
+    expect(validateEdtExtensionProperty({ edtName: 'Foo', extends: 'Bar', stringSize: '10' }, 'DisplayLength', '40').ok).toBe(true);
   });
 });
 
-describe('validateEdtExtensionProperty — StringSize on root EDT (extensibility)', () => {
-  it('refuses when IsExtensible is explicitly false', () => {
-    const r = validateEdtExtensionProperty(
-      { edtName: 'RootEdt', extends: null, stringSize: '20', isExtensible: false },
-      'StringSize',
-      '60',
-    );
-    expect(r.ok).toBe(false);
-    expect(r.message).toMatch(/not extensible|IsExtensible/i);
-  });
-
-  it('refuses (fail-closed) when IsExtensible is unknown', () => {
-    const r = validateEdtExtensionProperty(
-      { edtName: 'RootEdt', extends: null, stringSize: '20', isExtensible: null },
-      'StringSize',
-      '60',
-    );
-    expect(r.ok).toBe(false);
-    expect(r.message).toMatch(/verify|IsExtensible/i);
-  });
-
-  it('allows when IsExtensible is true and size grows', () => {
-    const r = validateEdtExtensionProperty(
-      { edtName: 'RootEdt', extends: null, stringSize: '20', isExtensible: true, databaseStringSize: '60' },
-      'StringSize',
-      '40',
-    );
-    expect(r.ok).toBe(true);
+// Two tests here expected a refusal for an unknown or false IsExtensible. AxEdt has no such
+// property, so that refused every size change, and shipped extensions of root EDTs make them.
+describe('validateEdtExtensionProperty — StringSize on root EDT', () => {
+  it('allows a larger size', () => {
+    expect(validateEdtExtensionProperty({ edtName: 'RootEdt', extends: null, stringSize: '20', databaseStringSize: '60' }, 'StringSize', '40').ok).toBe(true);
+    expect(validateEdtExtensionProperty({ edtName: 'RootEdt', extends: null, stringSize: '20' }, 'StringSize', '60').ok).toBe(true);
   });
 });
 
@@ -210,7 +187,7 @@ describe('validateEdtExtensionProperty — StringSize ≤ DatabaseStringSize inv
 
   it('refuses StringSize > local DatabaseStringSize', () => {
     const r = validateEdtExtensionProperty(
-      { edtName: 'NarrowDb', extends: null, stringSize: '20', databaseStringSize: '30', isExtensible: true },
+      { edtName: 'NarrowDb', extends: null, stringSize: '20', databaseStringSize: '30' },
       'StringSize',
       '60',
       db,
@@ -222,7 +199,7 @@ describe('validateEdtExtensionProperty — StringSize ≤ DatabaseStringSize inv
 
   it('allows StringSize = DatabaseStringSize', () => {
     const r = validateEdtExtensionProperty(
-      { edtName: 'NarrowDb', extends: null, stringSize: '20', databaseStringSize: '30', isExtensible: true },
+      { edtName: 'NarrowDb', extends: null, stringSize: '20', databaseStringSize: '30' },
       'StringSize',
       '30',
       db,
@@ -232,7 +209,7 @@ describe('validateEdtExtensionProperty — StringSize ≤ DatabaseStringSize inv
 
   it('allows any StringSize when DatabaseStringSize is -1 (unlimited)', () => {
     const r = validateEdtExtensionProperty(
-      { edtName: 'Unlimited', extends: null, stringSize: '20', databaseStringSize: '-1', isExtensible: true },
+      { edtName: 'Unlimited', extends: null, stringSize: '20', databaseStringSize: '-1' },
       'StringSize',
       '4000',
       db,
@@ -242,7 +219,7 @@ describe('validateEdtExtensionProperty — StringSize ≤ DatabaseStringSize inv
 
   it('allows StringSize change when DatabaseStringSize is unknown', () => {
     const r = validateEdtExtensionProperty(
-      { edtName: 'NoDbSize', extends: null, stringSize: '20', databaseStringSize: null, isExtensible: true },
+      { edtName: 'NoDbSize', extends: null, stringSize: '20', databaseStringSize: null },
       'StringSize',
       '4000',
       db,
@@ -252,7 +229,7 @@ describe('validateEdtExtensionProperty — StringSize ≤ DatabaseStringSize inv
 
   it('refuses shrinking StringSize regardless of DatabaseStringSize', () => {
     const r = validateEdtExtensionProperty(
-      { edtName: 'NarrowDb', extends: null, stringSize: '20', databaseStringSize: '30', isExtensible: true },
+      { edtName: 'NarrowDb', extends: null, stringSize: '20', databaseStringSize: '30' },
       'StringSize',
       '10',
       db,
@@ -277,7 +254,7 @@ describe('validateEdtExtensionProperty — DatabaseStringSize on derived EDT', (
 describe('validateEdtExtensionProperty — DatabaseStringSize ≥ StringSize invariant', () => {
   it('refuses lowering DatabaseStringSize below current StringSize', () => {
     const r = validateEdtExtensionProperty(
-      { edtName: 'RootEdt', extends: null, stringSize: '40', databaseStringSize: '60', isExtensible: true },
+      { edtName: 'RootEdt', extends: null, stringSize: '40', databaseStringSize: '60' },
       'DatabaseStringSize',
       '20',
     );
@@ -287,7 +264,7 @@ describe('validateEdtExtensionProperty — DatabaseStringSize ≥ StringSize inv
 
   it('allows lowering DatabaseStringSize when still ≥ StringSize', () => {
     const r = validateEdtExtensionProperty(
-      { edtName: 'RootEdt', extends: null, stringSize: '20', databaseStringSize: '60', isExtensible: true },
+      { edtName: 'RootEdt', extends: null, stringSize: '20', databaseStringSize: '60' },
       'DatabaseStringSize',
       '40',
     );
@@ -296,7 +273,7 @@ describe('validateEdtExtensionProperty — DatabaseStringSize ≥ StringSize inv
 
   it('allows setting DatabaseStringSize to -1 (unlimited)', () => {
     const r = validateEdtExtensionProperty(
-      { edtName: 'RootEdt', extends: null, stringSize: '40', databaseStringSize: '60', isExtensible: true },
+      { edtName: 'RootEdt', extends: null, stringSize: '40', databaseStringSize: '60' },
       'DatabaseStringSize',
       '-1',
     );

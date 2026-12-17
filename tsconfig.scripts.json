@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "rootDir": ".",
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["scripts/**/*.ts", "scripts/**/*.d.mts", "eval/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

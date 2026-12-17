@@ -19,7 +19,9 @@ import type { KnowledgeEntry } from '../../tools/knowledge/xppKnowledge.js';
 
 /** How a reference was recognised — drives the resolver's expectations. */
 export type RefKind =
-  | 'static-call'      // Foo::bar()
+  | 'static-call'      // Foo::bar, also as prose for an instance method
+  | 'call'             // Foo::bar(...) in an example, where bar has to be static
+  | 'field'            // fieldStr(Foo, Bar), fieldNum(Foo, Bar)
   | 'extends'          // extends Foo / implements Foo
   | 'new'              // new Foo()
   | 'attribute'        // [FooAttribute(...)]
@@ -31,7 +33,7 @@ export interface KnowledgeRef {
   entryId: string;
   /** The AOT element name as written in the knowledge content. */
   name: string;
-  /** For 'static-call': the method after `::`. */
+  /** The method or enum value after `::`; for 'field' the field. */
   member?: string;
   kind: RefKind;
   /** Which field of the entry it was found in (for defect reporting). */
@@ -139,8 +141,8 @@ export function extractEntryRefs(entry: KnowledgeEntry): KnowledgeRef[] {
     if (!text) continue;
 
     // Foo::bar(  — static call / member reference
-    for (const m of text.matchAll(new RegExp(`\\b(${IDENT})::([A-Za-z_][A-Za-z0-9_]*)`, 'g'))) {
-      push(acc, entry.id, field, 'static-call', m[1], m[2]);
+    for (const m of text.matchAll(new RegExp(`\\b(${IDENT})::([A-Za-z_][A-Za-z0-9_]*)(\\s*\\()?`, 'g'))) {
+      push(acc, entry.id, field, m[3] && field.endsWith('.code') ? 'call' : 'static-call', m[1], m[2]);
     }
 
     // extends Foo / implements Foo (implements may list several)
@@ -154,17 +156,25 @@ export function extractEntryRefs(entry: KnowledgeEntry): KnowledgeRef[] {
     }
 
     // [FooAttribute] / [FooAttribute(...)]. Only the *leading* token of the
-    // bracket is the attribute; brackets containing `::` are X++ container
-    // literals (`[NoYes::Yes, NoYes::No]`), not attributes at all.
+    // bracket is the attribute; a bracket that starts with `Foo::` is an X++
+    // container literal (`[NoYes::Yes, NoYes::No]`), not an attribute at all.
     for (const m of text.matchAll(/\[([^\]]+)\]/g)) {
-      if (m[1].includes('::')) continue;
       const attr = m[1].match(new RegExp(`^\\s*(${IDENT})\\s*(?:\\(|$)`));
       if (attr) push(acc, entry.id, field, 'attribute', attr[1]);
-      // Several in one bracket: [AAttribute, BAttribute('x')]. Only the full spelling
-      // counts there, because a container or a field list reads the same.
+      else if (m[1].includes('::')) continue;
+      // Several in one bracket: [AAttribute, BAttribute('x')]. A short
+      // name counts there only with arguments: a container or a field list reads like the rest.
       const bare = m[1].replace(/"[^"]*"|'[^']*'/g, '');
-      for (const one of bare.matchAll(/(?:^|,)\s*([A-Z]\w*Attribute)\s*(?=[,(]|$)/g)) {
-        push(acc, entry.id, field, 'attribute', one[1]);
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i <= bare.length; i++) {
+        const ch = bare[i];
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        if (i < bare.length && (ch !== ',' || depth > 0)) continue;
+        const one = /^\s*(?:([A-Z]\w*Attribute)\s*(?:\(|$)|([A-Z]\w*)\s*\()/.exec(bare.slice(start, i));
+        if (one && (one[1] || attr)) push(acc, entry.id, field, 'attribute', one[1] ?? one[2]);
+        start = i + 1;
       }
     }
 
@@ -177,6 +187,11 @@ export function extractEntryRefs(entry: KnowledgeEntry): KnowledgeRef[] {
     // methodStr(Foo, bar) — type + method
     for (const m of text.matchAll(new RegExp(`\\bmethodStr\\s*\\(\\s*(${IDENT})\\s*,\\s*([A-Za-z_][A-Za-z0-9_]*)`, 'g'))) {
       push(acc, entry.id, field, 'static-call', m[1], m[2]);
+    }
+
+    // fieldStr(Foo, Bar): the table and a field of it
+    for (const m of text.matchAll(new RegExp(`\\bfield(?:Str|Num)\\s*\\(\\s*(${IDENT})\\s*,\\s*([A-Za-z_][A-Za-z0-9_]*)`, 'gi'))) {
+      push(acc, entry.id, field, 'field', m[1], m[2]);
     }
 
     // Declarations at the start of a code line: `Foo fooVar;` / `Foo fooVar =`

@@ -59,7 +59,10 @@ import {
   type XmlNode, parseNodes, firstChild, textValueOf, lineIndentOf,
 } from './xmlNodeTree.js';
 import { detectEol } from './eolUtils.js';
+import { FORM_CONTROL_ELEMENT_ORDER } from '../validation/formControlElementOrder.generated.js';
 import { enumValueProblem } from '../validation/formControlEnumValues.js';
+
+const CONTROL_PROPERTIES = new Map(Object.values(FORM_CONTROL_ELEMENT_ORDER).flat().map(p => [p.toLowerCase(), p]));
 
 export type ControlModificationOutcome =
   | {
@@ -193,6 +196,13 @@ function upsertControlProperty(
   if (!IDENTIFIER.test(propertyName)) {
     return { ok: false, reason: `"${propertyName}" is not a plain property name.` };
   }
+
+  // The base control's type is not known here, so this asks whether any control type has it.
+  const known = CONTROL_PROPERTIES.get(propertyName.toLowerCase());
+  if (!known) {
+    return { ok: false, reason: `no form control in shipped metadata (309,668 controls) has a property "${propertyName}"; it would be stored without effect.` };
+  }
+  propertyName = known;
 
   const enumProblem = enumValueProblem(propertyName, String(propertyValue));
   if (enumProblem) return { ok: false, reason: enumProblem };
@@ -346,12 +356,18 @@ export function resolveControlPropertyTarget(
 ): { controlName: string; propertyName: string } | null {
   if (controlName) {
     // A dotted path alongside an explicit control name: the last segment is the property.
-    const propertyName = propertyPath.split('.').pop() ?? propertyPath;
+    const propertyName = propertyPath.split(/[./]/).pop() ?? propertyPath;
     return { controlName, propertyName };
   }
-  const parts = propertyPath.split('.');
+  let parts = propertyPath.split(/[./]/);
+  // "Design.Grid.Caption" and "Design.Controls.Grid.Caption" name the control; "Design.Caption" the form.
+  if (parts[0].toLowerCase() === 'design') {
+    parts = parts.slice(parts.length === 4 && parts[1].toLowerCase() === 'controls' ? 2 : 1);
+  }
   if (parts.length !== 2) return null;
   const [control, property] = parts;
+  // A collection, not a control.
+  if (/^(controls|datasources|parts)$/i.test(control)) return null;
   if (!IDENTIFIER.test(control) || !IDENTIFIER.test(property)) return null;
   return { controlName: control, propertyName: property };
 }

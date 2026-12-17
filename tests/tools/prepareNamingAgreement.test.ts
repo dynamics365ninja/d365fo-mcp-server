@@ -61,7 +61,6 @@ const buildContext = (): XppServerContext => {
   return {
     symbolIndex: { db, getReadDb: () => db, getLastIndexedAt: () => null, searchLabels: vi.fn(() => []) } as any,
     parser: {} as any,
-    cache: {} as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
   };

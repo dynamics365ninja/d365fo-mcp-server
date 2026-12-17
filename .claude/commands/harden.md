@@ -77,7 +77,7 @@ Pick the techniques that fit the focus; record which ones you ran and what they 
 **Correctness**
 1. Static: `tsc --noEmit` under stricter flags in a throwaway tsconfig (`noUncheckedIndexedAccess`,
    `exactOptionalPropertyTypes`) and Biome — triage new errors, don't mass-fix noise.
-   Note that `tests/` and `scripts/` are not type-checked by CI; type-check them once.
+   `npm run typecheck` covers `src/`, `scripts/`, `eval/` and `tests/`.
 2. Contract audit per tool: wire schema (`src/server/toolSchemas/`) ↔ handler ↔ op-spec
    (`src/tools/specs/`) ↔ annotations ↔ docs (`docs/MCP_TOOLS.md`). Every parameter the
    schema accepts must be honoured or refused explicitly — find silently ignored parameters,

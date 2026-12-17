@@ -10,6 +10,7 @@ import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { settingByPath } from '../config/settings.js';
 import { readSetting, saveStore, writeSetting, type SettingsStore } from './settingsStore.js';
+import { readTextSync } from '../utils/textFile.js';
 
 const xppConfigNameSetting = settingByPath('environment.xppConfigName')!;
 const envTypeSetting = settingByPath('environment.type')!;
@@ -44,7 +45,7 @@ export function listXppConfigs(): XppConfig[] {
     let modelStoreFolder: string | undefined;
     let frameworkDirectory: string | undefined;
     try {
-      const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const json = JSON.parse(readTextSync(file));
       modelStoreFolder = json.ModelStoreFolder;
       frameworkDirectory = json.FrameworkDirectory;
     } catch { /* unreadable config — still list it */ }

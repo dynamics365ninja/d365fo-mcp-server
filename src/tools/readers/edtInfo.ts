@@ -26,7 +26,9 @@ const GetEdtInfoArgsSchema = z.object({
     .describe('standard=normal EDT details, hierarchy=show ancestor chain + children + field usages'),
 });
 
-export async function getEdtInfoTool(request: CallToolRequest, context: XppServerContext) {
+export async function getEdtInfoTool(
+  request: CallToolRequest, context: XppServerContext,
+): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> {
   try {
     const args = GetEdtInfoArgsSchema.parse(request.params.arguments);
     const { symbolIndex } = context;

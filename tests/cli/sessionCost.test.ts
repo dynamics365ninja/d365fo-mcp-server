@@ -132,6 +132,7 @@ function syntheticSession(
     costUnit: 'AIU',
     turns: requests.length,
     resultTruncationCap: null,
+    toolDurationKind: 'server',
     toolCalls: [],
     requests: requests.map((r, i) => ({
       ts: 1000 + i,

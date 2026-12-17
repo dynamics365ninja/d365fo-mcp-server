@@ -189,14 +189,14 @@ describe('the warning itself', () => {
 
   it('is silent for a healthy row', () => {
     expect(staleIndexNote({
-      name: 'NoYes', model: 'Foundation', indexedPath: GHOST,
+      name: 'NoYes', type: 'enum', model: 'Foundation', indexedModel: 'Foundation', indexedPath: GHOST,
       localPath: 'K:\\real\\NoYes.xml', sourceFileMissing: false,
     })).toBe('');
   });
 
   it('rides along on the provenance footer readers already print', () => {
     const withRef = indexedSourceNote('symbol index (extracted metadata)', {
-      name: 'ConSK_QualityTier', model: 'ContosoFinanceSK', indexedPath: GHOST,
+      name: 'ConSK_QualityTier', type: 'enum', model: 'ContosoFinanceSK', indexedModel: 'ContosoFinanceSK', indexedPath: GHOST,
       localPath: null, sourceFileMissing: true,
     });
     expect(withRef).toContain('the C# bridge returned no data');

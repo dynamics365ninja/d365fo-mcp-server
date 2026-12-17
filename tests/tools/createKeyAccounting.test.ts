@@ -26,8 +26,9 @@ describe('a create accounts for every key', () => {
     ['table-extension', { fields, createdBy: true }, ['createdBy']],
     ['map', { label: '@SYS1', fields, tableGroup: 'Main' }, ['tableGroup']],
     ['security-role', { label: '@SYS1', description: '@SYS2', duties: ['CustTableView'] }, ['description']],
-    ['security-privilege', { label: '@SYS1', entryPoints: [{ name: 'CustTable' }] }, ['entryPoints']],
-  ])('%s: names the valid properties its writer drops', (type, properties, expected) => {
+    // Its entryPoints stood here until H-055: the builder writes them now (rootScalarWrite.test.ts).
+    ['security-privilege', { label: '@SYS1', description: '@SYS2' }, ['description']],
+  ])('%s: names the valid properties its template alone drops', (type, properties, expected) => {
     expect(missed(type, properties)).toEqual(expected);
   });
 

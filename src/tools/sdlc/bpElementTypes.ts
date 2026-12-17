@@ -53,8 +53,10 @@ const BP_KINDS: BpKind[] = [
   { folder: 'AxCompositeDataEntityView', token: 'compositedataentityview', index: [], secondary: true },
   { folder: 'AxAggregateDataEntity', token: 'aggregatedataentity', index: [], secondary: true },
   { folder: 'AxInfoPart', token: 'infopart', index: [], secondary: true },
-  // Left out on purpose: AggregateDimension, AggregateMeasurement and IgnoreList are accepted,
-  // but xppbp processes none of the objects there are.
+  // Few rule lists have a rule for these two; without one xppbp processes none (bpCoverage.ts).
+  { folder: 'AxAggregateDimension', token: 'aggregatedimension', index: [], secondary: true },
+  { folder: 'AxAggregateMeasurement', token: 'aggregatemeasurement', index: [], secondary: true },
+  // Left out on purpose: IgnoreList is accepted, but it is a setting, not an object.
 ];
 
 /** Content and settings, not objects anyone expects a best-practice verdict on. */

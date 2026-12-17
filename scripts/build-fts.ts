@@ -30,11 +30,7 @@ import { XppSymbolIndex } from '../src/metadata/symbolIndex.js';
 import { indexAllLabels } from '../src/metadata/labelParser.js';
 import { isCustomModel, isStandardModel } from '../src/utils/modelClassifier.js';
 import { defaultPackagesRoot } from '../src/utils/packagesRoot.js';
-import { fileURLToPath } from 'url';
-import * as path from 'path';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const OUTPUT_DB     = process.env.DB_PATH       || './data/xpp-metadata.db';
 const OUTPUT_LABELS_DB = process.env.LABELS_DB_PATH || './data/xpp-metadata-labels.db';

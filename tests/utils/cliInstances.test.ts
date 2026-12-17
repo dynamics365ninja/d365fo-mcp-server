@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { suggestPort } from '../../src/cli/instances.js';
 
 const inst = (name: string, port: number | null) =>
-  ({ name, dir: `/x/${name}`, envFile: `/x/${name}/.env`, port });
+  ({ name, dir: `/x/${name}`, envFile: `/x/${name}/.env`, configFile: `/x/${name}/d365fo-mcp.json`, port });
 
 describe('cli suggestPort', () => {
   it('defaults to 3001 with no instances', () => {

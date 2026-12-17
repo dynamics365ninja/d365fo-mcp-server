@@ -112,7 +112,7 @@ describe('deployPowerShellArgs / deployStdin', () => {
     extensionDirs: ['C:\\VS\\Common7\\IDE\\Extensions\\x1y2z3w4.abc'],
     packagesLocalDirectory: 'C:\\Users\\José\\PackagesLocalDirectory',
     modulesDir: 'C:\\Temp\\d365deploy-ěš', orgUrl: 'https://contoso-dev.crm.dynamics.com', token: 'token-value',
-    packageType: 'Dev' as const, syncKind: 'None' as const,
+    packageType: 'Dev' as const, syncKind: 'None' as const, syncArguments: '',
   };
 
   it('puts only the constant loader on the command line, never the program or a caller value', () => {

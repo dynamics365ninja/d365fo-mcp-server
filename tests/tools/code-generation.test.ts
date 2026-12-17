@@ -70,11 +70,6 @@ const buildContext = (overrides: Partial<XppServerContext> = {}): XppServerConte
     parseClassFile: vi.fn(async () => ({ success: false })),
     parseTableFile: vi.fn(async () => ({ success: false })),
   } as any,
-  cache: {
-    get: vi.fn(async () => null),
-    set: vi.fn(async () => {}),
-    generateSearchKey: vi.fn((q: string) => `k:${q}`),
-  } as any,
   workspaceScanner: {} as any,
   hybridSearch: { searchWorkspace: vi.fn(async () => []) } as any,
   ...overrides,
