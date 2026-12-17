@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { modifyD365FileTool } from '../../src/tools/write/modifyD365File';
+import { XmlTemplateGenerator } from '../../src/tools/xml/xmlTemplateGenerator';
 import { nextEnumValue } from '../../src/utils/axEnumProperties';
 import type { XppServerContext } from '../../src/types/context';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -149,6 +150,56 @@ describe('nextEnumValue', () => {
   it('is 0 for an empty enum or a file that could not be read', () => {
     expect(nextEnumValue('<AxEnum><EnumValues /></AxEnum>')).toBe(0);
     expect(nextEnumValue(null)).toBe(0);
+  });
+});
+
+// xppc 7.0.8358.21: "Value '255' is reserved and cannot be used." 254, 256 and enums of
+// 300 members compile, with UseEnumValue=Yes and with IsExtensible=true.
+describe('the reserved enum value 255', () => {
+  const members = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `V${i}` }));
+  const written = (xml: string) => [...xml.matchAll(/<Value>(\d+)<\/Value>/g)].map(m => Number(m[1]));
+
+  it.each([true, false])('creates an enum of 300 members and numbers past it (isExtensible=%s)', isExtensible => {
+    const xml = XmlTemplateGenerator.generateAxEnumXml('ContosoBig', { isExtensible, enumValues: members(300) });
+    const values = written(xml);
+    expect(values).toHaveLength(299); // the first member is 0 and carries no <Value>
+    expect(values).not.toContain(255);
+    expect(values.slice(253, 255)).toEqual([254, 256]);
+    expect(new Set(values).size).toBe(299);
+  });
+
+  it('refuses an explicit 255 on create', () => {
+    expect(() =>
+      XmlTemplateGenerator.generateAxEnumXml('ContosoBig', { enumValues: [{ name: 'A', value: 255 }] }),
+    ).toThrow(/255.*reserved/);
+  });
+
+  it('refuses an explicit 255 on an enum extension too', () => {
+    expect(() =>
+      XmlTemplateGenerator.generateAxEnumExtensionXml('ContosoBig.ContosoExt', { enumValues: [{ name: 'A', value: 255 }] }),
+    ).toThrow(/255.*reserved/);
+  });
+
+  it('add-enum-value goes from 254 to 256', () => {
+    expect(nextEnumValue('<AxEnumValue><Name>A</Name><Value>254</Value></AxEnumValue>')).toBe(256);
+  });
+
+  it.each(['add-enum-value', 'modify-enum-value'])('%s refuses an explicit 255 without calling the bridge', async operation => {
+    mockBridgeAddEnumValue.mockClear();
+    const result = await modifyD365FileTool(
+      req({
+        objectType: 'enum',
+        objectName: 'ContosoClaimStatus',
+        operation,
+        enumValueName: 'Settled',
+        enumValueInt: 255,
+        filePath: 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxEnum\\ContosoClaimStatus.xml',
+      }),
+      buildContext(),
+    );
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toMatch(/255.*reserved/);
+    expect(mockBridgeAddEnumValue).not.toHaveBeenCalled();
   });
 });
 

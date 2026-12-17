@@ -205,6 +205,14 @@ those are called out explicitly below.
 - **The `service-class-ais` pattern validates before it updates or deletes.** Only its `create`
   did; `update` and `delete` skipped `validateWrite()` and `validateDelete()`. Its header said
   the class is called over OData: it is a custom service, at `/api/services`.
+- **Enums with more than 251 values can be created, and value 255 is handled.** `create` refused
+  every enum over 251 members because Learn states that limit. The compiler has no such limit:
+  enums of 300 members compile, extensible or not (xppc 7.0.8358.21). What it does refuse is the
+  value 255 ("Value '255' is reserved and cannot be used"), which nothing here knew. Automatic
+  numbering in `create` and `add-enum-value` now goes from 254 to 256, and an explicit 255 is
+  refused with nothing written, on an enum extension too.
+- **Two `get_knowledge` rules no longer repeat errors in the Microsoft reference.** An invalid `as`
+  between tables returns null, and `new` on a static class compiles and returns an object.
 - **The prompts show X++ that compiles, and names that exist.** `xpp_data_entity_guide` put four
   attributes on the entity class that the platform does not have, left out an argument of
   `SysComputedColumn::returnField`, created the entity as a `view` and named the wrong
