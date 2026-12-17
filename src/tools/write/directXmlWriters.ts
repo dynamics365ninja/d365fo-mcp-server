@@ -39,8 +39,10 @@ import { removeRootElement, rootChild } from '../../utils/rootElementEdit.js';
 import { setElementAtPath } from '../../utils/elementPath.js';
 import { rootElementOrder, rootScalarNames } from '../../utils/rootElementOrder.js';
 import { rootElementOf } from './serializerOmittedDefaults.js';
-import { checkScalarValue } from '../xml/metamodelScalars.js';
-import { extensionPropertyName } from '../xml/extensionPropertyName.js';
+import { checkScalarValue, scalarProperty } from '../xml/metamodelScalars.js';
+import { upsertPropertyModification } from '../xml/extensionPropertyWrite.js';
+import { classHeaderProperty, editClassHeader } from './classHeaderEdit.js';
+import { extensionPropertyName, recordsPropertyChanges } from '../xml/extensionPropertyName.js';
 import { bridgeSetsProperty, rootScalarName, upsertRootScalar } from '../xml/rootScalarWrite.js';
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
@@ -267,9 +269,12 @@ export const setRootScalar = serializedOnFile(async (
 ): Promise<{ refusal: string } | { name: string; value: string; written?: { success: boolean; message: string } }> => {
   const raw = await fs.readFile(filePath, 'utf-8').catch(() => undefined);
   if (raw === undefined) return { name, value }; // the writers after this report it
+  name = name.trim().replace(/^Properties[./]/i, ''); // what the property sheet is called, not an element
   const ofBase = ofChild ? undefined : extensionPropertyName(objectType, name);
   if (ofBase && 'refusal' in ofBase) return { refusal: `❌ ${ofBase.refusal} Nothing was written.` };
   if (ofBase) name = ofBase.name;
+  // A path into the document is checked against the type of the member it names (setElementAtPath).
+  if (!ofBase && /[./]/.test(name)) return { name, value };
   const checked = checkScalarValue(ofBase?.root ?? rootElementOf(raw), name, value);
   if (checked && 'refusal' in checked) return { refusal: `❌ ${checked.refusal} Nothing was written.` };
   if (checked) value = checked.value;
@@ -281,6 +286,19 @@ export const setRootScalar = serializedOnFile(async (
   if (edit.changed) await writeFileAtomic(filePath, withBomOf(raw, normalizeD365Xml(edit.xml)));
   const message = `${edit.changed ? '✅' : 'ℹ️'} ${edit.name}='${value}' (${edit.detail}). File: ${filePath}`;
   return { name: edit.name, value, written: { success: true, message } };
+});
+
+/** modify-property on the header of a class. Null when the property is not part of it. */
+export const directXmlSetClassHeader = serializedOnFile(async (
+  filePath: string, objectType: string, propertyPath: string, propertyValue: unknown,
+): Promise<{ success: boolean; message: string } | null> => {
+  const property = classHeaderProperty(objectType, propertyPath);
+  if (!property) return null;
+  const raw = await fs.readFile(filePath, 'utf-8');
+  const edit = editClassHeader(raw, property, String(propertyValue));
+  if (!edit.ok) return { success: false, message: `❌ ${edit.error} Nothing was written.` };
+  if (edit.changed) await writeFileAtomic(filePath, edit.xml);
+  return { success: true, message: `${edit.changed ? '✅ Class header is now' : 'ℹ️ Nothing to change in'}: ${edit.header}. File: ${filePath}` };
 });
 
 /**
@@ -422,16 +440,7 @@ export const directXmlModifyProperty = serializedOnFile(async (
 
     // Entity properties: the element is usually absent (defaults are omitted) and names like
     // Label recur inside fields, so the generic whole-file match below cannot serve them.
-    if (/<AxDataEntityView[\s>]/.test(content)) {
-      // tagName is the last segment: "Fields.X.Label" would otherwise rewrite the entity's own Label.
-      if (nested) {
-        return {
-          success: false,
-          message:
-            `❌ '${propertyPath}' is a nested path; this writer sets one top-level entity property ` +
-            `(e.g. "Label") — nothing was written.`,
-        };
-      }
+    if (!nested && /<AxDataEntityView[\s>]/.test(content)) {
       const edited = upsertDataEntityProperty(content.replace(/\r\n/g, '\n'), tagName, String(propertyValue));
       if (!edited.ok) {
         return { success: false, message: `❌ ${edited.message} — nothing was written.` };
@@ -461,8 +470,19 @@ export const directXmlModifyProperty = serializedOnFile(async (
       };
     }
 
-    // A property of the object itself, on any type whose elements are known.
+    // A change of the base object's property. The name was checked before the bridge (setRootScalar).
     const root = rootElementOf(content);
+    if (!nested && recordsPropertyChanges(root)) {
+      const edit = upsertPropertyModification(content, tagName, String(propertyValue));
+      if (!edit) return { success: false, message: `❌ The file does not close its <${root}> element. Nothing was written.` };
+      if (edit.changed) await writeFileAtomic(filePath, withBomOf(rawContent, normalizeD365Xml(edit.xml)));
+      return {
+        success: true,
+        message: `${edit.changed ? '✅' : 'ℹ️'} ${tagName}='${propertyValue}' ${edit.changed ? 'recorded' : 'is recorded already'} in <PropertyModifications> via direct XML. File: ${filePath}`,
+      };
+    }
+
+    // A property of the object itself, on any type whose elements are known.
     const order = rootElementOrder(root);
     if (root && order && !nested) {
       const nonExistent = root === 'AxTable' ? AX_TABLE_NON_EXISTENT_PROPERTIES[tagName] : undefined;
@@ -491,14 +511,24 @@ export const directXmlModifyProperty = serializedOnFile(async (
     }
 
     const edit = setElementAtPath(content, propertyPath, String(propertyValue),
-      (collection, property, value) => (collection === 'Relations' ? checkScalarValue('AxTableRelation', property, value) : undefined));
+      (type, property, value) => {
+        const checked = checkScalarValue(type, property, value);
+        return checked && 'value' in checked ? { ...checked, isDefault: scalarProperty(type, property)?.defaultValue === checked.value } : checked;
+      });
+    if (!edit && root === 'AxForm') {
+      const known = [...rootScalarNames('AxFormDesign')!].filter(n => n !== 'Tags').join(', ');
+      return { success: false, message: `❌ '${tagName}' is not a property of a form's design. Properties: ${known}. A control's property goes with controlName. Nothing was written.` };
+    }
+    if (!edit && root === 'AxClass') {
+      return { success: false, message: `❌ '${tagName}' is not a property of a class that this operation writes. It writes Extends, Implements, Abstract and Final, in the class header. Nothing was written.` };
+    }
     if (!edit) return null; // surface the original bridge error
     if (!edit.ok) return { success: false, message: `❌ ${edit.error} Nothing was written.` };
     if (edit.changed) await writeFileAtomic(filePath, withBomOf(rawContent, normalizeD365Xml(edit.xml)));
     return {
       success: true,
       message: edit.changed
-        ? `✅ Property '${edit.where}' set via direct XML fallback (${reason}). File: ${filePath}`
+        ? `✅ Property '${edit.where}' set via direct XML (${reason}). File: ${filePath}`
         : `ℹ️ Property '${edit.where}' has that value already, nothing written. File: ${filePath}`,
     };
   } catch (err) {

@@ -30,17 +30,8 @@ const NAMED_PROPERTY_MODIFICATIONS: Array<[string, string]> = [
 
 import { escapeXml as escapeXmlText } from '../../utils/xmlEscape.js';
 
-/**
- * @param name  Full extension element name, dot notation: BaseEdt.<Prefix>Extension
- * @param properties  label / helpText / stringSize / extends / formHelp, plus
- *   `propertyModifications: [{ name, value }]` as the escape hatch for anything
- *   not named above. An explicit entry wins over the named shortcut for the
- *   same property.
- */
-export function buildAxEdtExtensionXml(
-  name: string,
-  properties?: Record<string, any>
-): string {
+/** The property changes a create of an EDT extension is given. */
+export function edtModifications(properties?: Record<string, any>): AxPropertyModificationSpec[] {
   const mods: AxPropertyModificationSpec[] = [];
   const push = (modName: string, value: unknown) => {
     if (value === undefined || value === null || value === '') return;
@@ -59,6 +50,21 @@ export function buildAxEdtExtensionXml(
   for (const [propKey, modName] of NAMED_PROPERTY_MODIFICATIONS) {
     push(modName, properties?.[propKey]);
   }
+  return mods;
+}
+
+/**
+ * @param name  Full extension element name, dot notation: BaseEdt.<Prefix>Extension
+ * @param properties  label / helpText / stringSize / extends / formHelp, plus
+ *   `propertyModifications: [{ name, value }]` as the escape hatch for anything
+ *   not named above. An explicit entry wins over the named shortcut for the
+ *   same property.
+ */
+export function buildAxEdtExtensionXml(
+  name: string,
+  properties?: Record<string, any>
+): string {
+  const mods = edtModifications(properties);
 
   let modsXml: string;
   if (mods.length === 0) {

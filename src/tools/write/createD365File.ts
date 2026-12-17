@@ -3,6 +3,7 @@
  * Creates physical XML files in the AOT package structure
  */
 
+import { edtExtensionCreateRefusal } from '../xml/edtExtensionGuard.js';
 import { sameTitleFieldsNote } from './titleFieldNote.js';
 import * as fs from 'fs/promises';
 import { aotFolderFor } from '../../metadata/aotFolders.js';
@@ -1038,6 +1039,8 @@ async function runCreate(
 
   // Grounding enforcement: extension objects modify the behaviour of existing
   // code, so when GROUNDING_ENFORCE=true the model must prove (via prepare_change)
+    const edt = args.objectType === 'edt-extension' ? await edtExtensionCreateRefusal(args.objectName, args.properties, context?.symbolIndex, context?.bridge) : undefined;
+    if (edt) return { content: [{ type: 'text', text: edt }], isError: true };
   // that it inspected the real object before writing the extension.
   if (args.objectType.endsWith('-extension')) {
     const groundingError = enforceGrounding(

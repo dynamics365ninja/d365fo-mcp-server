@@ -41,6 +41,26 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify-property` sets any plain-value property of a member, in the place where the
+  platform reads it.** An absent property of a field, index, relation or enum value
+  (`Fields.Description.AllowEditOnCreate`, `Relations.CustTable.Validate`) was refused or left
+  to the bridge; now it is written in the metamodel's order and its value is checked. The same
+  holds for every property of a form's Design (`HideToolbar`, `ColumnSpace`), where only some
+  were known, and for the properties of menu item and data entity extensions, which are
+  recorded as property modifications. A path to a collection (`FieldGroups.A.Fields`) is
+  refused instead of getting text written into it.
+- **`modify-property` on a class changes `extends`, `implements`, `abstract` and `final`.**
+  They stand in the class header, but the bridge set them on the metamodel object and reported
+  a success that changed nothing. The header is now edited, and what the compiler rejects is
+  refused: an `[ExtensionOf]` class that is not final or that extends another class, and a
+  class both abstract and final.
+- **An EDT extension can change `StringSize` of a root EDT, and takes only properties of its
+  base's type.** Every size change was refused with "not extensible (IsExtensible = false)",
+  a property no EDT has. A size on a derived EDT is allowed when an EDT it extends has
+  `StringSizeIsExtensible=Yes`; `DisplayLength` is allowed on any. `NoOfDecimals` on the
+  extension of a string EDT was stored without a word and is now refused. `create` makes the
+  same checks as `modify`, and refuses a `propertyModifications` value the property does not
+  take.
 - **Two title fields on the same field are pointed out.** Setting `TitleField1` to the field that
   `TitleField2` already holds was reported as a plain success, and `BPErrorTableTitleField2NotDeclared`
   came up only in the best-practice run. `modify-property` and create now say so. The write itself is

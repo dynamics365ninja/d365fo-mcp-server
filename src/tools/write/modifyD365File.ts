@@ -53,7 +53,8 @@ import {
   isFormPatternEnforceEnabled,
 } from '../analysis/validateFormPattern.js';
 import { gateAddControlUnderDataGroup } from './dataGroupGate.js';
-import { validateEdtExtensionChange } from '../../utils/edtExtensionValidator.js';
+import { bridgeHasSetter } from '../xml/rootScalarWrite.js';
+import { edtExtensionRefusal } from '../xml/edtExtensionGuard.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { securityReferenceTypeRefusal } from './securityReferences.js';
 import { missingExtensionVerdict, renderCreateWithOperations } from './missingExtension.js';
@@ -82,7 +83,7 @@ import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js'
 import { isRawLabelText } from '../../utils/labelReference.js';
 // The direct-XML writers moved to their own module; this file dispatches to them.
 import {
-  directXmlModifyProperty, setRootScalar, directXmlSetBpAccessProperty, directXmlSetEdtTableReference,
+  directXmlModifyProperty, setRootScalar, directXmlSetBpAccessProperty, directXmlSetClassHeader, directXmlSetEdtTableReference,
   directXmlAddMenuItemToMenu,
   directXmlAddMenuItemToMenuExtension,
   directXmlAddSubmenu,
@@ -708,7 +709,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'ModifiedDateTime (Yes/No), CreatedDateTime (Yes/No), ModifiedBy (Yes/No), CreatedBy (Yes/No), ' +
     'CountryRegionCodes (comma-separated, e.g. "CZ,SK"). ' +
     'For EDTs: Extends, StringSize, Label, HelpText, ReferenceTable, ReferenceField. ' +
-    'For classes: Extends, Abstract, Final, Label. ' +
+    'For classes: Extends, Implements, Abstract, Final (the class header). ' +
     'For nested properties use dot notation, e.g. "Fields.AccountNum.Label" (rare). ' +
     'Examples: propertyPath="TableGroup" propertyValue="Group"; propertyPath="TitleField1" propertyValue="ItemId"; ' +
     'propertyPath="TableType" propertyValue="TempDB"; propertyPath="Extends" propertyValue="WHSZoneId"; ' +
@@ -1739,6 +1740,8 @@ async function runModify(
           // OperationalDomain / SubscriberAccessLevel on a table or menu item: XML only, never the bridge.
           const bpWrite = await directXmlSetBpAccessProperty(actualFilePath, objectType, objectName, args.propertyPath, args.propertyValue);
           if (bpWrite) { if (!bpWrite.success) return { content: [{ type: 'text', text: bpWrite.message }], isError: true }; bridgeResult = viaXmlFallback(bpWrite); break; }
+          const header = await directXmlSetClassHeader(actualFilePath, objectType, args.propertyPath, args.propertyValue);
+          if (header) { if (!header.success) return { content: [{ type: 'text', text: header.message }], isError: true }; bridgeResult = viaXmlFallback(header); break; }
           // The value against the metamodel, before the bridge or an XML writer sees it. What the bridge has no case for is written here.
           const rootSet = await setRootScalar(actualFilePath, objectType, args.propertyPath, String(args.propertyValue), !!(args.controlName || args.dataSourceName));
           if ('refusal' in rootSet) return { content: [{ type: 'text', text: rootSet.refusal }], isError: true };
@@ -1808,22 +1811,13 @@ async function runModify(
           // runtime and corrupts the metadata model. Block them here with a
           // clear explanation of the proper alternative.
           if (objectType === 'edt-extension') {
-            const guard = await validateEdtExtensionChange(
-              objectName,
-              args.propertyPath,
-              String(args.propertyValue),
-              symbolIndex.getReadDb(),
-              context.bridge,
-            );
-            if (!guard.ok) {
-              return {
-                content: [{ type: 'text', text: guard.message ?? 'EDT extension change rejected.' }],
-                isError: true,
-              };
-            }
+            const refusal = await edtExtensionRefusal(objectName, [{ name: args.propertyPath, value: args.propertyValue }], symbolIndex, context.bridge);
+            if (refusal) return { content: [{ type: 'text', text: refusal }], isError: true };
           }
 
-          bridgeResult = await bridgeSetProperty(
+          // Asked for what it has no setter for, the bridge throws, and the reply carries its whole list.
+          const askBridge = bridgeHasSetter(objectType, args.propertyPath);
+          bridgeResult = !askBridge ? null : await bridgeSetProperty(
             context.bridge,
             objectType,
             objectName,
@@ -1838,7 +1832,7 @@ async function runModify(
             await restoreCutOffFile(backup.original); // the fallback edits the whole file, not what a throw left of it
             const xmlFallbackResult = await directXmlModifyProperty(
               actualFilePath, args.propertyPath, String(args.propertyValue),
-              describeBridgeFallbackReason(context.bridge, objectType, 'modify-property', bridgeResult),
+              !askBridge ? 'the bridge has no setter for it' : describeBridgeFallbackReason(context.bridge, objectType, 'modify-property', bridgeResult),
             );
             if (xmlFallbackResult) {
               bridgeResult = viaXmlFallback(xmlFallbackResult);

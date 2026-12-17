@@ -40,6 +40,16 @@ const BRIDGE_CASES: Record<string, string> = {
   'menu-item-display': MENU_ITEM_CASES, 'menu-item-action': MENU_ITEM_CASES, 'menu-item-output': MENU_ITEM_CASES,
 };
 
+/** The types whose property the bridge can set (MetadataWriteService.cs, SetProperty); for any other it throws.
+ * Not class: it sets what the file does not hold (classHeaderEdit.ts). */
+const BRIDGE_SETS = new Set([
+  ...Object.keys(BRIDGE_CASES), 'table-extension', 'form-extension', 'enum-extension', 'edt-extension',
+]);
+
+/** Whether to ask the bridge at all. It takes a path for a relation of a table extension only. */
+export const bridgeHasSetter = (objectType: string, path: string): boolean =>
+  BRIDGE_SETS.has(objectType) && (objectType === 'table-extension' || !/[./]/.test(path));
+
 /** Whether the metadata bridge can set `name` on this object type; undefined for a type not listed. */
 export function bridgeSetsProperty(objectType: string, name: string): boolean | undefined {
   return Object.hasOwn(BRIDGE_CASES, objectType) ? BRIDGE_CASES[objectType].split(' ').includes(name.trim().toLowerCase()) : undefined;

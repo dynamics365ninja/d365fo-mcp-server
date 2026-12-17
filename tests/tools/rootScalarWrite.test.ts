@@ -15,7 +15,7 @@ import { unwrittenCreateKeys } from '../../src/tools/write/createKeyAccounting';
 import { normalizeCreateLists } from '../../src/tools/xml/createListSpecs';
 import { extensionPropertyName } from '../../src/tools/xml/extensionPropertyName';
 import { XmlTemplateGenerator } from '../../src/tools/xml/xmlTemplateGenerator';
-import { bridgeSetsProperty, upsertRootScalar } from '../../src/tools/xml/rootScalarWrite';
+import { bridgeHasSetter, bridgeSetsProperty, upsertRootScalar } from '../../src/tools/xml/rootScalarWrite';
 import { rootElementOrder } from '../../src/utils/rootElementOrder';
 import { scanXmlLeaves } from '../../src/utils/xmlScan';
 
@@ -263,5 +263,81 @@ describe('bridgeSetsProperty', () => {
     expect(cases.length).toBeGreaterThan(1);
     expect(cases.filter(c => !bridgeSetsProperty(objectType, c))).toEqual([]);
     expect(bridgeSetsProperty(objectType, 'contosoTypo')).toBe(false);
+  });
+});
+
+/** The writer saves CRLF, like Visual Studio; the expectations below are easier to read without. */
+async function edited(xml: string, property: string, value: string) {
+  const r = await modify(xml, property, value);
+  return { ...r, xml: r.xml.replace(/\r\n/g, '\n') };
+}
+
+describe('a property the file does not state yet (H-079)', () => {
+  const RELATION = '<AxTable>\n\t<Name>T</Name>\n\t<Relations>\n\t\t<AxTableRelation xmlns=""\n\t\t\ti:type="AxTableRelationForeignKey">\n\t\t\t<Name>R</Name>\n\t\t\t<RelatedTable>CustTable</RelatedTable>\n\t\t\t<Constraints />\n\t\t</AxTableRelation>\n\t</Relations>\n</AxTable>\n';
+
+  it('goes into the member in metamodel order, its value checked', async () => {
+    const { reply, xml } = await edited(RELATION, 'Relations.R.validate', 'false');
+    expect(reply).toMatchObject({ success: true, message: expect.stringContaining("'Relations.R.Validate' set") });
+    expect(xml).toContain('<RelatedTable>CustTable</RelatedTable>\n\t\t\t<Validate>No</Validate>\n\t\t\t<Constraints />');
+    expect((await edited(RELATION, 'Relations.R.OnDelete', 'banana')).reply).toMatchObject({ success: false, message: expect.stringContaining('CascadeRestricted') });
+    expect((await edited(RELATION, 'Relations.R.Index', 'AccountIdx')).xml).toContain('<Constraints />\n\t\t\t<Index>AccountIdx</Index>');
+  });
+
+  it('is not written when it is the default, which the platform leaves out', async () => {
+    const { reply, xml } = await edited(RELATION, 'Relations.R.Validate', 'Yes');
+    expect(reply).toMatchObject({ success: true, message: expect.stringContaining('ℹ️') });
+    expect(xml).toBe(RELATION);
+  });
+
+  it('a form design takes any property of it, in order', async () => {
+    const form = '<AxForm>\n\t<Name>F</Name>\n\t<Design>\n\t\t<Caption xmlns="">@SYS1</Caption>\n\t\t<ColumnsMode xmlns="">Fill</ColumnsMode>\n\t\t<Controls xmlns="" />\n\t</Design>\n</AxForm>\n';
+    expect((await edited(form, 'hideToolbar', 'true')).xml).toContain('Fill</ColumnsMode>\n\t\t<HideToolbar xmlns="">Yes</HideToolbar>\n\t\t<Controls');
+    // Ordinal order, which is the platform's: ColumnSpace, Columns, ColumnsMode.
+    expect((await edited(form, 'ColumnSpace', '2')).xml).toContain('<ColumnSpace xmlns="">2</ColumnSpace>\n\t\t<ColumnsMode');
+  });
+});
+
+describe('an extension the bridge has no writer for (H-022)', () => {
+  const ENTITY = `<AxDataEntityViewExtension>\n\t<Name>E.ContosoExt</Name>\n\t<Fields>\n\t\t<AxDataEntityViewField>\n\t\t\t<Name>A</Name>\n\t\t\t<Label>@SYS1</Label>\n\t\t</AxDataEntityViewField>\n\t</Fields>\n\t<Mappings />\n\t<PropertyModifications />\n\t<Relations />\n</AxDataEntityViewExtension>`;
+  const record = (name: string, value: string) => `\t\t<AxPropertyModification>\n\t\t\t<Name>${name}</Name>\n\t\t\t<Value>${value}</Value>\n\t\t</AxPropertyModification>\n`;
+
+  it('records the change and leaves the label of its field alone', async () => {
+    const first = await edited(ENTITY, 'Label', 'A & B');
+    expect(first.reply?.success).toBe(true);
+    expect(first.xml).toBe(ENTITY.replace('\t<PropertyModifications />\n', `\t<PropertyModifications>\n${record('Label', 'A &amp; B')}\t</PropertyModifications>\n`));
+    const second = await edited(first.xml, 'IsPublic', 'No');
+    expect(second.xml).toContain(`${record('Label', 'A &amp; B')}${record('IsPublic', 'No')}\t</PropertyModifications>`);
+    const third = await edited(second.xml, 'Label', '@SYS2');
+    expect(third.xml).toBe(second.xml.replace('A &amp; B', '@SYS2'));
+    expect((await edited(third.xml, 'Label', '@SYS2')).reply?.message).toContain('ℹ️');
+    expect((await edited((await edited(third.xml, 'Label', '')).xml, 'IsPublic', '')).xml).toBe(ENTITY);
+  });
+
+  it('puts the list where the platform reads it when there is none', async () => {
+    const { xml } = await edited(ENTITY.replace('\t<PropertyModifications />\n', ''), 'Label', '@SYS2');
+    expect(xml).toContain('\t</PropertyModifications>\n\t<Relations />');
+    // Its root has a default namespace: a record that does not reset it is dropped by the reader without a word.
+    const menu = await edited('<AxMenuItemDisplayExtension xmlns="Microsoft.Dynamics.AX.Metadata.V1">\n\t<Name>M.ContosoExt</Name>\n</AxMenuItemDisplayExtension>\n', 'Label', '@SYS2');
+    expect(menu.xml).toContain('<AxPropertyModification xmlns="">\n\t\t\t<Name>Label</Name>\n\t\t\t<Value>@SYS2</Value>');
+  });
+});
+
+describe('which writes the bridge is asked for (H-080)', () => {
+  it.each([
+    ['table', 'Label', true], ['table', 'Fields.A.Label', false], ['table-extension', 'Relations.R.Cardinality', true],
+    ['form', 'Caption', false], ['data-entity-extension', 'Label', false], ['menu-item-display-extension', 'Label', false],
+    ['edt-extension', 'Label', true], ['class', 'x', false],
+  ])('%s %s: %s', (type, path, asked) => {
+    expect(bridgeHasSetter(type, path)).toBe(asked);
+  });
+
+  it('a class says what can be set', async () => {
+    expect((await modify('<AxClass>\n\t<Name>C</Name>\n</AxClass>\n', 'Label', 'x')).reply).toMatchObject({ success: false, message: expect.stringContaining('Extends, Implements, Abstract and Final') });
+  });
+
+  it('a path is not judged by a property of the object with the same name', async () => {
+    const file = join(dir, 't.xml');
+    fs.writeFileSync(file, '<AxTable>\n\t<Name>T</Name>\n</AxTable>\n');
+    expect(await setRootScalar(file, 'table', 'Fields.A.Visible', 'banana')).toEqual({ name: 'Fields.A.Visible', value: 'banana' });
   });
 });

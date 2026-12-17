@@ -13,25 +13,14 @@
  * built clean) — Design's direct-child properties carry `xmlns=""`, are
  * alphabetical, and <Controls> terminates the block.
  */
+import { rootElementOrder, rootScalarNames } from './rootElementOrder.js';
 
-/** Direct-child properties of <Design> the serialiser writes. */
-const AX_FORM_DESIGN_PROPERTIES = new Set([
-  'Caption',
-  'ColumnsMode',
-  'DataSource',
-  'Pattern',
-  'PatternVersion',
-  'ShowDeleteButton',
-  'ShowNewButton',
-  'Style',
-  'TitleDataSource',
-  'ViewEditMode',
-  'WindowResize',
-  'WindowType',
-]);
+/** The plain-value properties of <Design>, in the platform's order. Tags has its own editor. */
+const AX_FORM_DESIGN_PROPERTIES: ReadonlySet<string> = new Set([...rootScalarNames('AxFormDesign')!].filter(n => n !== 'Tags'));
+const ORDER = rootElementOrder('AxFormDesign')!;
 
 /**
- * Set a form Design property, inserting it in alphabetical order when absent; an
+ * Set a form Design property, inserting it in the platform's order when absent; an
  * empty value removes it. Returns the updated XML, or null when the document is not
  * an AxForm, has no <Design>, or the property is not a Design property (so the caller
  * can surface the original error rather than write something invented).
@@ -55,6 +44,7 @@ function upsertLf(xml: string, property: string, value: string): string | null {
   if (!/<AxForm[\s>]/.test(xml)) return null;
   if (!AX_FORM_DESIGN_PROPERTIES.has(property)) return null;
 
+  xml = xml.replace(/^([ \t]*)<Design *\/>/m, '$1<Design>\n$1</Design>');
   const designStart = xml.search(/^[ \t]*<Design>/m);
   if (designStart === -1) return null;
   const designOpen = xml.indexOf('>', designStart) + 1;
@@ -80,7 +70,7 @@ function upsertLf(xml: string, property: string, value: string): string | null {
     'm',
   );
   if (existing.test(region)) {
-    return head + region.replace(existing, value === '' ? '' : element) + tail;
+    return head + region.replace(existing, () => (value === '' ? '' : element)) + tail;
   }
   if (value === '') return xml;
 
@@ -88,7 +78,7 @@ function upsertLf(xml: string, property: string, value: string): string | null {
   const propLine = /^[ \t]*<([A-Za-z_][\w.-]*)\b/gm;
   let insertAt: number | null = null;
   for (let m = propLine.exec(region); m; m = propLine.exec(region)) {
-    if (AX_FORM_DESIGN_PROPERTIES.has(m[1]) && m[1].localeCompare(property) > 0) {
+    if (AX_FORM_DESIGN_PROPERTIES.has(m[1]) && ORDER.indexOf(m[1]) > ORDER.indexOf(property)) {
       insertAt = m.index;
       break;
     }

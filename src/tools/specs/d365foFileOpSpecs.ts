@@ -201,9 +201,9 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       '    edt: Extends, StringSize, Label, HelpText, ReferenceTable, ReferenceField (the related field ' +
       'of the EDT\'s table reference: "AccountNum" once ReferenceTable is set, or "CustTable.AccountNum" ' +
       'to set table and field in one call).\n' +
-      '    class: Extends, Abstract, Final, Label.\n' +
+      '    class: Extends, Implements, Abstract, Final (of the class header).\n' +
       '    form: a Design property (Caption, Pattern).\n' +
-      '    A path goes to one member, every part of it checked: "Fields.AccountNum.Label". It sets or removes what the file states; modify-field and modify-index also add.\n' +
+      '    A path goes to one member, every part of it checked: "Fields.AccountNum.Label". Any plain-value property of that member.\n' +
       '    Example: propertyPath="TableGroup" propertyValue="Group".',
   },
   propertyValue: { type: 'string', description: 'New property value.' },

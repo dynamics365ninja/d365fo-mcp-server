@@ -4,7 +4,8 @@
  * The path is resolved against the tree, every part of it. Using the last part alone and the only
  * element of that name changed another field, or a control, under a reported success (H-076).
  */
-import { removeRootElement } from './rootElementEdit.js';
+import { placeRootElement, removeRootElement } from './rootElementEdit.js';
+import { rootElementOrder, rootScalarNames } from './rootElementOrder.js';
 import { escapeXml } from './xmlEscape.js';
 import { createXmlTokenScanner } from './xmlScan.js';
 
@@ -86,20 +87,14 @@ function pathOf(node: Node): string {
 const list = (nodes: Node[]): string =>
   nodes.slice(0, 5).map(pathOf).join(', ') + (nodes.length > 5 ? ` and ${nodes.length - 5} more` : '');
 
-/** The operation that adds this element to a member of a table's or an enum's collection. */
-function operationFor(root: Node, collection: string | undefined, property: string): string | undefined {
-  if (/^AxTable(Extension)?$/.test(root.tag)) {
-    if (collection === 'Fields' && /^(Mandatory|Label|HelpText|GroupPrompt|StringSize|AllowEdit|AllowEditOnCreate|IgnoreEDTRelation)$/i.test(property)) return 'modify-field';
-    if (collection === 'Indexes' && /^(AlternateKey|AllowDuplicates|Enabled|ValidTimeStateKey|ValidTimeStateMode)$/i.test(property)) return 'modify-index';
-  }
-  return /^AxEnum(Extension)?$/.test(root.tag) && collection === 'EnumValues' && /^(Label|Value)$/i.test(property) ? 'modify-enum-value' : undefined;
-}
+/** The metamodel type of an element: `i:type` says which of several it is. */
+const typeOf = (node: Node): string => /\bi:type="(?:\w+:)?(\w+)"/.exec(node.attributes)?.[1] ?? node.tag;
 
 /** Hold text, so a "No" that stands there is a word. Any other element stating Yes or No takes only those. */
 const TEXT = /^(Label|HelpText|Help|GroupPrompt|Caption|Text|Title|Description|DeveloperDocumentation|CollectionLabel|Value)$/i;
 
-/** `value` as the metamodel spells it for a member of `collection`, or why it is none; undefined when it is not known. */
-export type MemberValueCheck = (collection: string | undefined, property: string, value: string) => { value: string } | { refusal: string } | undefined;
+/** `value` as the metamodel spells it for a property of `type`, or why it is none; undefined when there is nothing to check. */
+export type ValueCheck = (type: string, property: string, value: string) => { value: string; isDefault?: boolean } | { refusal: string } | undefined;
 
 /** What the path cannot be taken for; null when its owner is one element. */
 function ownerOf(root: Node, parts: readonly string[], property: string): Node | string {
@@ -119,7 +114,7 @@ function ownerOf(root: Node, parts: readonly string[], property: string): Node |
  * The document with the named element set to `value`; an empty value removes it. Undefined when
  * a path of one part names nothing in the file at all: it may be a property at its default.
  */
-export function setElementAtPath(xml: string, path: string, value: string, check?: MemberValueCheck): ElementPathEdit | undefined {
+export function setElementAtPath(xml: string, path: string, value: string, check?: ValueCheck): ElementPathEdit | undefined {
   const parts = path.split(/[./]/).map(p => p.trim());
   const property = parts.pop()!;
   const refuse = (why: string): ElementPathEdit => ({ ok: false, error: `'${path}': ${why}.` });
@@ -134,6 +129,25 @@ export function setElementAtPath(xml: string, path: string, value: string, check
   const owner = ownerOf(root, parts, property);
   if (typeof owner === 'string') return refuse(owner + (owner.startsWith('no ') ? elsewhere() : ''));
 
+  /** The property put where the platform reads it from, for a member whose type is known. */
+  const addTo = (member: Node): ElementPathEdit => {
+    const type = typeOf(member);
+    const order = rootElementOrder(type);
+    const states = `. It states: ${member.children.map(c => c.tag).join(', ') || 'nothing'}`;
+    if (!order) return refuse(`${pathOf(member)} does not state <${property}>${states}`);
+    const name = order.find(n => same(n, property));
+    const scalars = rootScalarNames(type)!;
+    if (!name) return refuse(`'${property}' is not a property of ${type}. Properties: ${[...scalars].filter(n => n !== 'Name' && n !== 'Tags').join(', ')}`);
+    if (!scalars.has(name)) return refuse(`<${name}> of ${type} contains child elements, not a text value`);
+    const checked = check?.(type, name, value);
+    if (checked && 'refusal' in checked) return refuse(checked.refusal.replace(/\.$/, ''));
+    const where = `${pathOf(member)}.${name}`;
+    if (checked?.isDefault) return { ok: true, changed: false, where, xml };
+    const placed = placeRootElement(xml.slice(member.start, member.end), order, name, `<${name}>${escapeXml(checked?.value ?? value)}</${name}>`);
+    if (placed === null) return refuse(`${pathOf(member)} is not closed`);
+    return { ok: true, changed: true, where, xml: xml.slice(0, member.start) + placed + xml.slice(member.end) };
+  };
+
   const found = owner.children.filter(c => same(c.tag, property));
   if (found.length === 0) {
     if (parts.length === 0) {
@@ -142,9 +156,7 @@ export function setElementAtPath(xml: string, path: string, value: string, check
     }
     if (owner === root) return refuse(`a property of the object itself. Pass "${property}" alone`);
     if (value.trim() === '') return { ok: true, changed: false, where: `${pathOf(owner)}.${property}`, xml };
-    const operation = operationFor(root, owner.parent?.tag, property);
-    return refuse(`${pathOf(owner)} does not state <${property}>` +
-      (operation ? `. Use operation="${operation}", which can add it` : `. It states: ${owner.children.map(c => c.tag).join(', ') || 'nothing'}`));
+    return addTo(owner);
   }
   if (found.length > 1) return refuse(`${pathOf(owner)} has ${found.length} <${found[0].tag}> elements`);
 
@@ -152,11 +164,15 @@ export function setElementAtPath(xml: string, path: string, value: string, check
   if (node.tag === 'Name') return refuse('a name is not a property. Use a rename operation');
   const old = xml.slice(node.contentAt, node.contentEnd);
   if (node.children.length > 0) return refuse(`<${node.tag}> contains child elements, not a text value`);
+  const ownerType = typeOf(owner);
+  if (rootElementOrder(ownerType)?.includes(node.tag) && !rootScalarNames(ownerType)?.has(node.tag)) {
+    return refuse(`<${node.tag}> contains child elements, not a text value`);
+  }
   if (old.includes('<![CDATA[')) return refuse(`<${node.tag}> holds source code. Use operation="replace-code"`);
   const where = pathOf(node);
   if (value.trim() === '') return { ok: true, changed: true, where, xml: removeRootElement(xml, { name: node.tag, start: node.start, end: node.end }) };
 
-  const checked = check?.(owner.parent?.tag, node.tag, value);
+  const checked = check?.(typeOf(owner), node.tag, value);
   if (checked && 'refusal' in checked) return refuse(checked.refusal.replace(/\.$/, ''));
   let text = checked?.value ?? value;
   if (!checked && /^(Yes|No)$/.test(old.trim()) && !TEXT.test(node.tag)) {
