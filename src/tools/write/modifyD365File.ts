@@ -18,6 +18,7 @@ import {
 import { getConfigManager, extractModelFromFilePath } from '../../utils/configManager.js';
 import { isStandardModel, resolveRegularObjectPrefixToken } from '../../utils/modelClassifier.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
+import { retargetExtensionMembers } from './extensionMemberRefs.js';
 import { findBaseObjectXml, findBaseFormXml } from '../../utils/baseObjectXml.js';
 import { describeTableAlreadyBound } from './formDataSourceNote.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
@@ -1671,7 +1672,7 @@ async function runModify(
     // does not exist. Corrected here, where the extension's real fields can be
     // read, and only when there is one reading (see the helper).
     if (autoCorrect) {
-      const retargetNote = await resolveFieldNameForFieldGroup(
+      const retargetNote = await retargetExtensionMembers(
         args as Record<string, any>,
         objectType,
         operation,
@@ -2630,99 +2631,6 @@ export function applyExtensionMemberPrefix(
     `\n\n> 🔖 Named \`${prefixed}\` — members added to an extension carry model ` +
     `"${modelName}"'s prefix \`${token}\`. Use that name in later calls.`
   );
-}
-
-/** Field names declared by a table extension's own `<Fields>`, as spelled there. */
-function extensionFieldNames(xml: string): string[] {
-  const names: string[] = [];
-  // <Name> is the first child of every <AxTableField>, so a non-greedy hop from
-  // the opening tag to the first Name reads one field name per block. Field
-  // GROUP entries use <DataField>, so they cannot be picked up by accident.
-  for (const m of xml.matchAll(/<AxTableField\b[^>]*>[\s\S]*?<Name>([^<]+)<\/Name>/g)) {
-    names.push(m[1].trim());
-  }
-  return names;
-}
-
-/** Whether the base table declares a field of this name. */
-function baseTableDeclaresField(xml: string, fieldName: string): boolean {
-  const needle = fieldName.trim().toLowerCase();
-  return extensionFieldNames(xml).some(n => n.toLowerCase() === needle);
-}
-
-/**
- * Point `add-field-to-field-group` at the field that actually exists.
- *
- * add-field on an extension renames what it adds — `QualityTier` becomes
- * `CtsoSK_QualityTier`, because a member added to someone else's table has to
- * carry your prefix — and says so in the response. The group entry that follows
- * it names the SAME field, and it was left exactly as the caller spelled it:
- * applyExtensionMemberPrefix mints names for new members and this operation
- * mints none, so it is correctly absent from EXTENSION_MEMBER_NAME_ARG.
- *
- * The result was a dangling reference. The bridge validates no DataField, so
- * `<DataField>QualityTier</DataField>` was written against a field named
- * `CtsoSK_QualityTier`, reported as applied, and the group silently pointed at
- * nothing. Sending both operations in ONE call — which every add-field response
- * tells the agent to do — hit it every time.
- *
- * Blind prefixing is the wrong repair: a group extension may perfectly well
- * carry a BASE-table field, which has no prefix. So this corrects only the case
- * with one reading — the name as given is not a field of the extension, the
- * prefixed name is, and the base table has no field by the given name either.
- * Anything else is left untouched.
- *
- * Advisory, like every other auto-correction: it runs before a write that is
- * perfectly capable of succeeding without it, so anything unreadable — the
- * extension file, the base table, the prefix rules — means "no correction", not
- * a failed modify.
- */
-export async function resolveFieldNameForFieldGroup(
-  args: Record<string, any>,
-  objectType: string,
-  operation: string,
-  modelName: string,
-  actualFilePath: string,
-  symbolIndex: any,
-): Promise<string> {
-  if (operation !== 'add-field-to-field-group' || objectType !== 'table-extension') return '';
-
-  const given = args.fieldName;
-  if (typeof given !== 'string' || given.trim().length === 0) return '';
-
-  try {
-    const token = resolveRegularObjectPrefixToken(modelName);
-    if (!token) return '';
-    const bare = token.replace(/_+$/, '');
-    const lower = given.toLowerCase();
-    if (lower.startsWith(token.toLowerCase()) || lower.startsWith(bare.toLowerCase())) return '';
-
-    const extensionXml = await fs.readFile(actualFilePath, 'utf-8');
-    const fields = extensionFieldNames(extensionXml);
-    // Already a field of this extension — nothing to correct.
-    if (fields.some(n => n.toLowerCase() === lower)) return '';
-
-    const prefixed = `${token}${given.charAt(0).toUpperCase()}${given.slice(1)}`;
-    const match = fields.find(n => n.toLowerCase() === prefixed.toLowerCase());
-    if (!match) return '';
-
-    // A base-table field of the given name makes both readings valid; say
-    // nothing and let the caller's spelling stand.
-    const baseTable = String(args.objectName ?? '').split('.')[0];
-    if (baseTable) {
-      const baseXml = await findBaseObjectXml('table', baseTable, symbolIndex);
-      if (baseXml && baseTableDeclaresField(baseXml, given)) return '';
-    }
-
-    args.fieldName = match;
-    console.error(`[modifyD365File] Field-group entry retargeted: ${given} → ${match}`);
-    return (
-      `'${given}' is not a field of this extension, but '${match}' is — the group entry now points at it. ` +
-      `Members added to an extension carry the model's prefix \`${token}\`; use that name when referring to them.`
-    );
-  } catch {
-    return '';
-  }
 }
 
 /**

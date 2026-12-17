@@ -41,6 +41,11 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **An operation on an extension finds the member an earlier one renamed.** `add-field`, `add-index`
+  and `add-enum-value` on an extension add the model's prefix. `modify-index`, `remove-index`,
+  `modify-field`, `modify-enum-value` and others with the short name answered "not found", and
+  `add-index` or `add-relation` with the short field name was written pointing at no field. The
+  name is now corrected, and the reply says so, unless the base object has a member of that name.
 - **The first `get_workspace_info` of a session is fast.** Looking for the Visual Studio project
   walked the same folders up to six times. In a large repository beside 27 models it took
   11.6 s and now takes 0.9 s (median of 5 runs). The same holds for the first write, which
