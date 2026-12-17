@@ -113,6 +113,11 @@ No eval run.
 vitest 10,071 passed, 0 failed, 6 skipped; coverage statements 81.74, branches 73.97, functions 85, lines 83.66 %;
 typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
 
+### 2026-12-16 · run 16 (branch claude/harden-staging-copy, on top of #1464)
+
+vitest 10,079 passed, 0 failed, 6 skipped; coverage statements 81.74, branches 73.97, functions 85.00, lines 83.66 %;
+typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -180,7 +185,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-052 | S2 | unreadable write | Review of H-050: without the bridge, an EDT with edtType "Reel" gets i:type="Reel"; `<TableGroup></TableGroup>` in xmlContent passes the check; edt-extension stringSize and menu item extension values are written unchecked. Run on the builders, not against the platform | Check the base type; ask the metamodel what it does with an empty element |
 | H-053 | S2 | false assertion | create on a table calls occEnabled and aosAuthorization "not a known AxTable property"; the metamodel has both | Take the known names and the element order from the metamodel |
 | H-049 | S2 | valid write impossible | modify-property on a class accepts extends, isAbstract and isFinal, the bridge reports success and the declaration never changes (the metamodel does not serialize them; live, 5 of 5). The reply says failed, also for isAbstract=false on a class that is not abstract, where it is wrong | Edit the class header in the declaration, or refuse and name the way that works |
-| H-066 | S1 | dead code generated | The data-entity-staging pattern puts copyCustomStagingToTarget as an instance method returning boolean on a class of its own (extends DMFEntityBase). DMFEntityBase looks for a STATIC method returning container on the entity, so the import never calls it | Move it to the entity as `public static container`, compile it in the sandbox on a real entity, then run an import |
+| H-069 | S4 | knowledge | The ttsLevel rule says a record is updated only in the transaction scope that selected it. A forupdate select BEFORE any ttsbegin, then update inside, ran without an error (SysTest); Learn's example is two tts blocks | Probe both shapes, say which one fails |
 | H-067 | S4 | audit gap | knowledgeRefs.ts does not read attributes in a bracket that holds `::`, short attribute names after a comma, fieldStr(Table, ...), nor static calls to instance methods (SecurityRights::hasTableAccess passed as ok) | Extend the extractor and the lookup one by one; each may surface defects |
 | H-042 | S4 | wrong figures | The extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here). The false "Restored after the write: UseEnumValue=Yes" note is gone since H-040 | Recount |
 | H-045 | S2 | incomplete result | xppbp processes 0 existing enums of Ledger, GeneralLedger, Tax, Currency, Dimensions and SourceDocumentationTypes, but all of Leave, PersonnelCore and the sandbox; also some services and a configuration key. Reported as INCOMPLETE since H-036, cause unknown | Find what those modules share; a custom model may be hit too |
@@ -223,6 +228,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-063 | S1 | twelve contradictions between topics settled | entryIntegrity | 12 pairs of opposite rules → 0 (the 12 rows fail on the old topics); decided by 8 SysTest methods, xppc, an AOT count, platform source and Learn; e608d122 |
 | H-064 | S1 | prompts show X++ that compiles and names that exist | promptContent, knowledgeAudit, apiSymbols | audited references 491 → 524, defects 0; 20 xppc probes, 0 surprises; 7 test rows fail on the old prompts; 5511b2b6 |
 | H-065 | S1 | generated code shows a label that says something else, or no label | standardLabels | 6 wrong ids → 0, each read in the en-US SYS file; 4670aba4 |
+| H-066 | S1 | the staging pattern generates a copy that an import calls | dataEntityStagingPattern | instance method nobody calls → static method on the entity, dispatched by DMFEntityBase in a SysTest: 3 rows give [1,1], then [1,2]; 92af21ef |
+| H-068 | S2 | the service pattern validates on update and delete | serviceClassPattern | 2 of 3 writes unchecked → 0; the OData claim is gone; generated service ran in a SysTest; 981b6b90 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -287,6 +294,12 @@ Run 15 (focus H-064): prompts read as knowledge entries, 20 compile probes, one 
 under H-064, one closed as H-065, one opened as H-066; its gate gaps partly fixed, the rest is H-067). The fixes after
 the review and H-065 were not reviewed again. CI of #1463 found two defects Windows hides: a read by the display path,
 and a regex that hangs (bda6b7ba). Run CI before calling a run done.
+
+Run 16 (focus H-066): platform source, 25 shipped entities, 5 SysTest runs on a real table, entity and staging table.
+The first run showed that validateWrite does not check relations. One adversarial review (7 points: 6 fixed, rows
+selected by hand only described in a comment); it opened H-068. Its claim that a select before ttsbegin fails was
+refuted by running it. The fixes after the review ran in the SysTest but were not reviewed again. Not tested: a whole
+import through Data management.
 
 ## Rejected ideas
 
