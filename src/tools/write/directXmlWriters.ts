@@ -4634,11 +4634,21 @@ export const directXmlAddServiceOperation = serializedOnFile(async (
             `A service written by this tool or by Visual Studio always has one; a hand-edited file may not.`,
         };
       case 'already-present': {
-        const { operationName } = outcome.existing;
+        const { operationName, methodName } = outcome.existing;
+        const wanted = spec.methodName?.trim();
+        if (wanted && wanted.toLowerCase() !== methodName.toLowerCase()) {
+          return {
+            success: false,
+            message:
+              `❌ Service operation '${operationName}' is already on the service and calls method ` +
+              `'${methodName}', not '${wanted}' — nothing was written. To change it, ` +
+              `remove-service-operation first, then add it again. File: ${filePath}`,
+          };
+        }
         return {
           success: true,
           message:
-            `ℹ️ Service operation '${operationName}' is already on the service — ` +
+            `ℹ️ Service operation '${operationName}' (method: ${methodName}) is already on the service — ` +
             `nothing written (idempotent). File: ${filePath}`,
         };
       }

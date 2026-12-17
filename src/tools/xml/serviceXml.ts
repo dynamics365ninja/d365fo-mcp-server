@@ -146,14 +146,15 @@ function childText(block: string, tag: string): string {
 }
 
 /** Every <AxServiceOperation> in the XML, with its byte range. */
-function scanServiceOperations(xml: string): Array<{ name: string; from: number; to: number }> {
-  const found: Array<{ name: string; from: number; to: number }> = [];
+function scanServiceOperations(xml: string): Array<{ name: string; method: string; from: number; to: number }> {
+  const found: Array<{ name: string; method: string; from: number; to: number }> = [];
   const re = /[\t ]*<AxServiceOperation>[\s\S]*?<\/AxServiceOperation>\n?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml)) !== null) {
     const block = m[0];
     found.push({
       name: childText(block, 'Name'),
+      method: childText(block, 'Method'),
       from: m.index,
       to: m.index + block.length,
     });
@@ -166,7 +167,7 @@ function scanServiceOperations(xml: string): Array<{ name: string; from: number;
 export type AddServiceOperationResult =
   | { kind: 'added'; xml: string; added: { operationName: string; methodName: string } }
   /** An operation with that <Name> is already there — idempotent no-op. */
-  | { kind: 'already-present'; existing: { operationName: string } }
+  | { kind: 'already-present'; existing: { operationName: string; methodName: string } }
   /** No <ServiceOperations> collection to insert into. */
   | { kind: 'no-collection' }
   /** Not an AxService; the caller declines. */
@@ -176,7 +177,7 @@ export type AddServiceOperationResult =
  * Add one <AxServiceOperation> to an AxService.
  *
  * Shape: <Name> then <Method>, both required.  methodName defaults to
- * operationName (they are equal in the vast majority of shipped services).
+ * operationName (equal in 390 of the 570 shipped operations).
  * Idempotent on operationName (case-insensitive).
  */
 export function addServiceOperation(
@@ -186,17 +187,17 @@ export function addServiceOperation(
   if (!/<AxService\b/.test(xml)) return { kind: 'unsupported' };
 
   const operationName = String(spec.operationName).trim();
-  const methodName = (spec.methodName ?? operationName).trim();
+  const methodName = String(spec.methodName ?? '').trim() || operationName;
 
   const existing = scanServiceOperations(xml).find(
     op => op.name.toLowerCase() === operationName.toLowerCase(),
   );
-  if (existing) return { kind: 'already-present', existing: { operationName: existing.name } };
+  if (existing) return { kind: 'already-present', existing: { operationName: existing.name, methodName: existing.method } };
 
   const block =
     `\t\t<AxServiceOperation>\n` +
-    `\t\t\t<Name>${operationName}</Name>\n` +
-    `\t\t\t<Method>${methodName}</Method>\n` +
+    `\t\t\t<Name>${escapeXml(operationName)}</Name>\n` +
+    `\t\t\t<Method>${escapeXml(methodName)}</Method>\n` +
     `\t\t</AxServiceOperation>\n`;
 
   // Handle both empty spellings: self-closing and paired empty.
@@ -204,7 +205,7 @@ export function addServiceOperation(
   if (empty.test(xml)) {
     return {
       kind: 'added',
-      xml: xml.replace(empty, `<ServiceOperations>\n${block}\t</ServiceOperations>`),
+      xml: xml.replace(empty, () => `<ServiceOperations>\n${block}\t</ServiceOperations>`),
       added: { operationName, methodName },
     };
   }

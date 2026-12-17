@@ -17,8 +17,8 @@ export const SERVICE_OP_SPECS = {
       'The create path takes the whole service as a unit, so a service that already exists and needs ' +
       'a new operation required create(overwrite=true, xmlContent=…) — hand-authored XML. ' +
       'operationName is the <Name> of the operation; methodName is the <Method> and defaults to ' +
-      'operationName (they are equal in the vast majority of shipped services). ' +
-      'Idempotent on operationName (case-insensitive).',
+      'operationName; the two differ in about a third of the shipped operations, so pass it when they do. ' +
+      'Idempotent on operationName (case-insensitive); the same name with another methodName is refused.',
   },
   'remove-service-operation': {
     required: ['operationName'],

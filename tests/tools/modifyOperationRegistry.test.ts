@@ -45,6 +45,7 @@ const SECURITY_OPERATION_NAMES = [
 const FORM_OPERATION_NAMES = [
   'add-control', 'rename-control', 'remove-control', 'move-control', 'wrap-controls',
 ];
+const SERVICE_OPERATION_NAMES = ['add-service-operation', 'remove-service-operation'];
 
 /** The published op-spec text of `ops`, plus the operation order and the op-spec index. */
 function renderPublishedSpecs(ops: string[]): string {
@@ -84,7 +85,7 @@ describe('modify operation registry', () => {
   });
 
   it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
-    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES, ...FORM_OPERATION_NAMES]);
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES, ...FORM_OPERATION_NAMES, ...SERVICE_OPERATION_NAMES]);
     for (const [name, op] of MODIFY_OPERATIONS) {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);

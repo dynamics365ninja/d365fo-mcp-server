@@ -28,7 +28,14 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     description:
       'Method name. add-method/add-display-method: derived from the source signature when omitted; ' +
       'remove-method: required. replace-code: optional scope — for form control overrides use ' +
-      '"ControlName.methodName" (e.g. "PostButton.clicked").',
+      '"ControlName.methodName" (e.g. "PostButton.clicked"). add-service-operation: the method of the ' +
+      'service class to call, operationName when omitted.',
+  },
+  operationName: {
+    type: 'string',
+    description:
+      'add-service-operation / remove-service-operation: REQUIRED — <Name> of the service operation. ' +
+      'Matched case-insensitively.',
   },
   methodCode: {
     type: 'string',

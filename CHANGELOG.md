@@ -29,18 +29,11 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
-- **`d365fo_file(action="modify", operation="add-service-operation")` and
-  `operation="remove-service-operation"` add and remove `<AxServiceOperation>` entries from an
-  existing AxService XML without rewriting the whole file.** `add-service-operation` requires
-  `operationName` (the `<Name>`); `methodName` defaults to `operationName` (they are equal in the
-  vast majority of shipped services). The add variant is idempotent on `operationName`
-  (case-insensitive). `remove-service-operation` requires `operationName`; a name that is not
-  listed comes back with the list of operations that are. Removing the last operation collapses
-  `<ServiceOperations>` to `<ServiceOperations />`. Both operations apply to
-  `objectType="service"` and write the XML directly (no bridge write path exists for
-  `<ServiceOperations>`). `objectType="service"` and `operationName` are now declared in the
-  `ModifyD365FileArgsSchema` Zod schema so the dispatcher accepts and forwards them.
-
+- **`d365fo_file(action="modify")` adds and removes the operations of an existing service.** New
+  `add-service-operation` and `remove-service-operation` on `objectType="service"`. Until now the
+  only route was `create(overwrite=true, xmlContent=...)`, i.e. hand-written XML. Both take
+  `operationName`; `methodName` defaults to it. Adding a name that is there writes nothing, and is
+  refused when the existing operation calls another method.
 - **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
   data entity to an existing security privilege.** Until now the only route was
   `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a
