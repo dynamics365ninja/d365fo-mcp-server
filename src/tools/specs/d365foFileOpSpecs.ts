@@ -969,6 +969,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     required: ['propertyPath', 'propertyValue'],
     optional: ['controlName', 'dataSourceName', 'tagsMode'],
     note:
+      'Serves every plain-value property of a table, enum, EDT, query, view, map, data entity or menu item; a wrong name is answered with the valid ones. ' +
       'On security-privilege, security-duty and security-role, propertyPath="Label" or "Description" is also served (element written in serializer order Name, Description, Label, Tags; empty propertyValue removes it; idempotent; plain text is turned into a label id unless autoCorrect=false). ' +
       'propertyPath="Tags" (every object type that has a Tags property, but NOT classes or class extensions: AxClass has no Tags, so it is refused with no file change and an empty propertyValue only removes a stray element; includes security-privilege, security-duty, security-role and their extensions, where Tags is the only property modify-property accepts on the extensions) sets the <Tags> of the object in canonical position: replaces by default, tagsMode=add|remove combines with the existing ones, an empty propertyValue removes the element. ' +
       'dataSourceName targets a DATA SOURCE the form or form extension defines: propertyPath is ' +
@@ -1084,7 +1085,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   'security-privilege':
     'label, targetObject, objectType (MenuItemDisplay|MenuItemAction|MenuItemOutput|ServiceOperation), ' +
     'accessLevel (view|read = Read only, maintain = Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation — nothing else is accepted; "full"/"edit" ' +
-    'used to degrade silently to Read-only), dataEntity (grants perms)',
+    'used to degrade silently to Read-only), dataEntity (grants perms), entryPoints?[{objectName,objectType?,name?,accessLevel?}] for more than one',
   'security-policy':
     'label, primaryTable, query (the policy query), contextType?, roleName?, enabled? (default true), constrainedTable? ' +
     '(default true: the primary table itself), constrainedTables[{name,tableRelation? (default the name),constrained? (default true; false: ' +

@@ -553,13 +553,14 @@ describe('what the reviews of the list values found', () => {
   });
 });
 
+// allowCrossCompany was in these lists until H-055: the create writes it now.
 describe('a key no writer stores is named in the reply', () => {
   const properties = { dataSource: 'CustTable', allowCrossCompany: true, contosoTypo: 'x' };
   const args = { objectType: 'query', objectName: 'ContosoQuery', modelName: 'Contoso', addToProject: false };
 
   it('by create', async () => {
     const result = await handleCreateD365File(request({ ...args, properties }));
-    expect(result.content[0].text).toMatch(/Created query[\s\S]*NOT in the file: allowCrossCompany, contosoTypo\./);
+    expect(result.content[0].text).toMatch(/Created query[\s\S]*NOT in the file: contosoTypo\./);
   });
 
   it('by create with xmlContent, which properties do not change', async () => {
@@ -570,7 +571,7 @@ describe('a key no writer stores is named in the reply', () => {
 
   it('by generate', async () => {
     const result = await handleGenerateD365Xml(request({ ...args, properties }) as any);
-    expect(result.content[0].text).toContain('NOT in the file: allowCrossCompany, contosoTypo.');
+    expect(result.content[0].text).toContain('NOT in the file: contosoTypo.');
   });
 });
 

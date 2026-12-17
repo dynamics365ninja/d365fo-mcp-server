@@ -2253,8 +2253,8 @@ ${defaultParamGroupXml}
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxEdt xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns=""
 \ti:type="${edtType}">
-\t<Name>${name}</Name>
-\t<Label>${escapeXml(label)}</Label>${extends_}
+\t<Name>${name}</Name>${extends_}
+\t<Label>${escapeXml(label)}</Label>
 \t<ArrayElements />
 \t<Relations />
 \t<TableReferences />${stringSize}${enumType}

@@ -1657,6 +1657,7 @@ const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   // Only propertyPath="Tags" is served (modifyObjectTagsProperty); the dispatcher refuses any
   // other property on these types, since the bridge has no write path for security objects.
   'modify-property': new Set([
+    'map', // the bridge has no map setter: directXmlSetRootScalar
     'security-privilege', 'security-duty', 'security-role',
     'security-duty-extension', 'security-role-extension',
   ]),

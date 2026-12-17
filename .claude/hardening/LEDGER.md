@@ -123,6 +123,11 @@ typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured
 vitest 10,103 passed, 0 failed, 6 skipped; coverage statements 81.74, branches 73.97, functions 85.01, lines 83.67 %;
 typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
 
+### 2026-12-17 · run 18 (branch claude/harden-scalar-properties, on top of #1470)
+
+vitest 10,152 passed, 0 failed, 6 skipped; coverage statements 81.76, branches 74.02, functions 85.04, lines 83.69 %;
+typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -187,7 +192,6 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
 | H-071 | S4 | wording | An ENV_FILE naming a file that is not there is not reported; without any other configuration the first-run hint says "run setup", which is true but does not name the variable. JSON-only instances may set such an ENV_FILE, so it cannot simply count as unreadable | Name ENV_FILE in the first-run hint |
 | H-072 | S3 | encoding | A .env or JSON saved in the ANSI code page (Set-Content default in PowerShell 5.1) loses its non-ASCII characters, and an edit of the .env writes the loss back. By reading, not run | Refuse to rewrite a file that is not valid UTF-8 |
-| H-055 | S2 | valid write impossible | Neither create nor modify-property writes: query UserUpdate, enum Style, DisplayLength and HelpText, view ValidTimeStateEnabled and ConfigurationKey, map TableGroup, EDT ConfigurationKey (live, 8 of 16 tried are refused by modify). create on a privilege ignores entryPoints | Set any metamodel scalar through the metamodel instead of a list of names per type |
 | H-052 | S2 | unreadable write | Review of H-050: without the bridge, an EDT with edtType "Reel" gets i:type="Reel"; `<TableGroup></TableGroup>` in xmlContent passes the check; edt-extension stringSize and menu item extension values are written unchecked. Run on the builders, not against the platform | Check the base type; ask the metamodel what it does with an empty element |
 | H-053 | S2 | false assertion | create on a table calls occEnabled and aosAuthorization "not a known AxTable property"; the metamodel has both | Take the known names and the element order from the metamodel |
 | H-049 | S2 | valid write impossible | modify-property on a class accepts extends, isAbstract and isFinal, the bridge reports success and the declaration never changes (the metamodel does not serialize them; live, 5 of 5). The reply says failed, also for isAbstract=false on a class that is not abstract, where it is wrong | Edit the class header in the declaration, or refuse and name the way that works |
@@ -196,6 +200,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-042 | S4 | wrong figures | The extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here). The false "Restored after the write: UseEnumValue=Yes" note is gone since H-040 | Recount |
 | H-045 | S2 | incomplete result | xppbp processes 0 existing enums of Ledger, GeneralLedger, Tax, Currency, Dimensions and SourceDocumentationTypes, but all of Leave, PersonnelCore and the sandbox; also some services and a configuration key. Reported as INCOMPLETE since H-036, cause unknown | Find what those modules share; a custom model may be hit too |
 | H-046 | S4 | wrong guidance | run_bp_check on an explicit type xppbp lacks (view-extension, tile, …) advises "pass xppbp's own element name", which does not exist for it; only enum and EDT extensions get a real explanation | One sentence for every unsupported kind |
+| H-076 | S1 | write to the wrong element | modify-property with a dotted path uses its last part only: `Fields.A.Mandatory` on a table where only field B states Mandatory changes B and reports success (run in run 18, existed before). Forms use the same path (`PostButton.MultiSelect`) | Resolve every part of the path against the ancestors of the element, else refuse |
 
 ## Closed findings
 
@@ -238,6 +243,10 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-068 | S2 | the service pattern validates on update and delete | serviceClassPattern | 2 of 3 writes unchecked → 0; the OData claim is gone; generated service ran in a SysTest; 981b6b90 |
 | H-058 | S2 | configuration saved by Windows PowerShell is read | userFileEncoding | 8 of the first 13 cases failed → 0; a UTF-16 .env parsed to nothing without an error; mixed encodings are reported; 1ded66be |
 | H-070 | S1 | an unreadable configuration is reported to the agent | firstRunHint, workspaceInfoNotSetUp | live server with a broken file: "not set up yet, run setup" → names the file; 3ef001bb |
+| H-055 | S2 | any plain-value property of an object can be written | rootScalarWrite | live: 8 of 16 properties refused → 10 modified and 10 objects created in one live run, platform reader lost 0, full build 0 errors; 41cd9063 |
+| H-073 | S1 | elements are placed in the platform's order | rootElementOrder | platform reader: Modules on a table lost ModifiedBy and ModifiedDateTime, Visible=No and an EDT's Extends were lost → all read; 2057669f |
+| H-074 | S1 | any plain-value property of an object can be written | rootScalarWrite | Visible on a table rewrote its field's Visible under a success → the table's own, or refused; 41cd9063 |
+| H-075 | S2 | a project file changed twice in one instant is read again | projectMembership.action | cached by mtime alone, a test failed once in a full run → keyed on the text; 2d643493 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -314,6 +323,12 @@ reviews (one per finding). They found: plain lines appended to a UTF-16 .env (fi
 hint (fixed), claims too strong for secrets.json and .env (reworded), get_workspace_info losing its diagnostics (fixed).
 The fixes after the reviews have tests but were not reviewed again. An HTTP server only logs an unreadable file. Left as it is: the CLI refuses on a
 mixed .env even when the JSON is complete. Opened H-070 to H-072, closed H-070.
+
+Run 18 (focus H-055): metamodel order by reflection, census over about 90,000 shipped files, the platform's own reader
+on written files, a live stdio server with the bridge, full build, one adversarial review. The review found: "Nothing is granted"
+beside granted entry points, an unescaped table property, StateMachine ahead of SubscriberAccessLevel, names outside the
+metamodel still matched in a field, Extends lost by the EDT template (all fixed and tested, not reviewed again).
+Opened H-073 to H-076, closed all but H-076. Not repaired: files that earlier versions wrote out of order.
 
 ## Rejected ideas
 

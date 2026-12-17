@@ -34,7 +34,11 @@ import { type AddSubmenuResult, addMenuExtensionItem, addMenuExtensionSubmenu, m
 import { addMenuItem, addMenuSubmenu } from '../xml/menuXml.js';
 import { removeDiagnosticSuppression, addDiagnosticSuppression, emptySuppressionListXml } from '../../utils/ignoreDiagnosticListXml.js';
 import { buildSuppressionXml } from '../../knowledge/bpMonikers/index.js';
-import { upsertAxTableProperty, upsertAxTableSubscriberAccessLevel, AX_TABLE_NON_EXISTENT_PROPERTIES } from '../../utils/axTablePropertyOrder.js';
+import { upsertAxTableSubscriberAccessLevel, AX_TABLE_NON_EXISTENT_PROPERTIES } from '../../utils/axTablePropertyOrder.js';
+import { rootElementOrder, rootScalarNames } from '../../utils/rootElementOrder.js';
+import { rootElementOf } from './serializerOmittedDefaults.js';
+import { checkScalarValue } from '../xml/metamodelScalars.js';
+import { bridgeSetsProperty, upsertRootScalar } from '../xml/rootScalarWrite.js';
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
 import { bpAccessPropertyOf, isBpAccessObjectType, setBpAccessProperty } from '../xml/bpAccessPropertyModify.js';
@@ -251,6 +255,29 @@ export const directXmlEditExistingRelation = serializedOnFile(async (
 });
 
 /**
+ * modify-property for a plain-value property of the object itself: its value checked against the
+ * metamodel and, when the bridge has no case for it, written (rootScalarWrite.ts). Without
+ * `written` the caller carries on, with the value as the metamodel spells it.
+ */
+export const setRootScalar = serializedOnFile(async (
+  filePath: string, objectType: string, name: string, value: string, ofChild = false,
+): Promise<{ refusal: string } | { name: string; value: string; written?: { success: boolean; message: string } }> => {
+  const raw = await fs.readFile(filePath, 'utf-8').catch(() => undefined);
+  if (raw === undefined) return { name, value }; // the writers after this report it
+  const checked = checkScalarValue(rootElementOf(raw), name, value);
+  if (checked && 'refusal' in checked) return { refusal: `❌ ${checked.refusal} Nothing was written.` };
+  if (checked) value = checked.value;
+  // A control's or a data source's property is not the object's own.
+  if (ofChild || bridgeSetsProperty(objectType, name) === true) return { name, value };
+  const edit = upsertRootScalar(raw.replace(/^\uFEFF/, ''), name, value);
+  if (!edit) return { name, value };
+  if (!edit.ok) return { refusal: `❌ ${edit.error} Nothing was written.` };
+  if (edit.changed) await writeFileAtomic(filePath, withBomOf(raw, normalizeD365Xml(edit.xml)));
+  const message = `${edit.changed ? '✅' : 'ℹ️'} ${edit.name}='${value}' (${edit.detail}). File: ${filePath}`;
+  return { name: edit.name, value, written: { success: true, message } };
+});
+
+/**
  * modify-property OperationalDomain / SubscriberAccessLevel on a table or menu
  * item, written on the XML and never by the bridge (no menu item case there,
  * child elements on SubscriberAccessLevel). See tools/xml/bpAccessPropertyModify.ts.
@@ -426,6 +453,37 @@ export const directXmlModifyProperty = serializedOnFile(async (
       };
     }
 
+    // A property of the object itself, on any type whose elements are known. Ahead of the generic
+    // match below, which takes the only element of that name wherever it stands: Visible=Yes on a
+    // table without one rewrote the Visible of its field.
+    const root = rootElementOf(content);
+    const order = rootElementOrder(root);
+    if (root && order && !/[./]/.test(propertyPath)) {
+      const nonExistent = root === 'AxTable' ? AX_TABLE_NON_EXISTENT_PROPERTIES[tagName] : undefined;
+      if (nonExistent) {
+        return { success: false, message: `❌ '${tagName}' is not an AxTable property — nothing was written. ${nonExistent}` };
+      }
+      const edit = upsertRootScalar(content, tagName, String(propertyValue));
+      if (edit && !edit.ok) return { success: false, message: `❌ ${edit.error} Nothing was written.` };
+      if (edit?.ok) {
+        if (edit.changed) await writeFileAtomic(filePath, withBomOf(rawContent, normalizeD365Xml(edit.xml)));
+        return {
+          success: true,
+          message:
+            `${edit.changed ? '✅' : 'ℹ️'} ${root} property '${edit.name}'='${propertyValue}' via direct XML ` +
+            `(${edit.detail}). File: ${filePath}`,
+        };
+      }
+      const hint = tagName.toLowerCase() === 'name' ? 'Rename an object with operation="rename-object".'
+        : `Properties: ${[...rootScalarNames(root)!].filter(n => n !== 'Name').join(', ')}.`;
+      return {
+        success: false,
+        message: order.some(n => n.toLowerCase() === tagName.toLowerCase()) && tagName.toLowerCase() !== 'name'
+          ? `❌ <${tagName}> of ${root} holds child elements, not a text value — nothing was written.`
+          : `❌ '${tagName}' is not a property of ${root} that this operation writes — nothing was written. ${hint}`,
+      };
+    }
+
     const openTagRe = new RegExp(`<${tagRe}\\b[^>]*>[\\s\\S]*?</${tagRe}>`, 'g');
     const selfClosingRe = new RegExp(`<${tagRe}\\b([^>]*)/>`, 'g');
     const openTagOnlyRe = new RegExp(`^<${tagRe}\\b[^>]*>`);
@@ -435,32 +493,7 @@ export const directXmlModifyProperty = serializedOnFile(async (
     const totalMatches = openMatches.length + selfClosingMatches.length;
 
     if (totalMatches === 0) {
-      // The element does not exist yet. For an AxTable we know the canonical
-      // element order, so it can be INSERTED in the right place instead of failing.
-      // This is what makes properties the C# bridge refuses outright reachable at
-      // all — notably FormRef, whose absence is the very BPErrorTableMissingFormRef
-      // the agent is trying to fix (the 2026-07-21 eval sweep, finding #37).
-      // Order matters: a property written in the wrong position is dropped without
-      // a word (#13), which is why this goes through upsertAxTableProperty.
-      const nonExistent = AX_TABLE_NON_EXISTENT_PROPERTIES[tagName];
-      if (nonExistent && /<AxTable[\s>]/.test(content)) {
-        return {
-          success: false,
-          message: `❌ '${tagName}' is not an AxTable property — nothing was written. ${nonExistent}`,
-        };
-      }
-      const inserted = upsertAxTableProperty(content, tagName, escapedValue);
-      if (!inserted) {
-        return null; // not a table / unknown property — surface the original bridge error
-      }
-      await writeFileAtomic(filePath, normalizeD365Xml(inserted));
-      console.error(`[modify_d365fo_file] ✅ directXmlModifyProperty fallback: inserted <${tagName}> in ${filePath}`);
-      return {
-        success: true,
-        message:
-          `✅ Property '${propertyPath}'='${propertyValue}' added via direct XML fallback ` +
-          `(the element did not exist; inserted in canonical AxTable element order). File: ${filePath}`,
-      };
+      return null; // surface the original bridge error
     }
     if (totalMatches > 1) {
       return {
