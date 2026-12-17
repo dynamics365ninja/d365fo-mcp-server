@@ -6,6 +6,7 @@
 import * as fs from 'fs/promises';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
+import { sameTitleFieldsNote, setsTitleField } from './titleFieldNote.js';
 import { readForMatching } from './ops/fileText.js';
 import { claimedMarkerFor, preserveDroppedProperties, renderClaimCheck, renderPreservationNote } from './preserveMetadataElements.js';
 
@@ -31,6 +32,8 @@ export async function guardWrittenFile(
       postImage = preserved.xml;
     }
     note += renderClaimCheck(claimedMarkerFor(operation, args), postImage);
+    const batch = args.batchAdvice as { suppressTitleFieldNote?: boolean } | undefined;
+    if (setsTitleField(operation, args.propertyPath) && !batch?.suppressTitleFieldNote) note += sameTitleFieldsNote(postImage);
   } catch (e) {
     // Advisory. A guard that turns a good write into a reported failure is a
     // worse defect than the one it guards against.

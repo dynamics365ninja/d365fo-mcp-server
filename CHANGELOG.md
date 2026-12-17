@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Two title fields on the same field are pointed out.** Setting `TitleField1` to the field that
+  `TitleField2` already holds was reported as a plain success, and `BPErrorTableTitleField2NotDeclared`
+  came up only in the best-practice run. `modify-property` and create now say so. The write itself is
+  not refused: 568 shipped tables are like that.
 - **`modify-property` with a path changes the element the path names, or nothing.** Only the last
   part was used: `Fields.A.Mandatory` changed another field when that was the only one stating
   `Mandatory`, and `Design.Grid.Caption` changed the caption of the whole form, both with a

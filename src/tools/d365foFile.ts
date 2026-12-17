@@ -17,6 +17,7 @@
  * files stay where they are — only the MCP surface is consolidated.
  */
 
+import { setsTitleField } from './write/titleFieldNote.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
@@ -452,6 +453,8 @@ async function runModifyBatch(
       peerOperations,
       batchAdvice: {
         suppressFieldGroupNote: i !== adviceIndex,
+        // A later entry may still change the pair: the last one judges it.
+        suppressTitleFieldNote: operations.slice(i + 1).some(e => setsTitleField(entryParam(e, 'operation'), entryParam(e, 'propertyPath'))),
         ...(i === adviceIndex ? { fieldGroupNoteFields: fieldsNeedingGroup } : {}),
       },
     };

@@ -3,6 +3,7 @@
  * Creates physical XML files in the AOT package structure
  */
 
+import { sameTitleFieldsNote } from './titleFieldNote.js';
 import * as fs from 'fs/promises';
 import { aotFolderFor } from '../../metadata/aotFolders.js';
 import { directXmlModifyIndex, directXmlSetIndexFields, directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
@@ -964,7 +965,7 @@ async function unwrittenNote(
   if (typeof xml !== 'string' || !xml) return '';
   const source = args.xmlContent ? 'xmlContent' : 'create';
   const keys = unwrittenCreateKeys({ objectType: args.objectType, objectName, properties: args.properties, asked, xml, source });
-  return unwrittenKeysNote(args.objectType, keys, said, source) +
+  return unwrittenKeysNote(args.objectType, keys, said, source) + sameTitleFieldsNote(xml) +
     (args.xmlContent ? '' : unreadEntryKeysNote(unreadEntryKeys(args.objectType, objectName, args.properties)));
 }
 

@@ -789,7 +789,7 @@ export const ModifyD365FileArgsSchema = z.object({
   // three fields repeated the identical 350-char BPErrorTableFieldNotInFieldGroup
   // paragraph three times, because an entry can only ever see itself.
   batchAdvice: z.object({
-    suppressFieldGroupNote: z.boolean().optional(),
+    suppressFieldGroupNote: z.boolean().optional(), suppressTitleFieldNote: z.boolean().optional(),
     fieldGroupNoteFields: z.array(z.string()).optional(),
   }).optional().describe('Internal: batch-level rendering decisions.'),
 });
