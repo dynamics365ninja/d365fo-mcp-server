@@ -58,6 +58,8 @@ import { axFolderForObjectType, resolveMembership, projectDisplayName } from '..
 import { workspaceModels } from '../../workspace/workspaceModels.js';
 import { resolveAnchorModel } from './writeAnchorGuard.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
+import { removeCompilerMetadataFor } from '../sdlc/compilerMetadataPrune.js';
+import { forgetCreatedArtifact, lookupCreatedArtifact, recordCreatedArtifact } from '../../workspace/createdArtifactLedger.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 
 type Result = { content: Array<{ type: string; text: string }>; isError?: boolean };
@@ -499,6 +501,14 @@ export async function handleRenameObject(args: Record<string, unknown>, context?
       `❌ Rename failed and was rolled back: ${e?.message ?? e}` +
       (undo.length ? `\n⚠️ Could not restore: ${undo.join(', ')}` : ''),
     );
+  }
+
+  // The compiler's copy of the old name would otherwise be deployed by the next Visual Studio build.
+  await removeCompilerMetadataFor(filePath);
+  const created = lookupCreatedArtifact(filePath);
+  if (created) {
+    forgetCreatedArtifact(filePath);
+    recordCreatedArtifact({ ...created, filePath: newPath, objectName: newName });
   }
 
   let indexNote = '';

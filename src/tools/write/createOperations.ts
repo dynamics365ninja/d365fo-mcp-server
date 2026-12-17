@@ -11,6 +11,17 @@ import { argumentProblem } from './zodRefusal.js';
 /** How many operations one call runs, on create and on modify. */
 export const MAX_BATCH_OPERATIONS = 20;
 
+/**
+ * rename-object writes many files, and none of them is in the record an `atomic` rollback restores
+ * from; the entries after it would name an object that is gone. So it never runs in a batch.
+ */
+export function renameInBatchRefusal(operations: readonly unknown[]): string | undefined {
+  const at = operations.findIndex(e => isRec(e) && e.operation === 'rename-object');
+  if (at < 0) return undefined;
+  return `❌ operations[${at}]: rename-object runs on its own, not inside operations[]. Send the other operations ` +
+    `first, then d365fo_file(action="modify", operation="rename-object", …) as a separate call. Nothing was written.`;
+}
+
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Why the first unusable entry cannot run, without looking at any file; undefined when all can be tried. */
@@ -19,6 +30,8 @@ export function createOperationsRefusal(operations: unknown, create: Record<stri
   if (operations.length > MAX_BATCH_OPERATIONS) {
     return `❌ operations[] has ${operations.length} entries, max ${MAX_BATCH_OPERATIONS}. Send the rest in a modify call. Nothing was written.`;
   }
+  const rename = renameInBatchRefusal(operations);
+  if (rename) return rename;
   for (const [i, entry] of operations.entries()) {
     const problem = entryProblem(entry, create);
     if (problem) return `❌ operations[${i}]: ${problem.replace(/^❌ */, '')}\n\nNothing was written: neither the object was created nor any operation run.`;

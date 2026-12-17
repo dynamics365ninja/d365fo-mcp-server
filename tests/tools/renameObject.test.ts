@@ -75,6 +75,7 @@ vi.mock('../../src/bridge/index', () => ({ bridgeRefreshProvider: vi.fn(async ()
 
 import { rewriteXppReferences, rewriteAotXml } from '../../src/tools/write/renameObject';
 import { d365foFileTool } from '../../src/tools/d365foFile';
+import { forgetCreatedArtifact, lookupCreatedArtifact, recordCreatedArtifact } from '../../src/workspace/createdArtifactLedger';
 
 const symbolIndex = {
   removeSymbolsByFile: vi.fn(() => ({ deletedCount: 1 })),
@@ -218,6 +219,45 @@ describe('d365fo_file rename-object', () => {
     expect(project).toContain('Include="AxClass\\ContosoBar"');
     expect(project).not.toContain('ContosoFoo');
     expect(symbolIndex.removeSymbolsByFile).toHaveBeenCalledWith(path.join(ext(), 'AxClass', 'ContosoFoo.xml'));
+  });
+
+  it('removes the compiler-metadata copy of the old name, so a Visual Studio build does not deploy it', async () => {
+    const copy = path.join(state.root, 'ContosoExt', 'XppMetadata', 'ContosoExt', 'AxClass', 'ContosoFoo.xml');
+    put(copy, '<AxClass><Name>ContosoFoo</Name></AxClass>');
+    await call({ objectType: 'class', objectName: 'ContosoFoo', newObjectName: 'ContosoBar' });
+    expect(fs.existsSync(copy)).toBe(true); // a dry run leaves it
+    const r = await call({ objectType: 'class', objectName: 'ContosoFoo', newObjectName: 'ContosoBar', dryRun: false });
+    expect(r.isError, text(r)).toBeFalsy();
+    expect(fs.existsSync(copy)).toBe(false);
+  });
+
+  it('hands the record of a file created this session over to the new name', async () => {
+    const oldPath = path.join(ext(), 'AxClass', 'ContosoFoo.xml');
+    const newPath = path.join(ext(), 'AxClass', 'ContosoBar.xml');
+    recordCreatedArtifact({ filePath: oldPath, objectType: 'class', objectName: 'ContosoFoo', projectPath: state.projectPath });
+    await call({ objectType: 'class', objectName: 'ContosoFoo', newObjectName: 'ContosoBar', dryRun: false });
+    expect(lookupCreatedArtifact(oldPath)).toBeUndefined();
+    expect(lookupCreatedArtifact(newPath)).toMatchObject({ filePath: newPath, objectName: 'ContosoBar', projectPath: state.projectPath });
+    forgetCreatedArtifact(newPath);
+  });
+
+  it.each([true, false])('refuses rename-object inside operations[] before anything is written (atomic: %s)', async atomic => {
+    const before = fs.readFileSync(path.join(ext(), 'AxClass', 'ContosoFoo.xml'), 'utf-8');
+    const r: any = await d365foFileTool({
+      method: 'tools/call',
+      params: { name: 'd365fo_file', arguments: {
+        action: 'modify', objectType: 'class', objectName: 'ContosoFoo', atomic,
+        operations: [
+          { operation: 'rename-object', params: { newObjectName: 'ContosoBar', dryRun: false } },
+          { operation: 'remove-method', params: { methodName: 'doesNotExist' } },
+        ],
+      } },
+    } as CallToolRequest, context);
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain('operations[0]');
+    expect(text(r)).toContain('on its own');
+    expect(fs.readFileSync(path.join(ext(), 'AxClass', 'ContosoFoo.xml'), 'utf-8')).toBe(before);
+    expect(fs.existsSync(path.join(ext(), 'AxClass', 'ContosoBar.xml'))).toBe(false);
   });
 
   it('refuses when a model the workspace does not develop extends the object', async () => {
