@@ -634,6 +634,11 @@ those are called out explicitly below.
   listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
   `run_bp_check` is unchanged.
 
+- **SEL002 and the select-statement knowledge say that placeholders are the default for joins too.**
+  They said "the default for non-join selects". `getSQLStatement()` on a join shows `?` for the values
+  unless `forceLiterals` is given. The transaction topic now quotes the run-time error of the ttsLevel
+  check.
+
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
   `fieldAllowEdit` could be set via `modify-field`; `AllowEditOnCreate` was a separate XML
