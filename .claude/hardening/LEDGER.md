@@ -190,16 +190,16 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 
 | ID | Sev | Class | Evidence | Next step |
 | --- | --- | --- | --- | --- |
-| H-082 | S2 | get_knowledge with 3 topics cuts the last one without naming it | eval xpp-logic: no systest content in a 16,000-char reply | name the lost topic, share the cap between topics |
-| H-083 | S3 | systest scaffold ignores className and writes instance calls for static methods | eval xpp-logic; the static part read from codeGen.ts, not run | honour or refuse className; read isStatic from the index |
-| H-084 | S3 | report scaffold: tablix headers are field names, a parameter named like a table hides its buffer | eval report | labels of the fields as headers; parameter names unlike a table |
-| H-085 | S4 | get_knowledge(kind="error") has no entry for BPErrorEDTNotMigrated or "'X' is not declared" | evals report, integration | add both |
-| H-086 | S4 | form scaffold orders fields alphabetically, repeats fields in DetailsMaster, warns of a field group that exists | eval document-slice, forms | reproduce each in a test |
 
 ## Closed findings
 
 | ID | Sev | Commit subject | Test | Before → after |
 | --- | --- | --- | --- | --- |
+| H-082 | S2 | get_knowledge answers every topic, whole entries only, no chance matches | evalLeftovers.test.ts | 3 topics: 1 → 3 answered; "er" 12,081 → 3,083 chars |
+| H-083 | S3 | systest scaffold honours className and static methods | evalLeftovers.test.ts | ignored → used |
+| H-084 | S3 | report scaffold: label headers, a parameter does not hide a table | evalLeftovers.test.ts | field name → label |
+| H-085 | S4 | error help for BPErrorEDTNotMigrated and "is not declared" | evalLeftovers.test.ts | no match → fix |
+| H-086 | S4 | form scaffold: table order, one tab per field, Overview warning only when missing | evalLeftovers.test.ts | alphabetical, twice, always → fixed |
 | H-001 | S1 | modify-index writes AlternateKey in serializer order | directXmlModifyIndex | platform serializer read AlternateKey=No → element in front of Fields, read as Yes. Unreleased code |
 | H-002 | S2 | modify-index is accepted by the argument schema | modifyOperationRegistry (parity) | every call refused → works. Published, documented and validated operations now held equal. Unreleased code |
 | H-003 | S1 | add-index writes indexEnabled and refuses values it cannot write | indexParameterHonesty (17) | indexEnabled had 0 readers; bad flags meant "default" → written or refused |

@@ -159,6 +159,28 @@ those are called out explicitly below.
   the design called them `<dataset>_ds_<parameter>`, a name no shipped report uses for a dataset
   parameter. Parameters of a second dataset are declared on the report too. Reports created
   earlier keep the old names.
+- **`get_knowledge` returns what you asked for, whole, and every topic of a batch.** The keyword `er`
+  counted as found in `event-handlers` or `number`, so Electronic Reporting came with many
+  answers; a word under four letters now counts only as a whole word, and entries far below the
+  best match are left out. The first of several `topics` used to take the whole answer; each now
+  has an equal share. Entries that do not fit are named by id instead of being cut in half. The
+  answer for "number sequence" went from 17,026 to 12,351 characters, "er" from 12,081 to 3,083.
+- **`get_knowledge(kind="error")` explains BPErrorEDTNotMigrated and "'X' is not declared".**
+- **`generate_object(pattern="systest")` honours `className` and knows static methods.** The name was
+  ignored without a word, and a static method got an instance of its class.
+- **A scaffolded report shows labels as column headers.** They were field names; now it is the label you
+  pass, else the one of the EDT. In the data provider, a parameter named like a table becomes
+  `<name>Filter`, since X++ would take it for the table.
+- **A scaffolded form keeps the field order of the table.** It was alphabetical. A DetailsMaster shows each
+  field on one tab instead of both, and the warning about a missing `Overview` field group
+  appears only when the table has none.
+- **`labels(action="info")` without a filter lists your own model's label files first.** It listed all
+  installed ones alphabetically and was cut off before reaching yours. It now shows 40 and says
+  how many more there are.
+- **Shorter and truer replies on create.** The note that another label has the same text respects case
+  ("lines" is not "Lines"). Creating several labels gives the result per label, not the start of
+  a list of other files. The advice on a missing project appears in full once per session. The
+  collision check no longer names the same object twice.
 - **A create reply no longer recommends a `modify` call that is refused.** After creating a business
   event it named `objectType="business-event"`, which `modify` does not take; it now names `class`.
   For types without `modify` (service group, tile, KPI, macro, configuration key, security policy,

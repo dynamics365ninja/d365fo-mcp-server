@@ -208,6 +208,31 @@ TransDate systemDate = DateTimeUtil::getSystemDate(
     related: ['deprecated', 'query-patterns'],
   },
   {
+    patterns: ['bperroredtnotmigrated', 'bpupgrademetadataedtrelation'],
+    title: 'BPErrorEDTNotMigrated — the EDT Still Carries Its Own Relation',
+    explanation:
+      'The EDT of a table field has a relation of its own (<Relations> in the EDT, from AX 2012) and the field does not ' +
+      'ignore it. A relation on the table alone does not settle it. BPUpgradeMetadataEDTRelation names the same field.',
+    fix: [
+      'Make sure the TABLE has the relation: d365fo_file(action="modify", operation="add-relation")',
+      'Then set IgnoreEDTRelation on the field: d365fo_file(action="modify", operation="modify-field", fieldName=…, fieldIgnoreEdtRelation=true)',
+      'Do not remove the relation from a Microsoft EDT',
+    ],
+    related: ['table-relations'],
+  },
+  {
+    patterns: ['is not declared'],
+    title: 'Name Is Not Declared',
+    explanation: 'The compiler found no local variable, parameter, class field, constant or type with this name at this place.',
+    fix: [
+      'Read the class as it is on disk: get_object_info(objectType="class", name=…). Is the field in its declaration?',
+      'Check the spelling, and the scope: a variable declared in a block { } ends with it',
+      'A field of a base class is visible only when it is not private',
+      'A name that should be a table, class or enum: search(query="<name>"); a misspelled one reads as an undeclared variable',
+    ],
+    related: [],
+  },
+  {
     patterns: ['bpnestedloop', 'bp nested loop', 'nested while', 'nested loop in code', 'bpchecknested'],
     title: 'BPCheckNestedLoopInCode — Nested while-select',
     explanation:

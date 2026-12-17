@@ -762,13 +762,17 @@ export async function handleGenerateSmartReport(
     ? `[\n${dpAttrLines.join(',\n')}\n]`
     : '';
 
+  // X++ ignores case: a local `CustGroup` hides the table of that name in the query to be written.
+  const localNameOf = (name: string): string =>
+    (lookupSymbolNocase(rdb, name, ['table']) ? `${name.charAt(0).toLowerCase()}${name.slice(1)}Filter` : name);
+
   // Contract parameter fetch — identical for the pre-processed variant
   const contractFetchLines = (contractParms.length > 0)
     ? [
         `        ${contractClassName} ${contractVarName} = this.parmDataContract() as ${contractClassName};`,
         ...contractParms.map(p => {
           const methodName = `parm${p.name.charAt(0).toUpperCase()}${p.name.slice(1)}`;
-          return `        ${p.type} ${p.name} = ${contractVarName}.${methodName}();`;
+          return `        ${p.type} ${localNameOf(p.name)} = ${contractVarName}.${methodName}();`;
         }),
         ``,
       ]
@@ -1067,11 +1071,23 @@ export async function handleGenerateSmartReport(
   // ──────────────────────────────────────────────────────────────────────────
   // 6. AxReport XML + RDL (multi-dataset, page header, optional grouped tablix)
   // ──────────────────────────────────────────────────────────────────────────
+  // The column header is the label of the field: the caller's, else the one of its EDT.
+  const headerOf = (f: ReportFieldSpec): string | undefined => {
+    if (f.label) return f.label;
+    let edt = f.edt;
+    for (let depth = 0; edt && depth < 10; depth++) {
+      const row = rdb.prepare('SELECT label, extends FROM edt_metadata WHERE edt_name = ? COLLATE NOCASE LIMIT 1')
+        .get(edt) as { label?: string; extends?: string } | undefined;
+      if (row?.label?.startsWith('@')) return row.label;
+      edt = row?.extends;
+    }
+    return undefined;
+  };
   const reportFieldDefs = reportFields.map(f => ({
     name: f.name,
     alias: `${tmpTableName}.1.${f.name}`,
     dataType: f.dataType || 'System.String',
-    caption: f.label,
+    caption: headerOf(f),
   }));
 
   const reportContractParams = contractParms.map(p => ({
@@ -1105,7 +1121,7 @@ export async function handleGenerateSmartReport(
           name: f.name,
           alias: `${ds.tmpTableName}.1.${f.name}`,
           dataType: f.dataType || 'System.String',
-          caption: f.label,
+          caption: headerOf(f),
         })),
       })),
     ];

@@ -6252,6 +6252,15 @@ ttscommit;`,
 
 // ─── Search Logic ───────────────────────────────────────────────────────────
 
+/** Shorter than this, a word counts only whole: `er` is not in `event-handlers`, nor `set` in `dataset`. */
+const MIN_PARTIAL_LENGTH = 4;
+
+/** Is `part` in `text`: anywhere for a long one, as a whole word for a short one? */
+function containsPart(text: string, part: string): boolean {
+  if (part.length >= MIN_PARTIAL_LENGTH) return text.includes(part);
+  return text.split(/[^a-z0-9áčďéěíňóřšťúůýž]+/).includes(part);
+}
+
 function scoreEntry(entry: KnowledgeEntry, queryTokens: string[]): number {
   let score = 0;
   const titleLower = entry.title.toLowerCase();
@@ -6261,11 +6270,11 @@ function scoreEntry(entry: KnowledgeEntry, queryTokens: string[]): number {
     // Exact keyword match (highest weight)
     if (entry.keywords.some(k => k === token)) score += 10;
     // Partial keyword match
-    else if (entry.keywords.some(k => k.includes(token) || token.includes(k))) score += 5;
+    else if (entry.keywords.some(k => containsPart(k, token) || containsPart(token, k))) score += 5;
     // Title match
-    if (titleLower.includes(token)) score += 3;
+    if (containsPart(titleLower, token)) score += 3;
     // Summary match
-    if (summaryLower.includes(token)) score += 1;
+    if (containsPart(summaryLower, token)) score += 1;
     // ID match
     if (entry.id === token) score += 15;
   }
@@ -6385,6 +6394,9 @@ function unknownTokenNotice(topic: string): string {
   );
 }
 
+/** Below this share of the best score an entry matched a stray word of the query, not the query. */
+const RELEVANT_SHARE = 1 / 3;
+
 function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: number } {
   const tokens = tokenize(topic);
 
@@ -6398,7 +6410,7 @@ function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: 
 
   const scored = KNOWLEDGE_BASE
     .map(entry => ({ entry, score: scoreEntry(entry, tokens) }))
-    .filter(item => item.score > 0)
+    .filter((item, _i, all) => item.score > 0 && item.score >= Math.max(...all.map(a => a.score)) * RELEVANT_SHARE)
     .sort((a, b) => b.score - a.score);
 
   return {
@@ -6409,98 +6421,81 @@ function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: 
 
 // ─── Formatters ─────────────────────────────────────────────────────────────
 
-function formatConcise(entries: KnowledgeEntry[]): string {
+/** Characters one answer spends on whole entries; the first is given whatever its length. */
+const ANSWER_BUDGET = 14_000;
+const MAX_ENTRIES = { concise: 5, detailed: 3 } as const;
+
+function renderConcise(entry: KnowledgeEntry): string {
+  const parts = [`## ${entry.title}\n`, `${entry.summary}\n`];
+  if (entry.migration) {
+    parts.push(`**AX2012:** ${entry.migration.ax2012}`, `**D365FO:** ${entry.migration.d365fo}\n`);
+  }
+  parts.push('**Rules:**', ...entry.rules.map(rule => `- ${rule}`));
+  if (entry.related && entry.related.length > 0) parts.push(`\n_Related: ${entry.related.join(', ')}_`);
+  parts.push('');
+  return parts.join('\n');
+}
+
+function renderDetailed(entry: KnowledgeEntry): string {
+  const parts = [`# ${entry.title}\n`, `${entry.summary}\n`];
+
+  if (entry.migration) {
+    parts.push('## AX2012 → D365FO Migration\n', '| AX2012 (legacy) | D365FO (correct) |', '|---|---|',
+      `| ${entry.migration.ax2012} | ${entry.migration.d365fo} |\n`);
+  }
+
+  parts.push('## Rules\n', ...entry.rules.map(rule => `- ${rule}`), '');
+
+  if (entry.examples && entry.examples.length > 0) {
+    parts.push('## Code Examples\n');
+    for (const ex of entry.examples) parts.push(`### ${ex.label}\n`, '```xpp', ex.code, '```\n');
+  }
+
+  if (entry.related && entry.related.length > 0) {
+    const relatedTitles = entry.related
+      .map(id => KNOWLEDGE_BASE.find(e => e.id === id))
+      .filter(Boolean)
+      .map(e => `\`${e!.id}\` (${e!.title})`);
+    parts.push(`**Related topics:** ${relatedTitles.join(', ')}\n`);
+  }
+
+  parts.push('---\n');
+  return parts.join('\n');
+}
+
+/** Whole entries up to the budget, best first, and the ids of those that matched and are not here. */
+function formatEntries(entries: KnowledgeEntry[], format: keyof typeof MAX_ENTRIES, budget: number): string {
   if (entries.length === 0) {
     return '❌ No matching knowledge entries found.\n\nAvailable topics:\n' +
       KNOWLEDGE_BASE.map(e => `- \`${e.id}\`: ${e.title}`).join('\n');
   }
 
-  const parts: string[] = [];
-
-  for (const entry of entries.slice(0, 5)) {
-    parts.push(`## ${entry.title}\n`);
-    parts.push(`${entry.summary}\n`);
-
-    if (entry.migration) {
-      parts.push(`**AX2012:** ${entry.migration.ax2012}`);
-      parts.push(`**D365FO:** ${entry.migration.d365fo}\n`);
+  const render = format === 'detailed' ? renderDetailed : renderConcise;
+  const shown: string[] = [];
+  const left: string[] = [];
+  let used = 0;
+  for (const entry of entries) {
+    const text = render(entry);
+    if (shown.length > 0 && (left.length > 0 || shown.length >= MAX_ENTRIES[format] || used + text.length > budget)) {
+      left.push(entry.id);
+      continue;
     }
-
-    parts.push('**Rules:**');
-    for (const rule of entry.rules) {
-      parts.push(`- ${rule}`);
-    }
-
-    if (entry.related && entry.related.length > 0) {
-      parts.push(`\n_Related: ${entry.related.join(', ')}_`);
-    }
-
-    parts.push('');
+    shown.push(text);
+    used += text.length;
   }
-
-  if (entries.length > 5) {
-    parts.push(`_...and ${entries.length - 5} more entries. Use a more specific query to narrow results._`);
-  }
-
-  return parts.join('\n');
+  if (left.length === 0) return shown.join('\n');
+  const named = left.slice(0, MAX_NAMED_LEFT).map(id => `\`${id}\``).join(', ');
+  const rest = left.length > MAX_NAMED_LEFT ? ` and ${left.length - MAX_NAMED_LEFT} more` : '';
+  return `${shown.join('\n')}\n_Also matched, not shown: ${named}${rest}. Ask for one by its id._`;
 }
 
-function formatDetailed(entries: KnowledgeEntry[]): string {
-  if (entries.length === 0) {
-    return '❌ No matching knowledge entries found.\n\nAvailable topics:\n' +
-      KNOWLEDGE_BASE.map(e => `- \`${e.id}\`: ${e.title}`).join('\n');
-  }
-
-  const parts: string[] = [];
-
-  for (const entry of entries.slice(0, 3)) {
-    parts.push(`# ${entry.title}\n`);
-    parts.push(`${entry.summary}\n`);
-
-    if (entry.migration) {
-      parts.push('## AX2012 → D365FO Migration\n');
-      parts.push(`| AX2012 (legacy) | D365FO (correct) |`);
-      parts.push(`|---|---|`);
-      parts.push(`| ${entry.migration.ax2012} | ${entry.migration.d365fo} |\n`);
-    }
-
-    parts.push('## Rules\n');
-    for (const rule of entry.rules) {
-      parts.push(`- ${rule}`);
-    }
-    parts.push('');
-
-    if (entry.examples && entry.examples.length > 0) {
-      parts.push('## Code Examples\n');
-      for (const ex of entry.examples) {
-        parts.push(`### ${ex.label}\n`);
-        parts.push('```xpp');
-        parts.push(ex.code);
-        parts.push('```\n');
-      }
-    }
-
-    if (entry.related && entry.related.length > 0) {
-      const relatedTitles = entry.related
-        .map(id => KNOWLEDGE_BASE.find(e => e.id === id))
-        .filter(Boolean)
-        .map(e => `\`${e!.id}\` (${e!.title})`);
-      parts.push(`**Related topics:** ${relatedTitles.join(', ')}\n`);
-    }
-
-    parts.push('---\n');
-  }
-
-  if (entries.length > 3) {
-    parts.push(`_${entries.length - 3} more entries matched. Use a more specific query._`);
-  }
-
-  return parts.join('\n');
-}
+/** Ids of unshown entries named before the rest is only counted. */
+const MAX_NAMED_LEFT = 6;
 
 // ─── Tool Handler ───────────────────────────────────────────────────────────
 
-export async function xppKnowledgeTool(request: CallToolRequest) {
+/** `budget`: the characters this answer may take, less than the default when it is one of several topics. */
+export async function xppKnowledgeTool(request: CallToolRequest, budget = ANSWER_BUDGET) {
   try {
     const args = XppKnowledgeArgsSchema.parse(request.params.arguments);
     const { entries, topScore } = searchKnowledge(args.topic);
@@ -6514,9 +6509,7 @@ export async function xppKnowledgeTool(request: CallToolRequest) {
         entries.map(e => `- \`${e.id}\`: **${e.title}**`).join('\n') +
         '\n\n_Query a specific topic with `get_knowledge(kind="knowledge")` for rules and code examples._';
     } else {
-      formatted = args.format === 'detailed'
-        ? formatDetailed(entries)
-        : formatConcise(entries);
+      formatted = formatEntries(entries, args.format === 'detailed' ? 'detailed' : 'concise', budget);
 
       // Two guards, and they answer different questions. The score one asks
       // whether ANYTHING matched well; the token one asks whether the specific

@@ -8,8 +8,12 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { formatLabelReference } from '../../utils/labelReference.js';
+import { getConfigManager } from '../../utils/configManager.js';
 import { labelMissingOnDisk } from '../../utils/labelDiskCheck.js';
 import { existsSync } from 'fs';
+
+/** Label files described in full when nothing narrows the list. */
+const MAX_FILES_IN_FULL = 40;
 
 const GetLabelInfoArgsSchema = z.object({
   labelId: z
@@ -39,7 +43,15 @@ export async function getLabelInfoTool(request: CallToolRequest, context: XppSer
       // the caller never has to shell out to locate the file on disk. The narrowing
       // is the query's job — doing it here meant every such call still grouped the
       // whole labels table first (see getLabelFileIds).
-      const files = symbolIndex.getLabelFileIds(model, labelFileId);
+      const found = symbolIndex.getLabelFileIds(model, labelFileId);
+      // Unfiltered, this is every label file installed: the own ones first, the rest by name only
+      // as far as they fit, or the response cap cuts the list before it reaches them.
+      let files = found;
+      if (!model && !labelFileId && found.length > MAX_FILES_IN_FULL) {
+        const ownModel = getConfigManager().getModelName()?.toLowerCase();
+        const isOwn = (f: { model: string }) => f.model.toLowerCase() === ownModel;
+        files = [...found.filter(isOwn), ...found.filter(f => !isOwn(f))].slice(0, MAX_FILES_IN_FULL);
+      }
 
       if (files.length === 0) {
         return {
@@ -127,6 +139,9 @@ export async function getLabelInfoTool(request: CallToolRequest, context: XppSer
           lines.push(`  Languages   : ${f.languages}`);
         }
         lines.push('');
+      }
+      if (files.length < found.length) {
+        lines.push(`${found.length - files.length} more label files are not listed. Pass model or labelFileId to see one.`, '');
       }
       lines.push(
         `💡 Use labels(action="search") to find a label by text, or labels(action="info") with labelId to see all translations.`,

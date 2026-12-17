@@ -978,7 +978,7 @@ ${rdlFields}      <rd:DataSetInfo>
         const hCells = ds.fields.map(f => [
           `            <TablixCell><CellContents>`,
           `              <Textbox Name="Textbox_${f.name}_H">`,
-          `                <CanGrow>true</CanGrow><Value>${f.name}</Value>`,
+          `                <CanGrow>true</CanGrow><Value>${/^@[A-Za-z_]\w*(?::\w+)?$/.test(f.caption ?? '') ? `=Labels!${f.caption}` : escapeXml(f.caption || f.name)}</Value>`,
           `                <Style><FontWeight>Bold</FontWeight>`,
           `                  <BackgroundColor>LightGrey</BackgroundColor>`,
           `                  <Border><Style>Solid</Style></Border>`,

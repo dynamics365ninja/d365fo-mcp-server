@@ -113,7 +113,7 @@ export async function generateObjectTool(request: CallToolRequest, context: XppS
 
   switch (mode) {
     case 'pattern':
-      return codeGenTool(request);
+      return codeGenTool(request, context);
     case 'scaffold':
       return scaffoldWithProjectRules(request, context);
     case 'find-methods':
