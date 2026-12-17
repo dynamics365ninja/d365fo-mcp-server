@@ -15,13 +15,17 @@
  * and the direct-XML fallbacks all still apply.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
-const { mockModify, mockCreate } = vi.hoisted(() => ({ mockModify: vi.fn(), mockCreate: vi.fn() }));
+const { mockModify, mockCreate, mockDelete } = vi.hoisted(() => ({ mockModify: vi.fn(), mockCreate: vi.fn(), mockDelete: vi.fn() }));
 
 vi.mock('../../src/tools/write/modifyD365File', () => ({ modifyD365FileTool: mockModify }));
 vi.mock('../../src/tools/write/createD365File', () => ({ handleCreateD365File: mockCreate }));
+vi.mock('../../src/tools/write/deleteD365File', () => ({ handleDeleteD365File: mockDelete }));
 vi.mock('../../src/tools/xml/generateD365Xml', () => ({ handleGenerateD365Xml: vi.fn() }));
 vi.mock('../../src/tools/write/inlineIndexUpsert', () => ({ upsertWrittenFileIntoIndex: vi.fn(async () => '') }));
 
@@ -122,5 +126,74 @@ describe('modify on a not-yet-created extension', () => {
     }), ctx);
 
     expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the operation fails on the extension that was created for it', () => {
+  const EMPTY = '<AxFormExtension><Name>CustGroup.ContosoExtension</Name></AxFormExtension>';
+  let dir = '';
+  let file = '';
+  let onRetry = () => {};
+  const fail = { content: [{ type: 'text', text: '❌ Table or table-extension not found' }], isError: true };
+  const addIndex = { operation: 'add-index', indexName: 'ContosoIdx', indexFields: ['A'] };
+  const send = (extra: Record<string, unknown>) => d365foFileTool(call({
+    objectType: 'form-extension', objectName: 'CustGroup.ContosoExtension', projectPath: 'K:/Contoso/Contoso.rnrproj', ...extra,
+  }), ctx);
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'ext-take-back-'));
+    file = join(dir, 'CustGroup.ContosoExtension.xml');
+    onRetry = () => {};
+    mockModify.mockReset();
+    mockModify
+      .mockImplementationOnce(async (_r: CallToolRequest, _c: unknown, outcome: any) => {
+        outcome.createExtensionFirst = { objectType: 'form-extension', objectName: 'CustGroup.ContosoExtension' };
+        return fail;
+      })
+      .mockImplementation(async (_r: CallToolRequest, _c: unknown, outcome: any) => {
+        outcome.filePath = file;
+        outcome.originalBytes = readFileSync(file);
+        onRetry();
+        return fail;
+      });
+    mockCreate.mockImplementation(async (_r: CallToolRequest, _c: unknown, outcome: any) => {
+      writeFileSync(file, EMPTY);
+      outcome.filePath = file;
+      outcome.finalObjectName = 'CustGroup.ContosoExtension';
+      return { content: [{ type: 'text', text: '✅ Created' }] };
+    });
+    mockDelete.mockImplementation(async () => { rmSync(file); return { content: [{ type: 'text', text: '✅ Deleted' }] }; });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('takes the empty extension back, project entry included', async () => {
+    const r = await send(addIndex);
+    expect(r.isError).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect((mockDelete.mock.calls[0][0] as CallToolRequest).params.arguments).toMatchObject({
+      objectType: 'form-extension', filePath: file, projectPath: 'K:/Contoso/Contoso.rnrproj',
+    });
+    expect(text(r)).toContain('removed again when the operation failed');
+    expect(text(r)).toContain('Table or table-extension not found');
+  });
+
+  it('an atomic batch does not write it back', async () => {
+    const r = await send({ atomic: true, operations: [addIndex] });
+    expect(existsSync(file)).toBe(false);
+    expect(text(r)).not.toContain('IS on disk');
+  });
+
+  it('keeps a file the failed operation did write to, and says it is there', async () => {
+    onRetry = () => writeFileSync(file, `${EMPTY}<!-- written -->`);
+    const r = await send(addIndex);
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(text(r)).toContain('IS on disk');
+  });
+
+  it('says the extension is there when it could not be removed', async () => {
+    mockDelete.mockImplementation(async () => ({ content: [{ type: 'text', text: '❌ locked' }], isError: true }));
+    const r = await send(addIndex);
+    expect(existsSync(file)).toBe(true);
+    expect(text(r)).toContain('IS on disk');
   });
 });

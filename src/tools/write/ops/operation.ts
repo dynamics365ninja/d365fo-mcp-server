@@ -67,6 +67,11 @@ export interface ModifyOpContext {
 export interface ModifyOperation {
   name: string;
   spec: D365FileOpSpec;
+  /**
+   * What is wrong with the argument values, if anything. Asked before the target is resolved, so
+   * a refused call has not created the missing extension it names either. May correct a spelling.
+   */
+  refuse?(args: Record<string, unknown>): string | undefined;
   run(ctx: ModifyOpContext): Promise<ModifyOpResult>;
 }
 

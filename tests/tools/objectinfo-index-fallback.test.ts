@@ -119,10 +119,6 @@ const buildContext = (prepare: any): XppServerContext => ({
   parser: {
     parseViewFile: vi.fn(async () => ({ success: false })),
   } as any,
-  cache: {
-    get: vi.fn(async () => null),
-    set: vi.fn(async () => {}),
-  } as any,
   workspaceScanner: {} as any,
   hybridSearch: {} as any,
 });

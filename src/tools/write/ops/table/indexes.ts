@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { bridgeAddFullTextIndex, bridgeAddIndex, bridgeAddTableMapping, bridgeRemoveFullTextIndex, bridgeRemoveIndex, bridgeRemoveTableMapping } from '../../../../bridge/index.js';
 import { coerceNoYesFlag, directXmlAddIndex, directXmlClearRemovedIndexRoles, directXmlModifyIndex, directXmlSetIndexFields, directXmlSetIndexValidTimeState, viaXmlFallback } from '../../directXmlWriters.js';
 import { findIndexBlock, type IndexFieldSpec, readIndexFields } from '../../../../utils/tableIndexFieldsXml.js';
+import { type IndexProperty, readIndexProperty } from '../../../xml/tableIndexProperties.js';
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
 import { hasTagsToWrite } from '../../tagsApply.js';
 import { TABLE_OP_SPECS } from './specs.js';
@@ -71,9 +72,56 @@ export function indexFieldSpecs(raw: unknown): { fieldName: string; includedColu
     .filter((f): f is { fieldName: string; includedColumn: boolean | undefined } => typeof f.fieldName === 'string' && f.fieldName !== '');
 }
 
+const INDEX_FLAG_PARAMS = ['indexAllowDuplicates', 'indexAlternateKey', 'indexEnabled', 'indexValidTimeStateKey'] as const;
+
+/**
+ * The index parameters whose value cannot be written, checked before the first write: the index is
+ * added first and its other properties stamped afterwards, so a value refused later would already
+ * have left an index behind, and an unreadable flag would silently mean "default".
+ */
+export function indexParamRefusal(args: Record<string, unknown>): string | undefined {
+  const problems: string[] = INDEX_FLAG_PARAMS
+    .filter(p => args[p] !== undefined && coerceNoYesFlag(args[p]) === undefined)
+    .map(p => `${p} must be true/false (or "Yes"/"No"), got "${args[p]}"`);
+  const mode = args.indexValidTimeStateMode;
+  if (mode !== undefined && mode !== 'Gap' && mode !== 'NoGap') {
+    problems.push(`indexValidTimeStateMode must be "Gap" or "NoGap", got "${mode}"`);
+  }
+  for (const f of Array.isArray(args.indexFields) ? args.indexFields : []) {
+    if (f?.includedColumn !== undefined && coerceNoYesFlag(f.includedColumn) === undefined) {
+      problems.push(`includedColumn of '${f.fieldName}' must be true/false (or "Yes"/"No"), got "${f.includedColumn}"`);
+    }
+    if (f?.direction === 'Desc') {
+      problems.push(`direction "Desc" on '${f.fieldName}' cannot be written: an AxTableIndexField has no sort direction, every index key is ascending. Sort with "order by … desc" in the select, or omit direction`);
+    }
+  }
+  return problems.length ? `❌ ${problems.join('; ')}. Nothing was written.` : undefined;
+}
+
+/** Names the properties asked for that the existing index does not have: add-index never changes them. */
+function unappliedNote(xml: string, args: Record<string, unknown>): string {
+  const block = findIndexBlock(xml, String(args.indexName))?.block;
+  if (!block) return '';
+  const wanted: Array<[string, IndexProperty, string | undefined]> = [
+    ...(Object.entries({
+      indexAllowDuplicates: 'AllowDuplicates', indexAlternateKey: 'AlternateKey',
+      indexEnabled: 'Enabled', indexValidTimeStateKey: 'ValidTimeStateKey',
+    } as const).map(([param, property]): [string, IndexProperty, string | undefined] => {
+      const flag = coerceNoYesFlag(args[param]);
+      return [param, property, flag === undefined ? undefined : flag ? 'Yes' : 'No'];
+    })),
+    ['indexValidTimeStateMode', 'ValidTimeStateMode', args.indexValidTimeStateMode as string | undefined],
+  ];
+  const unapplied = wanted.filter(([, property, value]) => value !== undefined && readIndexProperty(block, property) !== value);
+  return unapplied.length
+    ? `\n⚠️ Not applied: ${unapplied.map(([param]) => param).join(', ')}. Set them on the existing index with operation="modify-index", which keeps its fields and the table's references to it.`
+    : '';
+}
+
 export const addIndex: ModifyOperation = {
   name: 'add-index',
   spec: TABLE_OP_SPECS['add-index'],
+  refuse: indexParamRefusal,
   async run({ objectName, actualFilePath, args, bridge }) {
     let bridgeResult: ModifyBridgeResult | null = null;
     if ((args as any).indexName) {
@@ -102,7 +150,7 @@ export const addIndex: ModifyOperation = {
         // The index already exists with this very definition and `tags` is given: retag it in place
         // (the bridge would skip the add by name alone, so the tags would never be written).
         if (match === 'same' && hasTagsToWrite((args as any).tags)) {
-          return { bridgeResult: viaXmlFallback({ success: true, message: `index '${(args as any).indexName}' already exists with this definition; only its tags are updated, nothing else changes.` }) };
+          return { bridgeResult: viaXmlFallback({ success: true, message: `index '${(args as any).indexName}' already exists with this definition; only its tags are updated, nothing else changes.${unappliedNote(xml, args as any)}` }) };
         }
         // Same key fields, other included columns: rewrite its <Fields> in place. remove-index +
         // add-index would clear the table's PrimaryIndex / ClusteredIndex / ReplacementKey
@@ -112,7 +160,7 @@ export const addIndex: ModifyOperation = {
           if (!r) return { bridgeResult: null };
           return {
             bridgeResult: r.success
-              ? viaXmlFallback({ success: true, message: `${r.message} Updated in place: its other properties, its position and the table's index references are unchanged.` })
+              ? viaXmlFallback({ success: true, message: `${r.message} Updated in place: its other properties, its position and the table's index references are unchanged.${unappliedNote(xml, args as any)}` })
               : { success: false, message: `❌ ${r.message} Nothing was written.` },
           };
         }
@@ -152,6 +200,16 @@ export const addIndex: ModifyOperation = {
             ? { ...bridgeResult, message: `${bridgeResult.message}\n${incResult.message}` }
             : { success: false, message: `${bridgeResult.message}\n❌ ${incResult.message}` };
         }
+      }
+      // The add is skipped by name, so a property beyond the fields never reaches the index.
+      if (bridgeResult?.success && bridgeResult.skipped) {
+        bridgeResult = { ...bridgeResult, message: bridgeResult.message + unappliedNote(await fs.readFile(actualFilePath, 'utf-8'), args as any) };
+      }
+      if (bridgeResult?.success && !bridgeResult.skipped && coerceNoYesFlag((args as any).indexEnabled) === false) {
+        const off = await directXmlModifyIndex(actualFilePath, (args as any).indexName, undefined, undefined, { enabled: false });
+        bridgeResult = off?.success
+          ? { ...bridgeResult, message: `${bridgeResult.message}\n${off.message}` }
+          : { success: false, message: `${bridgeResult.message}\n❌ The index was added, but Enabled=No was not written: ${off?.message ?? 'the file is not a table'}` };
       }
       // Valid-time-state key/mode live outside what the bridge's AddIndex knows —
       // stamp them into the on-disk XML once the index exists (either path, not a skip).
@@ -197,6 +255,7 @@ ${roles.message}` };
 export const modifyIndex: ModifyOperation = {
   name: 'modify-index',
   spec: TABLE_OP_SPECS['modify-index'],
+  refuse: indexParamRefusal,
   async run({ objectName, actualFilePath, args }) {
     if (!(args as any).indexName) return { bridgeResult: { success: false, message: '❌ modify-index: indexName is required.' } };
     const allowDuplicates = coerceNoYesFlag((args as any).indexAllowDuplicates);
@@ -206,6 +265,11 @@ export const modifyIndex: ModifyOperation = {
       (args as any).indexName,
       allowDuplicates,
       alternateKey,
+      {
+        enabled: coerceNoYesFlag((args as any).indexEnabled),
+        validTimeStateKey: coerceNoYesFlag((args as any).indexValidTimeStateKey),
+        validTimeStateMode: (args as any).indexValidTimeStateMode,
+      },
     );
     if (!result) {
       return {

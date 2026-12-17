@@ -17,10 +17,15 @@
  * files stay where they are — only the MCP surface is consolidated.
  */
 
+import { forgetProjectWalks } from '../utils/workspaceDetector.js';
+import { createOperationsRefusal, MAX_BATCH_OPERATIONS } from './write/createOperations.js';
+import { setsTitleField, titleFieldNoteFor } from './write/titleFieldNote.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
 import { handleGenerateD365Xml } from './xml/generateD365Xml.js';
+import { foldJsonTableSource } from './xml/createListSpecs.js';
+import { normalizeCreateSpecValues } from './xml/createSpecValues.js';
 import { handleCreateD365File, type CreateOutcome } from './write/createD365File.js';
 import { handleDeleteD365File } from './write/deleteD365File.js';
 import { handleRenameObject } from './write/renameObject.js';
@@ -42,7 +47,7 @@ import {
   provisionFieldTypes, renderProvisionNotes, slotFromAddField, slotsFromFieldSpecs,
   type FieldTypeSlot, type ProvisionResult,
 } from './write/fieldTypeProvisioning.js';
-import { writeFile } from 'fs/promises';
+import { readFile, writeFile } from 'fs/promises';
 import {
   isModelDescriptorType, handleCreateModel, handleDeleteModel, handleModelProperty, moduleReferenceCycleNote,
 } from './write/modelLifecycle.js';
@@ -71,7 +76,6 @@ function subRequest(name: string, args: Record<string, unknown>): CallToolReques
 }
 
 /** Ceiling on one batch — matches get_object_info's objects[] cap. */
-const MAX_BATCH_OPERATIONS = 20;
 
 /**
  * Per-operation output budget inside a batch.
@@ -269,7 +273,9 @@ async function modifyWithExtensionAutoCreate(
   }
 
   const finalName = createOutcome.finalObjectName ?? pending.objectName;
-  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createOutcome.filePath };
+  const createdPath = createOutcome.filePath;
+  const emptyBytes = await readFile(createdPath).catch(() => null);
+  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createdPath, emptyBytes, projectPath: args.projectPath };
   const retry = await modifyD365FileTool(
     subRequest('modify_d365fo_file', {
       ...args,
@@ -286,6 +292,23 @@ async function modifyWithExtensionAutoCreate(
   // write that did not happen and saying nothing about the empty object now on
   // disk and registered in the project.
   const retryFailed = (retry as { isError?: boolean }).isError === true;
+  // Nobody asked for an empty extension: take it back.
+  if (retryFailed && emptyBytes) {
+    const removed = await removeEmptyExtension(outcome.createdExtension, emptyBytes, args, context);
+    if (removed) {
+      // An atomic batch would otherwise write the empty file back when it rolls back.
+      outcome.createdExtension = undefined;
+      outcome.originalBytes = undefined;
+      return {
+        content: [{
+          type: 'text',
+          text: `❌ ${args.operation} NOT applied. ${pending.objectType} "${finalName}" does not exist; it was ` +
+            `created for this operation and removed again when the operation failed.${removed.note}\n\n---\n\n${resultText(retry)}`,
+        }],
+        isError: true,
+      };
+    }
+  }
   const headline = retryFailed
     ? `⚠️ ${pending.objectType} "${finalName}" did not exist, so it was created (empty, via ` +
       `the ordinary create path) — but the ${args.operation} below then FAILED. The empty ` +
@@ -301,6 +324,25 @@ async function modifyWithExtensionAutoCreate(
     }],
     ...(retryFailed ? { isError: true } : {}),
   };
+}
+
+/**
+ * Removes an extension a call created for an operation that then failed, through the ordinary
+ * delete (project entries included), but only while its bytes are still the ones the create wrote.
+ */
+async function removeEmptyExtension(
+  created: NonNullable<ModifyOutcome['createdExtension']>, emptyBytes: Buffer, args: Record<string, unknown>, context: XppServerContext,
+): Promise<{ note: string } | null> {
+  if (!(await readFile(created.filePath).catch(() => null))?.equals(emptyBytes)) return null;
+  const removed = await handleDeleteD365File(subRequest('delete_d365fo_file', {
+    objectType: created.objectType, objectName: created.objectName, filePath: created.filePath,
+    modelName: args.modelName, packagePath: args.packagePath, projectPath: created.projectPath ?? args.projectPath,
+    groundingToken: args.groundingToken,
+  }), context).catch(() => null);
+  if (!removed || removed.isError) return null;
+  // The delete succeeds although a project still lists the file: that has to be passed on.
+  const left = /⚠️ Could not update[^\n]*(?:\n[^\n]+)*/.exec(resultText(removed))?.[0];
+  return { note: left ? `\n${left}` : '' };
 }
 
 /**
@@ -390,7 +432,9 @@ async function runModifyBatch(
   const fieldsNeedingGroup = operations
     .filter(e => entryParam(e, 'operation') === 'add-field')
     .map(e => entryParam(e, 'fieldName'))
-    .filter((f): f is string => !!f && !groupedFields.has(f));
+    .filter((f): f is string => !!f && !groupedFields.has(f))
+    // A field this batch takes out again needs no group.
+    .filter(f => !operations.some(e => entryParam(e, 'operation') === 'remove-field' && entryParam(e, 'fieldName')?.toLowerCase() === f.toLowerCase()));
   const adviceIndex = operations.findIndex(
     e => entryParam(e, 'operation') === 'add-field' &&
       !!entryParam(e, 'fieldName') &&
@@ -403,8 +447,18 @@ async function runModifyBatch(
   // once per entry and repeated its answer in the reply just as often.
   const written = new Map<string, ModifyOutcome>();
 
+  /** A later entry for the same object as entry `i`. */
+  const later = (i: number, is: (e: unknown) => boolean): boolean => {
+    const target = (e: unknown): string =>
+      (entryParam(e, 'filePath') ?? entryParam(e, 'objectName') ?? shared.filePath ?? shared.objectName ?? '').toString().toLowerCase();
+    return operations.slice(i + 1).some(e => target(e) === target(operations[i]) && is(e));
+  };
+  /** Files whose title-field note waits for a later entry. */
+  const titleNotePending = new Set<string>();
+
   for (let i = 0; i < operations.length; i++) {
     const entry = operations[i];
+    const titleSetLater = later(i, e => setsTitleField(entryParam(e, 'operation'), entryParam(e, 'propertyPath')));
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       results.push({ label: `#${i + 1}`, ok: false, text: 'entry is not an object — expected { operation, … }' });
       stoppedAt = i;
@@ -426,6 +480,9 @@ async function runModifyBatch(
       peerOperations,
       batchAdvice: {
         suppressFieldGroupNote: i !== adviceIndex,
+        setsReplacementKey: later(i, e => /^replacementkey$/i.test(entryParam(e, 'propertyPath') ?? '')),
+        // A later entry may still change the pair: the last one judges it.
+        suppressTitleFieldNote: titleSetLater,
         ...(i === adviceIndex ? { fieldGroupNoteFields: fieldsNeedingGroup } : {}),
       },
     };
@@ -460,6 +517,10 @@ async function runModifyBatch(
     // operation's own outcome.
     if (ok && !outcome.skipped && outcome.filePath) written.set(outcome.filePath, outcome);
 
+    if (ok && outcome.filePath && setsTitleField(opName, entryParam(entry, 'propertyPath'))) {
+      titleNotePending[titleSetLater ? 'add' : 'delete'](outcome.filePath);
+    }
+
     // Stop on the first failure. These operations are ordered on purpose — a
     // field group references a field added two operations earlier — so carrying
     // on past a failure produces a cascade of confusing secondary errors on top
@@ -480,6 +541,7 @@ async function runModifyBatch(
   // sessions had 11 batches stop that way, e.g. "4/13 operation(s) applied").
   const rolledBack: string[] = [];
   const rollbackErrors: string[] = [];
+  const takenBack: ((typeof createdExtensions)[number] & { note: string })[] = [];
   if (atomic && failed > 0) {
     for (const [file, bytes] of originals) {
       try {
@@ -493,9 +555,22 @@ async function runModifyBatch(
       void debouncedRefresh.refresh(context.bridge);
       await debouncedRefresh.flush();
     }
+    // "Before the call" is no file at all for an extension the batch created.
+    for (const created of createdExtensions) {
+      const removed = created.emptyBytes && await removeEmptyExtension(created, created.emptyBytes, shared, context);
+      if (removed) takenBack.push({ ...created, ...removed });
+    }
     for (const file of rolledBack) {
-      await upsertWrittenFileIntoIndex(file, context);
+      if (!takenBack.some(c => c.filePath === file)) await upsertWrittenFileIntoIndex(file, context);
       written.delete(file);
+    }
+  }
+
+  // The entry that was to judge the pair was never reached, and what came before it stays.
+  let titleNotes = '';
+  if (failed > 0 && !atomic) {
+    for (const file of titleNotePending) {
+      titleNotes += await titleFieldNoteFor(await readFile(file, 'utf-8').catch(() => ''), context.symbolIndex);
     }
   }
 
@@ -529,7 +604,10 @@ async function runModifyBatch(
         (rollbackErrors.length > 0
           ? `\n> ⚠️ Could not restore: ${rollbackErrors.join('; ')} — that file keeps the operations above.`
           : '') +
-        createdExtensions
+        takenBack
+          .map(c => `\n> ${c.objectType} "${c.objectName}", which the batch had created, is removed again.${c.note}`)
+          .join('') +
+        createdExtensions.filter(c => !takenBack.some(b => b.filePath === c.filePath))
           .map(c =>
             `\n> ⚠️ ${c.objectType} "${c.objectName}" did not exist before this call. The batch created it ` +
             `before its first operation, and the rollback leaves it as created: EMPTY, on disk and registered ` +
@@ -579,7 +657,7 @@ async function runModifyBatch(
       : '');
 
   return {
-    content: [{ type: 'text', text: head + body + tail + trailer }],
+    content: [{ type: 'text', text: head + body + tail + titleNotes + trailer }],
     isError: failed > 0,
   };
 }
@@ -619,11 +697,11 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
 
   // Not an AOT object: bypasses the create pipeline (prefixing, grounding, write anchor).
   if (action === 'project') {
-    return handleProject(rest);
+    return handleProject(rest).finally(forgetProjectWalks);
   }
 
   // A model is not an AOT object: no prefixing, grounding, bridge or .rnrproj entry.
-  if (isModelDescriptorType(rest.objectType) && action === 'create') return handleCreateModel(rest, context);
+  if (isModelDescriptorType(rest.objectType) && action === 'create') return handleCreateModel(rest, context).finally(forgetProjectWalks);
   if (isModelDescriptorType(rest.objectType) && action === 'delete') return handleDeleteModel(rest, context);
 
   if (action === 'create') {
@@ -635,6 +713,17 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     // Refused before the create, so a call that cannot finish leaves no empty extension behind.
     const dsqRefusal = await dataSourceQueryRefusalForOperations(operations, createArgs, context.symbolIndex, 'create');
     if (dsqRefusal) return { content: [{ type: 'text', text: dsqRefusal }], isError: true };
+    const unusable = createOperationsRefusal(operations, createArgs);
+    if (unusable) return { content: [{ type: 'text', text: unusable }], isError: true };
+    // Asked here as well as in the create itself: the field types below are created first.
+    if (!createArgs.xmlContent) {
+      const folded = foldJsonTableSource(createArgs);
+      if ('refusal' in folded) return { content: [{ type: 'text', text: folded.refusal }], isError: true };
+      Object.assign(createArgs, folded);
+      const specs = normalizeCreateSpecValues(createArgs.objectType, createArgs.properties);
+      if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
+      if (specs.properties) createArgs.properties = specs.properties;
+    }
     const outcome: CreateOutcome = {};
     // Stamped BEFORE the create so the refresh check below can tell "the bridge
     // rebuilt the provider as part of this create" from "the last rebuild was
@@ -690,6 +779,7 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     const batch = await runModifyBatch({
       objectType: createArgs.objectType,
       modelName: createArgs.modelName,
+      packagePath: createArgs.packagePath,
       // The written name, not the requested one.
       objectName: outcome.finalObjectName,
       operations,

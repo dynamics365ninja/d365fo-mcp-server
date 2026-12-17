@@ -2,7 +2,7 @@
  * provenanceStore tests — grounding tokens, TTL, object binding, enforcement.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   createProvenanceToken,
   getProvenanceBundle,

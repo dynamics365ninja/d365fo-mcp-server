@@ -8,6 +8,10 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import path from 'path';
+import { buildAxSecurityPrivilegeXml } from '../../src/tools/xml/securityPrivilegeXml';
 import { getServiceInfoTool } from '../../src/tools/readers/serviceInfo';
 import { getMapInfoTool } from '../../src/tools/readers/mapInfo';
 import { getConfigKeyInfoTool } from '../../src/tools/readers/configKeyInfo';
@@ -47,7 +51,6 @@ const routedDb = (routes: Route[]) => ({
 const ctx = (db: any): XppServerContext => ({
   symbolIndex: { getReadDb: vi.fn(() => db) } as any,
   parser: {} as any,
-  cache: {} as any,
   workspaceScanner: {} as any,
   hybridSearch: {} as any,
 });
@@ -160,17 +163,28 @@ describe('get_security_privilege_info', () => {
     expect(text).toContain('ContosoRentDuty');
   });
 
-  it('reports no entry points when none are indexed, without claiming the privilege is unindexed', async () => {
+  it('shows the data entities a privilege grants, which is all an entity privilege has', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'privilege-info-'));
+    try {
+      const file = path.join(dir, 'ContosoRentEntityView.xml');
+      writeFileSync(file, buildAxSecurityPrivilegeXml('ContosoRentEntityView', { dataEntity: 'ContosoRentEntity' }));
+      const row = { name: 'ContosoRentEntityView', type: 'security-privilege', model: 'ContosoExt', file_path: file };
+      const db = routedDb([{ match: 'FROM symbols', get: row, all: [row] }]);
+      const res = await getSecurityPrivilegeInfoTool(req('get_security_privilege_info', { privilegeName: 'ContosoRentEntityView' }), ctx(db));
+      expect(res.isError).toBeFalsy();
+      expect(res.content[0].text).toMatch(/Data Entity Permissions \(1\):\n {2}✓ ContosoRentEntity {2}→ Read\n/);
+      expect(res.content[0].text).toContain(`File: ${file}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not say "none" when the XML cannot be read', async () => {
     const db = routedDb([
-      { match: "type = 'security-privilege' LIMIT 1", get: { name: 'ContosoRentView', description: undefined, tags: undefined, model: 'ContosoExt', file_path: 'p' } },
-      { match: 'FROM security_privilege_entries', all: [] },
-      { match: 'FROM security_duty_privileges', all: [] },
+      { match: "type = 'security-privilege' LIMIT 1", get: { name: 'ContosoRentView', model: 'ContosoExt', file_path: 'p' } },
     ]);
     const res = await getSecurityPrivilegeInfoTool(req('get_security_privilege_info', { privilegeName: 'ContosoRentView' }), ctx(db));
-    expect(res.isError).toBeFalsy();
-    const text = res.content[0].text;
-    expect(text).toContain('none found');
-    expect(text).not.toContain('none indexed');
+    expect(res.content[0].text).toContain('Data Entity Permissions: UNKNOWN');
   });
 
   it('returns error when privilege not found', async () => {

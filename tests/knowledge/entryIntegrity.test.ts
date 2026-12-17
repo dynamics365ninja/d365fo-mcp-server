@@ -93,4 +93,75 @@ describe('KNOWLEDGE_BASE structural integrity', () => {
     }
     expect(bad, `\n${bad.join('\n')}`).toEqual([]);
   });
+
+  /**
+   * sysextension taught `[ExportMetadataAttribute]` in its first rule and said "There is no
+   * ExportMetadataAttribute" six rules later (H-041). A name some rule says does not exist may
+   * only appear elsewhere in a sentence that denies it too.
+   */
+  it('no rule denies a name that another rule or an example uses', () => {
+    const NAME = '[\\[`]*([A-Za-z]\\w*[a-z][A-Z]\\w*)';
+    const denial = new RegExp(`\\b[Tt]here (?:is|are) (?:no|NO) ${NAME}(?:(?:,| and| or) (?:no )?${NAME})?`, 'g');
+    const texts = KNOWLEDGE_BASE.flatMap(e => [
+      { at: `${e.id} summary`, text: e.summary },
+      ...e.rules.map((text, i) => ({ at: `${e.id} rule ${i}`, text })),
+      ...(e.examples ?? []).map(x => ({ at: `${e.id} example "${x.label}"`, text: x.code })),
+    ]);
+    const sentences = texts.flatMap(({ at, text }) => text.split(/(?<=[.;])\s+|\s—\s|\n/).map(sentence => ({ at, sentence })));
+    // Denied for one kind of object only: a warehouse mobile app flow has no FormRun.
+    const SCOPED = new Set(['warehouse-mobile-app FormRun']);
+    const denied = new Map<string, string>();
+    for (const { at, text } of texts) for (const m of text.matchAll(denial)) for (const n of [m[1], m[2]]) if (n && !SCOPED.has(`${at.split(' ')[0]} ${n}`)) denied.set(n, at);
+    expect(denied.size).toBeGreaterThan(3);
+
+    const clashes = [...denied].flatMap(([name, at]) => sentences
+      .filter(s => new RegExp(`\\b${name}\\b`).test(s.sentence) && !/\b(?:no|not|never|nor|none|without|invented)\b/i.test(s.sentence))
+      .map(s => `${at} denies ${name}, ${s.at} uses it: ${s.sentence.slice(0, 120)}`));
+    expect(clashes).toEqual([]);
+  });
+
+  it('a contract example that declares validate() or initialize() implements the interface that calls it', () => {
+    const contracts = KNOWLEDGE_BASE.flatMap(e => e.examples ?? []).filter(x => /\[\s*DataContract(?:Attribute)?\b/.test(x.code));
+    expect(contracts.length).toBeGreaterThan(2);
+    for (const { label, code } of contracts) {
+      if (/public boolean validate\(\)/.test(code)) expect(code, label).toMatch(/implements [^{]*SysOperationValidatable/);
+      if (/public void initialize\(\)/.test(code)) expect(code, label).toMatch(/implements [^{]*SysOperationInitializable/);
+    }
+  });
+
+  /** Each was recommended by one topic; xppc refuses it (scripts/oracles/probes/topic-contradictions-2026-12.ts). */
+  it.each([
+    ['JoinMode::NotExistsJoin', /\bNotExistsJoin\b/],
+    ['menuItemStr()', /\bmenuItemStr\(/],
+    ['SecurityRights::hasMenuItemAccess()', /SecurityRights::hasMenuItemAccess/],
+    ['SysGlobalObjectCache.set()', /\bset\(owner,|find\(owner, key, value/],
+    ['controller methods of print management', /getDocumentName\(|getDocumentTitle\(|getOriginalPrintMgmtPrintSettingDetail/],
+    ['PrintMgmtDocType as an enum', /PrintMgmtDocType enum|PrintMgmtDocumentType class/],
+    ['return error() as a refusal', /return error\(\) to stop/],
+  ])('no topic uses %s', (_name, pattern) => {
+    const uses = KNOWLEDGE_BASE.filter(e => pattern.test([e.summary, ...e.rules, ...(e.examples ?? []).map(x => x.code)].join('\n'))).map(e => e.id);
+    expect(uses).toEqual([]);
+  });
+
+  /**
+   * Pairs of rules that said opposite things (H-063). Each was decided by a SysTest or xppc run in
+   * a sandbox model, the platform source or Learn on 2026-12-16; the losing wording must not return.
+   */
+  it.each([
+    ['skip* flags do prevent their own cause of a fallback', /Some fallbacks the skip\* flags cannot prevent/],
+    ['print settings may be fetched before super()', /not in a declaration initialiser/],
+    ['an extension class of static methods may be static', /_Extension — MUST be final$|^Extension class MUST be final$/m],
+    ['[SysTestMethod] makes any name a test', /name MUST start with "test"/],
+    ['static class methods can be wrapped', /CoC is not possible \(static methods,/],
+    ['new batch tasks are not RunBaseBatch classes', /its own RunBaseBatch|new \w+\(\);\s+\/\/ extends RunBaseBatch/],
+    ['dimension names are setup', /DimensionAttribute::findByName\('/],
+    ['SQL values are parameters', /WHERE [^\n]*'%1'/],
+    ['Master is an entity category', /EntityCategory is Reference|Transaction, Parameter'?$|categories: Parameter,/],
+    ['configuration keys need no recompilation', /require recompilation|requires deployment\/recompilation|CK are compile-time|Compile-time Feature Toggle/],
+    ['selectForUpdate takes no lock under OCC', /promotes it to a pessimistic read/],
+    ['real to int is a warning in every topic', /older "compile ERROR" claim/],
+  ])('%s', (_decided, losing) => {
+    const said = KNOWLEDGE_BASE.filter(e => [e.title, e.summary, ...e.rules, ...(e.examples ?? []).map(x => x.code)].some(t => losing.test(t))).map(e => e.id);
+    expect(said).toEqual([]);
+  });
 });

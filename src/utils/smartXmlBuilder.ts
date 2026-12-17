@@ -130,8 +130,8 @@ export class SmartXmlBuilder {
     }
     xml += `\t</SourceCode>\n`;
 
-    // 'RegularTable' is the default and is omitted from XML.
-    const normalizedTableType = tableType && tableType.toLowerCase() !== 'regulartable' ? tableType : '';
+    // 'Regular' ('RegularTable') is the default and is omitted from XML.
+    const normalizedTableType = tableType && !/^regular(table)?$/i.test(tableType) ? tableType : '';
     const isTempTable = normalizedTableType === 'TempDB' || normalizedTableType === 'InMemory';
 
     // 'TempDB'/'InMemory' are TableType values, not valid TableGroup values.

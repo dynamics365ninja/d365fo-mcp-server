@@ -43,13 +43,6 @@ const buildContext = (overrides: Partial<XppServerContext> = {}): XppServerConte
     db: { prepare: vi.fn(() => ({ all: vi.fn(() => []), get: vi.fn(() => undefined) })) },
     getReadDb: vi.fn(function(this: any) { return this.db; }),
   } as any,
-  cache: {
-    get: vi.fn(async () => null),
-    getFuzzy: vi.fn(async () => null),
-    set: vi.fn(async () => {}),
-    generateSearchKey: vi.fn((q: string) => `search:${q}`),
-    generateExtensionSearchKey: vi.fn((q: string) => `ext:${q}`),
-  } as any,
   parser: {} as any,
   workspaceScanner: {} as any,
   hybridSearch: { searchWorkspace: vi.fn(async () => []) } as any,

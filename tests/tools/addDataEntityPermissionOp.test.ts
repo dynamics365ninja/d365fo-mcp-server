@@ -8,14 +8,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { modifyD365FileTool, ModifyD365FileArgsSchema, type ModifyOutcome } from '../../src/tools/write/modifyD365File';
+import { modifyD365FileTool, ModifyD365FileArgsSchema } from '../../src/tools/write/modifyD365File';
 import { canBridgeModify } from '../../src/bridge/bridgeAdapter';
-import { D365FO_FILE_CREATE_PROPERTY_SPECS, D365FO_FILE_OP_SPECS, getRequiredParams } from '../../src/tools/specs/d365foFileOpSpecs';
+import { D365FO_FILE_OP_SPECS, getRequiredParams } from '../../src/tools/specs/d365foFileOpSpecs';
 import { d365foFileTool } from '../../src/server/toolSchemas/d365foFile';
-import { preserveDroppedProperties } from '../../src/tools/write/preserveMetadataElements';
 import { buildAxSecurityPrivilegeXml } from '../../src/tools/xml/securityPrivilegeXml';
-import { extractModelFromFilePath } from '../../src/utils/configManager';
-import { isStandardModel } from '../../src/utils/modelClassifier';
 import {
   buildAxSecurityDutyExtensionXml,
   buildAxSecurityDutyXml,
@@ -106,9 +103,6 @@ vi.mock('../../src/utils/modelClassifier', () => ({
 
 const ROOT = 'K:\\PackagesLocalDirectory\\ContosoExt\\ContosoExt';
 const ROLE_PATH = `${ROOT}\\AxSecurityRole\\ContosoRentClerk.xml`;
-const DUTY_PATH = `${ROOT}\\AxSecurityDuty\\ContosoRentDuty.xml`;
-const ROLE_EXT_PATH = `${ROOT}\\AxSecurityRoleExtension\\SystemUser.ContosoExtension.xml`;
-const DUTY_EXT_PATH = `${ROOT}\\AxSecurityDutyExtension\\BatchJobMaintain.ContosoExtension.xml`;
 
 const req = (args: Record<string, unknown>): CallToolRequest => ({
   method: 'tools/call',
@@ -142,7 +136,6 @@ const buildContext = (): XppServerContext => {
       getReadDb: vi.fn(function (this: any) { return this.db; }),
     } as any,
     parser: {} as any,
-    cache: { get: vi.fn(async () => null), set: vi.fn(async () => {}), generateSearchKey: vi.fn((q: string) => `k:${q}`) } as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     bridge: { isReady: true, metadataAvailable: true } as any,

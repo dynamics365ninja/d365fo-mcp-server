@@ -167,14 +167,14 @@ internal final class ${name}
 // D365FO Data Entity: ${name}Entity
 // ══════════════════════════════════════════════════════════════════
 // Data entities are AxDataEntityView XML objects (NOT X++ classes).
-// Use d365fo_file(action="create", objectType="view") or the VS designer.
+// Use d365fo_file(action="create", objectType="data-entity") or the VS designer.
 //
 // Key properties to set in XML:
 //   PublicEntityName:       "${name}"  (OData singular name)
 //   PublicCollectionName:   "${name}s" (OData plural name)
 //   IsPublic:               Yes  (expose via OData)
 //   DataManagementEnabled:  Yes  (enable DMF import/export)
-//   EntityCategory:         Master | Transaction | Document | Reference | Parameter
+//   EntityCategory:         Master | Transaction | Document | Reference | Parameters | Configuration
 //   PrimaryKey:             EntityKey (natural key index, NOT RecId)
 //
 // Datasource config:
@@ -182,17 +182,18 @@ internal final class ${name}
 //   Join datasources: Additional tables via inner/outer joins
 //
 // Example computed column (for cross-datasource or calculated fields):
-//   private static server str computeDisplayName()
+//   private static str computeDisplayName()
 //   {
 //       return SysComputedColumn::returnField(
-//           tableStr(DirPartyTable), identifierStr(Name));
+//           tableStr(${name}Entity),
+//           dataEntityDataSourceStr(${name}Entity, DirPartyTable),
+//           fieldStr(DirPartyTable, Name));
 //   }
 //
 // Workflow:
 //   1. get_object_info(objectType="data-entity", name="similar entity")  → study structure
-//   2. generate_object(mode="scaffold", objectType="data-entity", ...)  → preview XML
-//   3. d365fo_file(action="create", objectType="view", ...)  → create file
-//   4. After deployment: refresh entity list in Data Management workspace
+//   2. d365fo_file(action="create", objectType="data-entity", ...)  → create file
+//   3. After deployment: refresh entity list in Data Management workspace
 `,
 
   'batch-job': (name) => `
@@ -1742,7 +1743,7 @@ public class ${name}Dialog
         dlgField2 = dialog.addField(extendedTypeStr(Description), "@MyModel:DescriptionLabel");
 
         // Set defaults
-        dlgField1.value(systemDateGet());
+        dlgField1.value(DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone()));
     }
 
     /// <summary>
@@ -2006,7 +2007,7 @@ function dataEntityStagingTemplate(name: string): string {
 // 3 objects:
 //   1. ${name}Entity        — Data entity (AxDataEntityView)
 //   2. ${name}EntityStaging — Staging table, created WITH the entity (see Object 2)
-//   3. ${name}EntityClass   — Optional: class with custom staging-to-target logic
+//   3. copyCustomStagingToTarget — optional static method on ${name}Entity
 // ══════════════════════════════════════════════════════════════════════════
 
 // ── Object 1: Data entity ${name}Entity ──────────────────────────────────
@@ -2029,73 +2030,124 @@ function dataEntityStagingTemplate(name: string): string {
 //   the alternate-key index StagingIdx on DefinitionGroup, ExecutionId and the entity key fields,
 //   and the relation DataEntity to the entity.
 
-// ── Object 3: Entity class (copyCustomStagingToTarget override) ───────────
+// ── Object 3 (optional): a method on ${name}Entity itself ────────────────
+// d365fo_file(action="modify", objectType="data-entity", objectName="${name}Entity", operation="add-method")
+// Without it DMF copies staging to target on its own; add it only when that copy is not enough.
+//   DMF finds it by name: STATIC, returning a container, on the ENTITY. On any other class it is never called.
+//   It runs only while the entity has set-based processing on (Data management > Data entities), and never
+//   for a child of a composite entity.
+//   It REPLACES the default copy, so it also sets TransferStatus.
+//   Return [inserted, updated]: the import ends in error when the two do not add up to NoOfRecords.
+//   It takes every row not copied yet, also when the user runs it for selected rows only.
+//   One transaction: a row that throws stops the whole copy. No catch for deadlocks: the caller retries them.
+
 /// <summary>
-/// ${name} data entity. Handles DMF import via staging table.
+/// Copies the staging records of one import execution to the target table.
 /// </summary>
-public class ${name}EntityClass extends DMFEntityBase
+/// <param name = "_dmfDefinitionGroupExecution">The import execution.</param>
+/// <returns>A container with the number of inserted and updated records.</returns>
+public static container copyCustomStagingToTarget(DMFDefinitionGroupExecution _dmfDefinitionGroupExecution)
 {
-    /// <summary>
-    /// Maps staging table records to the target table during DMF import.
-    /// Called for each staging record after validation.
-    /// </summary>
-    public boolean copyCustomStagingToTarget(DMFDefinitionGroupExecution _dmfDefinitionGroupExecution)
+    ${name}EntityStaging staging;
+    ${name} target;
+    DMFStagingValidationLog validationLog;
+    DMFEntity dmfEntity = DMFEntity::find(_dmfDefinitionGroupExecution.Entity);
+    int64 insertedCount;
+    int64 updatedCount;
+    int64 failedCount;
+
+    // The user can run the copy again: forget the errors of the last run
+    validationLog.skipDataMethods(true);
+    delete_from validationLog
+        where validationLog.DefinitionGroupName == _dmfDefinitionGroupExecution.DefinitionGroup
+           && validationLog.ExecutionId == _dmfDefinitionGroupExecution.ExecutionId
+           && validationLog.EntityName == _dmfDefinitionGroupExecution.Entity;
+
+    ttsbegin;
+
+    // Take the failed rows again, and those the user checked with Validate
+    update_recordset staging
+        setting TransferStatus = DMFTransferStatus::NotStarted
+        where staging.DefinitionGroup == _dmfDefinitionGroupExecution.DefinitionGroup
+           && staging.ExecutionId == _dmfDefinitionGroupExecution.ExecutionId
+           && staging.TransferStatus != DMFTransferStatus::NotStarted
+           && staging.TransferStatus != DMFTransferStatus::Completed;
+
+    while select forupdate staging
+        where staging.DefinitionGroup == _dmfDefinitionGroupExecution.DefinitionGroup
+           && staging.ExecutionId == _dmfDefinitionGroupExecution.ExecutionId
+           && staging.TransferStatus == DMFTransferStatus::NotStarted
     {
-        ${name}EntityStaging  staging;
-        ${name}          target;
-        boolean          ret = true;
+        select firstonly forupdate target
+            where target.${name}Id == staging.${name}Id;
 
-        // Process each staging record
-        while select staging
-            where staging.DefinitionGroup == _dmfDefinitionGroupExecution.DefinitionGroup
-               && staging.ExecutionId      == _dmfDefinitionGroupExecution.ExecutionId
-               && staging.TransferStatus   == DMFTransferStatus::NotStarted
+        boolean isNew = !target.RecId;
+
+        if (isNew)
         {
-            try
+            target.initValue();
+            target.${name}Id = staging.${name}Id;
+        }
+
+        target.Description = staging.Description;
+        int firstMessage = infologLine() + 1;
+        // ... map the other fields, and check each one below
+
+        // validateField finds a value that its related table does not have; validateWrite does not
+        if (target.validateField(fieldNum(${name}, ${name}Id))
+            && target.validateField(fieldNum(${name}, Description))
+            && target.validateWrite())
+        {
+            target.write();
+            staging.TransferStatus = DMFTransferStatus::Completed;
+
+            if (isNew)
             {
-                ttsbegin;
-
-                // Map staging → target
-                target.clear();
-                target.initValue();
-                target.${name}Id   = staging.${name}Id;
-                target.Description = staging.Description;
-                // ... map remaining fields
-
-                if (!target.validateWrite())
-                {
-                    staging.TransferStatus = DMFTransferStatus::Error;
-                }
-                else
-                {
-                    target.write();
-                    staging.TransferStatus = DMFTransferStatus::Completed;
-                }
-
-                staging.update();
-                ttscommit;
+                insertedCount++;
             }
-            catch (Exception::UpdateConflict)
+            else
             {
-                if (appl.ttsLevel() == 0)
-                {
-                    retry;
-                }
-                staging.TransferStatus = DMFTransferStatus::Error;
-                staging.update();
+                updatedCount++;
             }
         }
-        return ret;
+        else
+        {
+            staging.TransferStatus = DMFTransferStatus::Error;
+            failedCount++;
+            DMFStagingValidationLog::insertLogs(
+                _dmfDefinitionGroupExecution.DefinitionGroup,
+                _dmfDefinitionGroupExecution.ExecutionId,
+                dmfEntity,
+                staging.RecId,
+                fieldStr(${name}EntityStaging, ${name}Id),
+                DMFStagingValidationLog::logText(infolog.copy(firstMessage, infologLine())),
+                DMFSourceTarget::Target);
+        }
+
+        staging.update();
     }
+
+    ttscommit;
+
+    // On a second run over all rows NoOfRecords also holds the rows copied before: count them as updated,
+    // or the import ends in error although nothing failed
+    int64 copiedBefore = _dmfDefinitionGroupExecution.NoOfRecords - insertedCount - updatedCount - failedCount;
+
+    if (copiedBefore > 0)
+    {
+        updatedCount += copiedBefore;
+    }
+
+    return [insertedCount, updatedCount];
 }`;
 }
 
 // AIF/OData Service class pattern
 function serviceClassAisTemplate(name: string): string {
   return `/// <summary>
-/// OData/AIF service class for ${name}.
-/// Exposes CRUD operations consumable via OData v4 (D365FO standard endpoint).
-/// Register in Services node of the model's AxService XML.
+/// Custom service class for ${name}.
+/// An AxService names its operations and an AxServiceGroup publishes them at
+/// /api/services/{group}/{service}/{operation}. OData needs a data entity instead.
 /// </summary>
 public class ${name}Service
 {
@@ -2129,16 +2181,20 @@ public class ${name}Service
         ${name} record;
         ${name}Id recordId = _contract.parm${name}Id();
 
-        select forupdate record
+        ttsbegin;
+        select firstonly forupdate record
             where record.${name}Id == recordId;
 
         if (!record.RecId)
         {
-            throw error(strFmt("@SYS23771", recordId));  // "Record %1 not found"
+            throw error("@SYS303332");  // "Record not found"
         }
 
-        ttsbegin;
         record.Description = _contract.parmDescription();
+        if (!record.validateWrite())
+        {
+            throw error("@MyModel:ValidationFailed");
+        }
         record.update();
         ttscommit;
     }
@@ -2150,15 +2206,19 @@ public class ${name}Service
     {
         ${name} record;
 
-        select forupdate record
+        ttsbegin;
+        select firstonly forupdate record
             where record.${name}Id == _id;
 
         if (record.RecId)
         {
-            ttsbegin;
+            if (!record.validateDelete())
+            {
+                throw error("@MyModel:ValidationFailed");
+            }
             record.delete();
-            ttscommit;
         }
+        ttscommit;
     }
 
     /// <summary>
@@ -2171,7 +2231,7 @@ public class ${name}Service
 
         if (!record.RecId)
         {
-            throw error(strFmt("@SYS23771", _id));
+            throw error("@SYS303332");  // "Record not found"
         }
 
         contract.parm${name}Id(record.${name}Id);
@@ -2250,7 +2310,7 @@ public final class ${name}BusinessEventContract extends BusinessEventsContract
     }
 
     [DataMemberAttribute('CustName'),
-     BusinessEventsDataMemberAttribute('@SYS7399')]  // Customer name
+     BusinessEventsDataMemberAttribute('@SYS7399')]  // Name
     public Name parmCustName(Name _v = custName)
     {
         custName = _v;
@@ -2258,7 +2318,7 @@ public final class ${name}BusinessEventContract extends BusinessEventsContract
     }
 
     [DataMemberAttribute('DocumentId'),
-     BusinessEventsDataMemberAttribute('@SYS3252')]
+     BusinessEventsDataMemberAttribute('@SYS103674')]  // Document ID
     public str parmDocumentId(str _v = documentId)
     {
         documentId = _v;
@@ -2611,9 +2671,9 @@ public final class ${name}ServiceResponse
 /// <summary>
 /// Custom service operations for ${name}.
 /// Each public method becomes a service operation exposed via the AxService.
-/// Do NOT add [SysEntryPointAttribute] — it is deprecated in AX7/D365FO for
-/// custom services and only raises an "obsolete" BP warning; access rights are
-/// enforced without it. (SysOperation framework entry points still use it.)
+/// Do NOT add [SysEntryPointAttribute] — it is obsolete in D365FO and only
+/// raises a compiler and BP warning. Grant access with a privilege whose entry
+/// point is the service operation.
 /// </summary>
 public class ${name}Service
 {
@@ -2831,8 +2891,8 @@ export async function codeGenTool(request: CallToolRequest) {
           `  Linked to entry point: ${targetMenuItem}\n\n` +
           `💡 Next steps:\n` +
           `1. Replace @TODO:LabelId_View and @TODO:LabelId_Maintain with actual label IDs\n` +
-          `2. Create a duty referencing both privileges\n` +
-          `3. Assign the duty to an appropriate role`;
+          `2. Reference them from duties: the View privilege from an Inquire duty, the Maintain one from a Maintain duty\n` +
+          `3. Assign each duty to an appropriate role`;
       } else {
         // menu-item
         const targetObject = args.targetObject || args.name;

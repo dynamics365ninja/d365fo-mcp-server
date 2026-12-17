@@ -13,7 +13,8 @@ const { mockModify, mockCreate, baseForms } = vi.hoisted(() => ({
   baseForms: {} as Record<string, string>,
 }));
 
-vi.mock('../../src/tools/write/modifyD365File', () => ({ modifyD365FileTool: mockModify }));
+vi.mock('../../src/tools/write/modifyD365File', async original => ({
+  ...(await original<object>()), modifyD365FileTool: mockModify }));
 vi.mock('../../src/tools/write/createD365File', () => ({ handleCreateD365File: mockCreate }));
 vi.mock('../../src/tools/xml/generateD365Xml', () => ({ handleGenerateD365Xml: vi.fn() }));
 vi.mock('../../src/utils/baseObjectXml', async (orig) => {

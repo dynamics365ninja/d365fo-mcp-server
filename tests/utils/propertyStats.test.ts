@@ -27,6 +27,13 @@ describe('recordPropertyStat / getPropertyPresenceRatio', () => {
     expect(r.ratio).toBeCloseTo(0.9);
   });
 
+  it('counts a stated value as present: "TableGroup: set by 0%" stood next to "Main (49%)"', () => {
+    index.recordPropertyStat('AxMap', 'TableGroup', 'Main', 'ApplicationSuite');
+    index.recordPropertyStat('AxMap', 'TableGroup', '(absent)', 'ApplicationSuite');
+    index.flushPropertyStats();
+    expect(index.getPropertyPresenceRatio('AxMap', 'TableGroup')).toEqual({ present: 1, total: 2, ratio: 0.5 });
+  });
+
   it('returns total=0 when no statistics exist', () => {
     const r = index.getPropertyPresenceRatio('AxForm', 'NeverMined');
     expect(r.total).toBe(0);
@@ -67,4 +74,11 @@ describe('clearModels removes property stats for the cleared model', () => {
     const r = index.getPropertyPresenceRatio('AxQuery', 'Title');
     expect(r.total).toBe(1);
   });
+});
+
+it('requires nothing on an index that never recorded a missing value', () => {
+  const index = new XppSymbolIndex(':memory:', ':memory:');
+  index.recordPropertyStat('AxTable', 'TableGroup', 'Main', 'ApplicationSuite');
+  index.flushPropertyStats();
+  expect(index.getPropertyPresenceRatio('AxTable', 'TableGroup')).toEqual({ present: 0, total: 1, ratio: 0 });
 });

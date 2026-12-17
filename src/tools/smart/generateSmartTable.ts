@@ -6,6 +6,7 @@
 import { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { XppSymbolIndex } from '../../metadata/symbolIndex.js';
 import { SmartXmlBuilder, TableFieldSpec, TableIndexSpec, TableRelationSpec } from '../../utils/smartXmlBuilder.js';
+import { createProperty } from '../xml/metamodelScalars.js';
 import { bridgeCreateSmartTable, isBridgeFailure, describeBridgeFailure } from '../../bridge/index.js';
 import type { BridgeFailure } from '../../bridge/index.js';
 import type { BridgeClient } from '../../bridge/bridgeClient.js';
@@ -184,8 +185,8 @@ export async function handleGenerateSmartTable(
   const {
     name,
     label,
-    tableGroup = 'Main',
-    tableType,
+    tableGroup: askedGroup = 'Main',
+    tableType: askedType,
     copyFrom,
     fieldsHint,
     fields: fieldSpecs,
@@ -198,6 +199,12 @@ export async function handleGenerateSmartTable(
     packagePath: argPackagePath,
     methods: requestedMethods,
   } = args;
+
+  // Both end up in the XML; a value that is no member makes the file unreadable.
+  const group = createProperty('table', 'tableGroup', askedGroup);
+  const type = createProperty('table', 'tableType', askedType);
+  const tableGroup = group && 'value' in group ? String(group.value) : askedGroup;
+  const tableType = type && 'value' in type ? String(type.value) : askedType;
 
   // Guard: 'TempDB' and 'InMemory' are NOT valid TableGroup values.
   if (tableGroup === 'TempDB' || tableGroup === 'InMemory') {
@@ -240,6 +247,12 @@ export async function handleGenerateSmartTable(
       }],
       isError: true,
     };
+  }
+
+  for (const checked of [group, type]) {
+    if (checked && 'refusal' in checked) {
+      return { content: [{ type: 'text', text: `❌ ${checked.refusal} Nothing was generated.` }], isError: true };
+    }
   }
 
   console.log(`[generateSmartTable] Generating table: ${name}, tableGroup=${tableGroup}, tableType=${tableType ?? 'Regular'}, copyFrom=${copyFrom}`);
@@ -883,7 +896,7 @@ export async function handleGenerateSmartTable(
             ...unbuildable.map(u => `  • Field "${u.field}" → EDT "${u.edt}" (not found)`),
             ``,
             `Writing now would produce a table that fails to build. Fix the EDT name(s) — use`,
-            `suggest_edt or search to find the correct one. For a same-session custom EDT, create`,
+            `prepare(mode="create", fieldsHint=[...]) or search to find the correct one. For a same-session custom EDT, create`,
             `the EDT first (and call \`update_symbol_index\` on its file), then re-run scaffold.`,
           ].join('\n'),
         }],
