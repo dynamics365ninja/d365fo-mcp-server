@@ -256,6 +256,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'security-privilege', 'security-duty', 'security-role', 'security-duty-extension', 'security-role-extension',
     'ignore-diagnostic-list',
     'model-descriptor',
+    'service',
   ]).describe('Type of D365FO object'),
   objectName: z.string().optional().describe(
     'Name of the object to modify. Optional when filePath is provided — it is then ' +
@@ -581,6 +582,7 @@ export const ModifyD365FileArgsSchema = z.object({
   dutyName: z.string().optional().describe('add-duty / remove-duty: REQUIRED — the duty to reference, by AOT name.'),
   privilegeName: z.string().optional().describe('add-privilege / remove-privilege: REQUIRED — the privilege to reference, by AOT name.'),
   dataEntityName: z.string().optional().describe('add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to.'),
+  operationName: z.string().optional().describe('add-service-operation / remove-service-operation: REQUIRED — the service operation name to add or remove.'),
 
   // For remove-diagnostic-suppression (ignore-diagnostic-list).
   diagnosticPath: z.string().optional().describe(

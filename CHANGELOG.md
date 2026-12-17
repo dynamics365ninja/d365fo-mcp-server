@@ -38,8 +38,8 @@ those are called out explicitly below.
   listed comes back with the list of operations that are. Removing the last operation collapses
   `<ServiceOperations>` to `<ServiceOperations />`. Both operations apply to
   `objectType="service"` and write the XML directly (no bridge write path exists for
-  `<ServiceOperations>`). `objectType="service"` now appears in the `operation` `z.enum` in the
-  modify schema.
+  `<ServiceOperations>`). `objectType="service"` and `operationName` are now declared in the
+  `ModifyD365FileArgsSchema` Zod schema so the dispatcher accepts and forwards them.
 
 - **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
   data entity to an existing security privilege.** Until now the only route was
