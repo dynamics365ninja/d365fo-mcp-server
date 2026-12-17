@@ -228,7 +228,8 @@ describe('modify-property direct-XML fallback for forms (regression)', () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(/ambiguous/i);
+    // Was "ambiguous"; since H-076 the reply says where the two stand.
+    expect(result.content[0].text).toContain('<HelpText> stands at: Parts.Part.HelpText, Parts.Part.HelpText');
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 

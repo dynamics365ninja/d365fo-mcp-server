@@ -700,16 +700,16 @@ export const ModifyD365FileArgsSchema = z.object({
   propertyPath: z.string().optional().describe(
     'Property name to set. ' +
     'For tables (AxTable): TableGroup, TitleField1, TitleField2, TableType (TempDB/RegularTable/InMemory), ' +
-    'CacheLookup, ClusteredIndex, PrimaryIndex, SaveDataPerCompany, Label, HelpText, Extends, SystemTable, ' +
+    'CacheLookup, ClusteredIndex, PrimaryIndex, SaveDataPerCompany, Label, Extends, SystemTable, ' +
     'OperationalDomain, SubscriberAccessLevel (also on menu items; values in the modify-property op-spec). ' +
     'For table-extensions (AxTableExtension): properties are stored inside <PropertyModifications> as ' +
-    '<AxPropertyModification> entries. Supported: Label, HelpText, TableGroup, CacheLookup, TitleField1, TitleField2, ' +
+    '<AxPropertyModification> entries. Supported: Label, TableGroup, CacheLookup, TitleField1, TitleField2, ' +
     'ClusteredIndex, PrimaryIndex, SaveDataPerCompany, TableType, SystemTable, ' +
     'ModifiedDateTime (Yes/No), CreatedDateTime (Yes/No), ModifiedBy (Yes/No), CreatedBy (Yes/No), ' +
     'CountryRegionCodes (comma-separated, e.g. "CZ,SK"). ' +
     'For EDTs: Extends, StringSize, Label, HelpText, ReferenceTable, ReferenceField. ' +
     'For classes: Extends, Abstract, Final, Label. ' +
-    'For nested properties use dot notation, e.g. "Fields.AxTableField.Name" (rare). ' +
+    'For nested properties use dot notation, e.g. "Fields.AccountNum.Label" (rare). ' +
     'Examples: propertyPath="TableGroup" propertyValue="Group"; propertyPath="TitleField1" propertyValue="ItemId"; ' +
     'propertyPath="TableType" propertyValue="TempDB"; propertyPath="Extends" propertyValue="WHSZoneId"; ' +
     'propertyPath="ModifiedDateTime" propertyValue="Yes" (table-extension); ' +

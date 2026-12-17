@@ -68,6 +68,65 @@ const ENUMS: Record<string, string> = {
     'None=0 SelfServe=1 Task=2 Functional=3 Enterprise=4 Server=5 Universal=6 Activity=7 Finance=8 ' +
     'SCM=9 Commerce=10 Project=11 HR=12',
   ValidTimeStateFieldType: 'None=0 Date=1 UtcDateTime=2',
+  // Of the two types that are no documents, see ROOTS.
+  AllowUserSetup_ITxt:
+    'No=0 Restricted=1 Yes=2',
+  ArrangeMethod_ITxt:
+    'Auto=0 HorizontalWrap=1 HorizontalRight=2 HorizontalLeft=3 Vertical=4 None=5',
+  ArrangeWhen_ITxt:
+    'Default=0 Auto=1 OnStartup=2 OnDemand=3 Never=4',
+  Cardinality:
+    'NotSpecified=0 ZeroOne=1 ExactlyOne=2 ZeroMore=3 OneMore=4',
+  ColorScheme_ITxt:
+    'Default=0 WindowsPalette=1 RGB=2',
+  DeleteAction:
+    'None=0 Cascade=1 Restricted=2 CascadeRestricted=3',
+  DialogSize:
+    'Small=0 Medium=1 Large=2 Full=3',
+  FontWeight_ITxt:
+    'Default=0 Thin=1 Extralight=2 Light=3 Normal=4 Medium=5 Semibold=6 Bold=7 ' +
+    'Extrabold=8 Heavy=9',
+  FormAutoMode:
+    'Auto=0 Fixed=1',
+  FormColumnsMode:
+    'Fill=0 Fixed=1',
+  FormControlColor_ITxt:
+    'ScrollBar=0 Desktop=1 ActiveTitleBar=2 InactiveTitleBar=3 MenuBackground=4 ' +
+    'WindowBackground=5 WindowFrame=6 MenuText=7 WindowText=8 TitleBarText=9 ' +
+    'ActiveBorder=10 InactiveBorder=11 MDIBackground=12 HighlightBackground=13 ' +
+    'HighlightText=14 ButtonFace3D=15 ButtonShadow=16 DisabledText=17 ButtonText=18 ' +
+    'InactiveTitleBarText=19 Highlight3D=20 DarkShadow3D=21 Light3D=22 TooltipText=23 ' +
+    'TooltipBackground=24 Hyperlink=26 DynTitleGreen=27 DynBackgroundBlue=28 ' +
+    'DynBackgroundWhite=29 DynTitleBlue=30 DynLabelForegroundGray=31',
+  FormFrame_ITxt:
+    'Standard=0 Dialog=1 Border=2 None=3',
+  FormLeftMode:
+    'AutoLeft=0 AutoRight=1 LeftEdge=2 RightEdge=3 Center=4 Manual=5',
+  FormMode_ITxt:
+    'Watch=0 Edit=1 Add=2 Delete=3',
+  FormStyle:
+    'Auto=0 DetailsFormMaster=1 Dialog=2 DropDialog=3 ListPage=4 Lookup=5 SimpleList=6 ' +
+    'SimpleListDetails=7 FormPart=8 DetailsFormTransaction=9 TableOfContents=10 ' +
+    'Dashboard=11 EntityPage=12 Sitemap=13 Workspace=14 SimpleDetails=15 TaskSingle=16 ' +
+    'TaskDouble=17 Wizard=18 Report=19',
+  FormTopMode:
+    'Auto=0 TopEdge=1 BottomEdge=2 Center=3 Manual=4',
+  FormWidthHeightMode:
+    'Auto=0 Column=1 SizeToContent=2 SizeToAvailable=3 Manual=4',
+  ImageMode_ITxt:
+    'Normal=0 SizeToFit=1 SideBySide=2 Center=3',
+  RelatedTableCardinality:
+    'NotSpecified=0 ZeroOne=1 ExactlyOne=2',
+  RelationshipType:
+    'NotSpecified=0 Association=1 Composition=2 Link=3 Specialization=4 Aggregation=5',
+  StatusBarStyle:
+    'Auto=0 None=1 Simple=2 Full=3 SimpleWithoutClose=4',
+  ViewEditMode:
+    'Auto=0 View=1 Edit=2',
+  WindowResize_ITxt:
+    'Auto=0 Dynamic=1 Fixed=2',
+  WindowType_ITxt:
+    'Standard=0 Popup=1 ListPage=2 Workspace=3 ContentPage=4 Slider=5',
 };
 
 /** What every AxEdt subtype has. */
@@ -174,6 +233,34 @@ const ROOTS: Record<string, string> = {
     'OperationalDomain:OperationalDomain=NotSpecified TableGroup:TableGroup=Miscellaneous ' +
     'Updatable:NoYes=No ValidTimeStateEnabled:NoYes=No Visibility:CompilerVisibility=Public ' +
     'Visible:NoYes=Yes',
+  // No documents: what a form (extension) and a relation (modification) state.
+  AxFormDesign:
+    'AlignChild:NoYes=Yes AlignChildren:NoYes=Yes AllowDocking:NoYes=No ' +
+    'AllowFormCompanyChange:NoYes=No AllowUserSetup:AllowUserSetup_ITxt=Yes ' +
+    'AlwaysOnTop:NoYes=No ArrangeMethod:ArrangeMethod_ITxt=Vertical ' +
+    'ArrangeWhen:ArrangeWhen_ITxt=Default ' +
+    'BackgroundColor:FormControlColor_ITxt=DynBackgroundBlue Bold:FontWeight_ITxt=Default ' +
+    'BottomMarginMode:FormAutoMode=Auto ColorScheme:ColorScheme_ITxt=Default ' +
+    'ColumnsMode:FormColumnsMode=Fixed ColumnSpaceMode:FormAutoMode=Auto ' +
+    'DialogSize:DialogSize=Small Frame:FormFrame_ITxt=Standard ' +
+    'HeightMode:FormWidthHeightMode=Auto HideIfEmpty:NoYes=Yes HideToolbar:NoYes=No ' +
+    'ImageMode:ImageMode_ITxt=Normal Italic:NoYes=No LabelBold:FontWeight_ITxt=Default ' +
+    'LabelItalic:NoYes=No LabelUnderline:NoYes=No LeftMarginMode:FormAutoMode=Auto ' +
+    'LeftMode:FormLeftMode=AutoLeft MaximizeBox:NoYes=Yes MinimizeBox:NoYes=Yes ' +
+    'Mode:FormMode_ITxt=Watch RightMarginMode:FormAutoMode=Auto SaveSize:NoYes=Yes ' +
+    'Scrollbars:AutoNoYes=Auto SetCompany:NoYes=Yes ShowDeleteButton:AutoNoYes=Auto ' +
+    'ShowNewButton:AutoNoYes=Auto StatusBarStyle:StatusBarStyle=Auto Style:FormStyle=Auto ' +
+    'TopMarginMode:FormAutoMode=Auto TopMode:FormTopMode=Auto Underline:NoYes=No ' +
+    'UseCaptionFromMenuItem:NoYes=No ViewEditMode:ViewEditMode=Auto Visible:NoYes=Yes ' +
+    'WidthMode:FormWidthHeightMode=Auto WindowResize:WindowResize_ITxt=Auto ' +
+    'WindowType:WindowType_ITxt=Standard WorkflowEnabled:NoYes=No',
+  AxTableRelation:
+    'Cardinality:Cardinality=NotSpecified CreateNavigationPropertyMethods:NoYes=No ' +
+    'EDTRelation:NoYes=No IsManuallyUpdated:NoYes=No IsSystemGenerated:NoYes=No ' +
+    'OnDelete:DeleteAction=None ' +
+    'RelatedTableCardinality:RelatedTableCardinality=NotSpecified ' +
+    'RelationshipType:RelationshipType=NotSpecified UseDefaultRoleNames:NoYes=Yes ' +
+    'Validate:NoYes=Yes',
 };
 
 export interface ScalarProperty {

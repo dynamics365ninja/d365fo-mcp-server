@@ -12,6 +12,8 @@ import { applyNestedCreateValues } from '../../src/tools/xml/createNestedValues'
 import { reconcileTableCreateProperties } from '../../src/tools/xml/createTablePropertyHonesty';
 import { applyMenuItemBpDefaults } from '../../src/tools/xml/menuItemBpDefaults';
 import { unwrittenCreateKeys } from '../../src/tools/write/createKeyAccounting';
+import { normalizeCreateLists } from '../../src/tools/xml/createListSpecs';
+import { extensionPropertyName } from '../../src/tools/xml/extensionPropertyName';
 import { XmlTemplateGenerator } from '../../src/tools/xml/xmlTemplateGenerator';
 import { bridgeSetsProperty, upsertRootScalar } from '../../src/tools/xml/rootScalarWrite';
 import { rootElementOrder } from '../../src/utils/rootElementOrder';
@@ -181,6 +183,69 @@ describe('an object whose writers disagreed with the metamodel order (H-073)', (
     const done = applyMenuItemBpDefaults(xml, properties).xml;
     expect(done.indexOf('<SubscriberAccessLevel>')).toBeGreaterThan(0);
     expect(done.indexOf('<StateMachine>')).toBeGreaterThan(done.indexOf('<SubscriberAccessLevel>'));
+  });
+});
+
+describe('a property of an extension\'s base object (H-077)', () => {
+  // Live before: "ContosoBogus", "Fields.Name.Mandatory" and "Grid/Visible" were stored as
+  // property names, reported as a success, and xppc built them without a word.
+  it.each([
+    ['table-extension', 'createdby', 'CreatedBy'],
+    ['table-extension', 'relations/CustTable/relationshiptype', 'Relations.CustTable.RelationshipType'],
+    ['form-extension', 'Design.Caption', 'Caption'],
+    ['form-extension', 'useCaptionFromMenuItem', 'UseCaptionFromMenuItem'],
+    ['enum-extension', 'helpText', 'Help'],
+    ['edt-extension', 'noOfDecimals', 'NoOfDecimals'],
+  ])('%s: %s is %s', (type, path, name) => {
+    expect(extensionPropertyName(type, path)).toMatchObject({ name });
+  });
+
+  it.each([
+    ['table-extension', 'ContosoBogus', 'CreatedBy'],
+    ['table-extension', 'Fields.Name.Mandatory', 'add-field-modification'],
+    ['table-extension', 'Relations.CustTable.Bogus', 'RelationshipType'],
+    ['form-extension', 'A.Grid.Visible', 'controlName'],
+    ['form-extension', 'Design.Controls.Visible', 'controlName'],
+    ['enum-extension', 'EnumValues.A.Label', 'modify-enum-value'],
+    ['edt-extension', 'TableGroup', 'StringSize'],
+  ])('%s: %s is refused, naming %s', (type, path, hint) => {
+    expect(extensionPropertyName(type, path)).toMatchObject({ refusal: expect.stringContaining(hint) });
+  });
+
+  it('is checked in the propertyModifications of a create, too', () => {
+    const problems: string[] = [];
+    const given = { propertyModifications: [{ name: 'helptext', value: '@SYS1' }] };
+    expect(normalizeCreateLists('menu-item-display-extension', given, problems)).toEqual({ propertyModifications: [{ name: 'HelpText', value: '@SYS1' }] });
+    expect(problems).toEqual([]);
+    for (const type of ['edt-extension', 'menu-item-action-extension', 'data-entity-extension']) {
+      normalizeCreateLists(type, { propertyModifications: [{ name: 'ContosoBogus', value: 'x' }] }, problems);
+    }
+    expect(problems).toHaveLength(3);
+    expect(problems[0]).toContain("'ContosoBogus' is not a property of");
+  });
+
+  it('leaves a control of a form, and an object that is no extension, to their writers', () => {
+    for (const path of ['Grid.Visible', 'Grid/Visible', 'Design.Controls.Grid.Visible']) expect(extensionPropertyName('form-extension', path)).toBeUndefined();
+    expect(extensionPropertyName('table', 'ContosoBogus')).toBeUndefined();
+  });
+
+  it('has its value checked, also in a relation and on a form\'s own design', async () => {
+    const file = join(dir, 'f.xml');
+    fs.writeFileSync(file, '<AxFormExtension>\n\t<Name>CustGroup.ContosoExt</Name>\n</AxFormExtension>\n');
+    expect(await setRootScalar(file, 'form-extension', 'visible', 'true')).toEqual({ name: 'Visible', value: 'Yes' });
+    expect(await setRootScalar(file, 'form-extension', 'Visible', 'banana')).toMatchObject({ refusal: expect.stringContaining('Yes or No') });
+    fs.writeFileSync(file, '<AxTableExtension>\n\t<Name>CustGroup.ContosoExt</Name>\n</AxTableExtension>\n');
+    expect(await setRootScalar(file, 'table-extension', 'Relations.R.Cardinality', 'banana')).toMatchObject({ refusal: expect.stringContaining('ZeroMore') });
+    const form = '<AxForm>\n\t<Name>ContosoF</Name>\n\t<Design>\n\t\t<Controls xmlns="" />\n\t</Design>\n</AxForm>\n';
+    expect((await modify(form, 'caption', '@SYS1')).xml).toContain('<Caption xmlns="">@SYS1</Caption>');
+    expect((await modify(form, 'WindowType', 'banana')).reply).toMatchObject({ success: false, message: expect.stringContaining('Standard') });
+  });
+
+  it('is settled before the bridge, with the name and value spelled as the metamodel does', async () => {
+    const file = join(dir, 'e.xml');
+    fs.writeFileSync(file, '<AxTableExtension>\n\t<Name>CustGroup.ContosoExt</Name>\n\t<PropertyModifications />\n</AxTableExtension>\n');
+    expect(await setRootScalar(file, 'table-extension', 'createdby', 'true')).toEqual({ name: 'CreatedBy', value: 'Yes' });
+    expect(await setRootScalar(file, 'table-extension', 'ContosoBogus', 'true')).toMatchObject({ refusal: expect.stringContaining('Nothing was written') });
   });
 });
 

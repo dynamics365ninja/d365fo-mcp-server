@@ -35,10 +35,13 @@ import { addMenuItem, addMenuSubmenu } from '../xml/menuXml.js';
 import { removeDiagnosticSuppression, addDiagnosticSuppression, emptySuppressionListXml } from '../../utils/ignoreDiagnosticListXml.js';
 import { buildSuppressionXml } from '../../knowledge/bpMonikers/index.js';
 import { upsertAxTableSubscriberAccessLevel, AX_TABLE_NON_EXISTENT_PROPERTIES } from '../../utils/axTablePropertyOrder.js';
+import { removeRootElement, rootChild } from '../../utils/rootElementEdit.js';
+import { setElementAtPath } from '../../utils/elementPath.js';
 import { rootElementOrder, rootScalarNames } from '../../utils/rootElementOrder.js';
 import { rootElementOf } from './serializerOmittedDefaults.js';
 import { checkScalarValue } from '../xml/metamodelScalars.js';
-import { bridgeSetsProperty, upsertRootScalar } from '../xml/rootScalarWrite.js';
+import { extensionPropertyName } from '../xml/extensionPropertyName.js';
+import { bridgeSetsProperty, rootScalarName, upsertRootScalar } from '../xml/rootScalarWrite.js';
 import { describeSubscriberAccessLevel, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
 import { upsertAxFormDesignProperty } from '../../utils/axFormDesignProperties.js';
 import { bpAccessPropertyOf, isBpAccessObjectType, setBpAccessProperty } from '../xml/bpAccessPropertyModify.js';
@@ -264,7 +267,10 @@ export const setRootScalar = serializedOnFile(async (
 ): Promise<{ refusal: string } | { name: string; value: string; written?: { success: boolean; message: string } }> => {
   const raw = await fs.readFile(filePath, 'utf-8').catch(() => undefined);
   if (raw === undefined) return { name, value }; // the writers after this report it
-  const checked = checkScalarValue(rootElementOf(raw), name, value);
+  const ofBase = ofChild ? undefined : extensionPropertyName(objectType, name);
+  if (ofBase && 'refusal' in ofBase) return { refusal: `❌ ${ofBase.refusal} Nothing was written.` };
+  if (ofBase) name = ofBase.name;
+  const checked = checkScalarValue(ofBase?.root ?? rootElementOf(raw), name, value);
   if (checked && 'refusal' in checked) return { refusal: `❌ ${checked.refusal} Nothing was written.` };
   if (checked) value = checked.value;
   // A control's or a data source's property is not the object's own.
@@ -367,12 +373,11 @@ export const directXmlModifyProperty = serializedOnFile(async (
     const escapedValue = String(propertyValue)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-    const tagName = propertyPath.split(/[./]/).pop()!;
+    const parts = propertyPath.split(/[./]/);
+    const tagName = parts.at(-1)!;
+    const nested = parts.length > 1;
 
-    // tagName is interpolated into RegExp source below. Anything that is not a
-    // plain XML element name has no meaning here anyway, and letting it through
-    // either throws on an unbalanced metacharacter (caught, surfacing a
-    // misleading "bridge error") or silently matches the wrong elements.
+    // Anything that is not a plain XML element name has no meaning here.
     if (!/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(tagName)) {
       return {
         success: false,
@@ -381,12 +386,11 @@ export const directXmlModifyProperty = serializedOnFile(async (
           `(resolved to "${tagName}") — nothing was written.`,
       };
     }
-    const tagRe = tagName.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
 
     // AxTable SubscriberAccessLevel holds child elements (one per permission), so
     // the leaf replacement below would refuse it, and the bridge's setProperty has
     // no case for it. "Read=Allow,Create=Deny", a JSON object, or "None" (#1073).
-    if (tagName.toLowerCase() === 'subscriberaccesslevel' && /<AxTable[\s>]/.test(content)) {
+    if (!nested && tagName.toLowerCase() === 'subscriberaccesslevel' && /<AxTable[\s>]/.test(content)) {
       const parsed = subscriberAccessLevelValue(propertyValue);
       if (!parsed.ok) return { success: false, message: `❌ ${parsed.error} Nothing was written.` };
       const patched = upsertAxTableSubscriberAccessLevel(content, parsed.level);
@@ -403,7 +407,11 @@ export const directXmlModifyProperty = serializedOnFile(async (
     // Forms first: the bridge refuses modify-property for AxForm entirely, and the
     // generic path below cannot serve Design properties either — Caption/Style also
     // occur on controls, so it sees several matches and refuses (#37).
-    const formPatched = upsertAxFormDesignProperty(content, tagName, escapedValue);
+    // A longer path than "Design.Caption" names something inside the design.
+    const ofDesign = !nested || (parts.length === 2 && parts[0].toLowerCase() === 'design');
+    const design = ofDesign && rootElementOf(content) === 'AxForm' ? checkScalarValue('AxFormDesign', tagName, String(propertyValue)) : undefined;
+    if (design && 'refusal' in design) return { success: false, message: `❌ ${design.refusal} Nothing was written.` };
+    const formPatched = ofDesign ? upsertAxFormDesignProperty(content, tagName, design?.value ?? escapedValue) : null;
     if (formPatched) {
       await writeFileAtomic(filePath, normalizeD365Xml(formPatched));
       return {
@@ -416,7 +424,7 @@ export const directXmlModifyProperty = serializedOnFile(async (
     // Label recur inside fields, so the generic whole-file match below cannot serve them.
     if (/<AxDataEntityView[\s>]/.test(content)) {
       // tagName is the last segment: "Fields.X.Label" would otherwise rewrite the entity's own Label.
-      if (/[./]/.test(propertyPath)) {
+      if (nested) {
         return {
           success: false,
           message:
@@ -453,12 +461,10 @@ export const directXmlModifyProperty = serializedOnFile(async (
       };
     }
 
-    // A property of the object itself, on any type whose elements are known. Ahead of the generic
-    // match below, which takes the only element of that name wherever it stands: Visible=Yes on a
-    // table without one rewrote the Visible of its field.
+    // A property of the object itself, on any type whose elements are known.
     const root = rootElementOf(content);
     const order = rootElementOrder(root);
-    if (root && order && !/[./]/.test(propertyPath)) {
+    if (root && order && !nested) {
       const nonExistent = root === 'AxTable' ? AX_TABLE_NON_EXISTENT_PROPERTIES[tagName] : undefined;
       if (nonExistent) {
         return { success: false, message: `❌ '${tagName}' is not an AxTable property — nothing was written. ${nonExistent}` };
@@ -484,55 +490,16 @@ export const directXmlModifyProperty = serializedOnFile(async (
       };
     }
 
-    const openTagRe = new RegExp(`<${tagRe}\\b[^>]*>[\\s\\S]*?</${tagRe}>`, 'g');
-    const selfClosingRe = new RegExp(`<${tagRe}\\b([^>]*)/>`, 'g');
-    const openTagOnlyRe = new RegExp(`^<${tagRe}\\b[^>]*>`);
-
-    const openMatches = content.match(openTagRe) ?? [];
-    const selfClosingMatches = content.match(selfClosingRe) ?? [];
-    const totalMatches = openMatches.length + selfClosingMatches.length;
-
-    if (totalMatches === 0) {
-      return null; // surface the original bridge error
-    }
-    if (totalMatches > 1) {
-      return {
-        success: false,
-        message: `❌ directXmlModifyProperty: <${tagName}> appears ${totalMatches} times in ${filePath} — ambiguous, refusing to guess which one.`,
-      };
-    }
-
-    // Leaf guard. The replacement below can only express a text value, so an
-    // element that has children must be refused: the old `>[\s\S]*?<` rewrite
-    // stopped at the FIRST child tag and produced `<Tag>NewValue<Child>…`,
-    // i.e. structurally broken XML written to disk and reported as success.
-    // Counting matches (above) does not catch this — one match can still be a
-    // container.
-    if (openMatches.length === 1) {
-      const inner = openMatches[0]
-        .replace(openTagOnlyRe, '')
-        .replace(new RegExp(`</${tagRe}>$`), '');
-      if (inner.includes('<')) {
-        return {
-          success: false,
-          message:
-            `❌ directXmlModifyProperty: <${tagName}> in ${filePath} contains child elements — ` +
-            `it holds structure, not a text value. Refusing to overwrite it (nothing was written).`,
-        };
-      }
-    }
-
-    // Function replacers throughout: `escapedValue` escapes XML metacharacters
-    // but not `$`, which a string replacement would read as a capture reference.
-    const updated = openMatches.length === 1
-      ? content.replace(openTagRe, m => `${openTagOnlyRe.exec(m)![0]}${escapedValue}</${tagName}>`)
-      : content.replace(selfClosingRe, (_m, attrs) => `<${tagName}${attrs}>${escapedValue}</${tagName}>`);
-
-    await writeFileAtomic(filePath, normalizeD365Xml(updated));
-    console.error(`[modify_d365fo_file] ✅ directXmlModifyProperty fallback: set <${tagName}> in ${filePath}`);
+    const edit = setElementAtPath(content, propertyPath, String(propertyValue),
+      (collection, property, value) => (collection === 'Relations' ? checkScalarValue('AxTableRelation', property, value) : undefined));
+    if (!edit) return null; // surface the original bridge error
+    if (!edit.ok) return { success: false, message: `❌ ${edit.error} Nothing was written.` };
+    if (edit.changed) await writeFileAtomic(filePath, withBomOf(rawContent, normalizeD365Xml(edit.xml)));
     return {
       success: true,
-      message: `✅ Property '${propertyPath}' set via direct XML fallback (${reason}). File: ${filePath}`,
+      message: edit.changed
+        ? `✅ Property '${edit.where}' set via direct XML fallback (${reason}). File: ${filePath}`
+        : `ℹ️ Property '${edit.where}' has that value already, nothing written. File: ${filePath}`,
     };
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlModifyProperty failed: ${err}`);
@@ -2890,9 +2857,13 @@ export const directXmlModifyControlProperty = serializedOnFile(async (
       `with get_object_info to see its control names. Without controlName or a dotted path, ` +
       `modify-property on a form sets a <Design> property (Caption, Style, …).`,
   });
-  const firstSegment = propertyPath.split(/[./]/)[0];
+  const path = propertyPath.split(/[./]/);
+  const firstSegment = path[0];
   const namesDesign = firstSegment.toLowerCase() === 'design';
   const target = resolveControlPropertyTarget(propertyPath, controlName);
+  if (controlName && path.length > 1 && path.at(-2)!.toLowerCase() !== controlName.toLowerCase()) {
+    return { success: false, message: `controlName '${controlName}' and propertyPath '${propertyPath}' name two different controls — nothing was written. Pass the property alone.` };
+  }
   if (!target) {
     // "PostButon.Caption.Text": not a control path, and not a Design one either.
     if (objectType === 'form' && /[./]/.test(propertyPath) && !namesDesign) return noSuchControl(firstSegment);
@@ -3800,9 +3771,9 @@ export const directXmlClearEmptyProperty = serializedOnFile(async (
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
     const content = rawContent.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-    const empty = new RegExp(`\\n[ \\t]*<${property}>\\s*</${property}>[ \\t]*(?=\\n)|\\n[ \\t]*<${property}\\s*/>[ \\t]*(?=\\n)`);
-    if (!empty.test(content)) return null;
-    const updated = content.replace(empty, '');
+    const element = rootChild(content, rootScalarName(rootElementOf(content), property) ?? property);
+    if (!element || !/^<[^>]*(?:\/>|>\s*<\/[^>]*>)$/.test(content.slice(element.start, element.end))) return null;
+    const updated = removeRootElement(content, element);
     await writeFileAtomic(filePath, normalizeD365Xml(updated));
     console.error(`[modify_d365fo_file] ✅ directXmlClearEmptyProperty: removed empty <${property}> from ${filePath}`);
     return {
