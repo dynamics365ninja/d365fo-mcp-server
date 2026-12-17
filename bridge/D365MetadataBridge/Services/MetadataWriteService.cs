@@ -3301,6 +3301,8 @@ namespace D365MetadataBridge.Services
         /// </summary>
         public object AddEnumValue(string enumName, string valueName, int value, string? label, string? countryRegionCodes = null)
         {
+            AssertEnumValueNotReserved(value, "add-enum-value", valueName);
+
             var axVal = new AxEnumValue { Name = valueName, Value = value };
             if (!string.IsNullOrEmpty(label)) axVal.Label = label;
             if (!string.IsNullOrEmpty(countryRegionCodes)) axVal.CountryRegionCodes = countryRegionCodes;
@@ -3386,6 +3388,18 @@ namespace D365MetadataBridge.Services
             return null;
         }
 
+        /// <summary>
+        /// xppc refuses one number only: "Value '255' is reserved and cannot be used."
+        /// Mirrors assertEnumValueNotReserved in src/utils/axEnumProperties.ts.
+        /// </summary>
+        private static void AssertEnumValueNotReserved(int value, string operation, string valueName)
+        {
+            if (value != 255) return;
+            throw new ArgumentException(
+                $"{operation}: value 255 for '{valueName}' is reserved — nothing was written. " +
+                "Use another number, for example 256.");
+        }
+
         private static List<string> ApplyEnumValueProperties(AxEnumValue target, Dictionary<string, string>? properties)
         {
             var applied = new List<string>();
@@ -3397,7 +3411,13 @@ namespace D365MetadataBridge.Services
                 {
                     case "label": target.Label = kv.Value; applied.Add(kv.Key); break;
                     case "value":
-                        if (int.TryParse(kv.Value, out var iv)) { target.Value = iv; applied.Add(kv.Key); }
+                        // Skipping it would report success for the rest of the call.
+                        if (!int.TryParse(kv.Value, out var iv))
+                            throw new ArgumentException(
+                                $"modify-enum-value: value '{kv.Value}' is not an integer — nothing was written.");
+                        AssertEnumValueNotReserved(iv, "modify-enum-value", target.Name);
+                        target.Value = iv;
+                        applied.Add(kv.Key);
                         break;
                     case "name": target.Name = kv.Value; applied.Add(kv.Key); break;
                     case "countryregioncodes": target.CountryRegionCodes = kv.Value; applied.Add(kv.Key); break;
