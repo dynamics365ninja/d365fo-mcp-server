@@ -31,6 +31,7 @@ import * as path from 'path';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { getConfigManager } from '../../utils/configManager.js';
+import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import { writeFileAtomic, withFileLock } from '../../utils/atomicFileWrite.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
@@ -99,7 +100,7 @@ async function resolveRoots(explicit?: string): Promise<Roots> {
     cfg,
     writeRoot: writeRoot ? path.resolve(writeRoot) : null,
     custom: custom && custom.trim() ? path.resolve(custom) : null,
-    all: [explicit, custom, configured, microsoft].filter((r): r is string => !!r && !!r.trim()),
+    all: [explicit, custom, ...additionalMetadataRoots(), configured, microsoft].filter((r): r is string => !!r && !!r.trim()),
   };
 }
 

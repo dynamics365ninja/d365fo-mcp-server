@@ -17,7 +17,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../src/utils/pathContainment.js', () => ({
-  assertWritePathAllowed: vi.fn(async () => ({ ok: true })),
+  assertReadPathAllowed: vi.fn(async () => ({ ok: true })),
 }));
 
 // `vi.mock` factories are hoisted above every top-level binding, so the spies

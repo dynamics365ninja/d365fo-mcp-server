@@ -41,7 +41,7 @@ function exampleValue(setting: Setting): unknown {
   if (setting.default !== undefined) return setting.default;
   if (setting.choices?.length) return setting.choices[0].value;
   if (setting.placeholder) return setting.placeholder;
-  return setting.type === 'boolean' ? false : setting.type === 'int' ? 0 : '';
+  return setting.type === 'boolean' ? false : setting.type === 'int' ? 0 : setting.type === 'pathList' ? [] : '';
 }
 
 function buildExample(tier: 'config' | 'secret'): string {

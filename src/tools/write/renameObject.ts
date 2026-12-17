@@ -47,6 +47,7 @@ import path from 'path';
 import type { XppServerContext } from '../../types/context.js';
 import { getConfigManager, extractModelFromFilePath } from '../../utils/configManager.js';
 import { isStandardModel } from '../../utils/modelClassifier.js';
+import { additionalMetadataRoots, readOnlyPathRefusal } from '../../utils/additionalMetadataPaths.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import { findD365FileOnDisk, modelsHoldingObject } from '../../utils/objectFileLookup.js';
 import { PackageResolver } from '../../utils/packageResolver.js';
@@ -403,7 +404,7 @@ export async function handleRenameObject(args: Record<string, unknown>, context?
   // ── Plan ──────────────────────────────────────────────────────────────────
   const scanDirs: Array<{ model: string; dir: string }> = [{ model: owningModel ?? '', dir: modelDir }];
   const roots = [path.dirname(path.dirname(modelDir)), args.packagePath as string | undefined,
-    await configManager.getCustomPackagesPath?.(), configManager.getPackagePath?.()]
+    await configManager.getCustomPackagesPath?.(), ...additionalMetadataRoots(), configManager.getPackagePath?.()]
     .filter((r): r is string => !!r);
   const unresolved: string[] = [];
   for (const model of devModels) {
@@ -430,6 +431,11 @@ export async function handleRenameObject(args: Record<string, unknown>, context?
       if (r.edits.length) changes.push({ file, original, text: r.text, edits: r.edits });
       if (r.review.length) reviews.push({ file, at: r.review });
     }
+  }
+
+  const readOnlyChange = changes.map(c => readOnlyPathRefusal(c.file)).find(Boolean);
+  if (readOnlyChange) {
+    return fail(`⛔ Refusing to rename "${oldName}": a reference to it cannot be updated. ${readOnlyChange}\nNothing was ${dryRun ? 'planned' : 'written'}.`);
   }
 
   const activeProject = (args.projectPath as string | undefined) || (await configManager.getProjectPath?.()) || undefined;

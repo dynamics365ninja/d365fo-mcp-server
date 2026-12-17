@@ -9,7 +9,7 @@
 import { c } from '../utils/terminalUi.js';
 import { multiselect, type Option } from '@clack/prompts';
 import type { Setting, SectionId } from '../config/settings.js';
-import { SECTIONS, settingByPath, settingsInSection } from '../config/settings.js';
+import { SECTIONS, parseValue, settingByPath, settingsInSection } from '../config/settings.js';
 import { initialText, readSetting, readSettingOrDefault, writeSetting, type SettingsStore } from './settingsStore.js';
 import { askConfirm, askSelect, askText, ensure, p } from './ui.js';
 
@@ -112,14 +112,15 @@ export async function askSetting(
       writeSetting(store, setting, parsed);
       return parsed;
     }
+    case 'pathList':
     case 'list': {
       const raw = await askText({
-        message: message(setting, c.dim('(comma-separated)')),
+        message: message(setting, c.dim(setting.type === 'list' ? '(comma-separated)' : '(separated by ;)')),
         initialValue: initialText(store, setting),
         placeholder: setting.placeholder,
         required,
       });
-      const list = raw.split(',').map(s => s.trim()).filter(Boolean);
+      const list = parseValue(setting, raw) as string[];
       writeSetting(store, setting, list.length > 0 ? list : undefined);
       return list;
     }

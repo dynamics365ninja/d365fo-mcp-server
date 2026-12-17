@@ -17,7 +17,7 @@ import {
   type ConfigObject,
   type UnreadableConfigFile,
 } from '../config/configFile.js';
-import { SETTINGS, parseValue, type Setting } from '../config/settings.js';
+import { SETTINGS, parseValue, serializeValue, type Setting } from '../config/settings.js';
 import { envFileProblem } from '../utils/textFile.js';
 import { readEnvValue } from './envFile.js';
 
@@ -125,7 +125,7 @@ export function readSettingOrDefault(store: SettingsStore, setting: Setting): un
 export function initialText(store: SettingsStore, setting: Setting): string {
   const value = readSettingOrDefault(store, setting);
   if (value === undefined || value === null) return '';
-  return Array.isArray(value) ? value.join(',') : String(value);
+  return Array.isArray(value) ? serializeValue(setting, value) ?? '' : String(value);
 }
 
 /** Absolute form of a `path`-typed setting, or `fallback` when it is unset. */
@@ -194,7 +194,7 @@ export function conflictingLegacyValues(store: SettingsStore): { setting: Settin
     if (!envValue) continue;
     const json = getAtPath(setting.tier === 'secret' ? store.secrets : store.config, setting.path);
     if (json === undefined || json === null || json === '') continue;
-    const configValue = Array.isArray(json) ? json.join(',') : String(json);
+    const configValue = Array.isArray(json) ? serializeValue(setting, json) ?? '' : String(json);
     if (configValue !== envValue) out.push({ setting, envValue, configValue });
   }
   return out;

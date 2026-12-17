@@ -22,6 +22,7 @@ import * as path from 'path';
 import { getConfigManager } from '../../utils/configManager.js';
 import { defaultPackagesRoot } from '../../utils/packagesRoot.js';
 import { PackageResolver } from '../../utils/packageResolver.js';
+import { readOnlyWriteRefusal } from '../../utils/metadataRoots.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
 import { resolveAnchorModel } from './writeAnchorGuard.js';
 import { detectEol } from '../../utils/eolUtils.js';
@@ -947,6 +948,12 @@ export async function createLabelTool(request: CallToolRequest, context: XppServ
       // Traditional mode without explicit packageName: assume package == model
       resolvedPackagePath = packagePath || configManager.getPackagePath() || defaultPackagesRoot();
       resolvedPackageName = model;
+    }
+
+    const readOnlyRefusal = await readOnlyWriteRefusal(
+      path.join(resolvedPackagePath, resolvedPackageName, model), model, args.packagePath);
+    if (readOnlyRefusal) {
+      return { content: [{ type: 'text', text: `⛔ Label not written: ${readOnlyRefusal}\nNothing was written.` }], isError: true };
     }
 
     // Cross-model guard: a label file belongs to exactly one model, so writing a

@@ -16,6 +16,7 @@ import * as fs from 'fs/promises';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
+import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import {
   scanDescriptors, findModel, packageMates, dependentsOfPackage, findReferenceCycles,
@@ -38,6 +39,7 @@ async function inventoryOf(packagePath?: string): Promise<{ inventory: ModelInve
   const roots = [
     packagePath,
     await cfg.getCustomPackagesPath().catch(() => null),
+    ...additionalMetadataRoots(),
     cfg.getPackagePath(),
     await cfg.getMicrosoftPackagesPath().catch(() => null),
   ];

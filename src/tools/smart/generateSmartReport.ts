@@ -375,6 +375,7 @@ export async function handleGenerateSmartReport(
     objectName: finalName,
     objectType: 'report',
     targetModel: resolvedModel,
+    packagePath: pkgPath,
   });
   if (anchorRefusal) return anchorRefusal;
 

@@ -205,6 +205,39 @@ trace, reindex, workspace inspection, verify) is not advertised there.
 
 ---
 
+## Several metadata repositories, one writable
+
+When your model builds on other teams' models that live in their own repositories (a foundation
+repo, a regional repo and your local repo), list the other repositories as read-only roots:
+
+```json
+{
+  "environment": {
+    "customPackagesPath": "K:\\repos\\local\\Metadata",
+    "additionalMetadataPaths": [
+      "K:\\repos\\regional\\Metadata",
+      "K:\\repos\\foundation\\Metadata"
+    ]
+  }
+}
+```
+
+In an `env` block: `D365FO_ADDITIONAL_METADATA_PATHS`, separated by `;`. Each folder is one that
+contains package folders. On UDE leave `customPackagesPath` out when the XPP config's
+`ModelStoreFolder` is your writable root.
+
+- **Indexed like your own models.** `extract-metadata` and `build-database` read every root, and
+  models there count as custom. Run `d365fo-mcp index` after changing the list.
+- **Never written.** Create, modify, delete, rename, labels and undo refuse a file or a model in
+  these folders, also through a junction. `packagePath` and `D365FO_ALLOW_CROSS_MODEL_WRITE` do not
+  change that. Extend the object in your own model instead.
+- **Order counts.** Your writable root comes first, then the list, then Microsoft's packages. A
+  package in two roots is read from the first. `d365fo-mcp doctor` names such packages and any
+  folder that is missing or overlaps another.
+- **The C# bridge does not read these folders yet.** Objects in them are answered from the index.
+
+---
+
 ## Symlink / junction layouts
 
 A common D365FO setup keeps custom metadata in a **Git working tree** and exposes it to the AOS by

@@ -1,3 +1,4 @@
+import { readOnlyPathRefusal } from '../../utils/additionalMetadataPaths.js';
 import { execFile } from 'child_process';
 import util from 'util';
 import fs from 'fs';
@@ -82,6 +83,11 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
         content: [{ type: 'text', text: 'Invalid filePath. Provide an absolute file path.' }],
         isError: true,
       };
+    }
+
+    const readOnly = readOnlyPathRefusal(filePath);
+    if (readOnly) {
+      return { content: [{ type: 'text', text: `⛔ Not undone: ${readOnly}` }], isError: true };
     }
 
     // Use filePath as-is (already absolute); path.resolve() would add a Windows drive letter

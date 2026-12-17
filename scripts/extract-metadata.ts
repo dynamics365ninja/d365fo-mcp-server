@@ -6,6 +6,7 @@
 // Load configuration onto process.env — MUST stay the first import (see src/bootstrapIndexEnv.ts).
 import '../src/bootstrapIndexEnv.js';
 import * as fs from 'fs/promises';
+import { existsSync, realpathSync } from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { fileURLToPath } from 'url';
@@ -14,6 +15,8 @@ import type { XppClassInfo } from '../src/metadata/types.js';
 import { isCustomModel as checkIsCustomModel, getCustomModels } from '../src/utils/modelClassifier.js';
 import { writeExtractManifest } from '../src/utils/extractManifest.js';
 import { readBlobDownloadMarker } from '../src/utils/blobDownloadMarker.js';
+import { metadataScanPlan, withoutMissingAdditionalRoots } from '../src/utils/metadataRoots.js';
+import { additionalMetadataRoots } from '../src/utils/additionalMetadataPaths.js';
 import { XppConfigProvider, type XppEnvironmentConfig } from '../src/utils/xppConfigProvider.js';
 import { defaultPackagesRoot } from '../src/utils/packagesRoot.js';
 import { storeObjectSourceEnabled } from '../src/metadata/objectSourceSetting.js';
@@ -62,6 +65,9 @@ const isCustomModel = checkIsCustomModel;
  * of it to extract. The root-level scan ignores CUSTOM_MODELS entirely once customRoot is
  * set, so without this an operator who set CUSTOM_MODELS="Contoso*" would have no way to
  * scope a refresh to their own models and would re-extract every ISV under the root.
+ * `customByLocation` — the other roots whose models are custom because of where they are
+ * (environment.additionalMetadataPaths, see metadataScanPlan). Same rules as customRoot.
+ *
  * Only wildcard patterns reach here — exact names take the MODELS_TO_EXTRACT path, which
  * leaves FILTER_MODE at 'all'.
  *
@@ -73,10 +79,12 @@ export function classifyCustom(
   customRoot: string | null,
   modelName: string,
   customModels: string[] = CUSTOM_MODELS,
+  customByLocation: string[] = [],
 ): { isCustom: boolean; narrowedByConfig: boolean } {
-  const isCustom = customRoot ? rootPath === customRoot : isCustomModel(modelName);
+  const byLocation = customByLocation.includes(rootPath);
+  const isCustom = byLocation || (customRoot ? rootPath === customRoot : isCustomModel(modelName));
   const narrowedByConfig =
-    !!customRoot && customModels.length > 0 && !isCustomModel(modelName);
+    (!!customRoot || byLocation) && customModels.length > 0 && !isCustomModel(modelName);
   return { isCustom, narrowedByConfig };
 }
 
@@ -551,6 +559,15 @@ export async function countModelXmlFiles(dirsByLowerName: Map<string, string>): 
   return totals.reduce((sum, count) => sum + count, 0);
 }
 
+/** True when `other` is a package of its own, not a plain folder and not a link to `used`. */
+function isSecondCopy(used: string, other: string): boolean {
+  try {
+    return existsSync(path.join(other, 'Descriptor')) && realpathSync(used) !== realpathSync(other);
+  } catch {
+    return false;
+  }
+}
+
 async function extractMetadata() {
   const extractionStart = Date.now();
 
@@ -566,24 +583,20 @@ async function extractMetadata() {
 
   // Build list of metadata root paths to scan
   // Priority: XPP config auto-detection > PACKAGES_PATH fallback
-  const metadataRoots: string[] = [];
-  let customRoot: string | null = null; // UDE: path whose models are all "custom"
+  let xppConfig: XppEnvironmentConfig | null = null;
   const devEnvType = process.env.DEV_ENVIRONMENT_TYPE || 'auto';
   if (devEnvType !== 'traditional') {
-    const xppConfig = await resolveExtractXppConfig(new XppConfigProvider(), process.env.XPP_CONFIG_NAME || undefined);
+    xppConfig = await resolveExtractXppConfig(new XppConfigProvider(), process.env.XPP_CONFIG_NAME || undefined);
     if (xppConfig) {
       log.info(`UDE config: ${xppConfig.configName} v${xppConfig.version}`);
-      customRoot = xppConfig.customPackagesPath;
-      metadataRoots.push(xppConfig.customPackagesPath);
       log.detail(`Custom packages: ${shortPath(xppConfig.customPackagesPath)}`);
-      metadataRoots.push(xppConfig.microsoftPackagesPath);
       log.detail(`Microsoft packages: ${shortPath(xppConfig.microsoftPackagesPath)}`);
     }
   }
-  // Fallback: traditional single path
-  if (metadataRoots.length === 0) {
-    metadataRoots.push(PACKAGES_PATH);
-  }
+  const { roots: plannedRoots, customRoot, customByLocation } = metadataScanPlan(xppConfig, PACKAGES_PATH);
+  const additionalRoots = additionalMetadataRoots();
+  for (const root of additionalRoots) log.detail(`Additional, read-only: ${shortPath(root)}`);
+  const metadataRoots = withoutMissingAdditionalRoots(plannedRoots, root => log.warn(`Additional metadata root not found, skipped: ${root}`));
 
   console.log(kv('Source', metadataRoots.join(', ')));
   console.log(kv('Output', shortPath(OUTPUT_PATH)));
@@ -729,13 +742,17 @@ async function extractMetadata() {
       // Falls back to CUSTOM_MODELS / EXTENSION_PREFIX for traditional environments
       let filteredPackages: string[];
       if (FILTER_MODE === 'custom-only') {
-        if (customRoot) {
+        if (customByLocation.includes(root)) {
+          filteredPackages = allPackageNames;
+        } else if (customRoot) {
           filteredPackages = root === customRoot ? allPackageNames : [];
         } else {
           filteredPackages = allPackageNames.filter(pkg => isCustomModel(pkg));
         }
       } else if (FILTER_MODE === 'standard-only') {
-        if (customRoot) {
+        if (customByLocation.includes(root)) {
+          filteredPackages = [];
+        } else if (customRoot) {
           filteredPackages = root === customRoot ? [] : allPackageNames;
         } else {
           filteredPackages = allPackageNames.filter(pkg => !isCustomModel(pkg));
@@ -745,8 +762,14 @@ async function extractMetadata() {
       }
 
       for (const pkg of filteredPackages) {
-        if (!packageRootMap.has(pkg)) {
+        // Windows compares folder names without case; two roots can spell one package differently.
+        const held = additionalRoots.length > 0
+          ? [...packageRootMap.keys()].find(k => k.toLowerCase() === pkg.toLowerCase())
+          : packageRootMap.has(pkg) ? pkg : undefined;
+        if (held === undefined) {
           packageRootMap.set(pkg, root);
+        } else if (additionalRoots.length > 0 && isSecondCopy(path.join(packageRootMap.get(held)!, held), path.join(root, pkg))) {
+          log.warn(`Package ${pkg} is in two metadata roots. Used: ${packageRootMap.get(held)}. Ignored: ${root}`);
         }
       }
     }
@@ -796,7 +819,7 @@ async function extractMetadata() {
         continue;
       }
 
-      const { isCustom, narrowedByConfig } = classifyCustom(rootPath, customRoot, modelName);
+      const { isCustom, narrowedByConfig } = classifyCustom(rootPath, customRoot, modelName, CUSTOM_MODELS, customByLocation);
 
       // Apply model-level filtering
       if (FILTER_MODE === 'custom-only' && !isCustom) {

@@ -34,6 +34,16 @@ those are called out explicitly below.
   only route was `create(overwrite=true, xmlContent=...)`, i.e. hand-written XML. Both take
   `operationName`; `methodName` defaults to it. Adding a name that is there writes nothing, and is
   refused when the existing operation calls another method.
+- **Models in other teams' repositories can be indexed and read without junctions, and are
+  never written.** `environment.additionalMetadataPaths` (`D365FO_ADDITIONAL_METADATA_PATHS`,
+  separated by `;`) lists further metadata roots, for example a foundation repo and a regional
+  repo beside the local one. Extraction and label indexing read every root, their models count
+  as custom, and the first root that holds a package wins: writable root, the list, Microsoft
+  packages. Create, modify, delete, rename, label writes, scaffolds and undo refuse a file or
+  model there, also through a junction, and `packagePath` or `D365FO_ALLOW_CROSS_MODEL_WRITE`
+  do not lift that. `doctor` reports a root that is missing, empty, overlapping, or repeats a
+  package. On a traditional VM with the list set, `D365FO_CUSTOM_PACKAGES_PATH` is indexed too.
+  Without the setting nothing changes. The C# bridge does not read these roots yet.
 - **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
   data entity to an existing security privilege.** Until now the only route was
   `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a
