@@ -41,6 +41,11 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The `create` contract names every property that is read.** For report, menu, macro,
+  business event, configuration key, data entity extension, aggregate measurement and license
+  code it said "takes no extra `properties`"; the table contract lacked `configurationKey`,
+  `replacementKey` (default: the primary index), `clusteredIndex`, `formRef`,
+  `supportInheritance` and the audit fields.
 - **Raw help text becomes a label reference, as a raw label does.** `helpText` of a table field,
   EDT, enum and menu item was written as text without a note. A label created this way names an
   existing label of another model with the same text. `labels` write actions use the configured
