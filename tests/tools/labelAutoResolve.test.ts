@@ -20,6 +20,7 @@ import {
   resolveOrCreateLabelRef,
   pickOriginalLabelFileId,
 } from '../../src/tools/write/createLabel';
+import { autoResolveRawLabels } from '../../src/tools/write/createD365File';
 import { deriveLabelIdFromText, isRawLabelText } from '../../src/utils/labelReference';
 
 /** Minimal stand-in for the parts of the symbol index the resolver touches. */
@@ -210,5 +211,22 @@ describe('resolveOrCreateLabelRef', () => {
   it('does nothing without a model to write into', async () => {
     const out = await resolveOrCreateLabelRef({ text: 'Credit limit', what: 'Label' }, { model: '' }, fakeIndex());
     expect(out).toBeNull();
+  });
+});
+
+describe('create: which properties are held to a label id', () => {
+  const index = fakeIndex({ labels: [{ labelId: 'RentEvents', labelFileId: 'ContosoExt', text: 'Rent events' }], labelFiles: ['ContosoExt'] });
+  const resolved = async (objectType: string, properties: Record<string, unknown>) => {
+    await autoResolveRawLabels(objectType, properties, { model: 'ContosoExt' }, index);
+    return properties;
+  };
+
+  // xppbp: BPErrorLabelIsText on DeveloperDocumentation (coc-events eval). It was written as text, unsaid.
+  it('a table\'s developerDocumentation', async () => {
+    expect(await resolved('table', { developerDocumentation: 'Rent events' })).toEqual({ developerDocumentation: '@ContosoExt:RentEvents' });
+  });
+
+  it("a business event's helpText", async () => {
+    expect(await resolved('business-event', { helpText: 'Rent events' })).toEqual({ helpText: '@ContosoExt:RentEvents' });
   });
 });

@@ -43,6 +43,18 @@ const symbolCount = (name: string): number =>
   (index.db.prepare(`SELECT COUNT(*) AS n FROM symbols WHERE name = ?`).get(name) as any).n;
 
 describe('removeSymbolsByFile', () => {
+  it('forgets that the file was indexed: the next re-index does not report it deleted once more', () => {
+    index.recordIndexedFile(ABS_Y, 1, 'Pkg');
+    index.recordIndexedFile(ABS_X, 1, 'Pkg');
+    index.removeSymbolsByFile(ABS_Y);
+    expect(index.getIndexedFilePaths('Pkg')).toEqual([ABS_X]);
+  });
+
+  it('the models are those that have symbols, without a running build too', () => {
+    expect([...index.getIndexedModels()]).toEqual([]);
+    expect(index.getModelNames()).toEqual(['Pkg']);
+  });
+
   it('deletes rows stored in relative CI form when called with the absolute Windows path', () => {
     const { deletedCount, objectNames } = index.removeSymbolsByFile(ABS_X);
 

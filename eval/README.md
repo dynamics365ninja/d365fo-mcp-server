@@ -121,7 +121,8 @@ For whoever runs a task:
    Do this before **every** build.
 5. Build **once**, with everything in one call:
    `build_d365fo_project(modelName, fullBuild: true, force: true, bpCheck: true)`, adding
-   `dbSync: true` when a SysTest touches a table. Save the reply's verdict line and its
+   `dbSync: [<the tables concerned>]` when a SysTest touches a table (`true` syncs the whole
+   database, about 20 minutes). Save the reply's verdict line and its
    best-practice section verbatim to a file. If that section is only a summary, pass the
    full report it names with `--bp-output`.
 6. Run the SysTests with `run_systest_class`; save each reply verbatim.
@@ -194,7 +195,9 @@ full build per task. A task is a JSON file (the contract is `src/eval/tasks.ts`)
   `[Child=value]` accept `*`.
 - Assert what the instruction asks for, especially properties a tool could drop silently.
   Assertions read the file, not what Microsoft's deserializer kept; element order is
-  covered by the writer unit tests.
+  covered by the writer unit tests. The one exception: an object's own property that the
+  file does not name holds its metamodel default, because the serializer leaves defaults out
+  (`EntityCategory=Master` holds on an entity without the element).
 - Name objects `ContosoEval…`, unique to the task, so tasks never depend on each other.
 - `bpAllow` grows only from evidence: a run that shows the finding cannot be avoided.
 

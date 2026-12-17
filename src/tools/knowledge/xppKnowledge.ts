@@ -1057,7 +1057,7 @@ str symbol = dictEnum.value2Symbol(value);  // AOT name`,
       'It is a subclass (extends), so override loadModule() and call super() at the top. ❌ NOT next() — next() is ONLY for [ExtensionOf] CoC classes, never for an extends subclass.',
       'loadModule() registers each reference with NumberSeqDatatype::construct(), then parmDatatypeId(extendedTypeNum(MyEdt)) + parmWizardIsContinuous/parmWizardIsManual/parmWizardIsChangeDownAllowed/… , then this.create(datatype). ❌ Do NOT assign fields on a NumberSeqReference/NumberSequenceReference buffer (DataTypeId, WizardContinuous, AllowManual… are parm*() methods on NumberSeqDatatype, NOT table fields) and there is NO this.addModuleEntry().',
       'Override numberSeqModule() to return your NumberSeqModule enum value.',
-      'A new module class is NOT auto-loaded: extend the NumberSeqModule enum and register the module via an event handler on NumberSeqGlobal (or CoC) so loadModule() runs.',
+      'A new module class is NOT auto-loaded: extend the NumberSeqModule enum and subscribe the class to the delegate NumberSeqGlobal.buildModulesMapDelegate, calling NumberSeqGlobal::addModuleToMap (last method of the example). Without it everything compiles and loadModule() never runs.',
       'Form auto-numbering: NumberSeqFormHandler::newForm(<ParametersTable>::numRef<Id>().NumberSequenceId, element, <datasource>, fieldNum(<Table>, <Id>)). First arg is a RefRecId via the .NumberSequenceId field. ❌ NOT .NumberSequence and ❌ NOT a string code.',
       'Runtime fetch: NumberSeqReference::findReference(extendedTypeNum(MyId)) → NumberSeq::newGetNum(ref) → .num(); call .abort() to release on rollback.',
       'Continuous (no gaps): perf cost — only when legally required. Non-continuous (default) allows gaps, faster for internal IDs.',
@@ -1087,6 +1087,12 @@ str symbol = dictEnum.value2Symbol(value);  // AOT name`,
     public NumberSeqModule numberSeqModule()
     {
         return NumberSeqModule::MyRent;  // your NumberSeqModule enum value
+    }
+
+    [SubscribesTo(classStr(NumberSeqGlobal), delegateStr(NumberSeqGlobal, buildModulesMapDelegate))]
+    public static void buildModulesMapSubscriber(Map _numberSeqModuleNamesMap)
+    {
+        NumberSeqGlobal::addModuleToMap(classNum(NumberSeqModuleMyRent), _numberSeqModuleNamesMap);
     }
 }`,
       },
@@ -2272,7 +2278,7 @@ rate = ExchangeRateHelper::getExchangeRate1_Static(Ledger::current(), fromCurren
       'and (2) Business Events (developer-defined, publishable to Azure Service Bus / Logic Apps / Power Automate). ' +
       'Use Business Events for integration scenarios, Alerts for user-defined notifications.',
     rules: [
-      'Business Events: create a class extending BusinessEventsBase with the [BusinessEvents(classStr(<Contract>), name, description, ModuleAxapta::…)] attribute — registration in the catalog is automatic from that attribute, do NOT hand-edit BusinessEventsCatalog',
+      'Business Events: create a class extending BusinessEventsBase with the [BusinessEvents(classStr(<Contract>), name, description, ModuleAxapta::…)] attribute — registration in the catalog is automatic from that attribute, do NOT hand-edit BusinessEventsCatalog. Name and description are label ids WITHOUT the @ (\'ContosoExt:RentCreatedName\')',
       'BusinessEventsContract: data contract class with [DataContract] + [DataMember(...), BusinessEventsDataMember(...)] parm methods for payload',
       'Constructor is private new(); expose a static newFrom<Buffer>() factory and override [Wrappable(false), Replaceable(false)] buildContract()',
       'Trigger the event: MyBusinessEvent::newFrom<Buffer>(buffer).send() — never call the private new() directly',
@@ -2317,31 +2323,33 @@ public final class MyBusinessEventContract extends BusinessEventsContract
 
 // 2. Business event class
 [BusinessEvents(classStr(MyBusinessEventContract),
-    'My Sales Confirmed Event',
-    'Raised when a sales order is confirmed',
+    'ContosoExt:SalesConfirmedEventName',          // label ids, no @
+    'ContosoExt:SalesConfirmedEventDescription',
     ModuleAxapta::SalesOrder)]
 public final class MySalesConfirmedBusinessEvent extends BusinessEventsBase
 {
-    private MyBusinessEventContract contract;
+    private SalesTable salesTable;
 
-    public static MySalesConfirmedBusinessEvent newFromContract(
-        MyBusinessEventContract _contract)
+    private void new()
     {
-        MySalesConfirmedBusinessEvent event = new MySalesConfirmedBusinessEvent();
-        event.contract = _contract;
-        return event;
+    }
+
+    public static MySalesConfirmedBusinessEvent newFromSalesTable(SalesTable _salesTable)
+    {
+        MySalesConfirmedBusinessEvent businessEvent = new MySalesConfirmedBusinessEvent();
+        businessEvent.salesTable = _salesTable;
+        return businessEvent;
     }
 
     [Wrappable(false), Replaceable(false)]
     public BusinessEventsContract buildContract()
     {
-        return contract;
+        return MyBusinessEventContract::newFromSalesTable(salesTable);
     }
 }
 
 // 3. Send the event (e.g. in postConfirm())
-MyBusinessEventContract contract = MyBusinessEventContract::newFromSalesTable(salesTable);
-MySalesConfirmedBusinessEvent::newFromContract(contract).send();`,
+MySalesConfirmedBusinessEvent::newFromSalesTable(salesTable).send();`,
       },
     ],
     related: ['coc', 'sysoperation', 'async-retryable-batch'],

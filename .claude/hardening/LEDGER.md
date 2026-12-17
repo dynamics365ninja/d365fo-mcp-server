@@ -139,6 +139,15 @@ vitest 10,358 passed, 0 failed, 6 skipped; coverage (before the fixes of the rev
 functions 85.25, lines 83.89 %; typecheck clean, now with scripts/ and eval/; lint 0 errors, 14 warnings. tools/list
 44,726 chars; process start to tools/list median 3,481 ms, first get_workspace_info 820 ms (5 runs). No eval run.
 
+### 2026-12-17, eval wave (server d1c57ca5, fixes on claude/eval-fixes-2026-12-17)
+
+All 12 tasks, claude-code / claude-opus-5-5: 11 pass, coc-events fail (TOOL_DEFECT). entity-security and integration
+passed on the second attempt, report on its second build. Vitest 10,413 passed, 6 skipped; typecheck clean, lint 0 errors,
+6 warnings. The fixed paths were then run against the sandbox with a server of the new build (table with its own
+AutoReport group, class constant with a bracket, business-event, scaffolded report): full build 0 errors, none of the
+best-practice findings of the failed runs. coc-events and integration are to be rerun as tasks once that server is
+the connected one.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -151,7 +160,7 @@ in a hardening run, not that it is broken.
 | Table relations | create / add-relation | ⚠️ | createSpecValues, relationParameterHonesty; create built on the VM in run 3, add-relation not |
 | Query, view, tile | create | ✅ | eval query-view-tile |
 | Maps, table inheritance, TempDB, aggregate entities | create / modify | ❓ | |
-| CoC, data event, delegate | extension_info → class | ✅ | eval coc-events |
+| CoC, data event, delegate | extension_info → class | ✅ | eval coc-events (opus run of 2026-12-17 failed on tool defects, fixed, to be rerun) |
 | Table, form, EDT, enum extensions | *-extension | ✅ | eval extensions |
 | X++ collections, strings, SysTest | class + run_systest_class | ✅ | eval xpp-logic |
 | Set-based operations, transactions and retry, .NET interop | knowledge + validate_code | ❓ | |
@@ -160,10 +169,10 @@ in a hardening run, not that it is broken.
 | Form patterns, controls, menu wiring | form create / modify | ✅ | eval forms |
 | Header/lines document with number sequence | table + form + security | ✅ | eval document-slice |
 | Workspaces, KPIs, lookups | create | ❓ | |
-| SSRS report with parameter | report | ✅ | eval report (passed, classed TOOL_DEFECT) |
+| SSRS report with parameter | report | ✅ | eval report (passed on the second build; its BP findings are fixed) |
 | Electronic Reporting, Office templates | | ❓ | |
 | Custom service, business event | create | ✅ | eval integration |
-| Data entity behind a security chain | data-entity + security-* | ⚠️ | eval entity-security failed on a duplicate label (H-006) |
+| Data entity behind a security chain | data-entity + security-* | ✅ | eval entity-security (2026-12-17, second attempt) |
 | OData actions, virtual entities, dual-write | knowledge | ❓ | |
 | XDS policy, license code, segregation of duties | create / security_info | ❓ | |
 | Labels | labels | ❓ | |
@@ -178,6 +187,11 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 
 | ID | Sev | Class | Evidence | Next step |
 | --- | --- | --- | --- | --- |
+| H-082 | S2 | get_knowledge with 3 topics cuts the last one without naming it | eval xpp-logic: no systest content in a 16,000-char reply | name the lost topic, share the cap between topics |
+| H-083 | S3 | systest scaffold ignores className and writes instance calls for static methods | eval xpp-logic; the static part read from codeGen.ts, not run | honour or refuse className; read isStatic from the index |
+| H-084 | S3 | report scaffold: tablix headers are field names, a parameter named like a table hides its buffer | eval report | labels of the fields as headers; parameter names unlike a table |
+| H-085 | S4 | get_knowledge(kind="error") has no entry for BPErrorEDTNotMigrated or "'X' is not declared" | evals report, integration | add both |
+| H-086 | S4 | form scaffold orders fields alphabetically, repeats fields in DetailsMaster, warns of a field group that exists | eval document-slice, forms | reproduce each in a test |
 
 ## Closed findings
 

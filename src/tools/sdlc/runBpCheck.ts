@@ -437,6 +437,14 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
 /** A detail line that names no rule: `BestPractices Warning: AxEnum dynamics://Enum/X: Unknown label '@A:B'.` */
 const UNNAMED_DETAIL_LINE = /^\s*BestPractices\s+(Warning|Error)\s*:\s*(\w+)\s+(dynamics:\/\/\S+?):(?:\s+(\[[^\]]*\]):)?\s+(.*?)\s*$/;
 
+/** Is `message` the text the catalog has for `moniker`, its `{0}` places filled with anything? */
+function saysRule(message: string, moniker: string): boolean {
+  const template = BP_MONIKER_CATALOG.find(e => e.moniker === moniker)?.message;
+  if (!template || template.replace(/\{\d+\}/g, '').trim().length < 15) return false;
+  const parts = template.split(/\{\d+\}/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${parts.join('.*')}$`).test(message.trim());
+}
+
 /**
  * Put the lines that name no rule to the rules that were only counted, when there are as many lines
  * as the counts add up to: the lines then replace the counts. With one such rule they are its
@@ -457,10 +465,22 @@ function withUnnamedLines(findings: ParsedBpFinding[], lines: string[]): ParsedB
     const { tallyOnly: _, ...rule } = counted[0];
     return findings.flatMap(f => (f === counted[0] ? unnamed.map(u => ({ ...rule, ...u, ruleInferred: true })) : [f]));
   }
-  const possibleRules = counted.map(f => f.moniker!);
+  // A line with the catalog's text of one rule is that rule's. A rule whose lines are all found
+  // this way can no longer be behind the others; one rule left over takes them.
+  const byText = unnamed.map(u => {
+    const rules = counted.filter(f => saysRule(u.message ?? '', f.moniker!));
+    return rules.length === 1 ? rules[0] : undefined;
+  });
+  const left = counted.filter(f => byText.filter(r => r === f).length < Number(f.target));
+  const possibleRules = left.map(f => f.moniker!);
   return [
     ...findings.filter(f => !f.tallyOnly),
-    ...unnamed.map(u => ({ ...u, moniker: null, description: null, knownMoniker: false, ruleInferred: true, possibleRules })),
+    ...unnamed.map((u, i) => {
+      const rule = byText[i] ?? (left.length === 1 ? left[0] : undefined);
+      if (!rule) return { ...u, moniker: null, description: null, knownMoniker: false, ruleInferred: true, possibleRules };
+      const { tallyOnly: _, ...named } = rule;
+      return { ...named, ...u, ruleInferred: true };
+    }),
   ];
 }
 
@@ -489,6 +509,8 @@ function recoverTallyPaths(findings: ParsedBpFinding[], output: string): ParsedB
     // The moniker as a whole word: BPDeprecatedClass must not claim the lines of BPDeprecatedClassMethod.
     const named = new RegExp(`(?<![A-Za-z0-9_])${f.moniker!.replace(/[^A-Za-z0-9_]/g, '\\$&')}(?![A-Za-z0-9_])`);
     for (const line of lines) {
+      // A bullet of our own reply, `• <uri> (one of A, B): …`, names the rules the line CAN be.
+      if (/\(one of [^)]*\)/.test(line)) continue;
       const at = named.exec(line);
       if (!at) continue;
       const uri = DYNAMICS_URI.exec(line)?.[1];

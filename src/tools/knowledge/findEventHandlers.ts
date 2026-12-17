@@ -186,7 +186,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
     for (const h of ftsHandlers) {
       // Extract event name from SubscribesTo attribute:
       // [SubscribesTo(tableStr(CustTable), delegateStr(CustTable, onInserted))]
-      const delegateMatch = (h.source_snippet || '').match(/delegateStr\([^,]+,\s*(\w+)\)/);
+      const delegateMatch = (h.source_snippet || '').match(/delegateStr\s*\([^,]+,\s*(\w+)\s*\)/i);
       const eventN = delegateMatch ? delegateMatch[1] : undefined;
 
       if (args.eventName && eventN && eventN.toLowerCase() !== args.eventName.toLowerCase()) continue;
@@ -205,8 +205,8 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       let subs: string[] = [];
       try { subs = JSON.parse(row.event_subscriptions || '[]'); } catch { /**/ }
       for (const sub of subs) {
-        if (sub.includes(targetName)) {
-          const evMatch = sub.match(/delegateStr\([^,]+,\s*(\w+)\)/);
+        if (sub.toLowerCase().includes(targetName.toLowerCase())) {
+          const evMatch = sub.match(/delegateStr\s*\([^,]+,\s*(\w+)\s*\)/i);
           const eventN = evMatch ? evMatch[1] : undefined;
           if (args.eventName && eventN && eventN.toLowerCase() !== args.eventName.toLowerCase()) continue;
           addHandler({ handlerClass: row.extension_name, handlerMethod: sub, model: row.model, event: eventN, type: 'static' });

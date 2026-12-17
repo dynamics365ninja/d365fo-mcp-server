@@ -25,7 +25,7 @@ import { isWorkspaceModel } from '../../workspace/workspaceModels.js';
 import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
 import { normalizeLabelText } from '../../utils/labelText.js';
 import { labelsMissingOnDisk } from '../../utils/labelDiskCheck.js';
-import { recordLabelSearch, repeatSearchNotice, searchBudgetNotice } from './labelSearchHistory.js';
+import { recordLabelSearch, repeatSearchNotice, searchBudgetNotice } from '../../utils/labelSearchHistory.js';
 import { createPhaseTimer } from '../../utils/phaseTimer.js';
 
 /**

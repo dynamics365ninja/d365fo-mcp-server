@@ -105,6 +105,64 @@ those are called out explicitly below.
   `d365fo-mcp.json` were lost, and an edit of the `.env` saved the loss. The first tool result
   now names the file; save it as UTF-8. `ENV_FILE` naming a file that does not exist is named
   in the first-run hint, which only said to run setup.
+- **Creating a class keeps every field and comment of its body.** With the methods inside the
+  class braces, `d365fo_file(action="create")` dropped a field whose line had a `(` (a literal
+  such as `'(none)'`, `new Map(…)`), a comment behind the `;`, or a second line, and every
+  comment and attribute above a field. It reported success, and the build then said the field
+  is not declared. Fields now stay as written. Check classes created this way for lost fields.
+- **A table create with its own `AutoReport` (or another standard) field group works through
+  the bridge.** The bridge failed on the second group of that name, and the fallback writer left
+  out `ReplacementKey`. The caller's group now replaces the default one, and the fallback sets
+  the key too. Needs the new bridge build.
+- **The duplicate-label warning for a data entity compares label texts, as xppbp does.** It
+  compared label ids, so `@SYS333909` passed next to `CustCustomerEntity`, whose `@SYS11307`
+  says "Customers" too, and the build then reported `DataEntityDuplicateLabelCheck`. Entities
+  without `DataManagementEnabled=Yes` are no longer named: the rule does not look at them. The
+  warning now also comes with `modify-property Label`.
+- **The "STOP" of `labels(action="search")` counts from the last work on an object.** It counted
+  every search of the last 30 minutes, so the first search of a new task could be told "that
+  was label search call 5", and it claimed that another wording cannot find anything new.
+- **`get_workspace_info(diagnostics=true)` counts the indexed models.** It always said "across 0
+  model(s)", because it read the checkpoint of a running index build.
+- **A re-index no longer reports an object deleted through `d365fo_file` as "deleted from disk".**
+  The delete removed its symbols but not the record that the file had been indexed.
+- **`run_bp_check` names the rule of a line that carries none when its text says which.** With two
+  such rules in one run every line read `one of A, B`. A line with the catalog's text of one rule
+  is now that rule's, and the line left over goes to the rule left over.
+- **`validate_code(mode="references")` refuses an enum value that only another enum has, and accepts
+  `TableGroup::Main`.** `ModuleAxapta::Other` passed, because some compiled extension in the same
+  package adds a value `Other` to another enum, and the build then failed. A compiled value now
+  counts only in an extension of its own enum. `TableGroup` is a kernel enum without a metadata
+  file and was reported as missing.
+- **Creating a `business-event` writes the class you send.** `sourceCode` was dropped for a template,
+  with a success reply. Without `sourceCode` the template is now one class with its methods apart
+  and `label`/`helpText` in its `[BusinessEvents]` attribute; it used to hold the contract class too,
+  which ended up as a method `method1`. The default module is `ModuleAxapta::General`: the former
+  `Other` does not exist. The contract class remains yours to create.
+- **The number sequence and business event examples compile and take effect.** `get_knowledge` and
+  `generate_object(pattern="number-seq-handler")` now show the subscriber that registers the
+  module; they named a method `initModules` that does not exist, and without a subscriber
+  `loadModule()` never runs. `NumberSeqFormHandler::newForm` gets the form data source as its third
+  argument. The business event pattern names its contract in the attribute, has label ids without
+  `@`, and a public `buildContract()`.
+- **`find_references` names the event of a handler whatever the case of `delegateStr`.** A handler
+  written with `delegatestr(...)` was listed under "(unknown event)".
+- **Raw text in `developerDocumentation` becomes a label on create.** On a table, data entity or map
+  it was written as text without a word, and xppbp then reported BPErrorLabelIsText. It is now
+  resolved like `label`; so is the `helpText` of a business event.
+- **A scaffolded report builds without best-practice findings on its temporary table.** The table has
+  no index now; its unique index on `RecId` was reported (BPErrorTableNaturalKeyWithRecordID).
+- **A field whose EDT has a relation of its own is marked as migrated.** A created table got the
+  table relation, but xppbp still reported BPErrorEDTNotMigrated and BPUpgradeMetadataEDTRelation;
+  the field now also gets `IgnoreEDTRelation = Yes`.
+- **The parameters of a scaffolded report are named as in its contract.** The dataset, the report and
+  the design called them `<dataset>_ds_<parameter>`, a name no shipped report uses for a dataset
+  parameter. Parameters of a second dataset are declared on the report too. Reports created
+  earlier keep the old names.
+- **Creating a table with `unique: true` on an index no longer says that was not written.** An
+  index is unique unless `allowDuplicates` is set, so the file had what you asked for.
+- **The report scaffold says that `processReport()` is a stub.** It ended with "task is COMPLETE",
+  though the report stays empty until you fill in the data provider.
 - **`run_bp_check` says why xppbp skips enums, configuration keys, license codes or services.**
   It processes an object only when a rule enabled in the model's `AxRuleSet/BPRules.xml` covers its
   kind. The reply said the model might have no such object, or that xppbp skips some without a

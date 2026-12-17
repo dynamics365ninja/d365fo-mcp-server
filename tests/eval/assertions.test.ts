@@ -148,6 +148,31 @@ describe('checkAssertions against a model folder', () => {
     expect(failures.join('\n')).toMatch(/must not exist, found ContosoEvalAssetLine\.xml/);
   });
 
+  it.each([
+    ['', 'EntityCategory=Master', []],
+    ['<EntityCategory>Master</EntityCategory>', 'EntityCategory=Master', []],
+    ['<EntityCategory>Document</EntityCategory>', 'EntityCategory=Master', ['missing']],
+    ['<EntityCategory />', 'EntityCategory=Master', ['missing']],
+    ['', 'EntityCategory=Document', ['missing']],
+    ['', 'IsPublic=Yes', ['missing']],
+    ['', 'EntityCategory', ['missing']],
+    ['', 'EntityCategory=*', ['missing']],
+    ['', 'NoSuchProperty=Master', ['missing']],
+  ])('reads an absent property as its default and nothing else: %j has %s', async (element, has, expected) => {
+    // Two runs of entity-security wrote the same entity; only the one whose last edit went
+    // through the serializer lacked the element, and it failed.
+    fs.mkdirSync(path.join(model, 'AxDataEntityView'), { recursive: true });
+    fs.writeFileSync(path.join(model, 'AxDataEntityView', 'ContosoEvalEntity.xml'),
+      `<AxDataEntityView><Name>ContosoEvalEntity</Name>${element}</AxDataEntityView>`);
+    const object = 'AxDataEntityView/*ContosoEvalEntity';
+
+    expect(await checkAssertions(task({ expect: [{ object, has: [has] }] }), model))
+      .toEqual(expected.map(() => `${object}: missing ${has}`));
+    expect(await checkAssertions(task({ expect: [{ object, lacks: [has] }] }), model))
+      .toEqual(expected.length ? [] : [`${object}: must not have ${has}`]);
+    fs.rmSync(path.join(model, 'AxDataEntityView'), { recursive: true });
+  });
+
   it('refuses a glob that matches two objects rather than picking one', async () => {
     const failures = await checkAssertions(
       task({ expect: [{ object: 'AxTable/ContosoEvalAsset*' }] }), model);

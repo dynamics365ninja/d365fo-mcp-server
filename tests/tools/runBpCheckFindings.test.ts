@@ -226,6 +226,33 @@ describe('parseBpFindings — rule names without a BP prefix', () => {
     expect(parseBpFindings(line)).toEqual([]);
   });
 
+  describe('two rules only counted, their lines naming none', () => {
+    const key = "BestPractices Warning: AxTable dynamics://Table/ContosoEvalEvent: The table 'ContosoEvalEvent' has the RecId index enabled, but the Replacement Key is not specified even though at least one Alternate key exists.";
+    const unused = "BestPractices Warning: AxClass dynamics://Class/ContosoEvalHandler/Method/run: [(12,69),(12,85)]: The parameter '_e' is not used.";
+    const counts = ['BPParameterNotUsed: 1', 'BPTableWithRecIdIndexMissingReplacementKey: 1'];
+    const rules = (lines: string[]) => Object.fromEntries(parseBpFindings(lines.join('\n')).map(f => [f.path, f.moniker]));
+    const expected = {
+      'dynamics://Table/ContosoEvalEvent': 'BPTableWithRecIdIndexMissingReplacementKey',
+      'dynamics://Class/ContosoEvalHandler/Method/run': 'BPParameterNotUsed',
+    };
+
+    it("goes by the catalog's text, and gives the line left over to the rule left over", () => {
+      expect(rules([key, unused, ...counts])).toEqual(expected);
+    });
+
+    it("does not read the reply's own \"one of\" bullet as a finding of the last rule it names", () => {
+      const bullet = '  • dynamics://Class/ContosoEvalHandler/Method/run (one of BPParameterNotUsed, BPTableWithRecIdIndexMissingReplacementKey): The parameter \'_e\' is not used.';
+      expect(rules([key, unused, ...counts, bullet])).toEqual(expected);
+    });
+
+    it('still names both rules when neither text settles it', () => {
+      const other = unused.replace("The parameter '_e' is not used.", 'Something else.');
+      const findings = parseBpFindings([other, unused, ...counts].join('\n'));
+      expect(findings.map(f => f.moniker)).toEqual([null, null]);
+      expect(findings[0].possibleRules).toEqual(['BPParameterNotUsed', 'BPTableWithRecIdIndexMissingReplacementKey']);
+    });
+  });
+
   it("does not read the reply's own header and total lines as findings", () => {
     const reply = [
       'Model: ContosoExt', 'Project: ContosoExt.rnrproj', 'Filter: table:ContosoEvalAsset',

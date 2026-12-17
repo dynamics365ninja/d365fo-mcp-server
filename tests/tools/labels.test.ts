@@ -10,7 +10,7 @@ import { createLabelTool } from '../../src/tools/write/createLabel';
 import { renameLabelTool } from '../../src/tools/write/renameLabel';
 import { labelsTool, mapWithConcurrency } from '../../src/tools/labels';
 import { isExtensionLabelFile } from '../../src/metadata/labelParser';
-import { resetLabelSearchHistory } from '../../src/tools/analysis/labelSearchHistory';
+import { resetLabelSearchHistory } from '../../src/utils/labelSearchHistory';
 import type { XppServerContext } from '../../src/types/context';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import path from 'path';
@@ -394,7 +394,7 @@ describe('labels(action="search") with query[]', () => {
     expect(second).not.toContain('STOP');
 
     const third = (await search(['value cannot be lower'])).content[0].text as string;
-    expect(third).toContain('that was label search call 3 this session');
+    expect(third).toContain('that was label search call 3 since you last worked on an object');
     // The hits verdict is still the hits verdict — the stop rides on it.
     expect(third).toMatch(/at least one label this model can resolve came back/i);
     // Names the escalations that follow the loop, which cost more than it did.
@@ -412,7 +412,7 @@ describe('labels(action="search") with query[]', () => {
     const text = (await labelsTool(req('labels', { action: 'search', query: ['e'] }), ctx))
       .content[0].text as string;
 
-    expect(text).toContain('that was label search call 3 this session');
+    expect(text).toContain('that was label search call 3 since you last worked on an object');
     expect(text).toContain('(5 phrasing(s) in total)');
   });
 
@@ -424,7 +424,7 @@ describe('labels(action="search") with query[]', () => {
     const text = (await labelsTool(req('labels', { action: 'search', query: 'third' }), ctx))
       .content[0].text as string;
 
-    expect(text).toContain('that was label search call 3 this session');
+    expect(text).toContain('that was label search call 3 since you last worked on an object');
   });
 
   it('does not report a failed batch as "no reusable label exists"', async () => {

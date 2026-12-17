@@ -91,6 +91,12 @@ const ENTRIES: KernelEnum[] = [
   // The argument to an `unchecked(...)` block. Only these two members exist —
   // DBSchemaDrift and Deadlock read plausibly and are not real (xppc-verified).
   { name: 'Uncheck', values: ['TableSecurityPermission', 'XDS'] },
+  // SysDictTable.tableGroup() returns it; validate_code refused TableGroup::Main as a missing
+  // static method. Values counted in ApplicationFoundation and ApplicationPlatform.
+  { name: 'TableGroup', values: [
+    'Framework', 'Group', 'Main', 'Miscellaneous', 'Parameter', 'Staging', 'Transaction',
+    'TransactionHeader', 'WorksheetHeader', 'WorksheetLine',
+  ] },
   { name: 'TableScope', values: ['CurrentTableOnly', 'IncludeBaseTables', 'IncludeDerivedTables'] },
   { name: 'ConcurrencyModel', values: ['Auto', 'Optimistic', 'Pessimistic'] },
   { name: 'StatementType', values: ['Delete', 'Insert', 'Select', 'Update'] },

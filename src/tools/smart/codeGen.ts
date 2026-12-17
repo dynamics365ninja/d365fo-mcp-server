@@ -1881,10 +1881,10 @@ function numberSeqHandlerTemplate(name: string): string {
 //     super();
 //     // Hook number sequence handler to the ${name}Id field
 //     numSeqFormHandler = NumberSeqFormHandler::newForm(
-//         ${name}Parameters::numRef${name}Id().NumberSequenceId,  // number sequence reference (RefRecId)
-//         element,                                              // FormRun
-//         tableNum(${name}),                                    // table
-//         fieldNum(${name}, ${name}Id));                        // field to fill
+//         CompanyInfo::numRef${name}Id().NumberSequenceId,  // RefRecId, see step 5
+//         element,                                          // ObjectRun
+//         ${name}_ds,                                       // FormDataSource
+//         fieldNum(${name}, ${name}Id));                    // field to fill
 // }
 
 // ── Step 3: datasource create() override ────────────────────────────────
@@ -1907,8 +1907,8 @@ function numberSeqHandlerTemplate(name: string): string {
 // ── Step 4: NumberSeqApplicationModule subclass (the module class) ────────
 /// <summary>
 /// Subclass of NumberSeqApplicationModule that registers the ${name}Id number sequence.
-/// Add a NumberSeqModule enum value for ${name} and register this class via an event
-/// handler on NumberSeqGlobal.initModules() so loadModule() is called at startup.
+/// Add a value ${name} to the NumberSeqModule enum (an enum extension). The subscriber below
+/// registers this class; without it loadModule() never runs.
 /// </summary>
 public class NumberSeqModule${name} extends NumberSeqApplicationModule
 {
@@ -1930,6 +1930,13 @@ public class NumberSeqModule${name} extends NumberSeqApplicationModule
     public NumberSeqModule numberSeqModule()
     {
         return NumberSeqModule::${name};
+    }
+
+    /// <summary>Adds this class to the modules whose number sequences the framework loads.</summary>
+    [SubscribesTo(classStr(NumberSeqGlobal), delegateStr(NumberSeqGlobal, buildModulesMapDelegate))]
+    public static void buildModulesMapSubscriber(Map _numberSeqModuleNamesMap)
+    {
+        NumberSeqGlobal::addModuleToMap(classNum(NumberSeqModule${name}), _numberSeqModuleNamesMap);
     }
 }
 
@@ -2331,12 +2338,17 @@ public final class ${name}BusinessEventContract extends BusinessEventsContract
 /// Business event triggered when ${name} occurs.
 /// Activate in: System Admin > Set up > Business events > Catalog.
 /// </summary>
-[BusinessEventsAttribute('${name}BusinessEvent',
-    '@MyModel:${name}BusinessEventDescription',
+[BusinessEvents(classStr(${name}BusinessEventContract),
+    'MyModel:${name}BusinessEventName',          // label ids, without the @
+    'MyModel:${name}BusinessEventDescription',
     ModuleAxapta::SalesOrder)]   // ← change to your module
 public final class ${name}BusinessEvent extends BusinessEventsBase
 {
     private /* SourceTable */ Common sourceRecord;
+
+    private void new()
+    {
+    }
 
     /// <summary>
     /// Constructs the business event from a source record.
@@ -2351,7 +2363,8 @@ public final class ${name}BusinessEvent extends BusinessEventsBase
     /// <summary>
     /// Builds the contract payload sent to subscribers.
     /// </summary>
-    protected BusinessEventsContract buildContract()
+    [Wrappable(false), Replaceable(false)]
+    public BusinessEventsContract buildContract()
     {
         return ${name}BusinessEventContract::newFromRecord(this.sourceRecord);
     }
@@ -3206,7 +3219,7 @@ export async function codeGenTool(request: CallToolRequest) {
           type: 'text',
           text:
             `Generated ${args.pattern} template for "${displayName}":\n\n` +
-            `\`\`\`xpp${code}\n\`\`\`\n\n` +
+            `\`\`\`xpp\n${code.trim()}\n\`\`\`\n\n` +
             `---\n\n` +
             namingNote +
             // as-given (#1134): the server adds no token, so a name derived above is a
