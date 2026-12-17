@@ -95,6 +95,9 @@ those are called out explicitly below.
   model(s)", because it read the checkpoint of a running index build.
 - **A re-index no longer reports an object deleted through `d365fo_file` as "deleted from disk".**
   The delete removed its symbols but not the record that the file had been indexed.
+- **`run_bp_check` names the rule of a line that carries none when its text says which.** With two
+  such rules in one run every line read `one of A, B`. A line with the catalog's text of one rule
+  is now that rule's, and the line left over goes to the rule left over.
 - **`run_bp_check` says why xppbp skips enums, configuration keys, license codes or services.**
   It processes an object only when a rule enabled in the model's `AxRuleSet/BPRules.xml` covers its
   kind. The reply said the model might have no such object, or that xppbp skips some without a
