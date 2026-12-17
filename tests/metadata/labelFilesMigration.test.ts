@@ -109,7 +109,7 @@ describe('label_files migration', () => {
     expect(idx.getLabelFilePaths('Con').map(h => h.filePath).sort()).toEqual([PATH_A, PATH_B].sort());
     // '_' routes to the LIKE fallback, which is a separate SQL statement.
     expect(idx.searchLabels('Quality_tier', { language: 'en-US' })).toEqual([]);
-    expect(idx.searchLabelsLike('Quality', { language: 'en-US' }).map(h => h.filePath)).toEqual([PATH_A]);
+    expect((idx as any).searchLabelsLike('Quality', { language: 'en-US' }).map((h: any) => h.filePath)).toEqual([PATH_A]);
   });
 
   it('rebuilds labels_fts so non-en-US rows survive the rewrite', () => {

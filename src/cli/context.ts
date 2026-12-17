@@ -18,6 +18,7 @@
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
+import { readTextSync } from '../utils/textFile.js';
 
 const __cliDir = dirname(fileURLToPath(import.meta.url));
 
@@ -89,7 +90,7 @@ const installPointerFile = resolve(stateDir(), 'install.json');
  */
 export function readInstallPointer(file: string): string | null {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { dataRoot?: unknown };
+    const parsed = JSON.parse(readTextSync(file)) as { dataRoot?: unknown };
     return typeof parsed.dataRoot === 'string' && parsed.dataRoot.length > 0 ? parsed.dataRoot : null;
   } catch {
     return null;

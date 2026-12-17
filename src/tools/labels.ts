@@ -11,11 +11,12 @@
  * underlying handler's clear error message when called from Azure read-only.
  */
 
+import { getConfigManager } from '../utils/configManager.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
 import {
-  searchLabelsTool, REUSABLE_MARKER, NO_HITS_MARKER, NO_REUSE_ADVICE, SOME_REUSE_ADVICE,
+  searchLabelsTool, REUSABLE_MARKER, NO_HITS_MARKER, NOT_CONCLUSIVE_MARKER, NO_REUSE_ADVICE, SOME_REUSE_ADVICE,
 } from './analysis/searchLabels.js';
 import { createPhaseTimer } from '../utils/phaseTimer.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
@@ -80,6 +81,24 @@ const ACTION_ALIASES: Record<string, LabelAction> = {
 /** There is no dedicated "create label file" action — action=create auto-creates a missing AxLabelFile as a side effect. */
 const LABEL_FILE_ACTIONS = new Set(['create-label-file', 'create-file', 'create-labelfile', 'new-label-file']);
 
+/**
+ * The model of a label write that names none: the one that owns the label file, so that the guard on
+ * writes into another model sees it; the configured one when the file is its own or unknown to the
+ * index and is not named like another model.
+ */
+function defaultLabelModel(labelFileId: unknown, context: XppServerContext): string | undefined {
+  const configured = getConfigManager().getModelName() ?? undefined;
+  const id = typeof labelFileId === 'string' ? labelFileId.trim() : '';
+  if (!id || id.toLowerCase() === configured?.toLowerCase()) return configured;
+  try {
+    const owners = context.symbolIndex.getLabelFileIds(undefined, id).map(f => f.model);
+    if (owners.length > 0) return owners.find(m => m.toLowerCase() === configured?.toLowerCase()) ?? (owners.length === 1 ? owners[0] : undefined);
+  } catch {
+    // No label index: then nothing is known about the file.
+  }
+  return undefined; // the label writers say what they need, or take the label file's name
+}
+
 export async function labelsTool(request: CallToolRequest, context: XppServerContext) {
   // Write plumbing (packagePath, languages, sortLabels, …) left the wire schema —
   // it is auto-resolved on the normal path, so publishing all thirteen knobs cost
@@ -93,6 +112,11 @@ export async function labelsTool(request: CallToolRequest, context: XppServerCon
   delete incoming.params;
   // Flat keys win: an explicit top-level value is the more specific statement.
   const rawArgs = { ...nested, ...incoming };
+  // The schema calls model optional; the label writers need one, and the configured model is the one written to.
+  if (typeof rawArgs.model !== 'string' || !rawArgs.model.trim()) {
+    const configured = /^(create|add|new|update|edit|set|rename|delete|remove|overwrite)/i.test(String(rawArgs.action ?? '').trim()) && defaultLabelModel(rawArgs.labelFileId, context);
+    if (configured) rawArgs.model = configured;
+  }
   const rawAction = typeof rawArgs.action === 'string' ? rawArgs.action.trim().toLowerCase() : rawArgs.action;
 
   if (typeof rawAction === 'string') {
@@ -277,6 +301,7 @@ async function batchSearch(
 
   const failed = runs.filter(r => r.failed);
   const searched = runs.length - failed.length;
+  const openAnswer = runs.some(r => !r.failed && r.text.includes(NOT_CONCLUSIVE_MARKER));
   const foundReusable = runs.some(r => !r.failed && r.text.includes(REUSABLE_MARKER));
 
   // A miss carries one bit of information wrapped in the same "create your own
@@ -292,7 +317,7 @@ async function batchSearch(
     sections.push(
       `## No match — ${missed.length} phrasing(s)\n\n` +
       `${missed.map(r => `"${r.query}"`).join(' · ')}\n\n` +
-      `Nothing in the index matches any of them. The advice below is the same for all of them, ` +
+      `Nothing in the index${args.labelFileId || args.model ? ' under this filter' : ''} matches any of them. The advice below is the same for all of them, ` +
       `so it is stated once.`,
     );
   }
@@ -345,14 +370,17 @@ async function batchSearch(
         `If none of them says what you need, do NOT rephrase and search again — nothing new will surface.\n` +
         priorWork +
         `\n${SOME_REUSE_ADVICE}`
-      : `**Verdict:** none of these ${searched} phrasings found a label this model can resolve. ` +
-        `Stop searching and create your own.\n` +
+      : `**Verdict:** none of these ${searched} phrasings found a label this model is known to resolve. ` +
+        (openAnswer
+          ? `That does not mean none exists — see "${NOT_CONCLUSIVE_MARKER}" below` +
+            `${missed.length > 0 && (args.labelFileId || args.model) ? ', and the labelFileId/model filter' : ''}.\n`
+          : `Stop searching and create your own.\n`) +
         (failed.length > 0
           ? `\n⚠️ ${failed.length} of ${runs.length} searches FAILED and were not part of that verdict: ` +
             `${failed.map(f => `"${f.query}"`).join(', ')}.\n`
           : '') +
         priorWork +
-        `\n${NO_REUSE_ADVICE}`;
+        `\n${openAnswer ? SOME_REUSE_ADVICE : NO_REUSE_ADVICE}`;
 
   return {
     content: [{ type: 'text', text: `${header}\n${verdict}\n---\n\n${sections.join('\n\n---\n\n')}` }],

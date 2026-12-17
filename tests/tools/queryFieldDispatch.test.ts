@@ -26,7 +26,7 @@ const QUERY_XML = [
 ].join('\n');
 
 const { mockWriteFile, currentXml } = vi.hoisted(() => ({
-  mockWriteFile: vi.fn(async () => {}),
+  mockWriteFile: vi.fn(async (..._args: any[]) => {}),
   currentXml: { value: '' },
 }));
 
@@ -100,11 +100,10 @@ const buildContext = (): XppServerContext => {
       searchSymbols: vi.fn(() => []),
       getSymbolByName: vi.fn(() => undefined),
       getCustomModels: vi.fn(() => ['MyModel']),
-      db: { prepare: vi.fn(() => stmt) },
+      db: { prepare: vi.fn((..._args: any[]) => stmt) },
       getReadDb: vi.fn(function (this: any) { return this.db; }),
     } as any,
     parser: {} as any,
-    cache: { get: vi.fn(async () => null), set: vi.fn(async () => {}), generateSearchKey: vi.fn((q: string) => `k:${q}`) } as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     bridge: { isReady: true, metadataAvailable: true } as any,

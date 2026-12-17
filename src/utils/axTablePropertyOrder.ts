@@ -8,16 +8,9 @@
  * BPErrorDeveloperDocumentationNotDefined) with no clue why.
  * See the 2026-07-21 eval sweep, finding #13.
  *
- * Ground truth for the order below:
- *   - eval/goldens/L1-table-basic/DemoAgentNote.metadata.xml (VM-captured, built clean):
- *       Label → TableGroup → TitleField1 → TitleField2 →
- *       CacheLookup → ClusteredIndex → PrimaryIndex → ReplacementKey → DeleteActions
- *   - the sweep's own comparison against the shipped CustGroup.xml.
- *
- * Two blocks, each internally alphabetical:
- *   1. the "always serialised" block (ConfigurationKey … TitleField2)
- *   2. the extended/optional block (CacheLookup … TableType)
- * Collections (<DeleteActions>, <FieldGroups>, <Fields>, …) follow both.
+ * The order comes from the metamodel itself (rootElementOrder.ts). The list kept here by hand
+ * had Modules ahead of ModifiedBy and Visible at the end, so writing Modules cost a table its
+ * ModifiedBy and ModifiedDateTime, and a written Visible was never read (2026-12-17).
  */
 
 import {
@@ -25,72 +18,12 @@ import {
   setSubscriberAccessLevel,
   type SubscriberAccessLevel,
 } from './subscriberAccessLevel.js';
-
-/** Block 1 — properties the serialiser always writes, in order. */
-const AX_TABLE_MANDATORY_PROPERTIES = [
-  'ConfigurationKey',
-  'DeveloperDocumentation',
-  'FormRef',
-  'Label',
-  // Company / Shared / Local. Shipped tables that carry it write it right after
-  // Label and before SubscriberAccessLevel (e.g. Batch, AifChangeTrackingTable).
-  // xppbp expects it on every table — see src/utils/bpCreateDefaults.ts.
-  'OperationalDomain',
-  // An AccessGrant with child elements, not a scalar (subscriberAccessLevel.ts).
-  // Written by VS after Label and before TableGroup — of 3,665 shipped tables
-  // that carry one, none places it elsewhere in the block.
-  'SubscriberAccessLevel',
-  'TableGroup',
-  // Free-text label; sorts between TableGroup and TitleField1 (tagsEdit.ts).
-  'Tags',
-  'TitleField1',
-  'TitleField2',
-] as const;
-
-/** Block 2 — extended properties, alphabetical, written only when set. */
-const AX_TABLE_EXTENDED_PROPERTIES = [
-  // 3,962 of the 18,337 shipped tables set AllowRowVersionChangeTracking (157
-  // AllowRetention), both directly before CacheLookup. This list doubles as the
-  // writer's whitelist, so an absent name is dropped, not just misordered.
-  'AllowRetention',
-  'AllowRowVersionChangeTracking',
-  'CacheLookup',
-  'ClusteredIndex',
-  'CreatedBy',
-  'CreatedDateTime',
-  'CreatedTransactionId',
-  'Modules',
-  'ModifiedBy',
-  'ModifiedDateTime',
-  'ModifiedTransactionId',
-  'PrimaryIndex',
-  'ReplacementKey',
-  'SaveDataPerCompany',
-  'SupportInheritance',
-  'SystemTable',
-  'TableType',
-  'ValidTimeStateFieldType',
-  'Visible',
-] as const;
-
-/** The collection elements that terminate the property block, in serialised order. */
-const AX_TABLE_COLLECTIONS = [
-  'DeleteActions',
-  'FieldGroups',
-  'Fields',
-  'FullTextIndexes',
-  'Indexes',
-  'Mappings',
-  'Relations',
-  'StateMachines',
-] as const;
+import { escapeXml } from './xmlEscape.js';
+import { placeRootElement } from './rootElementEdit.js';
+import { rootElementOrder } from './rootElementOrder.js';
 
 /** Full canonical order of everything that follows <SourceCode>. */
-export const AX_TABLE_ELEMENT_ORDER: readonly string[] = [
-  ...AX_TABLE_MANDATORY_PROPERTIES,
-  ...AX_TABLE_EXTENDED_PROPERTIES,
-  ...AX_TABLE_COLLECTIONS,
-];
+export const AX_TABLE_ELEMENT_ORDER: readonly string[] = rootElementOrder('AxTable')!.slice(2);
 
 /**
  * Table-level property names that DO NOT EXIST in the AxTable metadata model and
@@ -181,27 +114,5 @@ export function upsertAxTableProperty(
   if (property === 'SubscriberAccessLevel') return null;
   if (axTableElementRank(property) === Number.MAX_SAFE_INTEGER) return null;
 
-  const existing = new RegExp(`([ \\t]*)<${property}\\s*/>|([ \\t]*)<${property}>[\\s\\S]*?</${property}>`);
-  if (existing.test(xml)) {
-    return xml.replace(existing, (m) => {
-      const indent = m.match(/^[ \t]*/)?.[0] ?? '\t';
-      return `${indent}<${property}>${value}</${property}>`;
-    });
-  }
-
-  // Find the first element that must come AFTER this one and insert before it.
-  const rank = axTableElementRank(property);
-  for (const candidate of AX_TABLE_ELEMENT_ORDER) {
-    if (axTableElementRank(candidate) <= rank) continue;
-    const re = new RegExp(`^([ \\t]*)<${candidate}(\\s*/>|>)`, 'm');
-    const m = re.exec(xml);
-    if (!m) continue;
-    const indent = m[1] || '\t';
-    return (
-      xml.slice(0, m.index) +
-      `${indent}<${property}>${value}</${property}>\n` +
-      xml.slice(m.index)
-    );
-  }
-  return null;
+  return placeRootElement(xml, AX_TABLE_ELEMENT_ORDER, property, `<${property}>${escapeXml(value)}</${property}>`);
 }

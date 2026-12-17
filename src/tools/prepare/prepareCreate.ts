@@ -396,7 +396,7 @@ function findSimilarObjects(
     ).all(objectType, `%${needle}%`) as Array<{ name: string; model: string }>;
     if (rows.length > 0) {
       return rows.map(r => `  ${r.name} (${r.model})`).join('\n') +
-        `\n_Use get_${objectType === 'table' ? 'table' : 'class'}_info or copyFrom in generate_object(mode="scaffold") to reuse their structure._`;
+        `\n_Use get_object_info(objectType="${objectType}", name=…) or copyFrom in generate_object(mode="scaffold") to reuse their structure._`;
     }
   } catch {
     // ignore
@@ -439,7 +439,7 @@ function suggestEdtsForFields(
       lines.push(
         rows.length > 0
           ? `  ${field} → ${rows.map(r => r.name + (r.signature ? ` (extends ${r.signature})` : '')).join(', ')}`
-          : `  ${field} → (no EDT match — use suggest_edt("${field}") or base it on a primitive + label)`,
+          : `  ${field} → (no EDT match — search for one or base it on a primitive + label)`,
       );
     }
   } catch {
@@ -448,25 +448,41 @@ function suggestEdtsForFields(
   return lines.join('\n');
 }
 
-/** Existing labels that could be reused for the new object. */
-function findReusableLabels(baseName: string, context: XppServerContext): string {
+/** Words that say what to do, not what the object is about. */
+const NOT_A_SUBJECT = new Set((
+  'the a an of for to and or with in on by from that this new create add build make table class form enum report query view map data ' +
+  'entity field fields object which is are be it its as at into master list page simple extension base').split(' '));
+
+/**
+ * Existing labels that could be reused for the new object. A name is made up and starts with a
+ * prefix, so as a whole it matches next to nothing: its parts and the subject of the goal are
+ * looked up as well, the longest first.
+ */
+function findReusableLabels(baseName: string, goal: string, context: XppServerContext): string {
+  const words = baseName.replace(/^[^.]*\./, '').split(/(?=[A-Z][a-z])|_/).filter(Boolean);
+  const subject = (goal.match(/[\p{L}\p{N}]+/gu) ?? []).filter(w => w.length > 2 && !NOT_A_SUBJECT.has(w.toLowerCase()));
+  const queries = [words.join(' '), words.slice(1).join(' '), subject.slice(0, 2).join(' '), words.slice(-1).join(' '), ...subject.slice(0, 4)]
+    .filter((q, i, all) => q.length > 2 && all.findIndex(o => o.toLowerCase() === q.toLowerCase()) === i);
+  const found = new Map<string, string>();
   try {
-    const words = baseName.replace(/([A-Z])/g, ' $1').trim();
-    const rows = context.symbolIndex.searchLabels(words, { language: 'en-US', limit: 5 });
-    if (rows.length > 0) {
-      return rows
+    for (const query of queries) {
+      for (const r of context.symbolIndex.searchLabels(query, { language: 'en-US', limit: 3 })) {
         // Not `@${labelFileId}:${labelId}` (#888): a legacy row's id already
         // carries its file id, so hand-building the reference re-created the
         // doubled `@GLS:@GLS4170035` that #33/#41 removed everywhere else —
         // xppbp answers BPErrorLabelIsText — and prepare offers these for reuse
         // immediately before a write.
-        .map(r => `  ${formatLabelReference(r.labelFileId, r.labelId)} = "${r.text}" (${r.model})`)
-        .join('\n') + '\n_Reuse instead of creating duplicates (rule: labels before labels)._';
+        const ref = formatLabelReference(r.labelFileId, r.labelId);
+        if (found.size < 5 && !found.has(ref)) found.set(ref, `  ${ref} = "${r.text}" (${r.model})`);
+      }
+      if (found.size >= 5) break;
     }
   } catch {
-    // ignore
+    if (found.size === 0) return '(the labels index could not be searched)';
   }
-  return '(no matching labels — create new ones via labels)';
+  return found.size > 0
+    ? [...found.values()].join('\n') + '\n_Reuse instead of creating duplicates (rule: labels before labels)._'
+    : `(no en-US label matches ${queries.map(q => `"${q}"`).join(', ') || 'the name'}; raw label text in the create is turned into a label)`;
 }
 
 /** Mined property defaults for the object type (tables only for now). */
@@ -482,6 +498,7 @@ function minedPropertyDefaults(objectType: string, context: XppServerContext): s
     for (const prop of ['Label', 'TableGroup', 'PrimaryIndex', 'ClusteredIndex', 'AlternateKeyIndex']) {
       const r = idx.getPropertyPresenceRatio('AxTable', prop);
       if (r.total === 0) continue;
+      if (prop === 'TableGroup' && r.present === 0) continue; // only its values are known
       lines.push(`  ${prop}: set by ${Math.round(r.ratio * 100)}% of standard tables${r.ratio >= 0.8 ? ' → REQUIRED' : ''}`);
     }
     const dist = idx.getPropertyValueDistribution('AxTable', 'TableGroup', 4);
@@ -545,7 +562,7 @@ export async function prepareCreateTool(request: any, context: XppServerContext)
     await namingPromise,
     findSimilarObjects(objectName, objectType, context),
     fieldsHint && fieldsHint.length > 0 ? suggestEdtsForFields(fieldsHint, context) : '',
-    findReusableLabels(objectName, context),
+    findReusableLabels(objectName, goal, context),
     minedPropertyDefaults(objectType, context),
   ];
 

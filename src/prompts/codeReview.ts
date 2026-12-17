@@ -88,7 +88,7 @@ export function registerCodeReviewPrompt(server: Server, context: XppServerConte
           arguments: [
             {
               name: 'entityCategory',
-              description: 'Entity category: parameter, reference, master, document, or transaction (optional)',
+              description: 'Entity category: Parameters, Configuration, Reference, Master, Document or Transaction (optional)',
               required: false,
             },
           ],
@@ -332,9 +332,9 @@ public final class CustTableEventHandler
 
 ## Security Hierarchy
 \`\`\`
-Role (e.g. AccountsReceivableClerk)
-  └── Duty  (e.g. CustTableMaintain)
-        └── Privilege  (e.g. CustTableView, CustTableFullControl)
+Role (e.g. CustInvoiceAccountsReceivableClerk)
+  └── Duty  (e.g. CustCustomerMasterInquire)
+        └── Privilege  (e.g. CustTableView)
               └── Entry Point (e.g. MenuItemDisplay: CustTable)
 \`\`\`
 
@@ -345,37 +345,30 @@ Role (e.g. AccountsReceivableClerk)
 security_info(mode="coverage", objectName: "CustTable", objectType: "form")
 \`\`\`
 
-### 2. Create menu item XML
+### 2. Create the menu item
+The reply of each create names the object it wrote, often with the model prefix added. Use that name in the steps after it.
 \`\`\`
-generate_object(mode="pattern", pattern: "menu-item", name: "MyFeature", menuItemType: "display", targetObject: "MyFeatureForm")
-\`\`\`
-
-### 3. Create privilege XML (always create BOTH View + Maintain)
-\`\`\`
-generate_object(mode="pattern", pattern: "security-privilege", name: "MyFeature", targetObject: "MyFeature")
+d365fo_file(action="create", objectType: "menu-item-display", objectName: "MyFeature", properties: {label: "@MyModel:MyFeature", object: "MyFeatureForm", objectType: "Form"})
 \`\`\`
 
-This generates:
-- **MyFeatureView** — Read access (for inquiry roles)
-- **MyFeatureMaintain** — Update/Create/Delete access (for operational roles)
+### 3. Create the privileges, always BOTH View and Maintain
+\`\`\`
+d365fo_file(action="create", objectType: "security-privilege", objectName: "MyFeatureView", properties: {label: "@MyModel:MyFeatureView", targetObject: "MyFeature", objectType: "MenuItemDisplay", accessLevel: "view"})
+d365fo_file(action="create", objectType: "security-privilege", objectName: "MyFeatureMaintain", properties: {label: "@MyModel:MyFeatureMaintain", targetObject: "MyFeature", objectType: "MenuItemDisplay", accessLevel: "maintain"})
+\`\`\`
+\`generate_object(mode="pattern", pattern="security-privilege")\` shows both as text and writes nothing.
 
-### 4. Create duty referencing both privileges
-\`\`\`xml
-<AxSecurityDuty>
-  <Name>MyFeatureMaintainDuty</Name>
-  <Label>@LabelId</Label>
-  <Privileges>
-    <AxSecurityRolePermissionSet><Name>MyFeatureView</Name></AxSecurityRolePermissionSet>
-    <AxSecurityRolePermissionSet><Name>MyFeatureMaintain</Name></AxSecurityRolePermissionSet>
-  </Privileges>
-</AxSecurityDuty>
+### 4. Create one duty per access level
+\`\`\`
+d365fo_file(action="create", objectType: "security-duty", objectName: "MyFeatureInquire", properties: {label: "@MyModel:MyFeatureInquire", privileges: ["MyFeatureView"]})
+d365fo_file(action="create", objectType: "security-duty", objectName: "MyFeatureMaintain", properties: {label: "@MyModel:MyFeatureMaintain", privileges: ["MyFeatureMaintain"]})
 \`\`\`
 
-### 5. Assign duty to an existing role
+### 5. Assign the duties to a role
 \`\`\`
-security_info(mode="artifact", name: "AccountsReceivableClerk", artifactType: "role")
+security_info(mode="artifact", name: "CustInvoiceAccountsReceivableClerk", artifactType: "role")
 \`\`\`
-Then add the duty to that role's XML.
+Your own role: \`d365fo_file(action="modify", objectType: "security-role", operation: "add-duty", dutyName: ...)\`. A standard role: the same operation with \`objectType: "security-role-extension"\`.
 
 ## Naming Conventions
 
@@ -383,12 +376,12 @@ Then add the duty to that role's XML.
 |---|---|---|
 | Privilege (view) | \`{Object}View\` | \`CustTableView\` |
 | Privilege (maintain) | \`{Object}Maintain\` | \`CustTableMaintain\` |
-| Duty | \`{Object}{Action}Duty\` | \`CustTableMaintainDuty\` |
+| Duty (view) | \`{Object}Inquire\` | \`CustCustomerMasterInquire\` |
+| Duty (maintain) | \`{Object}Maintain\` | \`CustCustomersMaintain\` |
 | Menu item | Match form/class name | \`CustTable\` |
 
 ## Segregation of Duties
-- View and Maintain privileges should be in SEPARATE duties when SoD rules apply
-- Never grant Delete access in the same privilege as Create without business justification
+- Keep View and Maintain in separate duties: a rule names two duties, so it cannot split one
 - Use \`security_info(mode="artifact")\` to verify existing duty assignments before creating new ones
 `,
             },
@@ -421,7 +414,7 @@ public final class MyOperationDataContract
     TransDate   transDate;
 
     [DataMemberAttribute('TransDate'),
-     SysOperationLabelAttribute(literalStr("@SYS24562"))]
+     SysOperationLabelAttribute(literalStr("@MyModel:TransDate"))]
     public TransDate parmTransDate(TransDate _transDate = transDate)
     {
         transDate = _transDate;
@@ -442,7 +435,7 @@ class MyOperationController extends SysOperationServiceController
 {
     protected ClassDescription defaultCaption()
     {
-        return "@SYS112020";
+        return "@MyModel:MyOperation";
     }
 
     public static void main(Args _args)
@@ -460,14 +453,14 @@ class MyOperationController extends SysOperationServiceController
 | Mode | Use case |
 |---|---|
 | \`Synchronous\` | Fast operations, immediate result needed |
-| \`Asynchronous\` | Long-running but user waits |
-| \`ScheduledBatch\` | Background batch processing |
+| \`Asynchronous\` | The default: runs in its own session, the user goes on working |
+| \`ReliableAsynchronous\` | The same through a batch job, so it survives the user's session |
+| \`ScheduledBatch\` | A batch job the user can schedule |
 
 ### 3. Service — business logic
 \`\`\`xpp
 class MyOperationService extends SysOperationServiceBase
 {
-    [SysEntryPointAttribute(true)]   // required for security
     public void processMyOperation(MyOperationDataContract _contract)
     {
         TransDate transDate = _contract.parmTransDate();
@@ -480,7 +473,7 @@ class MyOperationService extends SysOperationServiceBase
 \`\`\`
 
 **Rules:**
-- Service method MUST be marked \`[SysEntryPointAttribute(true)]\`
+- Do NOT mark the service method \`[SysEntryPointAttribute]\`: it is obsolete and xppc warns. Access comes from the privilege on the menu item
 - Use \`ttsbegin/ttscommit\` for all database writes
 - Never catch exceptions inside tts block — let the framework roll back
 
@@ -489,16 +482,10 @@ class MyOperationService extends SysOperationServiceBase
 Use \`SysOperationAutomaticUIBuilder\` to customize the dialog beyond DataContract defaults:
 
 \`\`\`xpp
-[DataContractAttribute,
- SysOperationContractProcessingAttribute(classStr(MyOperationUIBuilder))]
-public final class MyOperationDataContract
-{
-    // ... parm methods as above
-}
-
+// On the contract: [DataContractAttribute, SysOperationContractProcessingAttribute(classStr(MyOperationUIBuilder))]
 class MyOperationUIBuilder extends SysOperationAutomaticUIBuilder
 {
-    protected void postBuild()
+    public void postBuild()
     {
         super();
         // Access and customize dialog controls after they're auto-built
@@ -507,7 +494,7 @@ class MyOperationUIBuilder extends SysOperationAutomaticUIBuilder
         dateField.lookupButton(FormLookupButton::Always);
     }
 
-    protected void postRun()
+    public void postRun()
     {
         super();
         // Register event handlers for dialog controls (e.g. lookup, modified)
@@ -517,12 +504,11 @@ class MyOperationUIBuilder extends SysOperationAutomaticUIBuilder
 
 ## SysOperation vs RunBase Decision
 
-| Feature | SysOperation ✅ | RunBase ❌ (deprecated) |
+| Feature | SysOperation ✅ | RunBase (legacy: extend existing classes only) |
 |---|---|---|
 | Serialization | Automatic via DataContract | Manual pack()/unpack() |
 | Dialog | Auto-generated from parm methods | Manual dialogFields |
 | Batch support | Built-in | Manual canGoBatch() |
-| Security | \`[SysEntryPointAttribute]\` | Manual authorization |
 | Extensibility | CoC on service/controller | Hard to extend |
 | State management | Framework-managed | Manual container |
 
@@ -536,15 +522,19 @@ try
 }
 catch (Exception::Error)
 {
-    // tts is automatically rolled back
-    error("@SYS319855");
+    // The transaction is already rolled back. Add context, then rethrow:
+    // a batch task whose exception is swallowed ends as successful.
+    error("@MyModel:MyOperationFailed");
+    throw;
 }
 \`\`\`
 
 ## Testing
 \`\`\`xpp
-// Programmatic invocation (unit tests / runnable class)
-MyOperationController::main(new Args());
+// Call the service with a contract: no dialog, no batch
+MyOperationDataContract contract = new MyOperationDataContract();
+contract.parmTransDate(DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone()));
+new MyOperationService().processMyOperation(contract);
 \`\`\`
 `,
             },
@@ -567,11 +557,12 @@ MyOperationController::main(new Args());
 
 | Category | Purpose | Example |
 |---|---|---|
-| \`parameter\` | System/module configuration | LedgerParameters |
-| \`reference\` | Lookup/master data without transactions | Currency |
-| \`master\` | Core business objects | Customer, Vendor |
-| \`document\` | Business transactions with header/lines | SalesOrder |
-| \`transaction\` | Posted/immutable records | GeneralJournalEntry |
+| \`Parameters\` | System/module configuration | LedgerParameters |
+| \`Reference\` | Lookup/master data without transactions | Currency |
+| \`Master\` | Core business objects | Customer, Vendor |
+| \`Document\` | Business transactions with header/lines | SalesOrder |
+| \`Transaction\` | Posted/immutable records | GeneralJournalEntry |
+| \`Configuration\` | Setup that other setup depends on; rare | |
 
 ## Checking Existing Entities
 \`\`\`
@@ -579,40 +570,38 @@ get_object_info(objectType: "data-entity", name: "CustCustomerV3Entity")
 \`\`\`
 
 ## Structure Pattern
+An entity is metadata (AxDataEntityView): its data sources, fields, keys and the properties below are XML, and no attribute declares them. Its class only holds the methods:
 \`\`\`xpp
-[DataEntityViewAttribute,
- SysOperationContractAttribute,
- PublicCollectionNameAttribute('Customers'),
- PublicEntityNameAttribute('Customer')]
-public class CustCustomerV3Entity extends common
+public class MyCustomerEntity extends common
 {
-    // Root table datasource fields mapped directly
-    // Cross-datasource fields via computedColumn methods
 }
 \`\`\`
 
 ## Key Properties (set in XML)
 | Property | Description |
 |---|---|
-| \`PublicEntityName\` | OData resource name (singular, PascalCase) |
-| \`PublicCollectionName\` | OData collection name (plural) |
+| \`PublicEntityName\` | OData entity type (singular, PascalCase) |
+| \`PublicCollectionName\` | OData resource in the URL: \`/data/{PublicCollectionName}\` (plural) |
 | \`IsPublic\` | Expose via OData endpoint |
 | \`DataManagementEnabled\` | Enable for DMF import/export |
-| \`EntityCategory\` | One of the 5 categories above |
-| \`StagingTable\` | Auto-generated staging table for DMF |
+| \`EntityCategory\` | One of the categories above; no element means Master |
+| \`DataManagementStagingTable\` | Staging table for DMF; create with dataManagementEnabled writes it too |
 
 ## OData vs DMF Considerations
-- **OData**: Set \`IsPublic = Yes\`, use \`PublicEntityName\` for the resource name
+- **OData**: Set \`IsPublic = Yes\`, the URL uses \`PublicCollectionName\`
 - **DMF (Data Management)**: Set \`DataManagementEnabled = Yes\` and define a staging table
 - Both can be enabled simultaneously
 
 ## Computed Columns
 For fields that come from complex joins or expressions:
 \`\`\`xpp
-private static server str computePartyName()
+private static str computeAccountNum()
 {
-    // Return SQL expression as a string
-    return SysComputedColumn::returnField(tableStr(DirPartyTable), identifierStr(Name));
+    // Return a SQL expression as a string: entity, its data source, the field
+    return SysComputedColumn::returnField(
+        tableStr(MyCustomerEntity),
+        dataEntityDataSourceStr(MyCustomerEntity, CustTable),
+        fieldStr(CustTable, AccountNum));
 }
 \`\`\`
 
@@ -624,12 +613,12 @@ private static server str computePartyName()
 - After adding fields, run **Refresh entity list** in Data Management workspace
 - Computed columns must return a valid SQL expression string, not an X++ value
 - Mandatory fields on staging table must have defaults or be mapped from source
-- Use \`get_object_info(objectType: "view", name: ...)\` to inspect the current entity's data sources and fields
+- Use \`get_object_info(objectType: "data-entity", name: ...)\` to inspect the current entity's data sources and fields
 
 ## Workflow
 1. \`get_object_info(objectType: "data-entity", name: "...")\` — check if entity already exists
-2. \`generate\` — for the staging table if needed
-3. \`d365fo_file(action: "create", objectType: "view", ...)\` — create the entity file
+2. \`d365fo_file(action: "create", objectType: "data-entity", ...)\` — create the entity; with \`dataManagementEnabled\` the staging table is created too
+3. Build when the user asks for it
 4. After deployment: refresh entity list in Data Management
 `,
             },

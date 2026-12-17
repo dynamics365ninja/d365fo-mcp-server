@@ -65,7 +65,8 @@ export interface XppServerContext {
    */
   dbReady?: Promise<void>;
   /**
-   * Set when a client spawned a server nobody has set up (src/server/firstRunHint.ts):
+   * Set when a client spawned a server nobody has set up, or one whose configuration cannot be
+   * read (src/server/firstRunHint.ts):
    * sent as the initialize `instructions` and put in front of tool results.
    */
   firstRunHint?: string;

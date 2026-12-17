@@ -59,7 +59,7 @@ export const generateObjectTool = {
         objectType: {
           type: 'string',
           enum: ['table', 'form', 'report'],
-          description: '[scaffold] REQUIRED. Kind of object to generate.',
+          description: '[scaffold] REQUIRED.',
         },
         params: {
           type: 'object',

@@ -37,7 +37,7 @@ vi.mock('../../src/utils/modelClassifier', async (importOriginal) => ({
   resolveRegularObjectPrefixToken: mockPrefixToken,
 }));
 
-import { resolveFieldNameForFieldGroup } from '../../src/tools/write/modifyD365File';
+import { retargetExtensionMembers as resolveFieldNameForFieldGroup } from '../../src/tools/write/extensionMemberRefs';
 
 const EXT_PATH = 'K:\\Packages\\CtsoFinSK\\CtsoFinSK\\AxTableExtension\\TaxLog.CtsoSKExtension.xml';
 
@@ -206,5 +206,42 @@ describe('add-field-to-field-group points at the field add-field actually create
 
     expect(await call(args)).toBe('');
     expect(args.fieldName).toBe('QualityTier');
+  });
+});
+
+describe('the other operations that name a member of the extension (H-012)', () => {
+  const xml = `<AxTableExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+  <Name>TaxLog.CtsoSKExtension</Name>
+  <Fields><AxTableField xmlns="" i:type="AxTableFieldEnum"><Name>CtsoSK_Tier</Name></AxTableField></Fields>
+  <Indexes><AxTableIndex><Name>CtsoSK_TierIdx</Name></AxTableIndex></Indexes>
+</AxTableExtension>`;
+  const run = async (operation: string, params: Record<string, unknown>, type = 'table-extension') => {
+    const args: Record<string, any> = { objectName: 'TaxLog.CtsoSKExtension', ...params };
+    const note = await resolveFieldNameForFieldGroup(args, type, operation, 'CtsoFinSK', EXT_PATH, {});
+    return { args, note };
+  };
+  beforeEach(() => {
+    mockPrefixToken.mockReturnValue('CtsoSK_');
+    mockReadFile.mockResolvedValue(xml);
+    mockFindBaseObjectXml.mockResolvedValue('<AxTable><Fields><AxTableField i:type="AxTableFieldInt64">\n<Name>Voucher</Name></AxTableField></Fields><Indexes /></AxTable>');
+  });
+
+  it.each(['modify-index', 'remove-index'])('%s finds the index add-index renamed', async operation => {
+    const { args, note } = await run(operation, { indexName: 'tierIdx' });
+    expect(args.indexName).toBe('CtsoSK_TierIdx');
+    expect(note).toContain('CtsoSK_TierIdx');
+  });
+
+  it('the fields of an index and of a relation follow, a base field stays', async () => {
+    const index = await run('add-index', { indexName: 'CtsoSK_New', indexFields: [{ fieldName: 'Tier' }, { fieldName: 'Voucher' }, 'Tier'] });
+    expect(index.args.indexFields).toEqual([{ fieldName: 'CtsoSK_Tier' }, { fieldName: 'Voucher' }, 'CtsoSK_Tier']);
+    const relation = await run('add-relation', { relationConstraints: [{ fieldName: 'Tier', relatedFieldName: 'Tier' }] });
+    expect(relation.args.relationConstraints).toEqual([{ fieldName: 'CtsoSK_Tier', relatedFieldName: 'Tier' }]);
+  });
+
+  it('an enum value too; a name nobody has is left for the operation to refuse', async () => {
+    mockReadFile.mockResolvedValue('<AxEnumExtension><EnumValues><AxEnumValue><Name>CtsoSK_Gold</Name></AxEnumValue></EnumValues></AxEnumExtension>');
+    expect((await run('modify-enum-value', { enumValueName: 'Gold' }, 'enum-extension')).args.enumValueName).toBe('CtsoSK_Gold');
+    expect((await run('modify-enum-value', { enumValueName: 'Silver' }, 'enum-extension')).args.enumValueName).toBe('Silver');
   });
 });

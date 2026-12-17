@@ -12,8 +12,8 @@ npm test                                # watch mode
 npm run test:coverage                   # with coverage + thresholds → coverage/
 npm test tests/tools/discovery.test.ts  # single file
 npm run test:integration                # tool routing end-to-end via the real dispatcher
-npm run typecheck                       # tsc --noEmit (src/ only — see below)
-npm run lint                            # Biome; the only automated check tests/ and scripts/ get
+npm run typecheck                       # tsc --noEmit: src/, scripts/, eval/, tests/
+npm run lint                            # Biome lint
 npx tsx tests/bridge-e2e.ts             # manual bridge E2E (Windows D365FO VM only)
 ```
 
@@ -63,13 +63,15 @@ no `develop` trigger, and neither workflow can compile the C# bridge — it refe
 
 | Workflow | Jobs |
 |---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | `typecheck` (`tsc --noEmit`), `lint` (Biome + the generated-docs check), `coverage` (full suite under v8 with enforced thresholds), `integration` (the VM-free `*.integration.test.ts` tier) |
+| [`ci.yml`](../.github/workflows/ci.yml) | `typecheck` (`npm run typecheck`), `lint` (Biome + the generated-docs check), `coverage` (full suite under v8 with enforced thresholds), `integration` (the VM-free `*.integration.test.ts` tier) |
 | [`eval-gate.yml`](../.github/workflows/eval-gate.yml) | bridge-source attestation, full suite, knowledge-audit snapshot verify |
 
-Two gaps worth knowing about, because a green check does not mean what it looks like:
+`tests/`, `scripts/` and `eval/` are checked by `tsconfig.scripts.json`; the build uses
+`tsconfig.json`, which is `src/` only. A mock whose calls a test reads back needs its parameters:
+`vi.fn(async (..._args: any[]) => …)`.
 
-- **`tsconfig.json` `include` is `src/**/*`.** `tests/` and `scripts/` are never
-  type-checked. `npm run lint` is the only automated check those ~250 files get.
+One gap worth knowing about, because a green check does not mean what it looks like:
+
 - **The CodeQL `Analyze (csharp)` check compiles nothing.** It comes from GitHub's
   CodeQL *default setup* (a repository setting, not a file in this repo) and runs
   with `build-mode: none`, so it contributes a green check for C# that has analysed

@@ -35,6 +35,8 @@ import { runBpCheckTool, describeFailedRun, replyLeavesBpUnchecked } from '../..
 
 const CLEAN = 'Enabled rules: *\n1 elements processed.\n\nWarnings: 0\nErrors: 0\n';
 const FINDING = 'BestPractices Warning: AxClass dynamics://Class/ConA: BPXmlDocNoDocumentationComments: No documentation.\n';
+/** The banner of a scoped run names the enabled rules; a whole-model run prints `*`. */
+const CLEAN_SCOPED = CLEAN.replace('rules: *', 'rules: BPErrorPreventDenyGrant;BPErrorFormCaptionIsEmpty;BPXmlDocMalformed');
 const FATAL = "MetadataProvider Fatal Error: No module with the name 'Con' could be found.\n\nWarnings: 0\nErrors: 1\n";
 
 let store: string;
@@ -164,5 +166,143 @@ describe('describeFailedRun', () => {
 
   it('reads a CRLF tally', () => {
     expect(describeFailedRun('Warnings: 2\r\nErrors: 0\r\n', { code: 1 })).toBe('');
+  });
+});
+
+describe('the rule names in the banner', () => {
+  it('are no findings: a clean object passes', async () => {
+    xppbpExits(CLEAN_SCOPED);
+    const r = await checkClass();
+    expect(firstLine(r)).toContain('✅ BP Check passed');
+    expect(r.content[0].text).toContain('Enabled rules: 3');
+    expect(r.content[0].text).not.toContain('BPErrorPreventDenyGrant');
+  });
+
+  it('do not hide a finding, and are no findings in a batch either', async () => {
+    execFileMock.mockImplementation((_f: string, a: string[], _o: any, cb: Function) =>
+      cb(null, { stdout: a.some(x => x.endsWith(':ConA')) ? CLEAN_SCOPED + FINDING : CLEAN_SCOPED, stderr: '' }));
+    const r: any = await runBpCheckTool({ objects: ['ConA', 'ConB'].map(objectName => ({ objectType: 'class', objectName })) }, {});
+    expect(firstLine(r)).toContain('2 objects checked, 1 with findings');
+    expect(r.content[0].text).toContain('── class:ConB ── ✅ clean');
+  });
+});
+
+describe('what a whole-model run left out', () => {
+  const object = (folder: string, name: string) => {
+    const dir = path.join(store, 'Con', 'Con', folder);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, `${name}.xml`), '<a/>');
+  };
+  const all = (processed: number, rest = 'Warnings: 0\nErrors: 0\n') => `Enabled rules: *\n100 elements processed.\n${processed} elements processed.\n\n${rest}`;
+  const checkModel = (ctx: any = {}) => runBpCheckTool({}, ctx) as Promise<any>;
+
+  beforeEach(() => {
+    object('AxClass', 'ConA');
+    object('AxEdt', 'ConName');
+    object('AxLabelFile', 'Con_en-US');
+  });
+
+  it('a model xppbp checks completely just passes', async () => {
+    xppbpExits(all(2));
+    expect(firstLine(await checkModel())).toBe('✅ BP Check passed');
+  });
+
+  it('names the objects xppbp does not check on the verdict line', async () => {
+    object('AxEdtExtension', 'CustName.ConExt');
+    object('AxEnumExtension', 'NumberSeqModule.ConExt');
+    xppbpExits(all(2));
+    expect(firstLine(await checkModel())).toBe('✅ BP Check passed — NOT checked, xppbp does not check: ' +
+      'AxEdtExtension CustName.ConExt; AxEnumExtension NumberSeqModule.ConExt');
+  });
+
+  it('counts them per kind when there are many', async () => {
+    for (let i = 0; i < 9; i++) object('AxTile', `ConTile${i}`);
+    xppbpExits(all(2));
+    expect(firstLine(await checkModel())).toContain('does not check: 9 AxTile');
+  });
+
+  it('says so next to findings too', async () => {
+    object('AxTile', 'ConTile');
+    xppbpExits(all(2, FINDING + 'Warnings: 1\nErrors: 0\n'));
+    expect(firstLine(await checkModel())).toBe('⚠️ BP Check completed with issues — NOT checked, xppbp does not check: AxTile ConTile');
+  });
+
+  it('a lower count than the model has objects is no pass, and unchecked for the eval judge', async () => {
+    xppbpExits(all(1));
+    const r = await checkModel();
+    expect(firstLine(r)).not.toContain('✅');
+    expect(firstLine(r)).toContain('INCOMPLETE: xppbp processed 1 of 2 objects');
+    expect(replyLeavesBpUnchecked(r.content[0].text)).toBe(true);
+  });
+
+  // Currency, Ledger, Tax: their rule list has no rule for enums, and xppbp skips them without a word.
+  it('names the kind no enabled rule of the model covers', async () => {
+    object('AxEnum', 'ConKind');
+    object('AxRuleSet', 'BPRules');
+    const ruleSet = (...rules: string[]) => writeFileSync(path.join(store, 'Con', 'Con', 'AxRuleSet', 'BPRules.xml'),
+      `<RuleSet><Rules>${rules.map(r => `<Rule><Moniker>${r}</Moniker></Rule>`).join('')}</Rules></RuleSet>`);
+    ruleSet('BPErrorMenuHasImage');
+    xppbpExits(all(2));
+    const r = await checkModel();
+    // ConA, ConName and ConKind are one object each, but only an enum is of a kind a rule list leaves out.
+    expect(firstLine(r)).toContain('INCOMPLETE: xppbp processed 2 of 3 objects; skipped by the number the 1 enum, which probably no rule');
+    expect(firstLine(r)).toContain('BPErrorUnknownLabel would cover enums');
+    expect(replyLeavesBpUnchecked(r.content[0].text)).toBe(true);
+
+    // Two kinds fit the number: none is named.
+    object('AxConfigurationKey', 'ConKey');
+    xppbpExits(all(3));
+    expect(firstLine(await checkModel())).toContain('processed 3 of 4 objects; skipped are some it does not name');
+
+    // The label rule covers enums and keys, so only the service can be the one left out.
+    object('AxService', 'ConService');
+    ruleSet('BPErrorUnknownLabel');
+    xppbpExits(all(4));
+    expect(firstLine(await checkModel())).toContain('processed 4 of 5 objects; skipped by the number the 1 service,');
+    ruleSet('BPErrorMenuHasImage');
+
+    const one = () => runBpCheckTool({ objects: [{ objectName: 'ConKind', objectType: 'enum' }] }, {}) as Promise<any>;
+    xppbpExits('Enabled rules: BPErrorMenuHasImage;X\n0 elements processed.\n\nWarnings: 0\nErrors: 0\n');
+    expect((await one()).content[0].text).toContain('none of the 1 rules this model enables in AxRuleSet/BPRules.xml covers the kind "enum"');
+
+    // A rule commented out is not enabled; a model of nothing but such kinds gets the reason too.
+    writeFileSync(path.join(store, 'Con', 'Con', 'AxRuleSet', 'BPRules.xml'),
+      '<RuleSet><Rule><Moniker>BPErrorMenuHasImage</Moniker></Rule><!-- <Rule><Moniker>BPErrorUnknownLabel</Moniker></Rule> --></RuleSet>');
+    for (const folder of ['AxClass', 'AxEdt', 'AxConfigurationKey', 'AxService']) rmSync(path.join(store, 'Con', 'Con', folder), { recursive: true });
+    xppbpExits('Enabled rules: BPErrorMenuHasImage\n0 elements processed.\n\nWarnings: 0\nErrors: 0\n');
+    const empty = (await checkModel()).content[0].text;
+    expect(empty).toContain('processed 0 of the 1 objects');
+    expect(empty).toContain('BPErrorUnknownLabel would cover enums');
+  });
+
+  it('a run that processed nothing says what the model holds', async () => {
+    rmSync(path.join(store, 'Con', 'Con', 'AxClass'), { recursive: true });
+    rmSync(path.join(store, 'Con', 'Con', 'AxEdt'), { recursive: true });
+    object('AxEnumExtension', 'NumberSeqModule.ConExt');
+    xppbpExits('Enabled rules: *\n0 elements processed.\n\nWarnings: 0\nErrors: 0\n');
+    const r = await checkModel();
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('no object xppbp checks, only: AxEnumExtension NumberSeqModule.ConExt.');
+    object('AxClass', 'ConA');
+    expect((await checkModel()).content[0].text).toContain('processed 0 of the 1 objects');
+  });
+
+  it('an incomplete run does not empty the findings baseline', async () => {
+    const ctx = { symbolIndex: { dataDir: store } };
+    xppbpExits(all(2, FINDING + 'Warnings: 1\nErrors: 0\n'));
+    await checkModel(ctx);
+    xppbpExits(all(1));
+    await checkModel(ctx);
+    xppbpExits(all(2, FINDING + 'Warnings: 1\nErrors: 0\n'));
+    expect((await checkModel(ctx)).content[0].text).toContain('0 new, 1 known');
+  });
+
+  it('a batch counts only the objects it checked', async () => {
+    execFileMock.mockImplementation((_f: string, a: string[], _o: any, cb: Function) =>
+      cb(null, { stdout: a.some(x => x.startsWith('enumextension:')) ? "The element type 'enumextension' is invalid." : CLEAN, stderr: '' }));
+    const r: any = await runBpCheckTool({ objects: [
+      { objectType: 'class', objectName: 'ConA' }, { objectType: 'enum-extension', objectName: 'NumberSeqModule.ConExt' },
+    ] }, {});
+    expect(firstLine(r)).toContain('1 object(s) were NOT checked — 1 objects checked, 0 with findings');
   });
 });

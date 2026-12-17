@@ -58,6 +58,11 @@ const GenerateD365XmlArgsSchema = z.object({
  * ./xmlTemplateGenerator.ts for the list of fixes that never crossed the fork.
  */
 import { XmlTemplateGenerator } from './xmlTemplateGenerator.js';
+import { foldJsonTableSource } from './createListSpecs.js';
+import { normalizeCreateSpecValues } from './createSpecValues.js';
+import { withFieldBaseTypes } from '../write/edtFieldTypes.js';
+import { applyNestedCreateValues } from './createNestedValues.js';
+import { unreadEntryKeys, unreadEntryKeysNote, unwrittenCreateKeys, unwrittenKeysNote } from '../write/createKeyAccounting.js';
 export { XmlTemplateGenerator };
 
 /**
@@ -69,6 +74,12 @@ export async function handleGenerateD365Xml(
 ): Promise<any> {
   try {
     const args = GenerateD365XmlArgsSchema.parse(request.params.arguments);
+    const folded = foldJsonTableSource(args);
+    if ('refusal' in folded) return { content: [{ type: 'text', text: folded.refusal }], isError: true };
+    Object.assign(args, folded);
+    const specs = normalizeCreateSpecValues(args.objectType, args.properties);
+    if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
+    args.properties = specs.properties;
 
     // Resolve model name: arg → mcp.json modelName → workspacePath segment
     const configManager = getConfigManager();
@@ -155,9 +166,11 @@ export async function handleGenerateD365Xml(
       args.objectType,
       finalObjectName,
       args.sourceCode,
-      args.properties
+      args.properties && await withFieldBaseTypes(args.objectType, args.properties, context)
     );
     // As in create: classnum()/classStr() of the name as passed follow the rename.
+    const nested = applyNestedCreateValues(xmlContent, args.objectType, args.properties, /^table(-extension)?$/.test(args.objectType));
+    xmlContent = nested.xml;
     if (finalObjectName !== args.objectName && args.sourceCode) {
       xmlContent = applyRenameToContent(xmlContent, args.objectName, finalObjectName, '[generate_d365fo_xml]');
     }
@@ -231,7 +244,10 @@ ${xmlContent}
       content: [
         {
           type: 'text',
-          text: instructions,
+          text: instructions + nested.note + unwrittenKeysNote(args.objectType, unwrittenCreateKeys({
+            objectType: args.objectType, objectName: finalObjectName,
+            properties: args.properties, asked: args.properties, xml: xmlContent, source: 'generate',
+          }), nested.note, 'generate') + unreadEntryKeysNote(unreadEntryKeys(args.objectType, finalObjectName, args.properties)),
         },
       ],
     };

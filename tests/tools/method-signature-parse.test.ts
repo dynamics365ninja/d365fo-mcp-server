@@ -82,8 +82,11 @@ describe('parseMethodSignature', () => {
       const src = 'public void salute(str message = "Hi")\n{\n}';
       const sig = parseMethodSignature(src, 'salute');
       const { runRules } = await import('../../src/tools/analysis/validateXpp');
-      const violations = runRules(sig!.cocTemplate).filter(v => v.rule === 'COC001');
+      const violations = runRules(sig!.cocTemplate, 'xpp').filter(v => v.rule === 'COC001');
       expect(violations, `template was:\n${sig!.cocTemplate}`).toEqual([]);
+      // The rule does look at this template: with the default copied it reports it.
+      const copied = sig!.cocTemplate.replace('str message', 'str message = "Hi"');
+      expect(runRules(copied, 'xpp').map(v => v.rule)).toContain('COC001');
     });
   });
 

@@ -198,7 +198,7 @@ describe('SEL017 — forUpdate select and update in different tts blocks', () =>
     expect(v?.line).toBe(11);
     expect(v?.fix).toMatch(/xpp-transaction/);
     expect(v?.fix).toMatch(/UpdateConflict/);
-    expect(v?.fix).toMatch(/pessimisticLock is always rejected/);
+    expect(v?.fix).toMatch(/pessimistic lock the ttsLevel check rejects/);
   });
 
   it('accepts select and update in one block, even with nested tts', () => {

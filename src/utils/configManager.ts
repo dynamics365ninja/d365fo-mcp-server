@@ -3,7 +3,6 @@
  * Loads and provides access to .mcp.json configuration
  */
 
-import * as fs from 'fs/promises';
 import { existsSync, realpathSync } from 'fs';
 import * as path from 'path';
 import { findDescriptorPath } from '../metadata/modelDescriptor.js';
@@ -18,6 +17,7 @@ import { debugLog } from './logger.js';
 import {
   recordDetectionSuccess, reportUnresolvedDetection, resetWorkspaceDetectionStatus,
 } from './workspaceDetectionStatus.js';
+import { readText } from './textFile.js';
 
 export interface McpContext {
   workspacePath?: string;
@@ -887,7 +887,7 @@ class ConfigManager {
     }
     try {
       console.error(`[ConfigManager] Loading config from: ${this.configPath}`);
-      const content = await fs.readFile(this.configPath, 'utf-8');
+      const content = await readText(this.configPath);
       this.config = JSON.parse(content);
       console.error('[ConfigManager] Config loaded successfully');
       return this.config;
@@ -1699,6 +1699,11 @@ class ConfigManager {
   /**
    * Get the custom packages path (UDE: ModelStoreFolder).
    */
+  /** The same without loading anything: for a synchronous caller, which then may not know it yet. */
+  getLoadedCustomPackagesPath(): string | null {
+    return this.getContext()?.customPackagesPath ?? this.xppConfig?.customPackagesPath ?? null;
+  }
+
   async getCustomPackagesPath(): Promise<string | null> {
     // Priority 1: .mcp.json context
     const ctx = this.getContext();

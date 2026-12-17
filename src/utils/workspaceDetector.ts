@@ -86,39 +86,49 @@ export function isSkippedProjectWalkDir(name: string): boolean {
   return SKIPPED_DIRS.has(name.toLowerCase());
 }
 
-/**
- * Find all .rnrproj files in a directory (recursive search)
- * Limited to reasonable depth to avoid performance issues
- */
-async function findProjectFiles(
-  dir: string,
-  maxDepth: number = 5,
-  currentDepth: number = 0
-): Promise<string[]> {
-  if (currentDepth >= maxDepth) {
-    return [];
-  }
+const WALK_DEPTH = 6;
+/** Long enough for one detection, which walks the same folders several times; a project added later is seen. */
+const WALK_TTL_MS = 10_000;
+const walks = new Map<string, { files: Promise<string[]>; doneAt?: number }>();
 
+/** Forget what the walks found, for a caller that has just written a project. */
+export function forgetProjectWalks(): void {
+  walks.clear();
+}
+
+/**
+ * Find all .rnrproj files in a directory, `maxDepth` levels down.
+ *
+ * Detection asked for the same tree up to six times at 2 s each (a first get_workspace_info of
+ * 11.6 s), so a walk is kept for a moment, and always made to the depth the deepest caller wants.
+ */
+async function findProjectFiles(dir: string, maxDepth: number = 5): Promise<string[]> {
+  const depth = Math.max(maxDepth, WALK_DEPTH);
+  const root = path.resolve(dir);
+  const key = `${root}|${depth}`;
+  let walk = walks.get(key);
+  if (!walk || (walk.doneAt !== undefined && Date.now() - walk.doneAt > WALK_TTL_MS)) {
+    const started: { files: Promise<string[]>; doneAt?: number } = { files: walkForProjects(root, depth) };
+    void started.files.then(() => { started.doneAt = Date.now(); });
+    walks.set(key, started);
+    walk = started;
+  }
+  const files = await walk.files;
+  return files.filter(file => path.relative(root, file).split(/[\\/]/).length <= maxDepth);
+}
+
+async function walkForProjects(dir: string, levels: number): Promise<string[]> {
+  if (levels <= 0) return [];
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true });
-    const projectFiles: string[] = [];
-
-    for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
-
-      if (entry.isDirectory() && isSkippedProjectWalkDir(entry.name)) {
-        continue;
+    // The path is built only for what is used: most entries are other files.
+    const found = await Promise.all(entries.map(entry => {
+      if (entry.isDirectory()) {
+        return isSkippedProjectWalkDir(entry.name) ? [] : walkForProjects(path.join(dir, entry.name), levels - 1);
       }
-
-      if (entry.isFile() && entry.name.endsWith('.rnrproj')) {
-        projectFiles.push(fullPath);
-      } else if (entry.isDirectory()) {
-        const subProjects = await findProjectFiles(fullPath, maxDepth, currentDepth + 1);
-        projectFiles.push(...subProjects);
-      }
-    }
-
-    return projectFiles;
+      return entry.isFile() && entry.name.endsWith('.rnrproj') ? [path.join(dir, entry.name)] : [];
+    }));
+    return found.flat();
   } catch {
     // Directory not accessible or doesn't exist
     return [];

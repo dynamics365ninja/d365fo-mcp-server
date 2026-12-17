@@ -1786,7 +1786,7 @@ function checkFieldEdt(code: string, stats?: PropertyStatsProvider): ValidationV
       rule: 'XML004',
       severity: 'warning',
       excerpt: `<AxTableField> ${name} — no <ExtendedDataType> or <EnumType>`,
-      fix: `Base field "${name}" on an EDT (use suggest_edt to find one) or an enum. ` +
+      fix: `Base field "${name}" on an EDT (prepare(mode="create", fieldsHint=[...]) suggests one) or an enum. ` +
         `Primitive-typed fields lose label, help text, and length governance. Evidence: ${rule.evidence}.`,
     });
   }
@@ -3188,10 +3188,8 @@ function checkWhileSelectWithoutFieldCondition(code: string): ValidationViolatio
  * SEL017 — a buffer selected forUpdate in one ttsBegin/ttsCommit block and
  * updated or deleted in another block of the same method.
  *
- * Learn (xpp-transaction) says the ttsLevel check rejects this shape. A run in a UDE
- * on platform 10.0.2919.42 says otherwise: with forUpdate or optimisticLock the update
- * was accepted, and threw UpdateConflict when the record had changed in between. Only
- * pessimisticLock was rejected.
+ * Learn shows this exact shape as one the ttsLevel check rejects. Probed at run time: it throws for a
+ * pessimistic lock; under optimistic concurrency it runs, open to an UpdateConflict.
  * Only selects made inside a transaction count; a reselect, a reread, a
  * selectForUpdate() or an assignment of the buffer in between clears it.
  */
@@ -3227,9 +3225,8 @@ function checkUpdateInOtherTtsBlock(code: string): ValidationViolation[] {
               excerpt: `${e[2]}.${e[3]}()`,
               fix:
                 `${e[2]} was selected forUpdate in an earlier ttsBegin/ttsCommit block, and ${e[2]}.${e[3]}() runs ` +
-                'in a later one. Under optimistic concurrency the write is accepted, but throws UpdateConflict when the ' +
-                'record changed in between. A record selected with pessimisticLock is always rejected there. ' +
-                'Select it again (forUpdate) inside this transaction, or ' +
+                'in a later one. With a pessimistic lock the ttsLevel check rejects that at run time; with optimistic ' +
+                'concurrency it throws UpdateConflict when somebody changed the record in between. Select it again (forUpdate) inside this transaction, or ' +
                 `do the select and the ${e[3]} in one block. See ${LEARN_XPP}xpp-data/xpp-transaction.`,
             });
           }
