@@ -13,6 +13,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseStringPromise } from '../utils/xml.js';
+import { isOmittedDefault, rootElementOf } from '../tools/write/serializerOmittedDefaults.js';
 import type { EvalTask, ObjectExpectation } from './tasks.js';
 
 type XmlNode = unknown;
@@ -120,6 +121,16 @@ export function pathMatches(root: XmlNode, expression: string): boolean {
   return value === undefined ? nodes.length > 0 : nodes.some(n => value.test(textOf(n)));
 }
 
+/**
+ * Is the object's own property `expression` (`EntityCategory=Master`) carried by an absent
+ * element? The platform's serializer leaves a property out when it holds its default, so the
+ * file then says the value by not naming it. An element that is there is judged by its text.
+ */
+function isAbsentDefault(root: XmlNode, rootElement: string | null, expression: string): boolean {
+  const own = /^(\w+)=([^*]+)$/.exec(expression);
+  return own !== null && childrenNamed(root, own[1]).length === 0 && isOmittedDefault(rootElement, own[1], own[2]);
+}
+
 /** All X++ under `SourceCode`, with whole-line comments removed so they satisfy nothing. */
 export function sourceOf(root: XmlNode): string {
   return childrenNamed(root, 'SourceCode')
@@ -163,12 +174,15 @@ async function checkObject(modelDir: string, expectation: ObjectExpectation): Pr
     return [`${object}: ambiguous, matches ${files.map(f => path.basename(f)).join(', ')}`];
   }
 
-  const root = await parseAotXml(fs.readFileSync(files[0], 'utf8'));
+  const xml = fs.readFileSync(files[0], 'utf8');
+  const root = await parseAotXml(xml);
+  const rootElement = rootElementOf(xml);
+  const holds = (p: string) => pathMatches(root, p) || isAbsentDefault(root, rootElement, p);
   const source = sourceOf(root);
   const matches = (pattern: string) => new RegExp(pattern, 'i').test(source);
   return [
-    ...(expectation.has ?? []).filter(p => !pathMatches(root, p)).map(p => `${object}: missing ${p}`),
-    ...(expectation.lacks ?? []).filter(p => pathMatches(root, p)).map(p => `${object}: must not have ${p}`),
+    ...(expectation.has ?? []).filter(p => !holds(p)).map(p => `${object}: missing ${p}`),
+    ...(expectation.lacks ?? []).filter(holds).map(p => `${object}: must not have ${p}`),
     ...(expectation.code ?? []).filter(p => !matches(p)).map(p => `${object}: source does not match /${p}/`),
     ...(expectation.codeLacks ?? []).filter(matches).map(p => `${object}: source must not match /${p}/`),
   ];

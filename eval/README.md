@@ -194,7 +194,9 @@ full build per task. A task is a JSON file (the contract is `src/eval/tasks.ts`)
   `[Child=value]` accept `*`.
 - Assert what the instruction asks for, especially properties a tool could drop silently.
   Assertions read the file, not what Microsoft's deserializer kept; element order is
-  covered by the writer unit tests.
+  covered by the writer unit tests. The one exception: an object's own property that the
+  file does not name holds its metamodel default, because the serializer leaves defaults out
+  (`EntityCategory=Master` holds on an entity without the element).
 - Name objects `ContosoEval…`, unique to the task, so tasks never depend on each other.
 - `bpAllow` grows only from evidence: a run that shows the finding cannot be avoided.
 
