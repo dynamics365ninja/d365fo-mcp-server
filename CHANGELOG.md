@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`get_knowledge` and SEL017 say when the ttsLevel check fails.** Both claimed that updating a
+  record selected in an earlier transaction is always rejected at run time. A test shows that
+  only a pessimistic lock does that; with optimistic concurrency, the default, the risk is an
+  UpdateConflict.
 - **The figures on shipped extensible enums in `get_knowledge` are current.** They were those of an
   older installation (688 instead of 2,130).
 - **A failed `atomic` batch removes the extension it created.** It left an empty extension on disk

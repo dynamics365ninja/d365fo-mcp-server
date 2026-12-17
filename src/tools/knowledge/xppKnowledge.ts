@@ -6100,7 +6100,7 @@ final class MyRentalForm_Extension
       'To drop parents whose child does not match, test the child after the fetch (child.RecId != 0), or use a plain join or exists join. To keep only parents WITHOUT a child, use notexists join, not outer join plus a test',
       'doInsert / doUpdate / doDelete skip ALL table logic: the overridden insert()/update()/delete(), every Chain of Command wrapper on them, AND the data events (onInserting/onInserted, onUpdating/onUpdated, onDeleting/onDeleted). Learn (xpp-insert, xpp-update) calls them bad practice and says not to use them. They write the system fields (RecId and the rest) and nothing else, so an extension that validates or audits in a CoC wrapper or a data-event handler never sees the row',
       'DuplicateKeyException: a duplicate key from a single insert() inside a transaction CAN be caught there, with catch (the DuplicateKeyException value of the Exception enum) named explicitly — a catch-all does not catch it inside tts. A duplicate key raised by a SET-BASED statement such as insert_recordset can NOT be caught in the transaction (Learn xpp-insert, "Handling DuplicateKeyException exceptions"; xpp-exceptions, "Exceptions inside transactions")',
-      'ttsLevel check: a record can be updated or deleted only in the SAME transaction scope in which it was selected forUpdate. Selecting forUpdate in one ttsbegin/ttscommit block and calling update() in a later block fails the check at run time even though both blocks are balanced (Learn xpp-transaction, "Example of code that the ttsLevel check rejects"). Select again inside the transaction that writes',
+      'ttsLevel check: a record selected with a pessimistic lock (pessimisticLock, or a table with OccEnabled=No) can be updated or deleted only in the SAME transaction scope that selected it; otherwise update() throws at run time although both blocks are balanced (Learn xpp-transaction, "Example of code that the ttsLevel check rejects"). Under optimistic concurrency, the default, it does not fail: a record selected forUpdate before the transaction, or in an earlier one, was updated without an error (SysTest probe on a shipped table; the same two shapes with pessimisticLock both threw). What guards it there is the UpdateConflict when somebody changed the row in between, so still select inside the transaction that writes',
       'forUpdate check: update()/delete() on a buffer that was not selected forUpdate (or with selectForUpdate(true)) is rejected — the select and the write belong in the same transaction',
       'ttsAbort rolls back the WHOLE transaction, every nesting level, not only the innermost ttsbegin block (Learn xpp-transaction). A throw does the same automatically, which is why Learn prefers exception handling over an explicit ttsAbort',
       'SQL statement timeout: every statement has one, set by the session type — 30 minutes in an interactive session, 3 hours in non-interactive sessions (batch, services, OData). On expiry the kernel throws the Timeout value of the Exception enum with the message "A time-out occurred in the database while the query was executing." (Learn xpp-data-home-page, "SQL statement timeout"). Override it per buffer with the queryTimeout API (Common.queryTimeout) only after fixing the query or the blocking',
@@ -6126,12 +6126,12 @@ while select myOrder
 }`,
       },
       {
-        label: 'ttsLevel check: select forUpdate and update in the same transaction',
+        label: 'ttsLevel check: select and update in the same transaction',
         code: `MyTable myTable;
 
 // WRONG: selected in one transaction, updated in another — rejected at run time
 ttsbegin;
-select forupdate myTable where myTable.MyKey == 'A';
+select pessimisticlock myTable where myTable.MyKey == 'A';
 ttscommit;
 
 ttsbegin;
