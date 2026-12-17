@@ -14,7 +14,7 @@ vi.mock('child_process', async () => {
   const actual = await vi.importActual<typeof import('child_process')>('child_process');
   const fake: any = (file: string, args: string[], opts: any, cb: Function) => {
     if (file === 'git') return actual.execFile(file, args, opts, cb as any);
-    cb(null, { stdout: xppbpOutput.current, stderr: '' });
+    return cb(null, { stdout: xppbpOutput.current, stderr: '' });
   };
   // promisify must see a callback-style fn that resolves { stdout, stderr }
   fake[Symbol.for('nodejs.util.promisify.custom')] = (file: string, args: string[], opts: any) =>
@@ -137,6 +137,21 @@ describe('run_bp_check — git:<ref>', () => {
     expect(text(r)).toContain('Nothing to check');
   });
 
+  it('a change xppbp cannot check is named, not called "nothing differs"', async () => {
+    const ext = nodePath.join(repo, 'ContosoExt', 'AxEnumExtension');
+    realFs.mkdirSync(ext, { recursive: true });
+    realFs.writeFileSync(nodePath.join(ext, 'NumberSeqModule.ContosoExt.xml'), '<a/>');
+    const alone = text(await runBpCheckTool({ modelName: 'ContosoExt', objects: ['git:main'] }, {}));
+    expect(alone).toContain('Nothing was checked');
+    expect(alone).toContain('AxEnumExtension NumberSeqModule.ContosoExt');
+    expect(alone).not.toContain('✅');
+
+    realFs.writeFileSync(nodePath.join(repo, 'ContosoExt', 'AxClass', 'ContosoNew.xml'), '<a/>');
+    xppbpOutput.current = 'clean';
+    const both = text(await runBpCheckTool({ modelName: 'ContosoExt', objects: ['git:main'] }, {}));
+    expect(both.split('\n')[0]).toContain('NOT checked, xppbp does not check: AxEnumExtension NumberSeqModule.ContosoExt');
+  });
+
   it('reports a bad ref as an error', async () => {
     const r: any = await runBpCheckTool({ modelName: 'ContosoExt', objects: ['git:no-such-ref'] }, {});
     expect(r.isError).toBe(true);
@@ -158,15 +173,19 @@ describe('bpChangedSince helpers', () => {
       'r/ContosoExt/AxClass/ContosoA.xml',
       'r/ContosoExt/AxTableExtension/ContosoT.Ext.xml',
       'r/ContosoExt/AxClass/ContosoA.xml',
+      // xppbp has a SecurityRole type; this test used to expect a role among the skipped.
       'r/ContosoExt/AxSecurityRole/ContosoR.xml',
+      'r/ContosoExt/AxTile/ContosoTile.xml',
+      'r/ContosoExt/AxLabelFile/ContosoExt_en-US.xml',
       'r/ContosoCore/AxClass/ContosoB.xml',
       'r/ContosoExt/Descriptor/ContosoExt.xml',
     ], 'ContosoExt');
     expect(objects).toEqual([
       { name: 'ContosoA', elementType: 'class' },
       { name: 'ContosoT.Ext', elementType: 'tableextension' },
+      { name: 'ContosoR', elementType: 'securityrole' },
     ]);
-    expect(skipped).toBe(1);
+    expect(skipped).toEqual([{ folder: 'AxTile', names: ['ContosoTile'] }]);
   });
 
   it('refuses option-like refs', async () => {

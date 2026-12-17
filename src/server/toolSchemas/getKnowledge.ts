@@ -28,14 +28,14 @@ export const getKnowledgeTool = {
           // Two examples, not twelve: the tool description already lists the
           // knowledge topics, so this list was a second copy of them.
           description:
-            '[knowledge] REQUIRED. Topic to query — e.g. "ttsbegin", "RunBase vs SysOperation". ' +
+            '[knowledge] REQUIRED — e.g. "ttsbegin", "RunBase vs SysOperation". ' +
             '[op-spec] The operation / objectType / mode to look up.',
         },
         topics: {
           type: 'array',
           items: { type: 'string' },
           maxItems: 10,
-          description: '[knowledge|op-spec] Look up SEVERAL topics in one call instead of one call each. Replaces topic.',
+          description: '[knowledge|op-spec] SEVERAL topics in one call. Replaces topic.',
         },
         format: {
           type: 'string',
@@ -46,7 +46,7 @@ export const getKnowledgeTool = {
         // kind=error
         errorText: {
           type: 'string',
-          description: '[error] REQUIRED. Full error message text as displayed in the X++ compiler or event log',
+          description: '[error] REQUIRED. Full error message text',
         },
         errorCode: {
           type: 'string',

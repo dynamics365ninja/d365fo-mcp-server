@@ -21,6 +21,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { D365FO_FILE_OP_SPECS, renderOpSpec } from '../../src/tools/specs/d365foFileOpSpecs';
 import { lookupOpSpec, renderOpSpecIndex } from '../../src/tools/specs/opSpecs';
+import { d365foFileTool } from '../../src/server/toolSchemas/d365foFile';
+import { ModifyD365FileArgsSchema } from '../../src/tools/write/modifyD365File';
 import { MODIFY_OPERATIONS, TYPED_MODIFY_OPERATIONS, typedModifyOperation } from '../../src/tools/write/ops/registry';
 
 const TABLE_OPERATION_NAMES = [
@@ -100,6 +102,21 @@ describe('modify operation registry', () => {
     // The same names on every other object type stay with their switch arms.
     expect(typedModifyOperation('form-extension', 'add-data-source')).toBeUndefined();
     expect(typedModifyOperation('query', 'add-query-field')).toBeUndefined();
+  });
+
+  it('validates, publishes and documents the same operations', () => {
+    // modify-index was published, documented and registered but missing from the argument
+    // schema, so every call to it was refused while the writer's own tests passed.
+    const accepted = [...ModifyD365FileArgsSchema.shape.operation.options].sort();
+    expect([...d365foFileTool.inputSchema.properties.operation.enum].sort()).toEqual(accepted);
+    expect(Object.keys(D365FO_FILE_OP_SPECS).sort()).toEqual(accepted);
+  });
+
+  it('validates every parameter an op-spec documents', () => {
+    const declared = new Set(Object.keys(ModifyD365FileArgsSchema.shape));
+    const undeclared = Object.entries(D365FO_FILE_OP_SPECS)
+      .flatMap(([op, s]) => [...s.required, ...s.optional].filter(p => !declared.has(p)).map(p => `${op}.${p}`));
+    expect(undeclared).toEqual([]);
   });
 
   it('leaves no switch arm for a registered operation', () => {

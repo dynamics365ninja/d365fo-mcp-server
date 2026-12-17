@@ -24,7 +24,7 @@ const unreadable = unreadableConfigFiles();
 if (unreadable.length > 0) {
   const lines = unreadable.map(u => `  ${u.file}: ${u.error}`).join('\n');
   process.stderr.write(
-    `Refusing to run: the configuration cannot be read, so every setting would fall back to its default\n${lines}\n` +
+    `Refusing to run: the configuration cannot be read completely, and a setting that is not read falls back to its default\n${lines}\n` +
     'With defaults, an index build extracts every model of the packages path and replaces the existing index.\n' +
     'Fix the file (in JSON a Windows path needs \\\\ or /), or move it aside to run on defaults deliberately.\n',
   );

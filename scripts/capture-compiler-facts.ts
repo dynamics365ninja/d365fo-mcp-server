@@ -39,7 +39,7 @@ const REPO_ROOT = path.resolve(HERE, '..');
 const OUT = path.join(REPO_ROOT, 'eval', 'compiler-facts.snapshot.json');
 const PACKAGES = process.env.PACKAGES_ROOT ?? 'K:/AosService/PackagesLocalDirectory';
 const BIN = `${PACKAGES}/Bin`;
-const MODEL = process.env.PROBE_MODEL ?? 'fm-mcp';
+const MODEL = process.env.PROBE_MODEL ?? 'ContosoEvalSandbox';
 const CLASS_DIR = `${PACKAGES}/${MODEL}/${MODEL}/AxClass`;
 const XPPC = `${PACKAGES}/bin/xppc.exe`;
 const TMP = path.join(REPO_ROOT, '.compiler-facts');
@@ -305,7 +305,6 @@ function main(): void {
 
   const snapshot = {
     capturedAt: new Date().toISOString(),
-    compilerVersion: tables.compilerVersion,
     packagesRoot: PACKAGES,
     method: tablesOnly
       ? 'reflection only (--tables); run-time arities carried over from the previous capture'

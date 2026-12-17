@@ -82,6 +82,8 @@ export interface XppTableInfo {
   sourcePath: string;
   label: string;
   tableGroup: string;
+  /** False when the file has no TableGroup and the default is given. */
+  tableGroupStated?: boolean;
   primaryIndex?: string;
   clusteredIndex?: string;
   fields: XppFieldInfo[];

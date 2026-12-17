@@ -50,11 +50,11 @@ const {
     mockStat: vi.fn(async () => ({ isFile: () => true, isDirectory: () => false })),
     mockRemoveFromProject: vi.fn(async () => true),
     mockResolveMembership: vi.fn(async () => ({ status: state.membershipStatus, owners: state.owners })),
-    mockFindOnDisk: vi.fn(async () => state.onDisk),
+    mockFindOnDisk: vi.fn(async (..._args: any[]) => state.onDisk),
     mockRemoveSymbols: vi.fn(() => ({ deletedCount: 3, objectNames: ['ConDemoTicketTable'] })),
     mockRemoveLabels: vi.fn(() => 0),
     mockForget: vi.fn(),
-    mockWriteFile: vi.fn(async () => {}),
+    mockWriteFile: vi.fn(async (..._args: any[]) => {}),
   };
 });
 

@@ -13,26 +13,15 @@
  */
 
 import { escapeXml } from '../../utils/xmlEscape.js';
-import { ENTITY_CATEGORIES } from '../../utils/axEnumProperties.js';
+import { rootElementOrder } from '../../utils/rootElementOrder.js';
+import { checkScalarValue } from './metamodelScalars.js';
 import { buildAxDataEntityViewFieldXml } from './dataEntityViewExtensionXml.js';
 import { yesNo, detectIndentUnit } from './tableFieldPropertyEdit.js';
 import { createXmlTokenScanner } from '../../utils/xmlScan.js';
 import { lineStartBefore } from './tableFieldRemoval.js';
 
-/**
- * Top-level elements of an AxDataEntityView in serialised order, measured over the ~5,800
- * shipped entities of a platform install (pairwise majority; a handful of outliers exist).
- */
-export const ENTITY_TOP_LEVEL_ORDER = [
-  'Name', 'SourceCode', 'ConfigurationKey', 'CountryRegionCodes', 'DeveloperDocumentation',
-  'FormRef', 'IsObsolete', 'Label', 'SingularLabel', 'OperationalDomain', 'SubscriberAccessLevel',
-  'Tags', 'AllowArchival', 'AllowRetention', 'AllowRowVersionChangeTracking',
-  'AutoCreateDataverse', 'DataManagementEnabled', 'DataManagementStagingTable',
-  'EnableSetBasedSqlOperations', 'EntityCategory', 'IsPublic', 'IsReadOnly', 'Modules',
-  'PrimaryCompanyContext', 'PrimaryKey', 'PublicCollectionName', 'PublicEntityName',
-  'SupportsSetBasedSqlOperations', 'ValidTimeStateEnabled', 'DeleteActions', 'FieldGroups',
-  'Fields', 'Keys', 'Mappings', 'Ranges', 'Relations', 'StateMachines', 'ViewMetadata'
-] as const;
+/** Top-level elements of an AxDataEntityView in serialised order. */
+export const ENTITY_TOP_LEVEL_ORDER = rootElementOrder('AxDataEntityView')!;
 
 /**
  * Child elements of an AxDataEntityViewField (mapped and unmapped alike) in the order the metamodel
@@ -59,12 +48,6 @@ export const ENTITY_SCALAR_PROPERTIES: ReadonlySet<string> = new Set([
   'DataManagementEnabled', 'DataManagementStagingTable', 'AllowArchival', 'AllowRetention',
   'EnableSetBasedSqlOperations', 'EntityCategory', 'IsPublic', 'IsReadOnly',
   'PrimaryCompanyContext', 'PrimaryKey', 'PublicCollectionName', 'PublicEntityName',
-  'SupportsSetBasedSqlOperations', 'ValidTimeStateEnabled',
-]);
-
-const ENTITY_NOYES_PROPERTIES: ReadonlySet<string> = new Set([
-  'AllowArchival', 'AllowRetention', 'AllowRowVersionChangeTracking', 'AutoCreateDataverse',
-  'DataManagementEnabled', 'EnableSetBasedSqlOperations', 'IsObsolete', 'IsPublic', 'IsReadOnly',
   'SupportsSetBasedSqlOperations', 'ValidTimeStateEnabled',
 ]);
 
@@ -120,20 +103,11 @@ export function upsertDataEntityProperty(xml: string, name: string, value: strin
       `${[...ENTITY_SCALAR_PROPERTIES].join(', ')}.`,
     );
   }
-  // A NoYes property written as anything else is dropped by the deserializer without a word.
-  let written = value;
-  if (ENTITY_NOYES_PROPERTIES.has(canonical)) {
-    const v = yesNo(value);
-    if (!v) return fail(`${canonical} takes Yes or No, not '${value}'.`);
-    written = v;
-  }
-  // EntityCategory is an enum: a value outside it is one the deserializer cannot read.
+  // A value outside the property's enum or NoYes is one the deserializer cannot read.
   // Empty is let through: it means "back to the default", and the caller drops the element.
-  if (canonical === 'EntityCategory' && value.trim() !== '') {
-    const v = ENTITY_CATEGORIES.find(c => c.toLowerCase() === value.trim().toLowerCase());
-    if (!v) return fail(`EntityCategory takes one of ${ENTITY_CATEGORIES.join(', ')}, not '${value}'.`);
-    written = v;
-  }
+  const checked = checkScalarValue('AxDataEntityView', canonical, value);
+  if (checked && 'refusal' in checked) return fail(checked.refusal);
+  const written = checked?.value ?? value;
   const u = detectIndentUnit(xml);
   const text = `<${canonical}>${escapeXml(written)}</${canonical}>`;
 
@@ -159,7 +133,7 @@ export function upsertDataEntityProperty(xml: string, name: string, value: strin
   }
 
   // Insert before the first top-level element that belongs AFTER this one.
-  const rank = (n: string) => ENTITY_TOP_LEVEL_ORDER.indexOf(n as never);
+  const rank = (n: string) => ENTITY_TOP_LEVEL_ORDER.indexOf(n);
   const mine = rank(canonical);
   const later = topLevelElements(xml, u).find(e => rank(e.name) > mine);
   if (!later) return fail('could not find an insertion point (no collections in the document)');

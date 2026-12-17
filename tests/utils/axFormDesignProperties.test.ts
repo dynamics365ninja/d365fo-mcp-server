@@ -105,4 +105,10 @@ describe('upsertAxFormDesignProperty (#37 forms half)', () => {
     expect(out).toContain('<Pattern xmlns="">Custom</Pattern>\r\n\t\t<TitleDataSource');
     expect(upsertAxFormDesignProperty(FORM, 'Style', '')).toBe(FORM);
   });
+
+  it('writes "$&" as it stands, and opens an empty Design', () => {
+    expect(upsertAxFormDesignProperty(FORM, 'Caption', 'Cost $& x')).toContain('<Caption xmlns="">Cost $& x</Caption>');
+    const empty = '<AxForm>\n\t<Name>F</Name>\n\t<Design />\n</AxForm>\n';
+    expect(upsertAxFormDesignProperty(empty, 'Caption', '@SYS1')).toBe(empty.replace('<Design />', '<Design>\n\t\t<Caption xmlns="">@SYS1</Caption>\n\t</Design>'));
+  });
 });

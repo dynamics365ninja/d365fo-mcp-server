@@ -582,7 +582,9 @@ async function runSysTestOnUde(
   };
 }
 
-export const sysTestRunnerTool = async (params: any, context: any) => {
+export const sysTestRunnerTool = async (
+  params: any, context: any,
+): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> => {
   const { className, testMethod } = params;
   // Hoisted out of the try: the failure diagnosis in the catch reads the
   // runner's own .config out of this directory, and a diagnosis that cannot

@@ -76,7 +76,6 @@ const FIELD_PRESENTATION_PROPERTIES: Array<[keyof AxDataEntityViewExtensionField
   ['allowEditOnCreate', 'AllowEditOnCreate'],
   ['countryRegionCodes', 'CountryRegionCodes'],
   ['helpText', 'HelpText'],
-  ['isComputedField', 'IsComputedField'],
   ['label', 'Label'],
   ['mandatory', 'Mandatory'],
 ];
@@ -99,7 +98,9 @@ export function buildAxDataEntityViewFieldXml(
   for (const [key, element] of FIELD_PRESENTATION_PROPERTIES) {
     const value = field[key];
     if (value === undefined || value === null || value === '') continue;
-    xml += `\n\t\t\t<${element}>${escapeXmlText(String(value))}</${element}>`;
+    // NoYes: the platform cannot read "true".
+    const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
+    xml += `\n\t\t\t<${element}>${escapeXmlText(text)}</${element}>`;
   }
   xml += `\n\t\t\t<DataField>${escapeXmlText(field.dataField || field.name)}</DataField>`;
   xml += `\n\t\t\t<DataSource>${escapeXmlText(String(field.dataSource || defaultDataSource))}</DataSource>`;

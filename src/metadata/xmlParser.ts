@@ -223,7 +223,8 @@ export class XppMetadataParser {
         model: model || 'Unknown',
         sourcePath: filePath,
         label: axTable.Label || tableName,
-        tableGroup: axTable.TableGroup || 'Main',
+        tableGroup: axTable.TableGroup || 'Miscellaneous', // what the platform takes a missing one for
+        tableGroupStated: !!axTable.TableGroup,
         primaryIndex: axTable.PrimaryIndex || undefined,
         clusteredIndex: axTable.ClusteredIndex || undefined,
         fields: this.parseFields(axTable.Fields?.AxTableField),

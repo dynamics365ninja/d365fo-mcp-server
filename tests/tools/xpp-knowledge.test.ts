@@ -88,8 +88,8 @@ describe('get_xpp_knowledge', () => {
     // Finding B (KNOWLEDGE_GAP): the custom-services entry used to state every
     // operation MUST carry [SysEntryPointAttribute(true)], but xppc flags that
     // attribute as "obsolete: deprecated in AX7" — anyone following the KB got a
-    // BP warning (bp_clean:0). Custom services must OMIT it; SysOperation entry
-    // points still use it.
+    // BP warning (bp_clean:0). Custom services must OMIT it, and so must
+    // SysOperation service methods (xppc gives the same warning there, 2026-12-16).
     // Corpus: eval/corpus/runs/2026-07-21T__L3-custom-service-basic__a2a4131.json
     const result = await xppKnowledgeTool(req({ topic: 'custom service', format: 'detailed' }));
     const text = getText(result);

@@ -77,7 +77,8 @@ export function insertAlphabetically(
   indent: string,
   name: string,
   block: string,
-  trailing: readonly string[] = [],
+  // Last on an action item, not in alphabetical order (rootElementOrder.ts).
+  trailing: readonly string[] = ['StateMachine', 'StateMachineDataSource', 'StateMachineTransitionTo'],
 ): string | null {
   const i = escapeRegExp(indent);
   for (const m of xml.matchAll(new RegExp(`^${i}<(\\w+)[\\s/>]`, 'gm'))) {

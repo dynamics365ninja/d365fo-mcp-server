@@ -63,6 +63,11 @@ export async function openSymbolLookup(
   const memberStmt = db.prepare(
     `SELECT name FROM symbols WHERE parent_name = ? AND type = 'method'`,
   );
+  const fieldStmt = db.prepare(`SELECT name FROM symbols WHERE parent_name = ? AND type = 'field'`);
+  const sourceStmt = db.prepare(
+    `SELECT COALESCE(source, source_snippet) AS source FROM symbols
+      WHERE parent_name = ? AND type = 'method' AND LOWER(name) = LOWER(?) LIMIT 1`,
+  );
   const memberCache = new Map<string, Set<string>>();
 
   const lookup: SymbolLookup = {
@@ -80,6 +85,16 @@ export async function openSymbolLookup(
         memberCache.set(canonical, set);
       }
       return set.has(member.toLowerCase());
+    },
+    hasField(canonical, field) {
+      return (fieldStmt.all(canonical) as Array<{ name: string }>).some(r => r.name.toLowerCase() === field.toLowerCase());
+    },
+    isInstanceMethod(canonical, member) {
+      const row = sourceStmt.get(canonical, member) as { source: string | null } | undefined;
+      const code = (row?.source ?? '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+      // The declaration may be missing from a cut snippet: then nothing is said.
+      const at = code.search(new RegExp(`\\b${member}\\s*\\(`, 'i'));
+      return at >= 0 && !/\bstatic\b/i.test(code.slice(0, at));
     },
   };
 

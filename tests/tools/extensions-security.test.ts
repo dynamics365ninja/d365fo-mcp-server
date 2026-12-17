@@ -64,11 +64,6 @@ const buildContext = (dbOverride?: ReturnType<typeof createMockDb>): XppServerCo
     parser: {
       parseTableFile: vi.fn(async () => ({ success: false })),
     } as any,
-    cache: {
-      get: vi.fn(async () => null),
-      set: vi.fn(async () => {}),
-      generateSearchKey: vi.fn((q: string) => `k:${q}`),
-    } as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
   };

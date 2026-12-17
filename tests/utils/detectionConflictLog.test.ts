@@ -8,7 +8,7 @@
  * The routine outcome now goes to the debug log; the conflict is printed once.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { getConfigManager } from '../../src/utils/configManager.js';
 import { resetWorkspaceDetectionStatus } from '../../src/utils/workspaceDetectionStatus.js';
 
@@ -40,7 +40,7 @@ function makeManager(fileContext: Record<string, string> = {}) {
   return mgr as any;
 }
 
-let stderr: ReturnType<typeof vi.spyOn>;
+let stderr: MockInstance<typeof console.error>;
 const logged = () => stderr.mock.calls.map(c => c.join(' ')).join('\n');
 const conflicts = () => stderr.mock.calls.filter(c => c.join(' ').includes('Model conflict')).length;
 

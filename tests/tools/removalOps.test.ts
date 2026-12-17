@@ -106,7 +106,7 @@ const SUPPRESSIONS_XML = `<?xml version="1.0" encoding="utf-8"?>
 </IgnoreDiagnostics>`;
 
 const { mockWriteFile, mockMkdir, mockAccess, currentXml } = vi.hoisted(() => ({
-  mockWriteFile: vi.fn(async () => {}),
+  mockWriteFile: vi.fn(async (..._args: any[]) => {}),
   // add-diagnostic-suppression creates the AxIgnoreDiagnosticList folder when it
   // writes a model's first suppression file — asserted, not just tolerated.
   mockMkdir: vi.fn(async () => {}),
@@ -198,11 +198,10 @@ const buildContext = (): XppServerContext => {
       searchSymbols: vi.fn(() => []),
       getSymbolByName: vi.fn(() => undefined),
       getCustomModels: vi.fn(() => ['MyModel']),
-      db: { prepare: vi.fn(() => stmt) },
+      db: { prepare: vi.fn((..._args: any[]) => stmt) },
       getReadDb: vi.fn(function (this: any) { return this.db; }),
     } as any,
     parser: {} as any,
-    cache: { get: vi.fn(async () => null), set: vi.fn(async () => {}), generateSearchKey: vi.fn((q: string) => `k:${q}`) } as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     bridge: { isReady: true, metadataAvailable: true } as any,

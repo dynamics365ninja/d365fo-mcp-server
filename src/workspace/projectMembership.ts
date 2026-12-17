@@ -164,19 +164,18 @@ export function projectDisplayName(projectPath: string): string {
   return leaf.replace(/\.rnrproj$/i, '');
 }
 
-/** Parsed includes per project file, invalidated by mtime. */
-const includeCache = new Map<string, { mtimeMs: number; includes: Set<string> }>();
+/** Parsed includes per project file. Keyed on the text: two writes can share one mtime. */
+const includeCache = new Map<string, { xml: string; includes: Set<string> }>();
 
 /**
  * Every `Content Include` in a .rnrproj, lowercased. Throws only if the file
  * cannot be read or parsed; callers treat that as `unknown`, never as `missing`.
  */
 export async function readProjectIncludes(projectPath: string): Promise<Set<string>> {
-  const stat = await fs.stat(projectPath);
-  const cached = includeCache.get(projectPath);
-  if (cached && cached.mtimeMs === stat.mtimeMs) return cached.includes;
-
   const xml = await fs.readFile(projectPath, 'utf-8');
+  const cached = includeCache.get(projectPath);
+  if (cached?.xml === xml) return cached.includes;
+
   const parsed = await new Parser({ explicitArray: true }).parseStringPromise(xml);
 
   const includes = new Set<string>();
@@ -188,7 +187,7 @@ export async function readProjectIncludes(projectPath: string): Promise<Set<stri
     }
   }
 
-  includeCache.set(projectPath, { mtimeMs: stat.mtimeMs, includes });
+  includeCache.set(projectPath, { xml, includes });
   return includes;
 }
 

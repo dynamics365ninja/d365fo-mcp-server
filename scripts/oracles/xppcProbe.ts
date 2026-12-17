@@ -71,7 +71,7 @@ export interface ProbeResult extends Probe {
   surprise: boolean;
 }
 
-const MODEL = process.env.PROBE_MODEL ?? 'fm-mcp';
+const MODEL = process.env.PROBE_MODEL ?? 'ContosoEvalSandbox';
 const CLASS_DIR = `${PACKAGES_ROOT}/${MODEL}/${MODEL}/AxClass`;
 /**
  * Where xppc writes the metadata it generates for each compiled class.

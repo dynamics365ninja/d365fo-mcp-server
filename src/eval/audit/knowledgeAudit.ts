@@ -23,9 +23,13 @@ export interface SymbolLookup {
   isReferencedBase(name: string): boolean;
   /** Does `canonical` declare a method named `member` (case-insensitive)? */
   hasMember(canonical: string, member: string): boolean;
+  /** Is `member` an instance method of `canonical`, so that `canonical::member()` does not compile? */
+  isInstanceMethod(canonical: string, member: string): boolean;
+  /** Does `canonical` have a field (or an enum a value) named `field`, its own or from an extension? */
+  hasField(canonical: string, field: string): boolean;
 }
 
-export type FindingStatus = 'unknown-type' | 'unknown-member' | 'casing';
+export type FindingStatus = 'unknown-type' | 'unknown-member' | 'not-static' | 'casing';
 
 export interface AuditFinding {
   ref: KnowledgeRef;
@@ -61,6 +65,10 @@ function isAllowed(name: string, allow: Allowlist): boolean {
  * `NoYes::Yes`), not a call — those are accepted on the type alone.
  */
 const MEMBER_BEARING = new Set(['class', 'table', 'interface', 'map', 'view', 'data-entity', 'form']);
+
+/** Every table has these; no metadata file lists them. */
+const SYSTEM_FIELDS = new Set(['recid', 'tableid', 'dataareaid', 'partition', 'recversion',
+  'createdby', 'createddatetime', 'createdtransactionid', 'modifiedby', 'modifieddatetime', 'modifiedtransactionid']);
 
 export function auditRefs(refs: KnowledgeRef[], lookup: SymbolLookup, allow: Allowlist = {}): AuditResult {
   const findings: AuditFinding[] = [];
@@ -106,8 +114,14 @@ export function auditRefs(refs: KnowledgeRef[], lookup: SymbolLookup, allow: All
       resolved++;
     }
 
-    if (ref.member && hit.types.some(t => MEMBER_BEARING.has(t))) {
-      if (!lookup.hasMember(hit.canonical, ref.member)) {
+    if (ref.member && ref.kind === 'field') {
+      if (!SYSTEM_FIELDS.has(ref.member.toLowerCase()) && !lookup.hasField(hit.canonical, ref.member)) {
+        findings.push({ ref, status: 'unknown-member', detail: `${hit.canonical} has no field "${ref.member}"` });
+      }
+    } else if (ref.member && hit.types.some(t => MEMBER_BEARING.has(t))) {
+      if (ref.kind === 'call' && lookup.isInstanceMethod(hit.canonical, ref.member)) {
+        findings.push({ ref, status: 'not-static', detail: `${hit.canonical}.${ref.member}() is an instance method` });
+      } else if (!lookup.hasMember(hit.canonical, ref.member)) {
         findings.push({
           ref,
           status: 'unknown-member',

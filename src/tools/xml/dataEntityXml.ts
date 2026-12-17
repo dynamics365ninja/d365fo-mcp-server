@@ -100,6 +100,7 @@
  * only. The create that writes the entity then creates the staging table
  * (write/stagingTableProvisioning.ts, xml/dataEntityStagingTableXml.ts).
  */
+import { buildAxDataEntityViewFieldXml } from './dataEntityViewExtensionXml.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { buildEntityUnmappedFieldXml, isUnmappedEntityFieldSpec } from './entityUnmappedField.js';
 
@@ -358,12 +359,12 @@ ${stateMachinesXml}\t<ViewMetadata />
       if (!built.ok) throw new Error(`Data entity '${entityName}': unmapped field '${f.name}': ${built.message}. Nothing was written.`);
       return built.xml;
     }
-    return `\t\t<AxDataEntityViewField xmlns=""
-\t\t\ti:type="AxDataEntityViewMappedField">
-\t\t\t<Name>${f.name}</Name>
-\t\t\t<DataField>${f.dataField || f.name}</DataField>
-\t\t\t<DataSource>${primaryTable}</DataSource>
-\t\t</AxDataEntityViewField>`;
+    if (f.dataSource && String(f.dataSource).toLowerCase() !== primaryTable.toLowerCase()) {
+      throw new Error(
+        `Data entity '${entityName}': field '${f.name}' names dataSource '${f.dataSource}', but a new entity has only ` +
+        `${primaryTable}. Create it without the field, then use modify add-data-source and add-field. Nothing was written.`);
+    }
+    return buildAxDataEntityViewFieldXml(f, primaryTable);
   }).join('\n');
 
   const keyFieldsXml = keyFields.map(f => `\t\t\t\t<AxDataEntityViewKeyField>

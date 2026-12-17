@@ -36,11 +36,9 @@ import {
   renderMethodSignature,
 } from '../../metadata/xppDeclaration.js';
 import {
-  getModelVisibility,
-  packagesRootFromPath,
   type ModelVisibility,
 } from '../../metadata/modelDescriptor.js';
-import { getConfigManager } from '../../utils/configManager.js';
+import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
 import {
   compiledExtensionMayAddValue,
   indexedEnumValueNames,
@@ -1132,7 +1130,7 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
             severity: 'warning',
             line,
             identifier: `${typeName}.${member}()`,
-            detail: `Method "${member}" not found on ${typeName} (checked builtins, inheritance, extensions). Verify with get_${isTableLike ? 'table' : 'class'}_info("${typeName}").`,
+            detail: `Method "${member}" not found on ${typeName} (checked builtins, inheritance, extensions). Verify with get_object_info(objectType="${isTableLike ? 'table' : 'class'}", name="${typeName}").`,
           });
         }
       } else if (isTableLike) {
@@ -1153,25 +1151,6 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
   }));
 
   return { violations, verifiedCount };
-}
-
-/**
- * Descriptor visibility oracle for the configured target model, or undefined.
- * Resolution stays limited to values already in the loaded configuration: this
- * runs on every resolve_references call, and ConfigManager's drive-probing
- * discovery would be exactly the blocking scan that gets the server killed.
- */
-export function resolverModelVisibility(): ModelVisibility | undefined {
-  try {
-    const ctx = getConfigManager().getContext();
-    const model = (ctx?.modelName ?? process.env.D365FO_MODEL_NAME ?? '').trim();
-    if (!model) return undefined;
-    const root = packagesRootFromPath(ctx?.packagePath)
-      ?? packagesRootFromPath(ctx?.workspacePath);
-    return getModelVisibility(root, model) ?? undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /**

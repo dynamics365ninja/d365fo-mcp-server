@@ -70,11 +70,6 @@ const buildContext = (overrides: Partial<XppServerContext> = {}): XppServerConte
     parseClassFile: vi.fn(async () => ({ success: false })),
     parseTableFile: vi.fn(async () => ({ success: false })),
   } as any,
-  cache: {
-    get: vi.fn(async () => null),
-    set: vi.fn(async () => {}),
-    generateSearchKey: vi.fn((q: string) => `k:${q}`),
-  } as any,
   workspaceScanner: {} as any,
   hybridSearch: { searchWorkspace: vi.fn(async () => []) } as any,
   ...overrides,
@@ -944,6 +939,15 @@ describe('generate_smart_table', () => {
     );
     expect(result?.content[0].text).toContain('MyCustomTable');
     expect(result?.content[0].text).toMatch(/Description|Amount/);
+  });
+
+  it('refuses a table group or type the metamodel does not have, and spells the one it has (H-050)', async () => {
+    const make = async (args: Record<string, string>) =>
+      handleGenerateSmartTable({ name: 'MyCustomTable', modelName: 'MyModel', fieldsHint: 'Description', ...args }, ctx.symbolIndex);
+    expect((await make({ tableGroup: '99' })).isError).toBe(true);
+    expect((await make({ tableType: 'Bogus' })).content[0].text).toContain("'Bogus' is not a value of AxTable.TableType");
+    expect((await make({ tableGroup: 'transaction', tableType: 'tempdb' })).content[0].text).toMatch(/<TableGroup>Transaction<[\s\S]*<TableType>TempDB</);
+    expect((await make({ tableType: 'RegularTable' })).content[0].text).not.toContain('<TableType>');
   });
 
   // eval #21: fieldsHint carries only names, so an enum-backed field or an explicit
