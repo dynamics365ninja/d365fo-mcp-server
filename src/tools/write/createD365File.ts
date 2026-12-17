@@ -31,6 +31,7 @@ import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } fr
 import { bridgeSetsProperty } from '../xml/rootScalarWrite.js';
 import { unreadEntryKeys, unreadEntryKeysNote, unwrittenCreateKeys, unwrittenKeysNote } from './createKeyAccounting.js';
 import { unreadableScalars } from './serializerOmittedDefaults.js';
+import { modifyTypeFor } from '../specs/modifyObjectTypes.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
 import { roundTripNote } from './roundTripDrops.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
@@ -299,9 +300,10 @@ export function renderEquivalentModifyCall(
       (ops.length > 0 ? ', so the call below has no add-method operations' : '') +
       `: ${splitError.detail}`
     : '';
-  if (ops.length === 0) return splitNote;
+  const modifyType = modifyTypeFor(objectType);
+  if (ops.length === 0 || !modifyType) return splitNote;
   return `${splitNote}\n\nApply what you passed to the object that is already there — ONE call:\n` +
-    `d365fo_file(action="modify", objectType="${objectType}", objectName="${objectName}", operations=${JSON.stringify(ops)})\n`;
+    `d365fo_file(action="modify", objectType="${modifyType}", objectName="${objectName}", operations=${JSON.stringify(ops)})\n`;
 }
 
 const CreateD365FileArgsSchema = z.object({

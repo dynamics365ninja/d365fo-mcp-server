@@ -148,6 +148,9 @@ AutoReport group, class constant with a bracket, business-event, scaffolded repo
 best-practice findings of the failed runs. coc-events and integration are to be rerun as tasks once that server is
 the connected one.
 
+Rerun on 11de30e4 (merged build): coc-events and integration both pass on the first attempt with one build, the latter
+through objectType="business-event". 12 of 12 tasks now pass.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -160,7 +163,7 @@ in a hardening run, not that it is broken.
 | Table relations | create / add-relation | ⚠️ | createSpecValues, relationParameterHonesty; create built on the VM in run 3, add-relation not |
 | Query, view, tile | create | ✅ | eval query-view-tile |
 | Maps, table inheritance, TempDB, aggregate entities | create / modify | ❓ | |
-| CoC, data event, delegate | extension_info → class | ✅ | eval coc-events (opus run of 2026-12-17 failed on tool defects, fixed, to be rerun) |
+| CoC, data event, delegate | extension_info → class | ✅ | eval coc-events (2026-12-17 on 11de30e4, first attempt) |
 | Table, form, EDT, enum extensions | *-extension | ✅ | eval extensions |
 | X++ collections, strings, SysTest | class + run_systest_class | ✅ | eval xpp-logic |
 | Set-based operations, transactions and retry, .NET interop | knowledge + validate_code | ❓ | |
