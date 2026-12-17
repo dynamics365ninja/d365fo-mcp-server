@@ -41,6 +41,11 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`create` refuses what the platform cannot read back.** A misspelled `edtType` ("Reel")
+  became a string EDT, or without the bridge a file with that word as its type; now the valid
+  types are named, and `Time` works without the bridge too. An empty element for an enum,
+  number or yes/no property (`<TableGroup></TableGroup>` in `xmlContent`) makes the whole file
+  unreadable and is refused.
 - **`create` of a data entity says when another entity has the same label.** Only xppbp told
   (`DataEntityDuplicateLabelCheck`). The reply names the entities.
 - **`create` with `operations[]` writes nothing when an entry can never run.** An unknown
