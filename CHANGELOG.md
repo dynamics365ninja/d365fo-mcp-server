@@ -72,6 +72,12 @@ those are called out explicitly below.
   `options={"include":"xml"}` and `objects:[]` work as for every other type, so a privilege can be
   read before it is overwritten.
 ### Fixed
+- **The bridge no longer writes a made-up or reserved enum value.** Its batch `add-enum-value`
+  wrote 0 when the value was missing, a duplicate of an existing member, and quoted a 0-250
+  limit that does not exist. It now refuses a missing value, and `add-enum-value` and
+  `modify-enum-value` refuse 255, which xppc reserves, and `modify-enum-value` a value that is
+  not an integer. No published tool reached the batch path. Rebuild the bridge after updating
+  (`npm run bridge:build`). (#1478)
 - **A table without a TableGroup is shown as Miscellaneous.** The index said Main, which is not what
   the platform takes a missing one for, and the statistics behind `prepare` and `validate_code`
   could not tell how many tables leave it out. Rebuild the index to correct both.

@@ -1168,18 +1168,19 @@ namespace D365MetadataBridge.Protocol
                             case "addenumvalue":
                             case "add-enum-value":
                                 {
-                                    // A value that would not parse used to fall through as 0 —
-                                    // so add-enum-value(value:"three") wrote element 0, a
-                                    // duplicate of the enum's first member, and reported success.
-                                    int enumVal = 0;
-                                    if (p.TryGetValue("enumValue", out var ev) || p.TryGetValue("value", out ev))
-                                    {
-                                        var evText = ev?.ToString();
-                                        if (!string.IsNullOrWhiteSpace(evText) && !int.TryParse(evText, out enumVal))
-                                            throw new ArgumentException(
-                                                $"add-enum-value: value '{evText}' is not an integer — nothing was written. " +
-                                                "Enum values are integers 0-250; omit the parameter to take the next free position.");
-                                    }
+                                    // AddEnumValue writes the number it is given. A missing or
+                                    // unreadable value used to fall through as 0, a duplicate of
+                                    // the member that already holds it. Refused, as the
+                                    // addEnumValue method does.
+                                    var evText = p.TryGetValue("enumValue", out var ev) || p.TryGetValue("value", out ev)
+                                        ? ev?.ToString()
+                                        : null;
+                                    if (!int.TryParse(evText, out var enumVal))
+                                        throw new ArgumentException(
+                                            (string.IsNullOrWhiteSpace(evText)
+                                                ? "add-enum-value: Missing: enumValue — nothing was written. "
+                                                : $"add-enum-value: value '{evText}' is not an integer — nothing was written. ") +
+                                            "Pass any integer except 255, which is reserved.");
                                     writeResult = _writeService.AddEnumValue(objectName,
                                         S("enumValueName") ?? S("valueName") ?? throw new ArgumentException("Missing: enumValueName"),
                                         enumVal, S("label"), S("countryRegionCodes"));

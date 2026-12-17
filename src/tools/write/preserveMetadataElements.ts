@@ -304,8 +304,8 @@ export function renderClaimCheck(
 ): string {
   if (!marker || !postImage) return '';
   // The pairs under FieldModifications are about the base's fields, not about the table itself.
-  const xml = postImage.replace(/\r\n/g, '\n')
-    .replace(marker.property ? /<FieldModifications>[\s\S]*?<\/FieldModifications>/g : /$^/, '');
+  const lf = postImage.replace(/\r\n/g, '\n');
+  const xml = marker.property ? lf.replace(/<FieldModifications>[\s\S]*?<\/FieldModifications>/g, '') : lf;
   // A property the metamodel knows is judged by the object's own element alone, so a
   // field's <Visible>No</Visible> does not vouch for the table's. The serializer writes no
   // element for a default value (EntityCategory=Master, SupportsSetBasedSqlOperations=No):
