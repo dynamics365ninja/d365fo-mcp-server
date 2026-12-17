@@ -128,6 +128,8 @@ those are called out explicitly below.
   the design called them `<dataset>_ds_<parameter>`, a name no shipped report uses for a dataset
   parameter. Parameters of a second dataset are declared on the report too. Reports created
   earlier keep the old names.
+- **Creating a table with `unique: true` on an index no longer says that was not written.** An
+  index is unique unless `allowDuplicates` is set, so the file had what you asked for.
 - **The report scaffold says that `processReport()` is a stub.** It ended with "task is COMPLETE",
   though the report stays empty until you fill in the data provider.
 - **`run_bp_check` says why xppbp skips enums, configuration keys, license codes or services.**

@@ -58,7 +58,8 @@ function findUnread(objectType: string, properties: Rec): string[] {
   for (const list of LISTS_OF[objectType]) {
     for (const entry of entries(properties[list])) {
       const where = `${list} '${entry.name}'`;
-      const own = unreadKeys(entry, READ_KEYS[list]);
+      // An index is unique unless it allows duplicates: `unique: true` is in the file.
+      const own = unreadKeys(entry, READ_KEYS[list]).filter(k => !(list === 'indexes' && k === 'unique' && entry.unique === true && entry.allowDuplicates !== true));
       if (own.length > 0) out.push(`${where}: ${own.join(', ')}`);
       const child = READ_CHILD_KEYS[list];
       const below = new Set(child ? entries(entry[child.list]).flatMap(c => unreadKeys(c, child.keys)) : []);

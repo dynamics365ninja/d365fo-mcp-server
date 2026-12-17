@@ -341,3 +341,17 @@ describe('which writes the bridge is asked for (H-080)', () => {
     expect(await setRootScalar(file, 'table', 'Fields.A.Visible', 'banana')).toEqual({ name: 'Fields.A.Visible', value: 'banana' });
   });
 });
+
+describe('an index asked to be unique', () => {
+  const note = (index: Record<string, unknown>) =>
+    applyNestedCreateValues('<AxTable>\n\t<Name>ContosoRent</Name>\n</AxTable>', 'table', { indexes: [{ name: 'RentIdx', fields: ['RentId'], ...index }] }).note;
+
+  it('is not reported as left out: an index is unique unless it allows duplicates', () => {
+    expect(note({ unique: true })).toBe('');
+  });
+
+  it('is reported when the file says something else', () => {
+    expect(note({ unique: false })).toContain("indexes 'RentIdx': unique");
+    expect(note({ unique: true, allowDuplicates: true })).toContain("indexes 'RentIdx': unique");
+  });
+});
