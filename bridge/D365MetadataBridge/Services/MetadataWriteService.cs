@@ -625,12 +625,17 @@ namespace D365MetadataBridge.Services
             // AutoBrowse
             axTable.AddFieldGroup(new AxTableFieldGroup { Name = "AutoBrowse" });
 
-            // Extra field groups from caller (beyond the standard 5)
+            // Field groups from the caller. One with the name of a standard group replaces the
+            // default made above: adding a second one throws, and the whole create then fell
+            // back to the XML writer (eval coc-events, AutoReport).
             if (extraFieldGroups != null)
             {
                 foreach (var fg in extraFieldGroups)
                 {
-                    var axFg = new AxTableFieldGroup { Name = fg.Name, Label = fg.Label };
+                    var standard = axTable.FieldGroups.FirstOrDefault(g => string.Equals(g.Name, fg.Name, StringComparison.OrdinalIgnoreCase));
+                    if (standard != null) axTable.FieldGroups.Remove(standard);
+                    var axFg = new AxTableFieldGroup { Name = standard?.Name ?? fg.Name, Label = fg.Label };
+                    if (standard != null) axFg.AutoPopulate = standard.AutoPopulate;
                     if (fg.Fields != null)
                     {
                         foreach (var fieldRef in fg.Fields)
@@ -696,7 +701,7 @@ namespace D365MetadataBridge.Services
                     titleField2 = axTable.TitleField2,
                     primaryIndex = axTable.PrimaryIndex,
                     clusteredIndex = axTable.ClusteredIndex,
-                    fieldGroupCount = 5 + (extraFieldGroups?.Count ?? 0),
+                    fieldGroupCount = axTable.FieldGroups.Count(),
                     deleteActionCount = relations?.Count ?? 0,
                 },
             };

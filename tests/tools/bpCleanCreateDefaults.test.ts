@@ -329,6 +329,29 @@ describe('applyTableBpDefaults: key fields', () => {
   });
 });
 
+describe('applyTableBpDefaults: ReplacementKey', () => {
+  const table = (props: string, ...indexes: string[]) => structuredTable({
+    props, fields: field('Code') + field('Other'), indexes: `\t<Indexes>\n${indexes.join('')}\t</Indexes>\n`,
+  });
+  const keyOf = (xml: string, writer = true) =>
+    /<ReplacementKey>([^<]*)</.exec(applyTableBpDefaults(xml, { dropWriterDeleteActions: writer }).xml)?.[1];
+
+  // The coc-events eval: the bridge threw, the writer behind it left the key out without a word.
+  it('is the alternate key, the primary index where that is one', () => {
+    expect(keyOf(table('\t<PrimaryIndex>CodeIdx</PrimaryIndex>\n', index('OtherIdx', ['Other'], true), index('CodeIdx', ['Code'], true)))).toBe('CodeIdx');
+    expect(keyOf(table('', index('OtherIdx', ['Other'], true)))).toBe('OtherIdx');
+    expect(applyTableBpDefaults(table('', index('OtherIdx', ['Other'], true)), { dropWriterDeleteActions: true }).notes)
+      .toContain('ReplacementKey=OtherIdx (xppbp expects one where an alternate key exists)');
+  });
+
+  it('is left alone where the caller chose one, there is no alternate key, or the XML is the caller\'s', () => {
+    expect(keyOf(table('\t<ReplacementKey>OtherIdx</ReplacementKey>\n', index('CodeIdx', ['Code'], true)))).toBe('OtherIdx');
+    expect(keyOf(table('\t<PrimaryIndex>CodeIdx</PrimaryIndex>\n', index('CodeIdx', ['Code'])))).toBeUndefined();
+    expect(keyOf(table('', index('RecIdx', ['RecId'], true)))).toBeUndefined();
+    expect(keyOf(table('', index('CodeIdx', ['Code'], true)), false)).toBeUndefined();
+  });
+});
+
 describe('applyTableBpDefaults: field groups', () => {
   it('puts every field that is in no group into AutoReport', () => {
     const xml = structuredTable({

@@ -54,6 +54,7 @@
  */
 
 import { upsertTableFieldProperty, detectIndentUnit } from './tableFieldPropertyEdit.js';
+import { upsertAxTableProperty } from '../../utils/axTablePropertyOrder.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
 
 /** Where a field's EDT relation points. */
@@ -487,6 +488,26 @@ function dropWriterDeleteActions(xml: string, u: string, notes: string[]): strin
  * Apply every structural BP default to a new AxTable document. Anything that is
  * not an AxTable comes back unchanged. CRLF documents keep their line endings.
  */
+/**
+ * ReplacementKey on a table with an alternate key (BPTableWithRecIdIndexMissingReplacementKey).
+ * The bridge's smart create sets it; the writers it falls back to did not, and said nothing.
+ */
+function applyReplacementKey(xml: string, u: string, notes: string[]): string {
+  const s = section(xml, u, 'Indexes');
+  if (!s || topLevel(xml, u, 'ReplacementKey')) return xml;
+  const u3 = u.repeat(3);
+  const keys = members(s.text, u.repeat(2), 'AxTableIndex')
+    .filter(ix => /^yes$/i.test(child(ix.text, u3, 'AlternateKey') ?? '') && !/<DataField>\s*RecId\s*</i.test(ix.text))
+    .map(ix => child(ix.text, u3, 'Name') ?? '')
+    .filter(Boolean);
+  const primary = topLevel(xml, u, 'PrimaryIndex')?.toLowerCase();
+  const key = keys.find(k => k.toLowerCase() === primary) ?? keys[0];
+  const out = key ? upsertAxTableProperty(xml, 'ReplacementKey', key) : null;
+  if (!out) return xml;
+  notes.push(`ReplacementKey=${key} (xppbp expects one where an alternate key exists)`);
+  return out;
+}
+
 export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOptions = {}): TableBpDefaultsResult {
   if (!/<AxTable[\s>]/.test(xml)) return { xml, notes: [] };
   const crlf = /\r\n/.test(xml);
@@ -498,7 +519,10 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
   x = applyFieldGroups(x, u, notes);
   if (options.edtRelations) x = applyEdtRelations(x, u, options.edtRelations, notes, options.callerRelatedFields);
   x = applyRelationProperties(x, u, options.relationOnDelete ?? {}, notes);
-  if (options.dropWriterDeleteActions) x = dropWriterDeleteActions(x, u, notes);
+  if (options.dropWriterDeleteActions) {
+    x = dropWriterDeleteActions(x, u, notes);
+    x = applyReplacementKey(x, u, notes);
+  }
 
   if (notes.length === 0) return { xml, notes };
   return { xml: crlf ? x.replace(/\n/g, '\r\n') : x, notes };
