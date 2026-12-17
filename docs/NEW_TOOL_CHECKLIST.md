@@ -33,7 +33,7 @@ Every new MCP tool requires changes in these files. Check each item before openi
       | `knowledge/` | what the agent is TAUGHT: X++ rules, patterns, extension strategy |
       | `analysis/` | search and static analysis over the index |
       | `prepare/` | the one-call context aggregator |
-      Only the dispatcher (`toolHandler.ts`) and the discriminator entry points
+      Only the dispatcher (`toolHandler.ts`, `toolModules.ts`) and the discriminator entry points
       (`d365foFile.ts`, `generateObject.ts`, `labels.ts`) sit at the root.
       Nothing under `src/utils`, `src/workspace`, `src/bridge`, `src/metadata` or
       `src/database` may import from `src/tools` — `tests/utils/layering.test.ts`
@@ -41,7 +41,7 @@ Every new MCP tool requires changes in these files. Check each item before openi
 - [ ] Create `src/server/toolSchemas/<toolName>.ts` — export `const <toolName>Tool = { name, description, inputSchema }`. This is the single source of truth for the wire schema; do NOT also define it in the handler file
 - [ ] Register in `src/server/toolSchemas/index.ts` — add the `import` **and** the entry in the `toolSchemas` array. **Append**, do not insert: the array order is the serialized `tools/list` order and is covered by tests
 - [ ] Keep descriptions SHORT and precise — they are sent to every client with the tool list; document behavior the model can't infer (gates, side effects, prohibitions), not what the enum already says
-- [ ] Add `import` + `case '<tool_name>':` in `src/tools/toolHandler.ts`
+- [ ] Add a loader (`() => import('./…/<toolName>.js')`) in `src/tools/toolModules.ts` and a `case '<tool_name>':` that awaits it in `src/tools/toolHandler.ts`. Never a static `import` of the implementation: everything statically imported is loaded before the stdio server can answer `initialize`, and `tests/server/startupImportGraph.test.ts` fails if a tool comes back into that graph
 - [ ] Add `TOOL_ANNOTATIONS` entry in `src/server/toolAnnotations.ts` (display title + readOnly/destructive hints — enforced by the toolInventory test, and the runtime tool count is derived from this map's size)
 - [ ] Add a progress message case in `src/utils/toolProgressMessage.ts`
 - [ ] Decide locality: add to `LOCAL_TOOLS` in `src/server/serverMode.ts` only if the tool requires local filesystem/Windows access

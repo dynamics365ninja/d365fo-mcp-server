@@ -30,11 +30,20 @@ describe('d365foErrorHelp scoring — stopword false-positive regression', () =>
     expect(result?.title).not.toBe('TTS Level Mismatch');
   });
 
-  it('reports no match (rather than a confident wrong answer) for unrelated error text', () => {
-    // With stopwords/numbers excluded from the fallback, no entry in the DB has any
-    // real keyword overlap with this message, so the tool should say so honestly.
+  it('correctly diagnoses the assembly-reference error as a missing ModuleReferences entry', () => {
+    // Gap 2 fix: ERROR_DB now has an entry for this error. The hint should tell the
+    // agent to call d365fo_file add-module-reference rather than guess or fall back.
     const response = d365foErrorHelpTool(req({ errorText: missingReferenceError }));
-    expect(textOf(response)).toContain('No matching error pattern found');
+    expect(textOf(response)).toContain('ModuleReferences');
+  });
+
+  it('does not call any error that names a Dynamics.AX namespace or assembly a missing module reference', () => {
+    for (const text of [
+      "Method 'foo' not found on type 'Microsoft.Dynamics.AX.Framework.Contoso'.",
+      "A reference to 'Contoso.Utilities, Version=1.0.0.0' is required to compile this module.",
+    ]) {
+      expect(lookupErrorFix(text)?.title ?? '').not.toMatch(/Missing Model Reference/);
+    }
   });
 
   it('still correctly matches a genuine TTS error (no regression on real matches)', () => {

@@ -56,7 +56,7 @@
  * Runtime-only defects (compile cleanly, confirmed wrong on a runtime, Dec 2026):
  *   SEL012  next on a buffer fetched with select firstOnly
  *   SEL016  while select whose where tests no field of a selected buffer (evaluated once)
- *   SEL017  forUpdate select and update()/delete() in different tts blocks (ttsLevel check)
+ *   SEL017  forUpdate select and update()/delete() in different tts blocks (UpdateConflict, or rejected under a pessimistic lock)
  *   EXC001  throw Exception::Error/Info/Warning with nothing written to the Infolog
  *   EXC002  empty catch block
  *   TYP002  conPeek(c, 0) — containers are 1-based
@@ -233,7 +233,7 @@ function checkForceLiterals(code: string): ValidationViolation[] {
     'warning',
     'Avoid forceLiterals: it reveals the where-clause values to the query optimiser and, ' +
     'with values that come from user input, exposes the statement to SQL injection. ' +
-    'Use forcePlaceholders (the default for non-join selects) or omit the hint. ' +
+    'Use forcePlaceholders (the default, joins included) or omit the hint. ' +
     'Standard code uses it only where the plan measurably needs the literal.',
   );
 }

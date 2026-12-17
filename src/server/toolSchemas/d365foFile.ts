@@ -98,6 +98,7 @@ export const d365foFileTool = {
             'add-field-modification',
             'add-data-source', 'add-control', 'remove-control', 'rename-control',
             'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
+            'add-service-operation', 'remove-service-operation',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
             'remove-diagnostic-suppression', 'add-diagnostic-suppression',
             'add-module-reference', 'remove-module-reference',

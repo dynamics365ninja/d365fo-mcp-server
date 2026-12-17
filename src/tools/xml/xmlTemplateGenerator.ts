@@ -52,12 +52,15 @@ import { maskXpp } from '../../utils/xppLexer.js';
 import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../../utils/xppDocGen.js';
 import { xppMethodSourceForXml, reindentXppSource } from '../../utils/xppFormat.js';
 import {
+  assertEnumValueNotReserved,
   assertKnownEnumValue,
-  resolveEnumValueMode,
   RELATED_TABLE_CARDINALITIES,
   RELATION_CARDINALITIES,
   RELATIONSHIP_TYPES,
+  RESERVED_ENUM_VALUE,
+  resolveEnumValueMode,
   SECURITY_POLICY_CONTEXT_TYPES,
+  skipReservedEnumValue,
 } from '../../utils/axEnumProperties.js';
 import { buildAxTableXml, buildAxTableFieldsXml, buildAxTableIndexesXml } from './tableXml.js';
 import { buildAxFormXml } from './formXml.js';
@@ -655,13 +658,7 @@ ${methodsXml}\t</SourceCode>
     const enumValueSpecs: Array<{ name: string; value?: number; label?: string; countryRegionCodes?: string }> =
       Array.isArray(properties?.enumValues) ? properties.enumValues : [];
 
-    // D365FO hard limit: max 251 elements (0–250). Warn early — compiler rejects beyond this.
-    if (enumValueSpecs.length > 251) {
-      throw new Error(
-        `Enum '${enumName}' has ${enumValueSpecs.length} values but D365FO supports a maximum of 251 (0–250). ` +
-        `Consider redesigning as a class hierarchy or splitting into multiple enums.`
-      );
-    }
+    for (const v of enumValueSpecs) assertEnumValueNotReserved(v.value, enumName, v.name);
 
     const { useEnumValue } = resolveEnumValueMode(enumName, properties, enumValueSpecs);
 
@@ -672,7 +669,7 @@ ${methodsXml}\t</SourceCode>
       enumValuesXml = '\t<EnumValues>\n';
       let autoValue = 0;
       for (const v of enumValueSpecs) {
-        const intValue = v.value ?? autoValue;
+        const intValue = v.value ?? skipReservedEnumValue(autoValue);
         autoValue = intValue + 1;
         enumValuesXml += `\t\t<AxEnumValue>\n`;
         enumValuesXml += `\t\t\t<Name>${v.name}</Name>\n`;
@@ -1449,7 +1446,7 @@ ${defaultParamGroupXml}
    *  2. <AxEnum> without xmlns:i="http://www.w3.org/2001/XMLSchema-instance"
    *     The attribute is required for the i:type resolution inside the file.
    *
-   *  3. More than 251 <AxEnumValue> elements — D365FO compiler hard limit.
+   *  3. A member with the value 255, which xppc reserves (warning only, the XML is the caller's).
    */
   static sanitizeEnumXml(xml: string): string {
     // 1. Rename <Values> container to <EnumValues>
@@ -1467,12 +1464,11 @@ ${defaultParamGroupXml}
       console.error('[sanitizeEnumXml] Added xmlns:i to <AxEnum>');
     }
 
-    // 3. Validate max 251 enum values (D365FO compiler hard limit, MS Learn confirmed)
-    const valueCount = (xml.match(/<AxEnumValue>/g) ?? []).length;
-    if (valueCount > 251) {
+    // 3. Warn about the one value xppc refuses
+    if (new RegExp(`<Value>\\s*${RESERVED_ENUM_VALUE}\\s*</Value>`).test(xml)) {
       console.error(
-        `[sanitizeEnumXml] ⚠️ WARNING: ${valueCount} enum values detected — D365FO supports max 251 (0–250). ` +
-        `The compiler will reject this file. Consider splitting into multiple enums or using a class hierarchy.`
+        `[sanitizeEnumXml] ⚠️ WARNING: enum value ${RESERVED_ENUM_VALUE} is reserved — the compiler will reject this file. ` +
+        `Use another number, for example 256.`
       );
     }
 
@@ -2292,6 +2288,7 @@ ${defaultParamGroupXml}
     const enumValueSpecs: Array<{
       name: string; label?: string; value?: number; countryRegionCodes?: string;
     }> = Array.isArray(properties?.enumValues) ? properties.enumValues : [];
+    for (const v of enumValueSpecs) assertEnumValueNotReserved(v.value, name, v.name);
 
     let enumValuesXml: string;
     if (enumValueSpecs.length === 0) {

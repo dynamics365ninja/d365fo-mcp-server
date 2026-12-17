@@ -7,7 +7,7 @@
  */
 
 import { bridgeAddEnumValue, bridgeModifyEnumValue, bridgeRemoveEnumValue } from '../../../../bridge/index.js';
-import { nextEnumValue } from '../../../../utils/axEnumProperties.js';
+import { assertEnumValueNotReserved, nextEnumValue } from '../../../../utils/axEnumProperties.js';
 import { tagsOnlyResult } from '../../tagsApply.js';
 import { readForMatching } from '../fileText.js';
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
@@ -19,6 +19,7 @@ export const addEnumValue: ModifyOperation = {
   async run({ objectType, objectName, actualFilePath, args, bridge }) {
     let bridgeResult: ModifyBridgeResult | null = null;
     if ((args as any).enumValueName !== undefined) {
+      assertEnumValueNotReserved((args as any).enumValueInt, objectName, (args as any).enumValueName);
       bridgeResult = await bridgeAddEnumValue(
         bridge,
         objectName,
@@ -38,6 +39,7 @@ export const modifyEnumValue: ModifyOperation = {
   async run({ operation, objectName, actualFilePath, args, bridge }) {
     let bridgeResult: ModifyBridgeResult | null = null;
     if ((args as any).enumValueName) {
+      assertEnumValueNotReserved((args as any).enumValueInt, objectName, (args as any).enumValueName);
       const evProps: Record<string, string> = {};
       if ((args as any).enumValueNewName) evProps.name = (args as any).enumValueNewName;
       if ((args as any).enumValueLabel) evProps.label = (args as any).enumValueLabel;

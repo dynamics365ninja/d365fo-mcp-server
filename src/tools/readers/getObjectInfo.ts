@@ -30,7 +30,7 @@ const MAX_OBJECTS = 10;
 
 const OBJECT_TYPE_DESCRIPTION =
   'Kind of object to read: class, table, form, query, view, enum, edt, report, ' +
-  'data-entity, menu-item, menu (the submenu tree), service, map, config-key, security-policy, macro, model, ignore-diagnostic-list (a BP suppression list). ' +
+  'data-entity, menu-item, menu (the submenu tree), service, map, config-key, security-policy, security-privilege, macro, model, ignore-diagnostic-list (a BP suppression list). ' +
   'Extension types list every extension of a base object: table-extension, ' +
   'form-extension, enum-extension, edt-extension, data-entity-extension, class-extension, menu-extension. ' +
   'For any *-extension the name may be either the full extension name ' +

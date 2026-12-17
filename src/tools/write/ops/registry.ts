@@ -14,9 +14,10 @@ import { FORM_OPERATIONS } from './form/index.js';
 import { METHOD_OPERATIONS } from './methods/index.js';
 import { QUERY_EXTENSION_OPERATIONS } from './query/index.js';
 import { SECURITY_OPERATIONS } from './security/index.js';
+import { SERVICE_OPERATIONS } from './service/index.js';
 
 export const MODIFY_OPERATIONS: ReadonlyMap<string, ModifyOperation> = new Map(
-  [...TABLE_OPERATIONS, ...ENUM_OPERATIONS, ...METHOD_OPERATIONS, ...SECURITY_OPERATIONS, ...FORM_OPERATIONS].map(op => [op.name, op]),
+  [...TABLE_OPERATIONS, ...ENUM_OPERATIONS, ...METHOD_OPERATIONS, ...SECURITY_OPERATIONS, ...FORM_OPERATIONS, ...SERVICE_OPERATIONS].map(op => [op.name, op]),
 );
 
 /**

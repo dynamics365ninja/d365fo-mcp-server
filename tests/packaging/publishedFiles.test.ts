@@ -51,8 +51,13 @@ beforeAll(() => {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
-  const report = JSON.parse(out) as [{ files: { path: string }[] }];
-  packed = report[0].files.map(f => f.path.replace(/\\/g, '/'));
+  // Older npm (verified on 10) prints an array of package reports ([{ files }]); npm 12
+  // prints an object keyed by package name ({ "d365fo-mcp": { files } }).
+  type PackReport = { files: { path: string }[] };
+  const report = JSON.parse(out) as PackReport[] | Record<string, PackReport>;
+  const reports = Array.isArray(report) ? report : Object.values(report);
+  expect(reports, 'npm pack --dry-run --json should report exactly one package').toHaveLength(1);
+  packed = reports[0].files.map(f => f.path.replace(/\\/g, '/'));
 }, 120_000);
 
 /**
