@@ -17,6 +17,7 @@
  * files stay where they are — only the MCP surface is consolidated.
  */
 
+import { forgetProjectWalks } from '../utils/workspaceDetector.js';
 import { createOperationsRefusal } from './write/createOperations.js';
 import { setsTitleField, titleFieldNoteFor } from './write/titleFieldNote.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -674,11 +675,11 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
 
   // Not an AOT object: bypasses the create pipeline (prefixing, grounding, write anchor).
   if (action === 'project') {
-    return handleProject(rest);
+    return handleProject(rest).finally(forgetProjectWalks);
   }
 
   // A model is not an AOT object: no prefixing, grounding, bridge or .rnrproj entry.
-  if (isModelDescriptorType(rest.objectType) && action === 'create') return handleCreateModel(rest, context);
+  if (isModelDescriptorType(rest.objectType) && action === 'create') return handleCreateModel(rest, context).finally(forgetProjectWalks);
   if (isModelDescriptorType(rest.objectType) && action === 'delete') return handleDeleteModel(rest, context);
 
   if (action === 'create') {

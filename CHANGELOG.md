@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The first `get_workspace_info` of a session is fast.** Looking for the Visual Studio project
+  walked the same folders up to six times. In a large repository beside 27 models it took
+  11.6 s and now takes 0.9 s (median of 5 runs). The same holds for the first write, which
+  needs the project too.
 - **A configuration file saved in the ANSI code page is reported and never written back.**
   Windows PowerShell 5.1 `Set-Content` saves like that. Non-ASCII characters of the `.env` or
   `d365fo-mcp.json` were lost, and an edit of the `.env` saved the loss. The first tool result
