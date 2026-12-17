@@ -42,6 +42,9 @@ const SECURITY_OPERATION_NAMES = [
   'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
 ];
+const SERVICE_OPERATION_NAMES = [
+  'add-service-operation', 'remove-service-operation',
+];
 const FORM_OPERATION_NAMES = [
   'add-control', 'rename-control', 'remove-control', 'move-control', 'wrap-controls',
 ];
@@ -83,8 +86,12 @@ describe('modify operation registry', () => {
     await expect(renderPublishedSpecs(FORM_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.formOpSpecs.txt');
   });
 
+  it('publishes the same op-spec text for every service operation', async () => {
+    await expect(renderPublishedSpecs(SERVICE_OPERATION_NAMES)).toMatchFileSnapshot('./__snapshots__/modifyOperationRegistry.serviceOpSpecs.txt');
+  });
+
   it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
-    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES, ...FORM_OPERATION_NAMES]);
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES, ...FORM_OPERATION_NAMES, ...SERVICE_OPERATION_NAMES]);
     for (const [name, op] of MODIFY_OPERATIONS) {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);
