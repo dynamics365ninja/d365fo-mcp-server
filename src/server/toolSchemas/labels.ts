@@ -56,14 +56,14 @@ export const labelsTool = {
         query: {
           type: ['string', 'array'],
           items: { type: 'string' },
-          description: '[search] REQUIRED. Search text — matches label ID, text and developer comment. ARRAY = try several phrasings in ONE call.',
+          description: '[search] REQUIRED. Matches label ID, text and developer comment. ARRAY = try several phrasings in ONE call.',
         },
         // action=info
         labelId: {
           type: 'string',
           description:
             '[info|delete] Label ID, any spelling: SYS67433, @SYS67433, @ContosoExt:MyLabel ' +
-            '(paste search output). labelFileId/model optional. Omit to list label files.',
+            '(paste search output). labelFileId/model optional.',
         },
         // action=create
         labels: {
@@ -81,7 +81,7 @@ export const labelsTool = {
         },
         translations: {
           type: 'array',
-          description: '[create] REQUIRED for single-label create (omit with labels[]). Translations for each language. Provide at least en-US.',
+          description: '[create] REQUIRED for a single label (omit with labels[]). Provide at least en-US.',
           items: {
             type: 'object',
             properties: {
@@ -94,7 +94,7 @@ export const labelsTool = {
         },
         oldLabelId: {
           type: 'string',
-          description: '[rename] REQUIRED. Current label ID (e.g. MyOldField).',
+          description: '[rename] REQUIRED. Current label ID.',
         },
         newLabelId: {
           type: 'string',

@@ -17,7 +17,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const mockTryBridgeSearch = vi.fn(async () => null as any);
+const mockTryBridgeSearch = vi.fn(async (..._args: any[]): Promise<any> => null as any);
 vi.mock('../../src/bridge/bridgeAdapter', () => ({
   tryBridgeSearch: (...args: any[]) => mockTryBridgeSearch.apply(null, args as any),
 }));
@@ -51,7 +51,7 @@ function buildContext(rows: any[]) {
       searchCustomModelSymbols: vi.fn(() => []),
       getAllSymbolNames: vi.fn(() => []),
       getSymbolsByTerm: vi.fn(() => new Map()),
-      getReadDb: vi.fn(() => ({ prepare: vi.fn(() => ({ all: vi.fn(() => []), get: vi.fn(() => undefined) })) })),
+      getReadDb: vi.fn(() => ({ prepare: vi.fn((..._args: any[]) => ({ all: vi.fn(() => []), get: vi.fn(() => undefined) })) })),
     },
   } as unknown as XppServerContext;
   return { context, searchSymbols };

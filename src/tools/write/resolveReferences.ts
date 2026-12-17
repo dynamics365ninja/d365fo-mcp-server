@@ -1130,7 +1130,7 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
             severity: 'warning',
             line,
             identifier: `${typeName}.${member}()`,
-            detail: `Method "${member}" not found on ${typeName} (checked builtins, inheritance, extensions). Verify with get_${isTableLike ? 'table' : 'class'}_info("${typeName}").`,
+            detail: `Method "${member}" not found on ${typeName} (checked builtins, inheritance, extensions). Verify with get_object_info(objectType="${isTableLike ? 'table' : 'class'}", name="${typeName}").`,
           });
         }
       } else if (isTableLike) {

@@ -13,7 +13,7 @@
  */
 
 import { FIELD_ELEMENT_ORDER, detectIndentUnit } from './tableFieldPropertyEdit.js';
-import { AX_TABLE_ELEMENT_ORDER } from '../../utils/axTablePropertyOrder.js';
+import { rootElementOrder } from '../../utils/rootElementOrder.js';
 import { ENTITY_FIELD_ELEMENT_ORDER, ENTITY_TOP_LEVEL_ORDER } from './dataEntityViewEdit.js';
 
 /** Elements whose children are a collection: `Tags` is always written before the first of them. */
@@ -50,12 +50,10 @@ const ROOT_BEFORE_ANCHOR: Record<string, string> = {
  */
 const ROOT_TAGS_FIRST: ReadonlySet<string> = new Set(['AxQuery']);
 
-/** Roots whose scalar order is not alphabetical (measured on shipped XML). */
-const ROOT_ORDER: Record<string, readonly string[]> = {
-  AxTable: AX_TABLE_ELEMENT_ORDER,
-  AxDataEntityView: ENTITY_TOP_LEVEL_ORDER,
-  AxCompositeDataEntityView: ENTITY_TOP_LEVEL_ORDER,
-};
+/** The exact order of a root, where the metamodel's is known. */
+function rootOrderOf(root: string): readonly string[] | undefined {
+  return root === 'AxCompositeDataEntityView' ? ENTITY_TOP_LEVEL_ORDER : rootElementOrder(root);
+}
 
 /**
  * Roots whose `<Tags>` position was verified (round-trip over shipped XML) or derived from the
@@ -362,7 +360,7 @@ export function setObjectTags(xml: string, value: string | null, mode: TagsMode 
   }
   if (!TAGGABLE_ROOTS.has(root.name)) return failure(xml, `unsupported: Tags position is not known for ${root.name}`);
   // An object-level property of a data entity is written by upsertDataEntityProperty; same position.
-  const order = ROOT_ORDER[root.name];
+  const order = rootOrderOf(root.name);
   const place: Placement = ROOT_TAGS_FIRST.has(root.name) ? { kind: 'after-leading' }
     : order ? { kind: 'order', order } : { kind: 'alpha', anchor: ROOT_BEFORE_ANCHOR[root.name] };
   const r = applyToElement(xml, root.node, place, value, mode);

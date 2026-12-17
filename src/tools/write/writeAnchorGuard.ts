@@ -15,6 +15,7 @@
  * seen it once recognises it here.
  */
 
+import * as path from 'path';
 import { crossModelWriteRefusal } from '../../utils/crossModelWriteGuard.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { readOnlyPathRefusal } from '../../utils/additionalMetadataPaths.js';
@@ -62,7 +63,7 @@ export interface ScaffoldWriteTarget {
   objectType: string;
   /** Model the generator resolved and is about to write into. */
   targetModel: string | null | undefined;
-  /** Packages root it writes under, when the caller can choose one. */
+  /** Packages root it writes under. */
   packagePath?: string;
 }
 
@@ -74,7 +75,10 @@ export interface ScaffoldWriteTarget {
  * to compare against and stays silent — never a refusal on a guess.
  */
 export async function scaffoldWriteRefusal(target: ScaffoldWriteTarget): Promise<string | null> {
-  const readOnly = (target.packagePath ? readOnlyPathRefusal(target.packagePath) : null)
+  // The folder the scaffolds write to, not the root alone: its package can be a link into a
+  // read-only root, and the scaffolds do not write through writeFileAtomic, which would notice.
+  const modelDir = target.packagePath && path.join(target.packagePath, target.targetModel ?? '', target.targetModel ?? '');
+  const readOnly = (modelDir ? readOnlyPathRefusal(modelDir) : null)
     ?? await readOnlyModelRefusal(target.targetModel, target.packagePath);
   if (readOnly) return `⛔ ${target.objectName} was not created: ${readOnly}\nNothing was written.`;
   return crossModelWriteRefusal(await scaffoldWriteCheck(target));

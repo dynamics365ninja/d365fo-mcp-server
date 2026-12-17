@@ -32,6 +32,7 @@
  *     vanished outright.
  */
 
+import { classHeaderProperty } from './classHeaderEdit.js';
 import { scanXmlLeaves } from '../../utils/xmlScan.js';
 import { holdsScalarValue, isOmittedDefault, noYesSpelling, rootElementOf } from './serializerOmittedDefaults.js';
 import { SUBSCRIBER_PERMISSIONS, subscriberAccessLevelValue } from '../../utils/subscriberAccessLevel.js';
@@ -195,6 +196,11 @@ export function claimedMarkerFor(
       // Only top-level scalar properties: a dotted path addresses something this
       // check cannot see with a regex, and guessing is what got us here.
       if (name.includes('.') || name.includes('/')) return null;
+      // A data source's property: the XML writer says itself what it wrote, and a default it takes
+      // out leaves nothing to find.
+      if (str(args.dataSourceName)) return null;
+      // Source text of the class header, which has no element.
+      if (classHeaderProperty(args.objectType, name)) return null;
       // SubscriberAccessLevel is written as child elements, one per permission
       // ("NoAccess" → six <X>Deny</X>), never as the text passed in.
       if (name.toLowerCase() === 'subscriberaccesslevel' && !String(args.objectType ?? '').endsWith('-extension')) return subscriberAccessLevelMarker(value);
@@ -297,7 +303,9 @@ export function renderClaimCheck(
   postImage: string | null,
 ): string {
   if (!marker || !postImage) return '';
-  const xml = postImage.replace(/\r\n/g, '\n');
+  // The pairs under FieldModifications are about the base's fields, not about the table itself.
+  const xml = postImage.replace(/\r\n/g, '\n')
+    .replace(marker.property ? /<FieldModifications>[\s\S]*?<\/FieldModifications>/g : /$^/, '');
   // A property the metamodel knows is judged by the object's own element alone, so a
   // field's <Visible>No</Visible> does not vouch for the table's. The serializer writes no
   // element for a default value (EntityCategory=Master, SupportsSetBasedSqlOperations=No):

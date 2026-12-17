@@ -27,7 +27,6 @@ type Result = { content: Array<{ text: string }>; isError?: boolean };
 async function generate(args: Record<string, unknown>): Promise<Result> {
   return await codeGenTool(
     { params: { arguments: { modelName: 'ConDemo', ...args } } } as never,
-    {} as never,
   ) as Result;
 }
 

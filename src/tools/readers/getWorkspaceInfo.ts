@@ -40,6 +40,7 @@ import { parseModuleReferences } from '../../metadata/modelDescriptor.js';
 import { findModelDescriptorPath } from '../../utils/objectFileLookup.js';
 import { assertProjectPathAllowed } from '../../utils/pathContainment.js';
 import { describeXrefSource } from '../../xref/xrefSource.js';
+import { FIRST_RUN_MARKER } from '../../server/firstRunHint.js';
 
 export async function getWorkspaceInfoTool(
   request: CallToolRequest,
@@ -567,7 +568,7 @@ export async function getWorkspaceInfoTool(
   // front of this result already tells the user what to do (run setup), so a
   // second, contradicting instruction ("fix modelName in .mcp.json") would only
   // compete with it.
-  const notSetUp = !!context.firstRunHint;
+  const notSetUp = !!context.firstRunHint?.includes(FIRST_RUN_MARKER);
 
   if (notSetUp) {
     // Nothing to add — see notSetUp. Not "configuration looks valid" either.
@@ -633,7 +634,7 @@ export async function getWorkspaceInfoTool(
       `>    ${hint}`,
       `> 3. OR add the correct modelName to .mcp.json.`,
     );
-  } else if (diagnostics) {
+  } else if (diagnostics && !context.firstRunHint) { // the other hint: a configuration file cannot be read
     lines.push(``, `✅ Configuration looks valid. Proceed with D365FO operations using model "${modelName}".`);
   }
 

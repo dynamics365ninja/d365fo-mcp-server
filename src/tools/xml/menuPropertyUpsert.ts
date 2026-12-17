@@ -11,8 +11,8 @@
  * back as "Unknown AxMenuItem property" on every menu item that did not carry
  * them yet.
  *
- * Placement follows the serialiser. AxMenuItem* properties come alphabetically
- * after <Name> (see menuItemBpDefaults.ts). An AxMenu writes its scalar
+ * Placement follows the serialiser. AxMenuItem* properties go by rootElementOrder.ts.
+ * An AxMenu writes its scalar
  * properties the same way and its <Elements> collection last (Name, Label,
  * SetCompany, Elements). Both orders and both property lists below were checked
  * against the Microsoft standard menu items and menus.
@@ -22,6 +22,7 @@
  * and change nothing.
  */
 
+import { upsertRootScalar } from './rootScalarWrite.js';
 import { findTopLevel, insertAlphabetically, topIndent } from './menuItemBpDefaults.js';
 
 /**
@@ -29,7 +30,7 @@ import { findTopLevel, insertAlphabetically, topIndent } from './menuItemBpDefau
  * properties of the metamodel's AxMenuItem class (Microsoft.Dynamics.AX.Metadata,
  * read by reflection), which is a superset of the top-level elements the Microsoft
  * standard menu items carry. FormViewOption is used on Display items only, the
- * StateMachine* trio on Action items only. OperationalDomain and
+ * StateMachine* trio exists on Action items only. OperationalDomain and
  * SubscriberAccessLevel are missing on purpose: bpAccessPropertyModify.ts writes
  * them ahead of the bridge. Conflicts and Tags are not properties an agent sets.
  */
@@ -142,7 +143,8 @@ function menuRootOf(xml: string): MenuPropertyRoot | undefined {
 
 /** The properties this writer sets on `root`, in canonical casing. */
 export function menuPropertiesOf(root: MenuPropertyRoot): readonly string[] {
-  return root === 'AxMenu' ? MENU_PROPERTIES : MENU_ITEM_PROPERTIES;
+  if (root === 'AxMenu') return MENU_PROPERTIES;
+  return root === 'AxMenuItemAction' ? MENU_ITEM_PROPERTIES : MENU_ITEM_PROPERTIES.filter(p => !p.startsWith('StateMachine'));
 }
 
 /**
@@ -218,7 +220,10 @@ export function upsertMenuProperty(
     };
   }
 
-  const inserted = insertAlphabetically(xml, indent, name, line, root === 'AxMenu' ? MENU_TRAILING : []);
+  // An action item's StateMachine* trio stands behind Visibility, so a menu item goes by the metamodel's order.
+  const placed = root === 'AxMenu' ? undefined : upsertRootScalar(xml, name, value);
+  if (placed) return placed.ok ? { ...placed, root, written } : placed;
+  const inserted = insertAlphabetically(xml, indent, name, line, MENU_TRAILING);
   if (inserted === null) return { ok: false, error: `Could not place ${name} in this ${root} file.` };
   return {
     ok: true,
@@ -226,9 +231,6 @@ export function upsertMenuProperty(
     changed: true,
     root,
     written,
-    detail:
-      root === 'AxMenu'
-        ? 'the element did not exist, inserted alphabetically ahead of <Elements>'
-        : 'the element did not exist, inserted in alphabetical order after Name',
+    detail: 'the element did not exist, inserted alphabetically ahead of <Elements>',
   };
 }

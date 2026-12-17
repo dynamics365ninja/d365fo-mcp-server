@@ -46,7 +46,6 @@ const routedDb = (routes: Route[]) => ({
 const ctx = (db: any): XppServerContext => ({
   symbolIndex: { getReadDb: vi.fn(() => db) } as any,
   parser: {} as any,
-  cache: {} as any,
   workspaceScanner: {} as any,
   hybridSearch: {} as any,
 });

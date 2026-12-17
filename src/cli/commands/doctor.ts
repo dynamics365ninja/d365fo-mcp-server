@@ -83,8 +83,8 @@ function checkConfig(target: Target, label: string): CheckResult {
     // `config` refuse to run until it is fixed.
     return {
       severity: 'fail',
-      message: `${label}: configuration cannot be read — ${unreadable.map(u => `${u.file}: ${u.error}`).join('; ')}`,
-      fix: 'repair the JSON (a Windows path needs \\\\ or /); until then the server runs on defaults and `d365fo-mcp index` refuses to run',
+      message: `${label}: configuration cannot be read completely — ${unreadable.map(u => `${u.file}: ${u.error}`).join('; ')}`,
+      fix: 'repair the file (in JSON a Windows path needs \\\\ or /); until then the server runs without the settings in it and `d365fo-mcp index` refuses to run',
     };
   }
   if (fs.existsSync(target.store.configPath)) {

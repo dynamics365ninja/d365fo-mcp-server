@@ -1,4 +1,5 @@
 // Deletes an AxLabelFile: XML descriptors + .label.txt resources + .rnrproj entries + index rows.
+import { argumentProblem } from './zodRefusal.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { promises as fs } from 'fs';
@@ -384,7 +385,7 @@ export async function deleteLabelFileTool(request: CallToolRequest, context: Xpp
     return { content: [{ type: 'text', text: lines.join('\n') }], ...(anyFailed ? { isError: true } : {}) };
   } catch (err: any) {
     return {
-      content: [{ type: 'text', text: `Error deleting label file: ${err.message}` }],
+      content: [{ type: 'text', text: `Error deleting label file: ${argumentProblem(err)}` }],
       isError: true,
     };
   }

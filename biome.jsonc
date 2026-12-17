@@ -9,9 +9,8 @@
   // debt is visible rather than silently absent.
   //
   // What the gate covers, and why it is worth having on top of `tsc`:
-  // tsconfig.json `include` is "src/**/*" only — tests/ and scripts/ are NOT
-  // type-checked at all. `npm run lint` is the only automated check those ~250
-  // files get.
+  // it catches what types allow, such as a test title used twice. (`npm run
+  // typecheck` covers src/, scripts/, eval/ and tests/.)
   //
   // FORMATTER: configured (so `npm run format` and editor integration produce
   // the house style) but deliberately NOT part of the CI gate — 531 of 535

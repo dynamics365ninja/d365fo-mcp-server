@@ -16,7 +16,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
 // Mock bridgeAdapter — tryBridgeMethodSource is the sole bridge call in getMethodSource
 const { mockTryBridgeMethodSource } = vi.hoisted(() => ({
-  mockTryBridgeMethodSource: vi.fn(async () => null),
+  mockTryBridgeMethodSource: vi.fn(async (..._args: any[]): Promise<any> => null),
 }));
 vi.mock('../../src/bridge/bridgeAdapter', () => ({
   tryBridgeMethodSource: mockTryBridgeMethodSource,
@@ -62,20 +62,12 @@ const buildContext = (overrides: Partial<XppServerContext> = {}): XppServerConte
     getTableFields: vi.fn(() => []),
     searchLabels: vi.fn(() => []),
     getCustomModels: vi.fn(() => []),
-    db: { prepare: vi.fn(() => makeStmt()) },
+    db: { prepare: vi.fn((..._args: any[]) => makeStmt()) },
     getReadDb: vi.fn(function (this: any) { return this.db; }),
   } as any,
   parser: {
     parseClassFile: vi.fn(async () => ({ success: false })),
     parseTableFile: vi.fn(async () => ({ success: false })),
-  } as any,
-  cache: {
-    get: vi.fn(async () => null),
-    set: vi.fn(async () => {}),
-    setClassInfo: vi.fn(async () => {}),
-    generateSearchKey: vi.fn((q: string) => `k:${q}`),
-    generateClassKey: vi.fn((n: string) => `c:${n}`),
-    generateTableKey: vi.fn((n: string) => `t:${n}`),
   } as any,
   workspaceScanner: {} as any,
   hybridSearch: {} as any,
@@ -102,7 +94,7 @@ describe('get_method_signature fallback chain', () => {
       all: vi.fn(() => []),
       run: vi.fn(),
     };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
   });
 
   it('returns signature from bridge when bridge is available', async () => {
@@ -191,7 +183,7 @@ describe('get_method_signature fallback chain', () => {
       all: vi.fn(() => []),
       run: vi.fn(),
     };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
     ctx.bridge = undefined;
     (ctx.parser.parseClassFile as any).mockResolvedValueOnce({ success: false });
 
@@ -317,7 +309,7 @@ describe('get_method_source fallback chain', () => {
       all: vi.fn(() => []),
       run: vi.fn(),
     };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     (ctx.parser.parseClassFile as any).mockResolvedValueOnce({
       success: true,
@@ -345,7 +337,7 @@ describe('get_method_source fallback chain', () => {
       all: vi.fn(() => []),
       run: vi.fn(),
     };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     const obsoleteSource = "[SysObsolete('Use runV2 instead')]\npublic void run()\n{\n}";
     (ctx.parser.parseClassFile as any).mockResolvedValueOnce({
@@ -382,7 +374,7 @@ describe('get_method_source fallback chain', () => {
       run: vi.fn(),
     };
     let callCount = 0;
-    ctx.symbolIndex.db.prepare = vi.fn(() => callCount++ === 0 ? stmtNoClass : stmtSuggestions) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => callCount++ === 0 ? stmtNoClass : stmtSuggestions) as any;
 
     const result = await getMethodSourceTool(
       req('get_method_source', { className: 'TestClass', methodName: 'run' }),
@@ -400,7 +392,7 @@ describe('get_method_source fallback chain', () => {
       all: vi.fn(() => []),
       run: vi.fn(),
     };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     // Parser hangs
     (ctx.parser.parseClassFile as any).mockImplementationOnce(

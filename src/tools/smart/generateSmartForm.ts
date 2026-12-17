@@ -812,6 +812,7 @@ export async function handleGenerateSmartForm(
     objectName: finalName,
     objectType: 'form',
     targetModel: resolvedModel,
+    packagePath,
   });
   if (anchorRefusal) return anchorRefusal;
 
