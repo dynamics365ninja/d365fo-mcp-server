@@ -463,13 +463,11 @@ those are called out explicitly below.
   these are now refused before anything is written. When the index already exists, the reply
   names the properties it did not apply (a different `indexAlternateKey` or
   `indexAllowDuplicates` included) and points to `modify-index`.
-- **`build_d365fo_project` now surfaces a `💡` fix hint for the "assembly reference required"
-  compiler error.** When xppc reports `A reference to 'Dynamics.AX.<Model>' is required to
-  compile this module`, the structured-diagnostics block now appends: open the descriptor,
-  strip the `Dynamics.AX.` prefix to get the model name, and add it to `<ModuleReferences>`.
-  Previously the error was listed with no hint, so an AI agent searching for the missing model
-  typically concluded the model did not exist and fell back to a less appropriate hook.
-
+- **A build that fails on a missing module reference says how to add it.** For `A reference to
+  'Dynamics.AX.<Package>' is required to compile this module`, `build_d365fo_project` and
+  `get_knowledge(kind="error")` now give the `add-module-reference` call. The error had no hint,
+  so an agent searched for the package, found nothing (packages are not indexed) and took it for
+  missing.
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
   every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed

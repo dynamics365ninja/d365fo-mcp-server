@@ -37,6 +37,15 @@ describe('d365foErrorHelp scoring — stopword false-positive regression', () =>
     expect(textOf(response)).toContain('ModuleReferences');
   });
 
+  it('does not call any error that names a Dynamics.AX namespace or assembly a missing module reference', () => {
+    for (const text of [
+      "Method 'foo' not found on type 'Microsoft.Dynamics.AX.Framework.Contoso'.",
+      "A reference to 'Contoso.Utilities, Version=1.0.0.0' is required to compile this module.",
+    ]) {
+      expect(lookupErrorFix(text)?.title ?? '').not.toMatch(/Missing Model Reference/);
+    }
+  });
+
   it('still correctly matches a genuine TTS error (no regression on real matches)', () => {
     const result = lookupErrorFix('TTS level is not 0 after ttsbegin/ttscommit imbalance');
     expect(result?.title).toBe('TTS Level Mismatch');

@@ -401,22 +401,20 @@ catch (Exception::CLRError)
     related: ['number-sequences'],
   },
   {
-    patterns: [
-      'required to compile this module',
-      'dynamics.ax.',
-    ],
+    // The whole prefix, not 'required to compile this module' alone: the compiler says that of
+    // any assembly, and only the X++ ones (Dynamics.AX.<Package>) are a module reference.
+    patterns: ["a reference to 'dynamics.ax."],
     title: 'Missing Model Reference — Add to <ModuleReferences>',
     explanation:
-      'xppc cannot resolve a .NET assembly produced by another X++ model. ' +
-      'The assembly name follows the pattern "Dynamics.AX.<ModelName>", so ' +
-      '"Dynamics.AX.TaxEngine" means the TaxEngine model must be listed in ' +
-      '<ModuleReferences> inside your model descriptor.',
+      'The code uses a type of another X++ package that the model descriptor does not reference. ' +
+      'The assembly is named "Dynamics.AX.<Package>", so "Dynamics.AX.TaxEngine" means ' +
+      'the TaxEngine package must be listed in <ModuleReferences>.',
     fix: [
-      'Derive the model name by stripping the "Dynamics.AX." prefix from the assembly name ' +
-        '— e.g. "Dynamics.AX.TaxEngine" → model "TaxEngine"',
-      'Add it to the descriptor with: d365fo_file(action="modify", objectType="model-descriptor", ' +
-        'modelName="<YourModel>", operation="add-module-reference", params:{moduleReference:"<ModelName>"})',
-      'Rebuild after the descriptor is saved',
+      // build_d365fo_project prints only this first step, so it carries the whole call.
+      'Reference the package named after "Dynamics.AX." in the error: d365fo_file(action="modify", ' +
+        'objectType="model-descriptor", modelName="<YourModel>", operation="add-module-reference", ' +
+        'params:{moduleReference:"<Package>"}), then rebuild',
+      'search finds X++ objects, not packages: no hit for the package name does not mean it is missing',
     ],
     example: `<!-- src/Metadata/ContosoExt/Descriptor/ContosoExt.xml -->
 <ModuleReferences xmlns:d2p1="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
