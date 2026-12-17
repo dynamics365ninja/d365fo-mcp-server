@@ -5397,7 +5397,11 @@ export class XppSymbolIndex {
           AND LOWER(l.language) = ?`;
       if (model)       sql += `\n          AND l.model = ?`;
       if (labelFileId) sql += `\n          AND l.label_file_id = ?`;
-      sql += `\n        LIMIT ?`;
+      // Without an order the cap cut at random. Sorting makes a query that matches most labels read
+      // the whole language too (1 ms -> 0.3 s on 630 MB), as one with few matches always did.
+      sql += `\n        ORDER BY CASE WHEN l.text = ? COLLATE NOCASE OR l.label_id = ? COLLATE NOCASE THEN 0 ELSE 1 END,
+                 LENGTH(l.text), l.label_file_id, l.label_id
+        LIMIT ?`;
       stmt = this.labelsDb.prepare(sql);
       this.labelsStmtCache.set(stmtKey, stmt);
     }
@@ -5407,7 +5411,7 @@ export class XppSymbolIndex {
     const params: any[] = [pattern, pattern, pattern, language.toLowerCase()];
     if (model)       params.push(model);
     if (labelFileId) params.push(labelFileId);
-    params.push(limit);
+    params.push(query, query, limit);
     return stmt.all(...params) as any[];
   }
 

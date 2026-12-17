@@ -41,6 +41,8 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A label search for a text with `%` or `_` lists the exact label first.** Such a query had no
+  order, so the result limit cut at random.
 - **`add-relation` on an existing relation that already has the values sent is reported as skipped.**
   It was counted as an applied operation, with nothing written.
 - **An operation on an extension finds the member an earlier one renamed.** `add-field`, `add-index`
