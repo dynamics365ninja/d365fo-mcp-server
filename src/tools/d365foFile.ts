@@ -17,6 +17,7 @@
  * files stay where they are — only the MCP surface is consolidated.
  */
 
+import { createOperationsRefusal } from './write/createOperations.js';
 import { setsTitleField, titleFieldNoteFor } from './write/titleFieldNote.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -689,6 +690,8 @@ export async function d365foFileTool(request: CallToolRequest, context: XppServe
     // Refused before the create, so a call that cannot finish leaves no empty extension behind.
     const dsqRefusal = await dataSourceQueryRefusalForOperations(operations, createArgs, context.symbolIndex, 'create');
     if (dsqRefusal) return { content: [{ type: 'text', text: dsqRefusal }], isError: true };
+    const unusable = createOperationsRefusal(operations, createArgs);
+    if (unusable) return { content: [{ type: 'text', text: unusable }], isError: true };
     // Asked here as well as in the create itself: the field types below are created first.
     if (!createArgs.xmlContent) {
       const folded = foldJsonTableSource(createArgs);

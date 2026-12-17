@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`create` with `operations[]` writes nothing when an entry can never run.** An unknown
+  operation, an invalid value or an entry that changes nothing was found when its turn came,
+  with the object already on disk and the rest not attempted. Every entry's arguments are now
+  checked before the create.
 - **Hints say what is true for the object at hand.** A form control search advises adding a
   control inside only where the type holds controls. `run_bp_check` no longer tells to pass
   an element name that xppbp does not have, nor that it printed no path when the path stands
