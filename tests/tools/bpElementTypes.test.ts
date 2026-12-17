@@ -23,13 +23,14 @@ describe('xppbp element types', () => {
     for (const type of CHECKABLE_INDEX_TYPES) expect(SUPPORTED, type).toContain(normalizeElementType(type));
   });
 
-  it('every type xppbp supports is mapped, except the three it processes nothing of', () => {
+  it('every type xppbp supports is mapped, except the suppression lists', () => {
     const folders = ['AxClass', 'AxTable', 'AxForm', 'AxView', 'AxEnum', 'AxEdt', 'AxMenu', 'AxConfigurationKey', 'AxLicenseCode',
       'AxMacroDictionary', 'AxMap', 'AxQuery', 'AxService', 'AxServiceGroup', 'AxMenuItemDisplay', 'AxMenuItemAction',
       'AxMenuItemOutput', 'AxSecurityPrivilege', 'AxInfoPart', 'AxReport', 'AxSecurityRole', 'AxDataEntityView',
-      'AxAggregateDataEntity', 'AxSecurityDuty', 'AxCompositeDataEntityView', 'AxTableExtension', 'AxFormExtension', 'AxMenuExtension'];
+      'AxAggregateDataEntity', 'AxSecurityDuty', 'AxCompositeDataEntityView', 'AxTableExtension', 'AxFormExtension', 'AxMenuExtension',
+      'AxAggregateDimension', 'AxAggregateMeasurement'];
     expect(SUPPORTED.filter(t => !folders.some(f => elementTypeForFolder(f) === t)))
-      .toEqual(['ignorelist', 'aggregatedimension', 'aggregatemeasurement']);
+      .toEqual(['ignorelist']);
   });
 
   it('an EDT is an ExtendedDataType: `edt` is refused', () => {
