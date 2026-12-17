@@ -58,7 +58,7 @@ describe('tryBridgeSearch — model on every row', () => {
 describe('buildBridgeMetaResolver', () => {
   it('asks the index for the model with an index-safe, bounded query', () => {
     const all = vi.fn(() => [{ name: 'CustTable', type: 'table', model: 'Foundation' }]);
-    const prepare = vi.fn(() => ({ all }));
+    const prepare = vi.fn((..._args: any[]) => ({ all }));
     const resolver = buildBridgeMetaResolver({ getReadDb: () => ({ prepare }) });
 
     const map = resolver([{ name: 'CustTable', type: 'table' }]);

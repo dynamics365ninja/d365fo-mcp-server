@@ -13,6 +13,8 @@
  * default, and it equals the new instance's value for every entry here.
  */
 
+import { MEMBER_TYPES } from '../../utils/memberTypes.js';
+
 /** Enum name → its members with their numbers, spelled as the serializer writes them. */
 const ENUMS: Record<string, string> = {
   Adjustment: 'Left=0 Right=1',
@@ -68,6 +70,109 @@ const ENUMS: Record<string, string> = {
     'None=0 SelfServe=1 Task=2 Functional=3 Enterprise=4 Server=5 Universal=6 Activity=7 Finance=8 ' +
     'SCM=9 Commerce=10 Project=11 HR=12',
   ValidTimeStateFieldType: 'None=0 Date=1 UtcDateTime=2',
+  // Of the two types that are no documents, see ROOTS.
+  AllowUserSetup_ITxt:
+    'No=0 Restricted=1 Yes=2',
+  ArrangeMethod_ITxt:
+    'Auto=0 HorizontalWrap=1 HorizontalRight=2 HorizontalLeft=3 Vertical=4 None=5',
+  ArrangeWhen_ITxt:
+    'Default=0 Auto=1 OnStartup=2 OnDemand=3 Never=4',
+  Cardinality:
+    'NotSpecified=0 ZeroOne=1 ExactlyOne=2 ZeroMore=3 OneMore=4',
+  ColorScheme_ITxt:
+    'Default=0 WindowsPalette=1 RGB=2',
+  DeleteAction:
+    'None=0 Cascade=1 Restricted=2 CascadeRestricted=3',
+  DialogSize:
+    'Small=0 Medium=1 Large=2 Full=3',
+  FontWeight_ITxt:
+    'Default=0 Thin=1 Extralight=2 Light=3 Normal=4 Medium=5 Semibold=6 Bold=7 ' +
+    'Extrabold=8 Heavy=9',
+  FormAutoMode:
+    'Auto=0 Fixed=1',
+  FormColumnsMode:
+    'Fill=0 Fixed=1',
+  FormControlColor_ITxt:
+    'ScrollBar=0 Desktop=1 ActiveTitleBar=2 InactiveTitleBar=3 MenuBackground=4 ' +
+    'WindowBackground=5 WindowFrame=6 MenuText=7 WindowText=8 TitleBarText=9 ' +
+    'ActiveBorder=10 InactiveBorder=11 MDIBackground=12 HighlightBackground=13 ' +
+    'HighlightText=14 ButtonFace3D=15 ButtonShadow=16 DisabledText=17 ButtonText=18 ' +
+    'InactiveTitleBarText=19 Highlight3D=20 DarkShadow3D=21 Light3D=22 TooltipText=23 ' +
+    'TooltipBackground=24 Hyperlink=26 DynTitleGreen=27 DynBackgroundBlue=28 ' +
+    'DynBackgroundWhite=29 DynTitleBlue=30 DynLabelForegroundGray=31',
+  FormFrame_ITxt:
+    'Standard=0 Dialog=1 Border=2 None=3',
+  FormLeftMode:
+    'AutoLeft=0 AutoRight=1 LeftEdge=2 RightEdge=3 Center=4 Manual=5',
+  FormMode_ITxt:
+    'Watch=0 Edit=1 Add=2 Delete=3',
+  FormStyle:
+    'Auto=0 DetailsFormMaster=1 Dialog=2 DropDialog=3 ListPage=4 Lookup=5 SimpleList=6 ' +
+    'SimpleListDetails=7 FormPart=8 DetailsFormTransaction=9 TableOfContents=10 ' +
+    'Dashboard=11 EntityPage=12 Sitemap=13 Workspace=14 SimpleDetails=15 TaskSingle=16 ' +
+    'TaskDouble=17 Wizard=18 Report=19',
+  FormTopMode:
+    'Auto=0 TopEdge=1 BottomEdge=2 Center=3 Manual=4',
+  FormWidthHeightMode:
+    'Auto=0 Column=1 SizeToContent=2 SizeToAvailable=3 Manual=4',
+  ImageMode_ITxt:
+    'Normal=0 SizeToFit=1 SideBySide=2 Center=3',
+  RelatedTableCardinality:
+    'NotSpecified=0 ZeroOne=1 ExactlyOne=2',
+  RelationshipType:
+    'NotSpecified=0 Association=1 Composition=2 Link=3 Specialization=4 Aggregation=5',
+  StatusBarStyle:
+    'Auto=0 None=1 Simple=2 Full=3 SimpleWithoutClose=4',
+  ViewEditMode:
+    'Auto=0 View=1 Edit=2',
+  WindowResize_ITxt:
+    'Auto=0 Dynamic=1 Fixed=2',
+  WindowType_ITxt:
+    'Standard=0 Popup=1 ListPage=2 Workspace=3 ContentPage=4 Slider=5',
+  // Of the parts in memberTypes.ts.
+  Aggregation:
+    'None=0 Min=1 Max=2 Avg=3 Count=4 Sum=5',
+  AutoManual_ITxt:
+    'Auto=0 Manual=1',
+  ConcurrencyModel:
+    'Auto=0 Optimistic=1 Pessimistic=2',
+  EntryPointType:
+    'None=0 MenuItemDisplay=1 MenuItemOutput=2 MenuItemAction=3 ServiceOperation=76',
+  ExtensionItemPositionType:
+    'Begin=0 End=1 AfterItem=2',
+  FetchMode_ITxt:
+    'OneToOne=0 OneToN=1',
+  FieldAccessModifier:
+    'Private=0 Public=1 Internal=2',
+  FieldUpdate:
+    'Absolute=0 Relative=1',
+  GeneralDataProtectionRegulation:
+    'AccessControlData=0 CustomerContent=1 EndUserIdentifiableInformation_EUII=2 ' +
+    'EndUserPseudonymousInformation_EUPI=3 SupportData=4 AccountData=5 ' +
+    'PublicPersonalData=6 OrganizationIdentifiableInformation_OII=7 SystemMetadata=8 ' +
+    'PublicNonPersonalData=9',
+  HavingType:
+    'Avg=0 Sum=1 Count=2 Min=3 Max=4',
+  IndexType:
+    'Index=0 ColumnStore=1',
+  IntegrationMode:
+    'All=0 DataServices=1 DataManagement=2',
+  JoinMode_ITxt:
+    'InnerJoin=0 OuterJoin=1 ExistsJoin=2 NoExistsJoin=3',
+  OrderByDirection:
+    'Ascending=0 Descending=1',
+  QueryFieldListDynamic:
+    'No=0 Yes=1 Unselected=99',
+  RangeStatus:
+    'Open=0 Locked=1 Hidden=2',
+  SysSharingType:
+    'Always=0 Optional=1 Never=2',
+  UnionType:
+    'None=0 Union=1 UnionAll=2',
+  ValidTimeStateMode:
+    'NoGap=0 Gap=1',
+  ValidTimeStateUpdate:
+    'CreateNewTimePeriod=1 Correction=2 EffectiveBased=3',
 };
 
 /** What every AxEdt subtype has. */
@@ -174,6 +279,27 @@ const ROOTS: Record<string, string> = {
     'OperationalDomain:OperationalDomain=NotSpecified TableGroup:TableGroup=Miscellaneous ' +
     'Updatable:NoYes=No ValidTimeStateEnabled:NoYes=No Visibility:CompilerVisibility=Public ' +
     'Visible:NoYes=Yes',
+  // No document: what a form and its extension state in the design.
+  AxFormDesign:
+    'AlignChild:NoYes=Yes AlignChildren:NoYes=Yes AllowDocking:NoYes=No ' +
+    'AllowFormCompanyChange:NoYes=No AllowUserSetup:AllowUserSetup_ITxt=Yes ' +
+    'AlwaysOnTop:NoYes=No ArrangeMethod:ArrangeMethod_ITxt=Vertical ' +
+    'ArrangeWhen:ArrangeWhen_ITxt=Default ' +
+    'BackgroundColor:FormControlColor_ITxt=DynBackgroundBlue Bold:FontWeight_ITxt=Default ' +
+    'BottomMarginMode:FormAutoMode=Auto ColorScheme:ColorScheme_ITxt=Default ' +
+    'ColumnsMode:FormColumnsMode=Fixed ColumnSpaceMode:FormAutoMode=Auto ' +
+    'DialogSize:DialogSize=Small Frame:FormFrame_ITxt=Standard ' +
+    'HeightMode:FormWidthHeightMode=Auto HideIfEmpty:NoYes=Yes HideToolbar:NoYes=No ' +
+    'ImageMode:ImageMode_ITxt=Normal Italic:NoYes=No LabelBold:FontWeight_ITxt=Default ' +
+    'LabelItalic:NoYes=No LabelUnderline:NoYes=No LeftMarginMode:FormAutoMode=Auto ' +
+    'LeftMode:FormLeftMode=AutoLeft MaximizeBox:NoYes=Yes MinimizeBox:NoYes=Yes ' +
+    'Mode:FormMode_ITxt=Watch RightMarginMode:FormAutoMode=Auto SaveSize:NoYes=Yes ' +
+    'Scrollbars:AutoNoYes=Auto SetCompany:NoYes=Yes ShowDeleteButton:AutoNoYes=Auto ' +
+    'ShowNewButton:AutoNoYes=Auto StatusBarStyle:StatusBarStyle=Auto Style:FormStyle=Auto ' +
+    'TopMarginMode:FormAutoMode=Auto TopMode:FormTopMode=Auto Underline:NoYes=No ' +
+    'UseCaptionFromMenuItem:NoYes=No ViewEditMode:ViewEditMode=Auto Visible:NoYes=Yes ' +
+    'WidthMode:FormWidthHeightMode=Auto WindowResize:WindowResize_ITxt=Auto ' +
+    'WindowType:WindowType_ITxt=Standard WorkflowEnabled:NoYes=No',
 };
 
 export interface ScalarProperty {
@@ -188,11 +314,12 @@ export interface ScalarProperty {
 
 /** The scalar property `name` (any case) of a `root` type; undefined when the metamodel has none. */
 export function scalarProperty(root: string | null, name: string): ScalarProperty | undefined {
-  const spec = root && Object.hasOwn(ROOTS, root) ? ROOTS[root] : undefined;
+  const spec = !root ? undefined : Object.hasOwn(ROOTS, root) ? ROOTS[root]
+    : Object.hasOwn(MEMBER_TYPES, root) ? MEMBER_TYPES[root] : undefined;
   const wanted = name.trim().toLowerCase();
   for (const entry of spec?.split(' ') ?? []) {
-    const [, prop, type, defaultValue] = /^(\w+):(\w+)=(.*)$/.exec(entry)!;
-    if (prop.toLowerCase() !== wanted) continue;
+    const [, prop, type, defaultValue] = /^(\w+):(\w+)=(.*)$/.exec(entry) ?? [];
+    if (prop?.toLowerCase() !== wanted) continue;
     return { name: prop, type, defaultValue, members: ENUMS[type]?.split(' ').map(m => m.split('=')[0]) };
   }
   return undefined;

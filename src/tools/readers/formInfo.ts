@@ -454,6 +454,9 @@ function searchControlsInHierarchy(
   return results;
 }
 
+/** The types that have controls inside on any of 6,886 shipped forms; the other 23 never do. */
+const HOLDS_CONTROLS = new Set(['Group', 'TabPage', 'Tab', 'Grid', 'Table', 'ActionPane', 'ActionPaneTab', 'ButtonGroup', 'MenuButton', 'ReferenceGroup']);
+
 /**
  * Format the search results in a way that gives the AI exactly what it needs
  * to write a form extension: exact control name, path, parent, and children.
@@ -513,7 +516,7 @@ function formatControlSearchResults(
     // spelling. `parent`/`after` are registered as aliases too, so the older
     // spelling keeps working — but the hint names the contract.
     out += `\n💡 **Form extension usage:**\n`;
-    out += `  • Add a control **inside** \`${r.control.name}\`: set \`parentControl="${r.control.name}"\`\n`;
+    if (HOLDS_CONTROLS.has(r.control.type) || r.control.children.length > 0) out += `  • Add a control **inside** \`${r.control.name}\`: set \`parentControl="${r.control.name}"\`\n`;
     if (r.parentName) {
       out += `  • Add a control **after** \`${r.control.name}\`: set \`parentControl="${r.parentName}", previousSibling="${r.control.name}"\`\n`;
     }

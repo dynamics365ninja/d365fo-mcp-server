@@ -305,7 +305,6 @@ function main(): void {
 
   const snapshot = {
     capturedAt: new Date().toISOString(),
-    compilerVersion: tables.compilerVersion,
     packagesRoot: PACKAGES,
     method: tablesOnly
       ? 'reflection only (--tables); run-time arities carried over from the previous capture'

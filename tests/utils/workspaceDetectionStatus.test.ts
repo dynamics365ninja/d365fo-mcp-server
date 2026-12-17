@@ -9,7 +9,7 @@
  * stayed in the log, blaming configuration that was fine.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -26,7 +26,7 @@ async function makeTempWorkspace(): Promise<string> {
   return dir;
 }
 
-let stderr: ReturnType<typeof vi.spyOn>;
+let stderr: MockInstance<typeof console.error>;
 
 beforeEach(() => {
   resetWorkspaceDetectionStatus();

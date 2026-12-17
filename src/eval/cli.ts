@@ -44,7 +44,13 @@ function minutesSince(started: string | undefined, now: Date): number | undefine
   return Math.round((now.getTime() - from) / 60_000);
 }
 
+/** The commit the server was built from: it runs dist/, which can be older than HEAD. */
 function serverSha(): string {
+  try {
+    return fs.readFileSync(path.join(REPO_ROOT, 'dist', '.build-sha'), 'utf-8').trim();
+  } catch {
+    // A build made before the stamp existed.
+  }
   try {
     return execSync('git rev-parse --short HEAD', { cwd: REPO_ROOT }).toString().trim();
   } catch {

@@ -14,7 +14,7 @@ vi.mock('child_process', async () => {
   const actual = await vi.importActual<typeof import('child_process')>('child_process');
   const fake: any = (file: string, args: string[], opts: any, cb: Function) => {
     if (file === 'git') return actual.execFile(file, args, opts, cb as any);
-    cb(null, { stdout: xppbpOutput.current, stderr: '' });
+    return cb(null, { stdout: xppbpOutput.current, stderr: '' });
   };
   // promisify must see a callback-style fn that resolves { stdout, stderr }
   fake[Symbol.for('nodejs.util.promisify.custom')] = (file: string, args: string[], opts: any) =>

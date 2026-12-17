@@ -85,7 +85,10 @@ export function holdsScalarValue(
  */
 export function unreadableScalars(xml: string): string[] {
   const root = rootElementOf(xml);
-  return scanXmlLeaves(xml).filter(leaf => leaf.depth === 1).flatMap(leaf => {
+  // <TableGroup /> is as unreadable as <TableGroup></TableGroup>; the scan reports only the latter.
+  return scanXmlLeaves(xml.replace(/<(\w+) *\/>/g, '<$1></$1>')).filter(leaf => leaf.depth === 1).flatMap(leaf => {
+    const empty = leaf.text.trim() === '' ? scalarProperty(root, leaf.name) : undefined;
+    if (empty && empty.type !== 'string') return [`<${leaf.name}> is empty, which is no value the platform reads. Leave the element out.`];
     const checked = checkScalarValue(root, leaf.name, leaf.text);
     if (!checked) return [];
     if ('refusal' in checked) return [checked.refusal];

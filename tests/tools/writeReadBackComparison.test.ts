@@ -469,18 +469,15 @@ describe('create: a requested top-level property that is not in the file', () =>
 
   beforeEach(() => { files.delete(ENTITY_PATH); });
 
-  it('warns about a data entity staging table that the create did not write', async () => {
-    // dataManagementStagingTable without dataManagementEnabled: the generator
-    // writes neither element, and the reply used to be a bare ✅.
+  // It used to write neither this nor DataManagementEnabled, and warn (H-055).
+  it('writes a data entity staging table that was given without dataManagementEnabled', async () => {
     const result = await createEntity({ dataManagementStagingTable: 'ContosoRentEquipmentStaging' });
     const text = textOf(result);
 
     expect((result as any).isError).toBeFalsy();
     expect(text).toContain('✅ Created data-entity');
-    expect(files.get(ENTITY_PATH)).not.toContain('DataManagementStagingTable');
-    expect(occurrences(text, READ_BACK)).toBe(1);
-    expect(text).toContain('dataManagementStagingTable=ContosoRentEquipmentStaging');
-    expect(text).toContain('<DataManagementStagingTable>');
+    expect(files.get(ENTITY_PATH)).toContain('<DataManagementStagingTable>ContosoRentEquipmentStaging</DataManagementStagingTable>');
+    expect(text).not.toContain(READ_BACK);
   });
 
   it('stays silent when every requested property is in the file', async () => {

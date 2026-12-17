@@ -195,14 +195,15 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     description:
       'Property name to set. Supported names by objectType:\n' +
       '    table: TableGroup, TitleField1/2, TableType (TempDB/InMemory/RegularTable), CacheLookup, ' +
-      'ClusteredIndex, PrimaryIndex, SaveDataPerCompany, Label, HelpText, Extends, SystemTable.\n' +
+      'ClusteredIndex, PrimaryIndex, ReplacementKey, SaveDataPerCompany, Label, Extends, SystemTable.\n' +
       '    table-extension (stored as <AxPropertyModification>): the table names above plus ' +
       'ModifiedDateTime, CreatedDateTime, ModifiedBy, CreatedBy (Yes/No), CountryRegionCodes ("CZ,SK").\n' +
       '    edt: Extends, StringSize, Label, HelpText, ReferenceTable, ReferenceField (the related field ' +
       'of the EDT\'s table reference: "AccountNum" once ReferenceTable is set, or "CustTable.AccountNum" ' +
       'to set table and field in one call).\n' +
-      '    class: Extends, Abstract, Final, Label.\n' +
-      '    form: any single text element (Caption, Pattern) via XML fallback.\n' +
+      '    class: Extends, Implements, Abstract, Final (of the class header).\n' +
+      '    form: a Design property (Caption, Pattern).\n' +
+      '    A path goes to one member, every part of it checked: "Fields.AccountNum.Label". Any plain-value property of that member.\n' +
       '    Example: propertyPath="TableGroup" propertyValue="Group".',
   },
   propertyValue: { type: 'string', description: 'New property value.' },
@@ -969,6 +970,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     required: ['propertyPath', 'propertyValue'],
     optional: ['controlName', 'dataSourceName', 'tagsMode'],
     note:
+      'Serves every plain-value property of a table, enum, EDT, query, view, map, data entity or menu item; a wrong name is answered with the valid ones. ' +
       'On security-privilege, security-duty and security-role, propertyPath="Label" or "Description" is also served (element written in serializer order Name, Description, Label, Tags; empty propertyValue removes it; idempotent; plain text is turned into a label id unless autoCorrect=false). ' +
       'propertyPath="Tags" (every object type that has a Tags property, but NOT classes or class extensions: AxClass has no Tags, so it is refused with no file change and an empty propertyValue only removes a stray element; includes security-privilege, security-duty, security-role and their extensions, where Tags is the only property modify-property accepts on the extensions) sets the <Tags> of the object in canonical position: replaces by default, tagsMode=add|remove combines with the existing ones, an empty propertyValue removes the element. ' +
       'dataSourceName targets a DATA SOURCE the form or form extension defines: propertyPath is ' +
@@ -1037,23 +1039,22 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
 export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   class: 'extends, implements, isFinal, isAbstract',
   table:
-    'label, tableGroup, tableType, titleField1/2, cacheLookup?, primaryIndex?, ' +
+    'label, tableGroup, tableType, titleField1, titleField2, cacheLookup?, primaryIndex?, replacementKey? (default primaryIndex), clusteredIndex?, ' +
+    'configurationKey?, developerDocumentation?, formRef?, supportInheritance?, ' +
     'allowRowVersionChangeTracking? (dual-write), subscriberAccessLevel? ("Read=Allow,Create=Deny" | ' +
     '{read:"Allow"} | "No Access" | "None"; default what xppbp expects: No Access on TempDB/InMemory/Staging, ' +
     'Read=Allow otherwise), operationalDomain? (Company|Shared|Local; default Local on TempDB/InMemory/Staging, ' +
-    'else Company, or Shared with saveDataPerCompany:false), created/modifiedBy/DateTime?, ' +
+    'else Company; Shared with saveDataPerCompany:false), created|modified + By|DateTime|TransactionId?, ' +
     'fields[{name,type?|edt?|fieldType?,enumType?,enumValues?,label?,groupPrompt?,helpText?,stringSize?,mandatory?,' +
     'allowEdit?,allowEditOnCreate?,ignoreEdtRelation?}] — an enum field takes enumType ONLY. ' +
-    'A missing EDT/enum, or one for a primitive-only field, is created first (see add-field). ' +
-    'allowEdit:false for staging key fields, ignoreEdtRelation:true for an EDT with a relation, ' +
-    'validTimeStateFieldType? (Date|UtcDateTime — then ADD the ValidFrom/ValidTo ' +
-    'fields and give the key index validTimeStateKey:true), ' +
+    'A missing EDT/enum is created first (see add-field). ' +
+    'validTimeStateFieldType? (Date|UtcDateTime; also ADD ValidFrom/ValidTo and a key index with validTimeStateKey:true), ' +
     'indexes?[{name,fields[] (names or {fieldName,includedColumn?}),allowDuplicates?,alternateKey?,' +
     'enabled?,validTimeStateKey?,validTimeStateMode?("Gap"|"NoGap")}], fieldGroups?[{name,label?,fields[]}], ' +
     'relations?[{name,relatedTable,constraints[{field,relatedField}],cardinality?,relatedTableCardinality?,relationshipType?,onDelete?(Restricted|Cascade|CascadeRestricted|None; ' +
-    'default Restricted)}]. BP defaults, listed in the reply: PrimaryIndex and ' +
+    'default Restricted)}]. BP defaults, listed in the reply: primary and ' +
     'alternate-key fields AllowEdit=No + Mandatory=Yes, a field in no group joins AutoReport, a field whose EDT ' +
-    'has a relation gets that table relation (unless ignoreEdtRelation), every relation gets OnDelete, ' +
+    'has a relation gets it (unless ignoreEdtRelation), every relation gets OnDelete, ' +
     'Cardinality, RelatedTableCardinality and RelationshipType',
   enum:
     'label, useEnumValue, configurationKey, isExtensible, enumValues[{name,value?,label?,countryRegionCodes?}] — ' +
@@ -1075,16 +1076,32 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   'table-extension':
     'fields[], indexes?[], relations?[], fieldGroups?[]: entries as for objectType="table", without its BP defaults ' +
     '(an enum field takes enumType ONLY); groupPrompt writes <GroupPrompt> (caption inside a field group). ' +
-    'Fields for a group of the base table: add-field-to-field-group',
+    'Fields for a group of the base table: fieldGroupExtensions?[{name,fields[]}], or add-field-to-field-group',
   edt: 'label, extends, edtType, stringSize',
   'edt-extension':
     'label?, helpText?, stringSize?, extends?, formHelp?, propertyModifications?[{name,value}] = the change',
   form: 'caption, pattern or formTemplate (an unknown name is refused), dataSource (omitted: taken from the form name), ' +
     'linesDataSource, gridFields[], sections[]; sourceCode: the form class followed by its methods',
+  'data-entity-extension':
+    'dataSource (entity data source of the fields), fields?[{name,dataField?,dataSource?,label?,helpText?,mandatory?,allowEdit?,' +
+    'allowEditOnCreate?,accessModifier?,countryRegionCodes?,isComputedField?}], fieldGroupExtensions?[{name,fields[]}], ' +
+    'propertyModifications?[{name,value}]',
+  report:
+    'dpClassName? (default <name>DP), tmpTableName? (default <name>Tmp), datasetName?, fields?[{name,alias?,dataType?,caption?,disableAutoCreate?}], ' +
+    'aotQuery?, contractParams?[{name,dataType?,label?,defaultValue?}]; or datasets[{name,dpClassName,tmpTableName,fields?,aotQuery?,contractParams?}] for several. ' +
+    'designName? (default Report), caption?, style?, rdlContent? (the whole RDL). ' +
+    'generate_object(objectType="report") also writes the classes and the table',
+  menu: 'label. Fill it with modify add-menu-item-to-menu',
+  'business-event': 'label, helpText, module? (default "ModuleAxapta::Other"); the contract class <name>Contract is yours to create',
+  macro: 'source (the #define lines; sourceCode also works)',
+  'configuration-key': 'label, parentKey?, licenseCode?',
+  'aggregate-measurement':
+    'usage? (default StagedEntityStore), measureGroups[{name,table,attributes?[{name,field? (default the name),nameField?}],measures?[{name,field,defaultAggregate?}]}]',
+  'license-code': 'label, publicKey (REQUIRED: the ISV key slot, unique across every installed model), group? (default Module), package? (default BusinessEssential)',
   'security-privilege':
     'label, targetObject, objectType (MenuItemDisplay|MenuItemAction|MenuItemOutput|ServiceOperation), ' +
     'accessLevel (view|read = Read only, maintain = Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation — nothing else is accepted; "full"/"edit" ' +
-    'used to degrade silently to Read-only), dataEntity (grants perms)',
+    'used to degrade silently to Read-only), dataEntity (grants perms), entryPoints?[{objectName,objectType?,name?,accessLevel?}] for more than one',
   'security-policy':
     'label, primaryTable, query (the policy query), contextType?, roleName?, enabled? (default true), constrainedTable? ' +
     '(default true: the primary table itself), constrainedTables[{name,tableRelation? (default the name),constrained? (default true; false: ' +

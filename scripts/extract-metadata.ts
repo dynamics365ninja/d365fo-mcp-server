@@ -23,7 +23,6 @@ import { storeObjectSourceEnabled } from '../src/metadata/objectSourceSetting.js
 import { box, kv, sectionTitle, statusLine, spread, c, glyph, log, shortPath, supportsUnicode, sanitize } from '../src/utils/terminalUi.js';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 // Sanitise emoji/fancy punctuation at the stream level on legacy Windows consoles
 // (cp852/cp1250) so output stays readable instead of turning into mojibake.

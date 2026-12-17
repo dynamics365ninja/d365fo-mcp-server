@@ -36,6 +36,7 @@
  * the class, or of any generateAx*Xml implementation, ever reappears.
  */
 
+import { EDT_TYPE_NAMES, edtITypeOf } from './edtTypes.js';
 import { buildConstrainedTablesXml } from './securityPolicyXml.js';
 import { escapeXml, decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
 import { extensionClassBaseOf } from '../../utils/modelClassifier.js';
@@ -2220,27 +2221,11 @@ ${defaultParamGroupXml}
   /**
    * Generate AxEdt XML (Extended Data Type).
    * Default i:type is AxEdtString; override via properties.edtType.
-   * Accepts either the full AxEdt* form or a plain base-type name
-   * (string → AxEdtString, integer/int → AxEdtInt, int64 → AxEdtInt64,
-   *  real → AxEdtReal, date → AxEdtDate, datetime/utcdatetime → AxEdtUtcDateTime,
-   *  enum → AxEdtEnum, guid → AxEdtGuid, container → AxEdtContainer).
+   * Accepts the AxEdt* form or a plain base type name (edtTypes.ts).
    */
   static generateAxEdtXml(name: string, properties?: Record<string, any>): string {
-    const edtTypeRaw = properties?.edtType || 'AxEdtString';
-    const edtTypeNormMap: Record<string, string> = {
-      string:      'AxEdtString',
-      integer:     'AxEdtInt',
-      int:         'AxEdtInt',
-      int64:       'AxEdtInt64',
-      real:        'AxEdtReal',
-      date:        'AxEdtDate',
-      datetime:    'AxEdtUtcDateTime',
-      utcdatetime: 'AxEdtUtcDateTime',
-      enum:        'AxEdtEnum',
-      guid:        'AxEdtGuid',
-      container:   'AxEdtContainer',
-    };
-    const edtType = edtTypeNormMap[edtTypeRaw.toLowerCase()] ?? edtTypeRaw;
+    const edtType = edtITypeOf(properties?.edtType || 'String');
+    if (!edtType) throw new Error(`edtType '${properties?.edtType}' is not a base type of an EDT. Valid: ${EDT_TYPE_NAMES}`);
     const label = properties?.label || '@TODO:LabelId';
     const extends_ = properties?.extends ? `\n\t<Extends>${properties.extends}</Extends>` : '';
     const stringSize = edtType === 'AxEdtString'
@@ -2253,8 +2238,8 @@ ${defaultParamGroupXml}
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxEdt xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns=""
 \ti:type="${edtType}">
-\t<Name>${name}</Name>
-\t<Label>${escapeXml(label)}</Label>${extends_}
+\t<Name>${name}</Name>${extends_}
+\t<Label>${escapeXml(label)}</Label>
 \t<ArrayElements />
 \t<Relations />
 \t<TableReferences />${stringSize}${enumType}

@@ -13,26 +13,15 @@
  */
 
 import { escapeXml } from '../../utils/xmlEscape.js';
+import { rootElementOrder } from '../../utils/rootElementOrder.js';
 import { checkScalarValue } from './metamodelScalars.js';
 import { buildAxDataEntityViewFieldXml } from './dataEntityViewExtensionXml.js';
 import { yesNo, detectIndentUnit } from './tableFieldPropertyEdit.js';
 import { createXmlTokenScanner } from '../../utils/xmlScan.js';
 import { lineStartBefore } from './tableFieldRemoval.js';
 
-/**
- * Top-level elements of an AxDataEntityView in serialised order, measured over the ~5,800
- * shipped entities of a platform install (pairwise majority; a handful of outliers exist).
- */
-export const ENTITY_TOP_LEVEL_ORDER = [
-  'Name', 'SourceCode', 'ConfigurationKey', 'CountryRegionCodes', 'DeveloperDocumentation',
-  'FormRef', 'IsObsolete', 'Label', 'SingularLabel', 'OperationalDomain', 'SubscriberAccessLevel',
-  'Tags', 'AllowArchival', 'AllowRetention', 'AllowRowVersionChangeTracking',
-  'AutoCreateDataverse', 'DataManagementEnabled', 'DataManagementStagingTable',
-  'EnableSetBasedSqlOperations', 'EntityCategory', 'IsPublic', 'IsReadOnly', 'Modules',
-  'PrimaryCompanyContext', 'PrimaryKey', 'PublicCollectionName', 'PublicEntityName',
-  'SupportsSetBasedSqlOperations', 'ValidTimeStateEnabled', 'DeleteActions', 'FieldGroups',
-  'Fields', 'Keys', 'Mappings', 'Ranges', 'Relations', 'StateMachines', 'ViewMetadata'
-] as const;
+/** Top-level elements of an AxDataEntityView in serialised order. */
+export const ENTITY_TOP_LEVEL_ORDER = rootElementOrder('AxDataEntityView')!;
 
 /**
  * Child elements of an AxDataEntityViewField (mapped and unmapped alike) in the order the metamodel
@@ -144,7 +133,7 @@ export function upsertDataEntityProperty(xml: string, name: string, value: strin
   }
 
   // Insert before the first top-level element that belongs AFTER this one.
-  const rank = (n: string) => ENTITY_TOP_LEVEL_ORDER.indexOf(n as never);
+  const rank = (n: string) => ENTITY_TOP_LEVEL_ORDER.indexOf(n);
   const mine = rank(canonical);
   const later = topLevelElements(xml, u).find(e => rank(e.name) > mine);
   if (!later) return fail('could not find an insertion point (no collections in the document)');
