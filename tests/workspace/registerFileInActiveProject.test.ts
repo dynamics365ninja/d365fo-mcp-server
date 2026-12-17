@@ -20,7 +20,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const { mockResolveMembership, mockAddToProject, mockGetProjectsForModel } = vi.hoisted(() => ({
   mockResolveMembership: vi.fn(),
   mockAddToProject: vi.fn(),
-  mockGetProjectsForModel: vi.fn(() => [] as string[]),
+  mockGetProjectsForModel: vi.fn((..._args: any[]) => [] as string[]),
 }));
 
 vi.mock('../../src/workspace/projectMembership', async (importOriginal) => ({

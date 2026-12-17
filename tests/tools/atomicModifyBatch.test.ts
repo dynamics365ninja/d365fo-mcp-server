@@ -14,10 +14,11 @@ import * as os from 'os';
 import path from 'path';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
-const { mockModify, mockCreate } = vi.hoisted(() => ({ mockModify: vi.fn(), mockCreate: vi.fn() }));
+const { mockModify, mockCreate, mockDelete } = vi.hoisted(() => ({ mockModify: vi.fn(), mockCreate: vi.fn(), mockDelete: vi.fn() }));
 
 vi.mock('../../src/tools/write/modifyD365File', () => ({ modifyD365FileTool: mockModify }));
 vi.mock('../../src/tools/write/createD365File', () => ({ handleCreateD365File: mockCreate }));
+vi.mock('../../src/tools/write/deleteD365File', () => ({ handleDeleteD365File: mockDelete }));
 vi.mock('../../src/tools/xml/generateD365Xml', () => ({ handleGenerateD365Xml: vi.fn() }));
 vi.mock('../../src/tools/write/inlineIndexUpsert', () => ({ upsertWrittenFileIntoIndex: vi.fn(async () => '') }));
 
@@ -102,10 +103,14 @@ describe('atomic operations[]', () => {
     expect(text).toContain('atomic: true');
   });
 
-  it('says an extension the batch created stays, empty, after the rollback', async () => {
-    // The first entry names an extension that does not exist: the dispatcher creates
-    // it, then re-runs the entry against it. Its "pre-batch" image is the empty
-    // extension, so the rollback cannot remove it and must not claim nothing remains.
+  // The first entry names an extension that does not exist: the dispatcher creates it, then re-runs
+  // the entry against it. Its "pre-batch" image is the empty extension, so restoring the bytes is not
+  // enough: the file has to go again (H-027), and where that fails the reply must not claim it did.
+  it.each([[true], [false]])('takes back an extension the batch created (delete works: %s)', async deletes => {
+    mockDelete.mockReset().mockImplementation(async () => {
+      if (deletes) await fs.rm(file);
+      return deletes ? { content: [{ type: 'text', text: 'Deleted\n⚠️ Could not update 1 project file(s): Contoso.rnrproj' }] } : { content: [], isError: true };
+    });
     mockModify
       .mockImplementationOnce(async (_req: unknown, _ctx: unknown, outcome: any) => {
         outcome.createExtensionFirst = { objectType: 'table-extension', objectName: 'CustTable.Contoso' };
@@ -121,8 +126,16 @@ describe('atomic operations[]', () => {
     const result = await d365foFileTool(call({ atomic: true, operations: operations.slice(0, 2) }), {} as any);
     const text = (result as any).content[0].text as string;
 
-    expect(await fs.readFile(file, 'utf-8')).toBe(ORIGINAL);
+    expect(mockDelete).toHaveBeenCalledOnce();
     expect(text).toContain('0/2 operation(s) applied (1 rolled back)');
+    if (deletes) {
+      await expect(fs.readFile(file)).rejects.toThrow();
+      expect(text).toContain('is removed again');
+      expect(text).toContain('Could not update 1 project file(s)');
+      expect(text).not.toContain('EMPTY');
+      return;
+    }
+    expect(await fs.readFile(file, 'utf-8')).toBe(ORIGINAL);
     expect(text).toContain('table-extension "CustTable.Contoso" did not exist before this call');
     expect(text).toContain('objectName="CustTable.Contoso"');
   });

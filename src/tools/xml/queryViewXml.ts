@@ -113,7 +113,7 @@ ${titleXml}\t<DataSources />
 
   const fieldsXml = fields?.length
     ? `\t\t\t<Fields>\n${fields.map(f => `\t\t\t\t<AxQuerySimpleDataSourceField>
-\t\t\t\t\t<Name>${f.field || f.name}</Name>
+\t\t\t\t\t<Name>${f.name || f.field}</Name>
 \t\t\t\t\t<Field>${f.field || f.name}</Field>
 \t\t\t\t</AxQuerySimpleDataSourceField>`).join('\n')}\n\t\t\t</Fields>\n`
     : '\t\t\t<Fields />\n';
@@ -128,14 +128,16 @@ ${titleXml}\t<DataSources />
   // AcsAcib_IncomingQueueExternalError.xml for the Value variant): Name, Field and
   // an OPTIONAL Value. `value` carries an X++ expression like `(currentUserId())`
   // verbatim, which is how a per-user policy query is written.
-  const ranges = namedEntries<{ name?: string; field?: string; value?: string }>(
+  const ranges = namedEntries<{ name?: string; field?: string; value?: string; enabled?: boolean; status?: string; label?: string }>(
     properties?.ranges, 'ranges', ['field', 'name']);
   const rangesXml = ranges?.length
     ? `\t\t\t<Ranges>\n${ranges.map(r => {
         const field = r.field || r.name;
+        const optional = (element: string, v: string | undefined): string => (v ? `\n\t\t\t\t\t<${element}>${escapeXml(v)}</${element}>` : '');
+        // The serializer's order: Name, Enabled, Field, Label, Status, Value. Yes and Open are the defaults.
         return `\t\t\t\t<AxQuerySimpleDataSourceRange>
-\t\t\t\t\t<Name>${r.name || field}</Name>
-\t\t\t\t\t<Field>${field}</Field>${r.value !== undefined && r.value !== '' ? `\n\t\t\t\t\t<Value>${escapeXml(r.value)}</Value>` : ''}
+\t\t\t\t\t<Name>${r.name || field}</Name>${optional('Enabled', r.enabled === false ? 'No' : undefined)}
+\t\t\t\t\t<Field>${field}</Field>${optional('Label', r.label)}${optional('Status', r.status === 'Open' ? undefined : r.status)}${r.value !== undefined && r.value !== '' ? `\n\t\t\t\t\t<Value>${escapeXml(r.value)}</Value>` : ''}
 \t\t\t\t</AxQuerySimpleDataSourceRange>`;
       }).join('\n')}\n\t\t\t</Ranges>\n`
     : '\t\t\t<Ranges />\n';
@@ -173,6 +175,23 @@ export function extractQueryRootDataSourceName(queryXml: string): string | undef
   return root ? root : undefined;
 }
 
+interface ViewFieldSpec {
+  name?: string; dataField?: string;
+  /** A data source of the query other than its root. */
+  dataSource?: string;
+  configurationKey?: string; countryRegionCodes?: string; groupPrompt?: string; helpText?: string; label?: string;
+  aggregation?: string;
+}
+
+/** The optional children of an AxViewFieldBound between Name and DataField, in the serializer's order. */
+const VIEW_FIELD_OPTIONALS: ReadonlyArray<[keyof ViewFieldSpec, string]> = [
+  ['configurationKey', 'ConfigurationKey'], ['countryRegionCodes', 'CountryRegionCodes'], ['groupPrompt', 'GroupPrompt'],
+  ['helpText', 'HelpText'], ['label', 'Label'], ['aggregation', 'Aggregation'],
+];
+
+const viewFieldOptionals = (f: ViewFieldSpec): string => VIEW_FIELD_OPTIONALS
+  .map(([key, element]) => (f[key] && !(key === 'aggregation' && f[key] === 'None') ? `\n\t\t\t<${element}>${escapeXml(f[key])}</${element}>` : '')).join('');
+
 /**
  * properties.query               — name of an existing AxQuery this view is built on.
  * properties.dataSource          — that query's root datasource NAME.
@@ -180,7 +199,7 @@ export function extractQueryRootDataSourceName(queryXml: string): string | undef
  *                                   query on disk (see extractQueryRootDataSourceName).
  * properties.queryXml            — the referenced query's raw XML; the root
  *                                   datasource name is read out of it.
- * properties.fields              — [{ name, dataField? }] → one AxViewFieldBound
+ * properties.fields              — [{ name, dataField?, dataSource?, label?, … }] → one AxViewFieldBound
  *                                   per entry, dataField defaults to name.
  *
  * Resolution order is deliberate: an explicit `dataSource` wins, then a resolved
@@ -207,7 +226,7 @@ export function buildAxViewXml(viewName: string, properties?: Record<string, any
       : undefined)
     || query
     || '';
-  const fields = namedEntries<{ name?: string; dataField?: string }>(properties?.fields, 'fields', ['name', 'dataField']);
+  const fields = namedEntries<ViewFieldSpec>(properties?.fields, 'fields', ['name', 'dataField']);
 
   if (!query || !fields || fields.length === 0) {
     return `<?xml version="1.0" encoding="utf-8"?>
@@ -222,9 +241,9 @@ ${labelXml}\t<Fields />
 
   const fieldsXml = fields.map(f => `\t\t<AxViewField xmlns=""
 \t\t\ti:type="AxViewFieldBound">
-\t\t\t<Name>${f.name || f.dataField}</Name>
+\t\t\t<Name>${f.name || f.dataField}</Name>${viewFieldOptionals(f)}
 \t\t\t<DataField>${f.dataField || f.name}</DataField>
-\t\t\t<DataSource>${dataSource}</DataSource>
+\t\t\t<DataSource>${f.dataSource || dataSource}</DataSource>
 \t\t</AxViewField>`).join('\n');
 
   return `<?xml version="1.0" encoding="utf-8"?>

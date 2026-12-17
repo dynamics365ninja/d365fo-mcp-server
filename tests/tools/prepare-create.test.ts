@@ -158,3 +158,22 @@ describe('prepare_create aggregation', () => {
     },
   );
 });
+
+describe('what the new object can reuse (H-029)', () => {
+  it('looks labels up by the parts of the name and the subject of the goal, not by the whole name alone', async () => {
+    const context = buildContext();
+    const search = vi.fn((q: string) => (q === 'rental equipment' ? [{ labelId: 'RentalEquipment', labelFileId: 'Contoso', model: 'ContosoModel', text: 'Rental equipment' }] : []));
+    (context.symbolIndex as any).searchLabels = search;
+    const create = async (goal: string) => getText(await prepareCreateTool(req({ goal, objectName: 'ContosoRentUnit', objectType: 'table' }), context));
+    expect(await create('a table for rental equipment')).toContain('@Contoso:RentalEquipment = "Rental equipment"');
+    expect(search.mock.calls.map(c => c[0])).toEqual(['Contoso Rent Unit', 'Rent Unit', 'rental equipment', 'Unit', 'rental', 'equipment']);
+    expect(await create('x')).toContain('(no en-US label matches "Contoso Rent Unit", "Rent Unit", "Unit"');
+  });
+
+  it('names a tool that is published', async () => {
+    const context = buildContext({ existingNames: [{ name: 'CustEquipment', type: 'table', model: 'Foundation' }] });
+    const text = getText(await prepareCreateTool(req({ goal: 'x', objectName: 'ContosoEquipment', objectType: 'table' }), context));
+    expect(text).toContain('get_object_info(objectType="table"');
+    expect(text).not.toContain('get_table_info');
+  });
+});

@@ -78,6 +78,47 @@ describe('directXmlModifyIndex', () => {
     expect(xml.slice(xml.indexOf('<Name>DupIdx'))).toContain('<AllowDuplicates>Yes</AllowDuplicates>');
   });
 
+  // The metadata reader drops an element that is out of order without an error, so a flag written
+  // after <Fields> is reported as set and read back as No. Order: census of 24,581 shipped indexes.
+  const head = (xml: string, name: string): string[] => {
+    const at = xml.indexOf(`<Name>${name}</Name>`);
+    const block = xml.slice(at, xml.indexOf('</AxTableIndex>', at));
+    return [...block.replace(/<Fields>[\s\S]*<\/Fields>/, '<Fields>').matchAll(/<([A-Za-z]+)>/g)].map(m => m[1]);
+  };
+  const read = async () => (await fs.readFile(file, 'utf-8')).replace(/\r\n/g, '\n');
+
+  it('writes AlternateKey BEFORE <Fields> on a unique index without <AllowDuplicates>', async () => {
+    const r = await directXmlModifyIndex(file, 'UniqueIdx', undefined, true);
+    expect(r?.success).toBe(true);
+    expect(head(await read(), 'UniqueIdx')).toEqual(['Name', 'AlternateKey', 'Fields']);
+  });
+
+  it('keeps AllowPageLocks in front of a new AlternateKey and the later properties behind it', async () => {
+    await fs.writeFile(file, TABLE.replace(
+      '<Name>UniqueIdx</Name>',
+      '<Name>UniqueIdx</Name>\n\t\t\t<AllowDuplicates>No</AllowDuplicates>\n\t\t\t<AllowPageLocks>No</AllowPageLocks>\n\t\t\t<ConfigurationKey>ContosoRent</ConfigurationKey>',
+    ));
+    await directXmlModifyIndex(file, 'UniqueIdx', undefined, true);
+    expect(head(await read(), 'UniqueIdx'))
+      .toEqual(['Name', 'AllowDuplicates', 'AllowPageLocks', 'AlternateKey', 'ConfigurationKey', 'Fields']);
+  });
+
+  it('moves an AlternateKey an earlier version left after <Fields> instead of calling it already set', async () => {
+    await fs.writeFile(file, TABLE.replace('</Fields>\n\t\t</AxTableIndex>', '</Fields>\n\t\t\t<AlternateKey>Yes</AlternateKey>\n\t\t</AxTableIndex>'));
+    const r = await directXmlModifyIndex(file, 'UniqueIdx', undefined, true);
+    expect(r?.skipped).toBeFalsy();
+    expect(head(await read(), 'UniqueIdx')).toEqual(['Name', 'AlternateKey', 'Fields']);
+  });
+
+  it('keeps the order in a file written on one line', async () => {
+    await fs.writeFile(file, TABLE.replace(/\n\t*/g, ''));
+    const r = await directXmlModifyIndex(file, 'UniqueIdx', undefined, true);
+    expect(r?.success).toBe(true);
+    expect(head(await read(), 'UniqueIdx')).toEqual(['Name', 'AlternateKey', 'Fields']);
+    await directXmlModifyIndex(file, 'DupIdx', undefined, false);
+    expect(head(await read(), 'DupIdx')).toEqual(['Name', 'AllowDuplicates', 'Fields']);
+  });
+
   it('an unknown index is a failure, nothing written', async () => {
     const r = await directXmlModifyIndex(file, 'NoSuchIdx', true, undefined);
     expect(r?.success).toBe(false);

@@ -19,7 +19,7 @@ const { mockBridgeSetProperty, mockWriteFile } = vi.hoisted(() => ({
     success: false,
     message: "Bridge error [-32602]: modify-property not supported for objectType 'form' via bridge",
   })),
-  mockWriteFile: vi.fn(async () => {}),
+  mockWriteFile: vi.fn(async (..._args: any[]) => {}),
 }));
 
 vi.mock('../../src/bridge/bridgeAdapter', async (orig) => {
@@ -128,15 +128,10 @@ const buildContext = (): XppServerContext => {
       searchSymbols: vi.fn(() => []),
       getSymbolByName: vi.fn(() => undefined),
       getCustomModels: vi.fn(() => ['MyModel']),
-      db: { prepare: vi.fn(() => stmt) },
+      db: { prepare: vi.fn((..._args: any[]) => stmt) },
       getReadDb: vi.fn(function (this: any) { return this.db; }),
     } as any,
     parser: {} as any,
-    cache: {
-      get: vi.fn(async () => null),
-      set: vi.fn(async () => {}),
-      generateSearchKey: vi.fn((q: string) => `k:${q}`),
-    } as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     bridge: { isReady: true, metadataAvailable: true } as any,
@@ -228,11 +223,12 @@ describe('modify-property direct-XML fallback for forms (regression)', () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(/ambiguous/i);
+    // Was "ambiguous"; since H-076 the reply says where the two stand.
+    expect(result.content[0].text).toContain('<HelpText> stands at: Parts.Part.HelpText, Parts.Part.HelpText');
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
-  it('surfaces the original bridge error when the property element is not found on disk', async () => {
+  it('names the properties there are when a form has no such one (the bridge, which only says it serves no form, is not asked)', async () => {
     const result = await modifyD365FileTool(
       req('modify_d365fo_file', {
         objectType: 'form',
@@ -246,7 +242,7 @@ describe('modify-property direct-XML fallback for forms (regression)', () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(/not supported for objectType 'form'/i);
+    expect(result.content[0].text).toMatch(/'ThisPropertyDoesNotExist' is not a property of a form's design\. Properties: .*Caption/);
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 });

@@ -70,6 +70,35 @@ function buildGrantXml(al: AccessLevel, entryPointType?: string): string {
 }
 
 export function buildAxSecurityPrivilegeXml(name: string, properties?: Record<string, any>): string {
+  return addEntryPoints(name, buildPrivilegeXml(name, properties), properties);
+}
+
+/** properties.entryPoints: [{ objectName, objectType?, name?, accessLevel? }]; type and level fall back to the privilege's. */
+function addEntryPoints(privilege: string, xml: string, properties?: Record<string, any>): string {
+  const list: unknown = properties?.entryPoints;
+  if (list === undefined || list === null) return xml;
+  const refuse = (why: string): never => {
+    throw new Error(`Security privilege '${privilege}': ${why} — nothing was written.`);
+  };
+  if (!Array.isArray(list)) return refuse('entryPoints must be a list of { objectName, objectType?, name?, accessLevel? }');
+  for (const entry of list) {
+    const spec = typeof entry === 'string' ? { objectName: entry } : entry;
+    const objectName = String(spec?.objectName ?? '').trim();
+    if (!objectName) return refuse('every entry of entryPoints needs an objectName');
+    const r = addSecurityEntryPoint(xml, {
+      objectName, objectType: spec.objectType ?? properties?.objectType ?? 'MenuItemDisplay', name: spec.name ?? undefined,
+      accessLevel: spec.accessLevel ?? properties?.accessLevel ?? undefined,
+    });
+    if (r.kind === 'added') { xml = r.xml; continue; }
+    if (r.kind === 'bad-object-type') return refuse(`objectType "${r.given}" of entry point '${objectName}' is not one of ${SECURITY_ENTRY_POINT_TYPES.join(', ')}`);
+    if (r.kind === 'bad-access-level') return refuse(`accessLevel "${r.given}" of entry point '${objectName}' is not one of ${ACCESS_LEVELS.join(', ')}`);
+    if (r.kind === 'already-present') return refuse(`two entry points are called '${r.existing.name}'; give one of them its own name`);
+    return refuse(`entry point '${objectName}' could not be placed`);
+  }
+  return xml;
+}
+
+function buildPrivilegeXml(name: string, properties?: Record<string, any>): string {
   const label = properties?.label || '@TODO:LabelId';
   const targetObject: string | undefined = properties?.targetObject;
 

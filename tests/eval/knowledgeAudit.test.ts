@@ -35,6 +35,8 @@ function fakeLookup(known: Record<string, string[]>, members: Record<string, str
     isReferencedBase: () => false,
     hasMember: (canonical, member) =>
       (members[canonical] ?? []).some(m => m.toLowerCase() === member.toLowerCase()),
+    isInstanceMethod: (canonical, member) => (members[`${canonical}.instance`] ?? []).includes(member),
+    hasField: (canonical, field) => (members[`${canonical}.fields`] ?? []).includes(field),
   };
 }
 
@@ -76,6 +78,35 @@ describe('knowledge reference extraction', () => {
     expect(refs.map(r => r.name)).not.toContain('FindOptions');
     // The container literal must not be read as an attribute.
     expect(refs.filter(r => r.kind === 'attribute')).toHaveLength(0);
+  });
+});
+
+describe('attribute lists', () => {
+  it('reads every attribute of a list, also over several lines', () => {
+    const code = "[DataContractAttribute,\n SysFooAttribute('a, b'), SysBarAttribute]\nclass X {}\n[fieldStr(CustTable, AccountNum), Foo]";
+    const refs = extractEntryRefs(entry({ examples: [{ label: 'x', code }] })).filter(r => r.kind === 'attribute');
+    expect(refs.map(r => r.name)).toEqual(['DataContractAttribute', 'SysFooAttribute', 'SysBarAttribute']);
+  });
+});
+
+describe('shapes the audit did not read (H-067)', () => {
+  it('attributes beside an enum value, and short names after a comma', () => {
+    const code = "[DataEventHandler(tableStr(CustTable), DataEventType::Inserted), Wrappable(true)]\nvoid x() {}\ncontainer c = [NoYes::Yes, Foo(1)];\n[Alpha, Beta]";
+    const refs = extractEntryRefs(entry({ examples: [{ label: 'x', code }] }));
+    expect(refs.filter(r => r.kind === 'attribute').map(r => r.name)).toEqual(['DataEventHandler', 'Wrappable']);
+  });
+
+  it('a field that the table does not have, system fields aside', () => {
+    const refs = extractEntryRefs(entry({ rules: ['fieldStr(CustTable, AccountNum), fieldNum(CustTable, Nope), fieldNum(CustTable, RecId)'] }));
+    const result = auditRefs(refs, fakeLookup({ CustTable: ['table'] }, { 'CustTable.fields': ['AccountNum'] }));
+    expect(result.findings.map(f => f.detail)).toEqual(['CustTable has no field "Nope"']);
+  });
+
+  it('an instance method called as a static one in an example; prose may name it so', () => {
+    const lookup = fakeLookup({ SecurityRights: ['class'] }, { SecurityRights: ['hasTableAccess'], 'SecurityRights.instance': ['hasTableAccess'] });
+    const audit = (partial: Partial<KnowledgeEntry>) => auditRefs(extractEntryRefs(entry(partial)), lookup).findings.map(f => f.status);
+    expect(audit({ examples: [{ label: 'x', code: 'if (SecurityRights::hasTableAccess(1)) {}' }] })).toEqual(['not-static']);
+    expect(audit({ rules: ['Use SecurityRights::hasTableAccess() on an instance'] })).toEqual([]);
   });
 });
 

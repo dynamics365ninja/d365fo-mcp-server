@@ -18,6 +18,7 @@ import {
 import { getConfigManager, extractModelFromFilePath } from '../../utils/configManager.js';
 import { isStandardModel, resolveRegularObjectPrefixToken } from '../../utils/modelClassifier.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
+import { retargetExtensionMembers } from './extensionMemberRefs.js';
 import { findBaseObjectXml, findBaseFormXml } from '../../utils/baseObjectXml.js';
 import { describeTableAlreadyBound } from './formDataSourceNote.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
@@ -31,12 +32,7 @@ import {
   bridgeRefreshProvider,
 } from '../../bridge/index.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
-import {
-  claimedMarkerFor,
-  preserveDroppedProperties,
-  renderClaimCheck,
-  renderPreservationNote,
-} from './preserveMetadataElements.js';
+import { guardWrittenFile, readOriginal, restoreCutOffFile, settleCutOff, type OriginalFile } from './writtenFileGuard.js';
 import { ProjectFileFinder, registerFileInActiveProject } from '../../workspace/projectFile.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import {
@@ -58,10 +54,11 @@ import {
   isFormPatternEnforceEnabled,
 } from '../analysis/validateFormPattern.js';
 import { gateAddControlUnderDataGroup } from './dataGroupGate.js';
-import { validateEdtExtensionChange } from '../../utils/edtExtensionValidator.js';
+import { bridgeHasSetter } from '../xml/rootScalarWrite.js';
+import { edtExtensionRefusal } from '../xml/edtExtensionGuard.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { securityReferenceTypeRefusal } from './securityReferences.js';
-import { baseObjectNameCandidates } from './baseObjectNames.js';
+import { missingExtensionVerdict, renderCreateWithOperations } from './missingExtension.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyFormElementOrder, readBackAfterModify } from './inlineWriteVerification.js';
 import { lintXppSelect } from '../../utils/xppSelectLint.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
@@ -87,7 +84,7 @@ import { resolveOrCreateLabelRef, type AutoLabelTarget } from './createLabel.js'
 import { isRawLabelText } from '../../utils/labelReference.js';
 // The direct-XML writers moved to their own module; this file dispatches to them.
 import {
-  directXmlModifyProperty, directXmlSetBpAccessProperty, directXmlSetEdtTableReference,
+  directXmlModifyProperty, setRootScalar, directXmlSetBpAccessProperty, directXmlSetClassHeader, directXmlSetEdtTableReference,
   directXmlAddMenuItemToMenu,
   directXmlAddMenuItemToMenuExtension,
   directXmlAddSubmenu,
@@ -252,7 +249,7 @@ export const ModifyD365FileArgsSchema = z.object({
   objectType: z.enum([
     'class', 'table', 'form', 'enum', 'query', 'view', 'edt', 'data-entity', 'report',
     'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-    'data-entity-extension', 'query-extension',
+    'data-entity-extension', 'query-extension', 'map',
     'menu-item-display', 'menu-item-action', 'menu-item-output',
     'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
     'menu', 'menu-extension',
@@ -268,7 +265,7 @@ export const ModifyD365FileArgsSchema = z.object({
   operation: z.enum([
     'add-method', 'remove-method', 'replace-code',
     'add-field', 'modify-field', 'rename-field', 'replace-all-fields', 'remove-field',
-    'add-index', 'remove-index',
+    'add-index', 'modify-index', 'remove-index',
     'add-full-text-index', 'remove-full-text-index',
     'add-table-mapping', 'remove-table-mapping',
     'add-relation', 'remove-relation',
@@ -705,16 +702,16 @@ export const ModifyD365FileArgsSchema = z.object({
   propertyPath: z.string().optional().describe(
     'Property name to set. ' +
     'For tables (AxTable): TableGroup, TitleField1, TitleField2, TableType (TempDB/RegularTable/InMemory), ' +
-    'CacheLookup, ClusteredIndex, PrimaryIndex, SaveDataPerCompany, Label, HelpText, Extends, SystemTable, ' +
+    'CacheLookup, ClusteredIndex, PrimaryIndex, SaveDataPerCompany, Label, Extends, SystemTable, ' +
     'OperationalDomain, SubscriberAccessLevel (also on menu items; values in the modify-property op-spec). ' +
     'For table-extensions (AxTableExtension): properties are stored inside <PropertyModifications> as ' +
-    '<AxPropertyModification> entries. Supported: Label, HelpText, TableGroup, CacheLookup, TitleField1, TitleField2, ' +
+    '<AxPropertyModification> entries. Supported: Label, TableGroup, CacheLookup, TitleField1, TitleField2, ' +
     'ClusteredIndex, PrimaryIndex, SaveDataPerCompany, TableType, SystemTable, ' +
     'ModifiedDateTime (Yes/No), CreatedDateTime (Yes/No), ModifiedBy (Yes/No), CreatedBy (Yes/No), ' +
     'CountryRegionCodes (comma-separated, e.g. "CZ,SK"). ' +
     'For EDTs: Extends, StringSize, Label, HelpText, ReferenceTable, ReferenceField. ' +
-    'For classes: Extends, Abstract, Final, Label. ' +
-    'For nested properties use dot notation, e.g. "Fields.AxTableField.Name" (rare). ' +
+    'For classes: Extends, Implements, Abstract, Final (the class header). ' +
+    'For nested properties use dot notation, e.g. "Fields.AccountNum.Label" (rare). ' +
     'Examples: propertyPath="TableGroup" propertyValue="Group"; propertyPath="TitleField1" propertyValue="ItemId"; ' +
     'propertyPath="TableType" propertyValue="TempDB"; propertyPath="Extends" propertyValue="WHSZoneId"; ' +
     'propertyPath="ModifiedDateTime" propertyValue="Yes" (table-extension); ' +
@@ -794,7 +791,7 @@ export const ModifyD365FileArgsSchema = z.object({
   // three fields repeated the identical 350-char BPErrorTableFieldNotInFieldGroup
   // paragraph three times, because an entry can only ever see itself.
   batchAdvice: z.object({
-    suppressFieldGroupNote: z.boolean().optional(),
+    suppressFieldGroupNote: z.boolean().optional(), suppressTitleFieldNote: z.boolean().optional(), setsReplacementKey: z.boolean().optional(),
     fieldGroupNoteFields: z.array(z.string()).optional(),
   }).optional().describe('Internal: batch-level rendering decisions.'),
 });
@@ -1020,7 +1017,7 @@ export interface ModifyOutcome {
    * a file to its bytes before the batch's first write to it, which for a file this
    * call created is the empty extension, not "nothing": the rollback has to say so.
    */
-  createdExtension?: { objectType: string; objectName: string; filePath: string };
+  createdExtension?: { objectType: string; objectName: string; filePath: string; emptyBytes?: Buffer | null; projectPath?: unknown };
   /**
    * The bridge declined this operation and wrote nothing (an element of that
    * name is already there). The call did not fail, so it is not counted as a
@@ -1039,8 +1036,10 @@ export async function modifyD365FileTool(
   context: XppServerContext,
   outcome?: ModifyOutcome,
 ) {
-  const backup: BackupSlot = {};
-  const result = await runModify(request, context, outcome, backup);
+  const backup: BackupSlot & { original?: OriginalFile | null } = {};
+  // The bridge may have thrown while serializing and left half a file, whatever the operation made of it afterwards.
+  const ran = await runModify(request, context, outcome, backup);
+  const result = await settleCutOff(backup.original, ran);
   // Every path that returns before the success response — a refusal, a bridge
   // error, a throw — lands here with the backup still pending.
   if (backup.pending && !backup.settled) {
@@ -1055,7 +1054,7 @@ async function runModify(
   request: CallToolRequest,
   context: XppServerContext,
   outcome: ModifyOutcome | undefined,
-  backup: BackupSlot,
+  backup: BackupSlot & { original?: OriginalFile | null },
 ) {
   const timer = createPhaseTimer();
   try {
@@ -1132,8 +1131,8 @@ async function runModify(
       }
     }
 
-    const securityRefusal = securityReferenceTypeRefusal(String(args.operation), args.objectType);
-    if (securityRefusal) return { content: [{ type: 'text', text: securityRefusal }], isError: true };
+    const refusal = securityReferenceTypeRefusal(String(args.operation), args.objectType) ?? MODIFY_OPERATIONS.get(args.operation)?.refuse?.(args);
+    if (refusal) return { content: [{ type: 'text', text: refusal }], isError: true };
 
     // Grounding enforcement: modifying an extension changes the behaviour of an
     // existing base object — when GROUNDING_ENFORCE=true the model must prove
@@ -1449,7 +1448,7 @@ async function runModify(
     // direct-XML fallbacks all still apply — nothing here writes a file itself.
     if (!filePath && objectType.endsWith('-extension')) {
       const verdict = await timer.time('missing-extension check', () =>
-        missingExtensionVerdict(args as Record<string, unknown>, objectType, objectName, operation, symbolIndex));
+        missingExtensionVerdict(args as Record<string, unknown>, objectType, objectName, operation, symbolIndex, resolveD365FileByName));
       if (verdict.refusal) {
         return { content: [{ type: 'text', text: verdict.refusal }], isError: true };
       }
@@ -1673,7 +1672,7 @@ async function runModify(
     // does not exist. Corrected here, where the extension's real fields can be
     // read, and only when there is one reading (see the helper).
     if (autoCorrect) {
-      const retargetNote = await resolveFieldNameForFieldGroup(
+      const retargetNote = await retargetExtensionMembers(
         args as Record<string, any>,
         objectType,
         operation,
@@ -1718,6 +1717,7 @@ async function runModify(
      */
     const preImage: string | null = await timer.time('pre-write image',
       async () => readForMatching(actualFilePath).catch(() => null));
+    backup.original = await readOriginal(actualFilePath);
     if (outcome?.captureOriginal && outcome.originalBytes === undefined) outcome.originalBytes = await fs.readFile(actualFilePath).catch(() => null);
     // The form as it was, so the DataMethods this write introduces can be judged (formDataMethodGate.ts).
     const formBefore = objectType === 'form' || objectType === 'form-extension' ? await fs.readFile(actualFilePath, 'utf-8').catch(() => null) : null;
@@ -1741,6 +1741,13 @@ async function runModify(
           // OperationalDomain / SubscriberAccessLevel on a table or menu item: XML only, never the bridge.
           const bpWrite = await directXmlSetBpAccessProperty(actualFilePath, objectType, objectName, args.propertyPath, args.propertyValue);
           if (bpWrite) { if (!bpWrite.success) return { content: [{ type: 'text', text: bpWrite.message }], isError: true }; bridgeResult = viaXmlFallback(bpWrite); break; }
+          const header = await directXmlSetClassHeader(actualFilePath, objectType, args.propertyPath, args.propertyValue);
+          if (header) { if (!header.success) return { content: [{ type: 'text', text: header.message }], isError: true }; bridgeResult = viaXmlFallback(header); break; }
+          // The value against the metamodel, before the bridge or an XML writer sees it. What the bridge has no case for is written here.
+          const rootSet = await setRootScalar(actualFilePath, objectType, args.propertyPath, String(args.propertyValue), !!(args.controlName || args.dataSourceName));
+          if ('refusal' in rootSet) return { content: [{ type: 'text', text: rootSet.refusal }], isError: true };
+          args.propertyPath = rootSet.name; args.propertyValue = rootSet.value;
+          if (rootSet.written) { bridgeResult = viaXmlFallback(rootSet.written); break; }
           // ReferenceField on an EDT: a child of <TableReferences>, XML only as well.
           const edtRef = await directXmlSetEdtTableReference(actualFilePath, objectType, objectName, args.propertyPath, args.propertyValue);
           if (edtRef) { if (!edtRef.success) return { content: [{ type: 'text', text: edtRef.message }], isError: true }; bridgeResult = viaXmlFallback(edtRef); break; }
@@ -1805,22 +1812,13 @@ async function runModify(
           // runtime and corrupts the metadata model. Block them here with a
           // clear explanation of the proper alternative.
           if (objectType === 'edt-extension') {
-            const guard = await validateEdtExtensionChange(
-              objectName,
-              args.propertyPath,
-              String(args.propertyValue),
-              symbolIndex.getReadDb(),
-              context.bridge,
-            );
-            if (!guard.ok) {
-              return {
-                content: [{ type: 'text', text: guard.message ?? 'EDT extension change rejected.' }],
-                isError: true,
-              };
-            }
+            const refusal = await edtExtensionRefusal(objectName, [{ name: args.propertyPath, value: args.propertyValue }], symbolIndex, context.bridge);
+            if (refusal) return { content: [{ type: 'text', text: refusal }], isError: true };
           }
 
-          bridgeResult = await bridgeSetProperty(
+          // Asked for what it has no setter for, the bridge throws, and the reply carries its whole list.
+          const askBridge = bridgeHasSetter(objectType, args.propertyPath);
+          bridgeResult = !askBridge ? null : await bridgeSetProperty(
             context.bridge,
             objectType,
             objectName,
@@ -1832,9 +1830,10 @@ async function runModify(
           // bridge outright for modify-property even though the property is a
           // plain text element trivially editable by string replacement.
           if (!bridgeResult || !bridgeResult.success) {
+            await restoreCutOffFile(backup.original); // the fallback edits the whole file, not what a throw left of it
             const xmlFallbackResult = await directXmlModifyProperty(
               actualFilePath, args.propertyPath, String(args.propertyValue),
-              describeBridgeFallbackReason(context.bridge, objectType, 'modify-property', bridgeResult),
+              !askBridge ? 'the bridge has no setter for it' : describeBridgeFallbackReason(context.bridge, objectType, 'modify-property', bridgeResult),
             );
             if (xmlFallbackResult) {
               bridgeResult = viaXmlFallback(xmlFallbackResult);
@@ -2273,42 +2272,8 @@ async function runModify(
       }
     }
 
-    // Did this write drop a property it was never asked about? Both halves of the
-    // 2026-08-31 L4-headerlines-document-slice defect looked exactly like a
-    // successful write from here — the note is what turns that silence into an
-    // answer, and the restore is what keeps the value.
-    let preservationNote = '';
-    if (preImage) {
-      try {
-        let postImage = await readForMatching(actualFilePath);
-        if (postImage) {
-          const preserved = preserveDroppedProperties(
-            preImage,
-            postImage,
-            operation,
-            (args as any).propertyPath,
-          );
-          if (preserved.restored.length > 0) {
-            await writeFileAtomic(actualFilePath, normalizeD365Xml(preserved.xml));
-            console.error(
-              `[modify_d365fo_file] 🔧 restored after '${operation}': ${preserved.restored.join(', ')}`,
-            );
-            preservationNote = renderPreservationNote(preserved.restored);
-            postImage = preserved.xml;
-          }
-          // …and did the thing the caller actually asked for survive? Same file
-          // read, the other half of the question.
-          preservationNote += renderClaimCheck(
-            claimedMarkerFor(operation, args as unknown as Record<string, unknown>),
-            postImage,
-          );
-        }
-      } catch (e) {
-        // Advisory. A guard that turns a good write into a reported failure is a
-        // worse defect than the one it guards against.
-        console.error(`[modify_d365fo_file] preservation guard skipped: ${e}`);
-      }
-    }
+    // Did this write drop a property it was never asked about, and did the asked-for value land?
+    const preservationNote = await guardWrittenFile(actualFilePath, preImage, operation, args as unknown as Record<string, unknown>, symbolIndex);
 
     // Advisory X++ select-statement lint on the source just written (add-method /
     // replace-code etc.). Non-blocking: surfaces a likely "WHERE after join" mistake
@@ -2565,88 +2530,6 @@ async function runModify(
   }
 }
 
-// ── Auto-create for a modify that names an extension nobody has created yet ──
-
-/** The call to send when the server may not create the extension on its own. */
-function renderCreateWithOperations(
-  objectType: string,
-  objectName: string,
-  operation: string,
-  args: Record<string, unknown>,
-): string {
-  const spec = D365FO_FILE_OP_SPECS[operation];
-  const params = [...(spec?.required ?? []), ...(spec?.optional ?? [])]
-    .filter(name => args[name] !== undefined)
-    .map(name => `${name}: ${JSON.stringify(args[name])}`);
-  return (
-    `d365fo_file(action="create", objectType="${objectType}", objectName="${objectName}", ` +
-    `operations:[{operation: "${operation}"${params.length ? ', ' + params.join(', ') : ''}}])`
-  );
-}
-
-interface MissingExtensionVerdict {
-  /** The extension to create before the edit can run. */
-  createFirst?: { objectType: string; objectName: string };
-  /** Complete reply to return instead: it must not be created on our behalf. */
-  refusal?: string;
-}
-
-/**
- * Decide whether a modify that found no file is really a missing extension.
- *
- * Only ever for an "-extension" objectType whose BASE object exists: without a
- * base there is nothing to extend, and the "not found" answer with its lookup
- * options is then the right one. Never for a plain object - a modify naming a
- * table that does not exist is a mistake, not a missing scaffold.
- *
- * Grounding is re-checked against the CREATE that would follow. It is the same
- * token and the same object the modify was already gated on, so in practice it
- * passes; the explicit check is what guarantees that turning GROUNDING_ENFORCE
- * on cannot be side-stepped by asking for a modify instead of a create. When it
- * refuses, the reply is the exact create call to send by hand.
- */
-async function missingExtensionVerdict(
-  args: Record<string, unknown>,
-  objectType: string,
-  objectName: string,
-  operation: string,
-  symbolIndex: any,
-): Promise<MissingExtensionVerdict> {
-  const modelName = (args.modelName as string | undefined) || getConfigManager().getModelName() || undefined;
-  const baseType = objectType.slice(0, -'-extension'.length);
-  const packagePath = args.packagePath as string | undefined;
-
-  let baseFound: string | null = null;
-  for (const candidate of baseObjectNameCandidates(objectName, modelName)) {
-    baseFound = await resolveD365FileByName(symbolIndex, baseType, candidate, undefined, packagePath);
-    // The name lookup reads security types in the configured model only, and the
-    // base of a role extension is usually Microsoft's: ask the index as well.
-    if (!baseFound && baseType.startsWith('security-')) baseFound = await findBaseObjectXml(baseType, candidate, symbolIndex);
-    if (baseFound) break;
-  }
-  // Nothing to extend — fall through to the ordinary "file not found" answer,
-  // whose lookup options are exactly what a mistyped base name needs.
-  if (!baseFound) return {};
-
-  const groundingRefusal = enforceGrounding(
-    args.groundingToken as string | undefined,
-    `d365fo_file(action="create", objectType="${objectType}", objectName="${objectName}")`,
-    objectName,
-  );
-  if (groundingRefusal) {
-    return {
-      refusal:
-        `❌ ${objectType} "${objectName}" does not exist yet, and GROUNDING_ENFORCE=true means it ` +
-        `cannot be created on your behalf without a groundingToken for it.\n\n` +
-        `Create it and apply the same edit in ONE call:\n  ` +
-        renderCreateWithOperations(objectType, objectName, operation, args) +
-        `\n\n(prepare(mode="change", objectName="${objectName}") returns the groundingToken.)`,
-    };
-  }
-
-  return { createFirst: { objectType, objectName } };
-}
-
 /** Object types whose members belong to a Microsoft-owned host object. */
 const EXTENSION_OBJECT_TYPES = new Set([
   'table-extension', 'form-extension', 'enum-extension', 'edt-extension',
@@ -2748,99 +2631,6 @@ export function applyExtensionMemberPrefix(
     `\n\n> 🔖 Named \`${prefixed}\` — members added to an extension carry model ` +
     `"${modelName}"'s prefix \`${token}\`. Use that name in later calls.`
   );
-}
-
-/** Field names declared by a table extension's own `<Fields>`, as spelled there. */
-function extensionFieldNames(xml: string): string[] {
-  const names: string[] = [];
-  // <Name> is the first child of every <AxTableField>, so a non-greedy hop from
-  // the opening tag to the first Name reads one field name per block. Field
-  // GROUP entries use <DataField>, so they cannot be picked up by accident.
-  for (const m of xml.matchAll(/<AxTableField\b[^>]*>[\s\S]*?<Name>([^<]+)<\/Name>/g)) {
-    names.push(m[1].trim());
-  }
-  return names;
-}
-
-/** Whether the base table declares a field of this name. */
-function baseTableDeclaresField(xml: string, fieldName: string): boolean {
-  const needle = fieldName.trim().toLowerCase();
-  return extensionFieldNames(xml).some(n => n.toLowerCase() === needle);
-}
-
-/**
- * Point `add-field-to-field-group` at the field that actually exists.
- *
- * add-field on an extension renames what it adds — `QualityTier` becomes
- * `CtsoSK_QualityTier`, because a member added to someone else's table has to
- * carry your prefix — and says so in the response. The group entry that follows
- * it names the SAME field, and it was left exactly as the caller spelled it:
- * applyExtensionMemberPrefix mints names for new members and this operation
- * mints none, so it is correctly absent from EXTENSION_MEMBER_NAME_ARG.
- *
- * The result was a dangling reference. The bridge validates no DataField, so
- * `<DataField>QualityTier</DataField>` was written against a field named
- * `CtsoSK_QualityTier`, reported as applied, and the group silently pointed at
- * nothing. Sending both operations in ONE call — which every add-field response
- * tells the agent to do — hit it every time.
- *
- * Blind prefixing is the wrong repair: a group extension may perfectly well
- * carry a BASE-table field, which has no prefix. So this corrects only the case
- * with one reading — the name as given is not a field of the extension, the
- * prefixed name is, and the base table has no field by the given name either.
- * Anything else is left untouched.
- *
- * Advisory, like every other auto-correction: it runs before a write that is
- * perfectly capable of succeeding without it, so anything unreadable — the
- * extension file, the base table, the prefix rules — means "no correction", not
- * a failed modify.
- */
-export async function resolveFieldNameForFieldGroup(
-  args: Record<string, any>,
-  objectType: string,
-  operation: string,
-  modelName: string,
-  actualFilePath: string,
-  symbolIndex: any,
-): Promise<string> {
-  if (operation !== 'add-field-to-field-group' || objectType !== 'table-extension') return '';
-
-  const given = args.fieldName;
-  if (typeof given !== 'string' || given.trim().length === 0) return '';
-
-  try {
-    const token = resolveRegularObjectPrefixToken(modelName);
-    if (!token) return '';
-    const bare = token.replace(/_+$/, '');
-    const lower = given.toLowerCase();
-    if (lower.startsWith(token.toLowerCase()) || lower.startsWith(bare.toLowerCase())) return '';
-
-    const extensionXml = await fs.readFile(actualFilePath, 'utf-8');
-    const fields = extensionFieldNames(extensionXml);
-    // Already a field of this extension — nothing to correct.
-    if (fields.some(n => n.toLowerCase() === lower)) return '';
-
-    const prefixed = `${token}${given.charAt(0).toUpperCase()}${given.slice(1)}`;
-    const match = fields.find(n => n.toLowerCase() === prefixed.toLowerCase());
-    if (!match) return '';
-
-    // A base-table field of the given name makes both readings valid; say
-    // nothing and let the caller's spelling stand.
-    const baseTable = String(args.objectName ?? '').split('.')[0];
-    if (baseTable) {
-      const baseXml = await findBaseObjectXml('table', baseTable, symbolIndex);
-      if (baseXml && baseTableDeclaresField(baseXml, given)) return '';
-    }
-
-    args.fieldName = match;
-    console.error(`[modifyD365File] Field-group entry retargeted: ${given} → ${match}`);
-    return (
-      `'${given}' is not a field of this extension, but '${match}' is — the group entry now points at it. ` +
-      `Members added to an extension carry the model's prefix \`${token}\`; use that name when referring to them.`
-    );
-  } catch {
-    return '';
-  }
 }
 
 /**
@@ -3075,7 +2865,7 @@ function allControlsFromFormXmlObj(xmlObj: any): ResolvedControl[] {
  * correction.
  */
 export const LABEL_OP_PARAMS: Array<{ key: string; noun: string; nameKey: string }> = [
-  { key: 'fieldLabel', noun: 'field', nameKey: 'fieldName' },
+  { key: 'fieldLabel', noun: 'field', nameKey: 'fieldName' }, { key: 'fieldHelpText', noun: 'help text of field', nameKey: 'fieldName' },
   { key: 'fieldGroupPrompt', noun: 'group prompt of field', nameKey: 'fieldName' },
   { key: 'fieldGroupLabel', noun: 'field group', nameKey: 'fieldGroupName' },
   { key: 'enumValueLabel', noun: 'enum value', nameKey: 'enumValueName' },

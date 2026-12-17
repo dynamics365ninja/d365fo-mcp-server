@@ -56,7 +56,8 @@ describe('entity property insertion next to elements shipped entities carry', ()
   it('every writable property lands where the order table puts it, in a document holding all the others', () => {
     const rank = (n: string) => (ENTITY_TOP_LEVEL_ORDER as readonly string[]).indexOf(n);
     const valueFor = (p: string) =>
-      p === 'EntityCategory' ? 'Reference'
+      // EnableSetBasedSqlOperations is No or Auto, never Yes (AutoNo in the metamodel; 99 shipped files say No).
+      p === 'EntityCategory' ? 'Reference' : p === 'EnableSetBasedSqlOperations' ? 'No'
         : /^(Is|Allow|Auto|Enable|Supports|Valid|DataManagementEnabled)/.test(p) && !/Staging|Public(Coll|Ent)/.test(p) ? 'Yes' : 'x';
     for (const prop of ENTITY_SCALAR_PROPERTIES) {
       const others = [...ENTITY_SCALAR_PROPERTIES].filter(p => p !== prop);
@@ -134,10 +135,10 @@ describe('entity modify-property with a dotted path', () => {
   });
   afterEach(async () => { await fsp.rm(dir, { recursive: true, force: true }); });
 
-  it('refuses Fields.MyField.Label instead of rewriting the entity label', async () => {
+  it('refuses Fields.MyField.Label, a field it has not, instead of rewriting the entity label', async () => {
     const r = await directXmlModifyProperty(file, 'Fields.MyField.Label', 'Hijacked', 'test');
     expect(r?.success).toBe(false);
-    expect(r?.message).toMatch(/one property|dotted|nested/i);
+    expect(r?.message).toContain("no element 'Fields.MyField'");
     expect(await fsp.readFile(file, 'utf-8')).toContain('<Label>@X:E</Label>');
   });
   it('still accepts a plain property name', async () => {

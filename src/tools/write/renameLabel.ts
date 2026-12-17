@@ -12,6 +12,7 @@
  * extended to additional directories via the `searchPaths` parameter.
  */
 
+import { argumentProblem } from './zodRefusal.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { z } from 'zod';
@@ -533,7 +534,7 @@ export async function renameLabelTool(request: CallToolRequest, context: XppServ
     return { content: [{ type: 'text', text: lines.join('\n') }] };
   } catch (err: any) {
     return {
-      content: [{ type: 'text', text: `Error renaming label: ${err.message}` }],
+      content: [{ type: 'text', text: `Error renaming label: ${argumentProblem(err)}` }],
       isError: true,
     };
   }

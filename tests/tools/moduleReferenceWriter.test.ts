@@ -236,6 +236,19 @@ describe('the visibility oracle follows a descriptor write', () => {
     expect((await directXmlRemoveModuleReference(target, 'Ledger'))?.success).toBe(true);
     expect(getModelVisibility(root, 'Contoso')?.visiblePackages.has('ledger')).toBe(false);
   });
+
+  it('a reference added outside the server counts at once, and so does a model created later (H-032)', async () => {
+    const root = path.join(dir, 'PackagesLocalDirectory');
+    const target = path.join(root, 'Contoso', 'Descriptor', 'Contoso.xml');
+    expect(getModelVisibility(root, 'Contoso')).toBeNull();
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, descriptorLf, 'utf-8');
+    expect(getModelVisibility(root, 'Contoso')?.visiblePackages.has('ledger')).toBe(false);
+
+    await fs.writeFile(target, descriptorLf.replace('>ApplicationSuite<', '>Ledger<'), 'utf-8');
+    await fs.utimes(target, new Date(), new Date(Date.now() + 5000));
+    expect(getModelVisibility(root, 'Contoso')?.visiblePackages.has('ledger')).toBe(true);
+  });
 });
 
 describe('directXmlAddModuleReference name validation', () => {

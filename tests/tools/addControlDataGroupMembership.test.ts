@@ -146,7 +146,6 @@ const context = (): XppServerContext => {
       getReadDb: () => db,
     } as any,
     parser: {} as any,
-    cache: { get: vi.fn(async () => null), set: vi.fn(async () => {}), generateSearchKey: vi.fn(() => 'k') } as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     bridge: { isReady: true, metadataAvailable: true } as any,

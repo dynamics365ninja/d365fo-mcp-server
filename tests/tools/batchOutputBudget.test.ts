@@ -15,7 +15,8 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
 const { mockCreate, mockModify } = vi.hoisted(() => ({ mockCreate: vi.fn(), mockModify: vi.fn() }));
 vi.mock('../../src/tools/write/createD365File', () => ({ handleCreateD365File: mockCreate }));
-vi.mock('../../src/tools/write/modifyD365File', () => ({ modifyD365FileTool: mockModify }));
+vi.mock('../../src/tools/write/modifyD365File', async original => ({
+  ...(await original<object>()), modifyD365FileTool: mockModify }));
 vi.mock('../../src/tools/write/deleteD365File', () => ({ handleDeleteD365File: vi.fn() }));
 vi.mock('../../src/tools/xml/generateD365Xml', () => ({ handleGenerateD365Xml: vi.fn() }));
 

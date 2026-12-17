@@ -46,6 +46,8 @@ import {
 } from '../../utils/subscriberAccessLevel.js';
 import { expectedTableBpDefaults, tableBpInputsFromXml } from '../../utils/bpCreateDefaults.js';
 import { applyTableBpDefaults, type TableBpDefaultsOptions } from './tableBpDefaults.js';
+import { checkScalarValue } from './metamodelScalars.js';
+import { firstLeafText } from '../../utils/xmlScan.js';
 
 /** Keys of `properties` that are handled by their own bridge parameter, not as elements. */
 const STRUCTURAL_TABLE_KEYS = new Set(
@@ -89,9 +91,6 @@ const AX_TABLE_ENUM_VALUES: Record<string, readonly string[]> = {
   Visible: ['Yes', 'No'],
 };
 
-/** NoYes-typed properties, where `true`/`false` must be spelled Yes/No in XML. */
-const NO_YES_PROPERTIES = new Set(['SaveDataPerCompany', 'SupportInheritance', 'SystemTable', 'Visible']);
-
 /**
  * Values the AxTable serializer omits because they ARE the default. Requesting one
  * of these and getting no element back is not a dropped parameter — writing it would
@@ -129,9 +128,6 @@ const AX_TABLE_OMITTED_DEFAULTS: Record<string, readonly string[]> = {
   Visible: ['Yes'],
 };
 
-/** The omitted-default table, for guards that must not "restore" an absent default. */
-export const AX_TABLE_SERIALIZER_DEFAULTS: Record<string, readonly string[]> = AX_TABLE_OMITTED_DEFAULTS;
-
 /**
  * Structural collections that travel as their own bridge parameter, and the AxTable
  * element each one lands in.
@@ -151,6 +147,8 @@ const TABLE_COLLECTIONS: readonly { key: string; container: string; plural: stri
   { key: 'indexes', container: 'Indexes', plural: 'indexes', repair: 'add-index' },
   { key: 'relations', container: 'Relations', plural: 'relations', repair: 'add-relation' },
   { key: 'fieldGroups', container: 'FieldGroups', plural: 'field groups', repair: 'add-field-group' },
+  // Table extensions only: fields added to a group of the base table.
+  { key: 'fieldGroupExtensions', container: 'FieldGroupExtensions', plural: 'field group extensions', repair: 'add-field-to-field-group' },
 ];
 
 /** A collection whose members are absent from the document that was written. */
@@ -245,19 +243,13 @@ function canonicalElement(key: string): string | undefined {
 
 /** Normalise a caller value to its XML spelling (booleans → Yes/No for NoYes props). */
 function normaliseValue(element: string | undefined, raw: string | number | boolean): string {
-  const s = String(raw);
-  if (element && NO_YES_PROPERTIES.has(element)) {
-    if (/^(true|yes|1)$/i.test(s)) return 'Yes';
-    if (/^(false|no|0)$/i.test(s)) return 'No';
-  }
-  return s;
+  const checked = element ? checkScalarValue('AxTable', element, String(raw)) : undefined;
+  return checked && 'value' in checked ? checked.value : String(raw);
 }
 
-/** Does the document already carry a non-empty value for this element? */
+/** Does the table itself (not one of its fields) already carry a non-empty value for this element? */
 function elementPresent(xml: string, element: string): boolean {
-  const re = new RegExp(`<${element}>\\s*([^<]*?)\\s*</${element}>`);
-  const m = re.exec(xml);
-  return m ? m[1].length > 0 : false;
+  return (firstLeafText(xml, element) ?? '').trim().length > 0;
 }
 
 /**

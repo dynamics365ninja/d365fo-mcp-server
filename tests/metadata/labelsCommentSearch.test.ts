@@ -47,3 +47,11 @@ describe('searchLabels comment matching', () => {
     expect(index.searchLabels('TICKET_9').map(r => r.labelId)).toEqual(['Under']);
   });
 });
+
+it('a literal % or _ returns the exact label first, whatever the cap cuts (H-033)', () => {
+  index.bulkAddLabels([
+    ...Array.from({ length: 30 }, (_, i) => row(`Long${i}`, 'en-US', `Depreciated by 100% in year ${i}`)),
+    row('Exact', 'en-US', '100%'),
+  ]);
+  expect(index.searchLabels('100%', { limit: 5 })[0].labelId).toBe('Exact');
+});
