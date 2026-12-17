@@ -1699,6 +1699,11 @@ class ConfigManager {
   /**
    * Get the custom packages path (UDE: ModelStoreFolder).
    */
+  /** The same without loading anything: for a synchronous caller, which then may not know it yet. */
+  getLoadedCustomPackagesPath(): string | null {
+    return this.getContext()?.customPackagesPath ?? this.xppConfig?.customPackagesPath ?? null;
+  }
+
   async getCustomPackagesPath(): Promise<string | null> {
     // Priority 1: .mcp.json context
     const ctx = this.getContext();

@@ -113,7 +113,7 @@ export function describeNonRun(output: string, targetName?: string): string {
     // translatable set instead, and say what to do when the type is not in it.
     return `xppbp rejected the element type "${invalidType[1]}", so no rules were evaluated for this object. ` +
       `Translatable objectTypes: ${CHECKABLE_INDEX_TYPES.join(', ')}. ` +
-      `For anything else, pass xppbp's own element name in targetElementType (e.g. "DataEntityView").`;
+      'targetElementType also takes CompositeDataEntityView, AggregateDataEntity and InfoPart; xppbp has no name for any other kind, the build (xppc) validates it.';
   }
   if (/\b0 elements processed\b/i.test(output)) {
     return 'xppbp processed 0 elements, so this result is not evidence of a clean object. Either the model has no such object, ' +
@@ -285,6 +285,9 @@ export interface ParsedBpFinding {
    * keyed on. Detail lines only.
    */
   path?: string;
+  /** The line itself names no rule; `moniker` comes from the counts, or `possibleRules` does. */
+  ruleInferred?: boolean;
+  possibleRules?: string[];
   /** Source positions xppbp printed, e.g. '[(6,5),(8,6)]'. Detail lines only. */
   position?: string;
   /** The rule's own sentence about this occurrence. Detail lines only. */
@@ -429,6 +432,36 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
   return recoverTallyPaths(kept, output);
 }
 
+/** A detail line that names no rule: `BestPractices Warning: AxEnum dynamics://Enum/X: Unknown label '@A:B'.` */
+const UNNAMED_DETAIL_LINE = /^\s*BestPractices\s+(Warning|Error)\s*:\s*(\w+)\s+(dynamics:\/\/\S+?):(?:\s+(\[[^\]]*\]):)?\s+(.*?)\s*$/;
+
+/**
+ * Put the lines that name no rule to the rules that were only counted, when there are as many lines
+ * as the counts add up to: the lines then replace the counts. With one such rule they are its
+ * findings; with more, each names the rules it can be. Otherwise the counts stand: adding the lines
+ * would report one finding twice.
+ */
+function withUnnamedLines(findings: ParsedBpFinding[], lines: string[]): ParsedBpFinding[] {
+  const counted = findings.filter(f => f.tallyOnly);
+  if (counted.length === 0) return findings;
+  // A line that holds a rule's name was read already (recoverTallyPaths).
+  const rules = new Set(findings.map(f => f.moniker));
+  const unnamed = lines.flatMap(line => {
+    const m = BP_DETAIL_LINE.test(line) ? null : UNNAMED_DETAIL_LINE.exec(line);
+    return m && !(line.match(/\w+/g) ?? []).some(word => rules.has(word)) ? [{ severity: m[1], elementType: m[2], target: m[3], path: m[3], position: m[4], message: m[5] }] : [];
+  });
+  if (unnamed.length === 0 || counted.reduce((sum, f) => sum + Number(f.target), 0) !== unnamed.length) return findings;
+  if (counted.length === 1) {
+    const { tallyOnly: _, ...rule } = counted[0];
+    return findings.flatMap(f => (f === counted[0] ? unnamed.map(u => ({ ...rule, ...u, ruleInferred: true })) : [f]));
+  }
+  const possibleRules = counted.map(f => f.moniker!);
+  return [
+    ...findings.filter(f => !f.tallyOnly),
+    ...unnamed.map(u => ({ ...u, moniker: null, description: null, knownMoniker: false, ruleInferred: true, possibleRules })),
+  ];
+}
+
 /** A `dynamics://` element URI on a line, up to the `: ` or whitespace that ends it. */
 const DYNAMICS_URI = /(dynamics:\/\/\S+?)(?::\s|\s|$)/;
 
@@ -467,7 +500,7 @@ function recoverTallyPaths(findings: ParsedBpFinding[], output: string): ParsedB
     }
     result.push(...(recovered.length > 0 ? recovered : [{ ...f, tallyOnly: true }]));
   }
-  return result;
+  return withUnnamedLines(result, lines);
 }
 
 /**
@@ -481,9 +514,10 @@ export function renderFindingsSection(output: string): string {
   return `\n\nFindings (moniker-checked against ${BP_MONIKER_CATALOG.length} known monikers):\n${renderFindingLines(findings)}`;
 }
 
-/** Identity of a finding for the baseline: rule, element path and message — never the position. */
+/** Identity of a finding for the baseline: rule, element path and message — never the position.
+ * Not the rule where it is inferred: which one it is depends on what else the run counted. */
 export function bpFindingKey(f: ParsedBpFinding): string {
-  return [f.moniker ?? '', f.path ?? f.target, f.message ?? ''].join('|');
+  return [f.ruleInferred ? '' : f.moniker ?? '', f.path ?? f.target, f.message ?? ''].join('|');
 }
 
 /**
@@ -514,13 +548,12 @@ export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>):
 
 function renderFindingLines(findings: ParsedBpFinding[]): string {
   const lines = findings.map(f => {
-    if (f.moniker === null) return `  • ${f.target} (rule not named on this line)`;
+    if (f.moniker === null) return `  • ${f.target} (${f.possibleRules ? `one of ${f.possibleRules.join(', ')}` : 'rule not named on this line'})${f.message ? `: ${f.message}` : ''}`;
     const flag = f.knownMoniker ? '' : ' ⚠️ not in the extracted moniker catalog — verify the spelling';
     const desc = f.description ? ` — ${f.description}` : '';
     // A bare count is not a location: say so, rather than let "(1)" read like one.
     if (f.tallyOnly) {
-      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s) — xppbp printed no element path for this rule; ` +
-        `run_bp_check on the object (objects:[{objectName}]) to locate it${flag}`;
+      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s), no element path next to the rule in the output${flag}`;
     }
     const head = `  • ${f.moniker}${desc} (${f.target})${flag}`;
     if (!f.path) return head;

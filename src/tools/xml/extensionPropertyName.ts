@@ -18,6 +18,10 @@ const BASE_ROOTS: Record<string, readonly string[]> = {
   'menu-item-output-extension': ['AxMenuItemOutput'], 'data-entity-extension': ['AxDataEntityView'],
 };
 
+/** Whether a document of this root records changes whose names are checked here. */
+export const recordsPropertyChanges = (root: string | null): boolean =>
+  Object.keys(BASE_ROOTS).some(t => `Ax${t === 'data-entity-extension' ? 'DataEntityView' : t.slice(0, -10).replace(/(?:^|-)(\w)/g, (_, c: string) => c.toUpperCase())}Extension` === root);
+
 /** Where a change inside the base goes instead. */
 const INSIDE: Record<string, string> = {
   'table-extension': 'A field of the base table is changed with operation="add-field-modification", one the extension adds with "modify-field", a relation of the base with "Relations.<name>.<property>".',
@@ -61,7 +65,8 @@ export function extensionPropertyName(
   return name ? { name, root: roots.find(r => rootScalarName(r, name))! } : { refusal: notA(parts[0], roots) };
 }
 
-function notA(name: string, roots: readonly string[]): string {
+/** The refusal for a property none of `roots` has. */
+export function notA(name: string, roots: readonly string[]): string {
   const known = [...new Set(roots.flatMap(r => [...rootScalarNames(r)!]))].filter(n => n !== 'Name' && n !== 'Tags');
   return `'${name}' is not a property of ${roots.length > 1 ? 'AxEdt' : roots[0]}. Properties: ${known.join(', ')}.`;
 }

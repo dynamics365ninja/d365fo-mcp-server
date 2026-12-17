@@ -332,7 +332,7 @@ describe('values that cannot be read', () => {
     expect(of('table', { tableGroup: '', label: '99' })).toEqual({ label: '99' });
     expect(of('table', { TableGroup: 'group', SupportInheritance: true })).toEqual({ tableGroup: 'Group', supportInheritance: 'Yes' });
     expect(of('menu-item-action', { targetType: 'class' })).toEqual({ objectType: 'Class' });
-    expect(of('edt', { baseType: 'String', stringSize: '' })).toEqual({ edtType: 'String' });
+    expect(of('edt', { baseType: 'String', stringSize: '' })).toEqual({ edtType: 'AxEdtString' });
     expect(of('edt', { noOfDecimalsIsExtensible: 'Yes' })).toEqual({ noOfDecimalsIsExtensible: true });
   });
 
@@ -578,13 +578,13 @@ describe('a key no writer stores is named in the reply', () => {
 describe('an alias is folded into the key the writers read', () => {
   it('an EDT takes its type from baseType', () => {
     const out = normalizeCreateSpecValues('edt', { label: '@SYS1', baseType: 'Real' }).properties;
-    expect(out).toEqual({ label: '@SYS1', edtType: 'Real' });
+    expect(out).toEqual({ label: '@SYS1', edtType: 'AxEdtReal' });
     expect(XmlTemplateGenerator.generate('edt', 'ContosoRate', undefined, out)).toContain('i:type="AxEdtReal"');
   });
 
   it('a baseType that contradicts edtType stays, and is reported', () => {
     const properties = { edtType: 'Real', baseType: 'Date' };
-    expect(normalizeCreateSpecValues('edt', properties).properties).toEqual(properties);
+    expect(normalizeCreateSpecValues('edt', properties).properties).toEqual({ ...properties, edtType: 'AxEdtReal' });
   });
 
   it.each(['enum', 'enum-extension'])('%s: values is enumValues, and no note says it was dropped', async objectType => {

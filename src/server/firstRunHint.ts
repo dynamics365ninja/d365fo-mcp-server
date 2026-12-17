@@ -34,6 +34,8 @@ export interface FirstRunState {
   unreadable: readonly { file: string; error: string }[];
   /** DB_PATH, METADATA_PATH or blob storage set in the real environment. */
   configuredByEnvironment: boolean;
+  /** ENV_FILE, when it names a file that is not there. */
+  missingEnvFile?: string;
   /** Size of the symbol database file, 0 when there is none. */
   databaseBytes: number;
   /** Running from a git checkout rather than the npm package. */
@@ -69,6 +71,13 @@ export function firstRunHint(state: FirstRunState): string | null {
   if (state.databaseBytes >= INDEX_MIN_BYTES) return null;
   const command = state.fromCheckout ? 'npm run setup' : 'npx d365fo-mcp setup';
   const where = state.fromCheckout ? ' in the folder this server was cloned to' : '';
+  if (state.missingEnvFile) {
+    return [
+      `⚙️ ${FIRST_RUN_MARKER}: ENV_FILE names ${state.missingEnvFile}, and there is no such file. Tell the user`,
+      'to correct ENV_FILE in the MCP client\'s configuration and restart the MCP server, or, when the server was',
+      `never set up, to run \`${command}\`${where}. Until then, do not read empty results as "the object does not exist".`,
+    ].join('\n');
+  }
   return [
     `⚙️ ${FIRST_RUN_MARKER}: it found no configuration and no metadata index, so search and`,
     'object lookups return little or nothing. Tell the user to run this once in a terminal on',

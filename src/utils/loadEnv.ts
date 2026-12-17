@@ -30,7 +30,7 @@ import { existsSync, statSync } from 'fs';
 import { dirname, isAbsolute, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { defaultPathEnv, resolveConfigFiles, toEnvRecord, type UnreadableConfigFile } from '../config/configFile.js';
-import { encodingOption, envFileProblem, readTextSync } from './textFile.js';
+import { encodingOption, envFileProblem, mixedEncodingProblem, readTextSync } from './textFile.js';
 
 /** Env vars whose relative paths should resolve from the .env file directory. */
 const PATH_VARS = ['DB_PATH', 'LABELS_DB_PATH', 'METADATA_PATH', 'BP_CATALOG_PATH'] as const;
@@ -150,7 +150,7 @@ export function reloadWritePolicy(): void {
   if (stamp === writePolicyStamp) return;
 
   // Some of its lines cannot be read: keep the current policy instead of dropping what they set.
-  if (envFileProblem(src.envPath)) return;
+  if (mixedEncodingProblem(src.envPath)) return;
 
   let fromEnvFile: Record<string, string> = {};
   try { fromEnvFile = dotenv.parse(readTextSync(src.envPath)); } catch { /* no file, no policy */ }
@@ -208,7 +208,7 @@ export function reloadCustomModels(): void {
   if (stamp === customModelsStamp) return;
   customModelsStamp = stamp;
 
-  if (envFileProblem(src.envPath)) return; // as in reloadWritePolicy()
+  if (mixedEncodingProblem(src.envPath)) return; // as in reloadWritePolicy()
 
   let fromEnvFile: string | undefined;
   try { fromEnvFile = dotenv.parse(readTextSync(src.envPath)).CUSTOM_MODELS; } catch { /* no file */ }

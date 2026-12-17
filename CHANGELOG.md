@@ -41,6 +41,105 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A table without a TableGroup is shown as Miscellaneous.** The index said Main, which is not what
+  the platform takes a missing one for, and the statistics behind `prepare` and `validate_code`
+  could not tell how many tables leave it out. Rebuild the index to correct both.
+- **`get_knowledge` and SEL017 say when the ttsLevel check fails.** Both claimed that updating a
+  record selected in an earlier transaction is always rejected at run time. A test shows that
+  only a pessimistic lock does that; with optimistic concurrency, the default, the risk is an
+  UpdateConflict.
+- **The figures on shipped extensible enums in `get_knowledge` are current.** They were those of an
+  older installation (688 instead of 2,130).
+- **A failed `atomic` batch removes the extension it created.** It left an empty extension on disk
+  and in the project. A property set on a form data source to its default is no longer reported
+  as missing from the file, and a label on a base field no longer passes for the table's own.
+- **A module reference added in Visual Studio counts at once.** The label search and the check of
+  references went by the set read first, until the server restarted. Both now also work when
+  the packages folder is not named `PackagesLocalDirectory`, as in a UDE.
+- **A label search for a text with `%` or `_` lists the exact label first.** Such a query had no
+  order, so the result limit cut at random.
+- **`add-relation` on an existing relation that already has the values sent is reported as skipped.**
+  It was counted as an applied operation, with nothing written.
+- **An operation on an extension finds the member an earlier one renamed.** `add-field`, `add-index`
+  and `add-enum-value` on an extension add the model's prefix. `modify-index`, `remove-index`,
+  `modify-field`, `modify-enum-value` and others with the short name answered "not found", and
+  `add-index` or `add-relation` with the short field name was written pointing at no field. The
+  name is now corrected, and the reply says so, unless the base object has a member of that name.
+- **The first `get_workspace_info` of a session is fast.** Looking for the Visual Studio project
+  walked the same folders up to six times. In a large repository beside 27 models it took
+  11.6 s and now takes 0.9 s (median of 5 runs). The same holds for the first write, which
+  needs the project too.
+- **A configuration file saved in the ANSI code page is reported and never written back.**
+  Windows PowerShell 5.1 `Set-Content` saves like that. Non-ASCII characters of the `.env` or
+  `d365fo-mcp.json` were lost, and an edit of the `.env` saved the loss. The first tool result
+  now names the file; save it as UTF-8. `ENV_FILE` naming a file that does not exist is named
+  in the first-run hint, which only said to run setup.
+- **`run_bp_check` shows the place and the message of findings whose line names no rule.** For
+  `BPErrorUnknownLabel` the reply said "printed no element path for this rule" and left out the
+  line with the object and the label. Such lines now go to the rule that was only counted, or
+  name the rules they can belong to when more than one was.
+- **`create` refuses what the platform cannot read back.** A misspelled `edtType` ("Reel")
+  became a string EDT, or without the bridge a file with that word as its type; now the valid
+  types are named, and `Time` works without the bridge too. An empty element for an enum,
+  number or yes/no property (`<TableGroup></TableGroup>` in `xmlContent`) makes the whole file
+  unreadable and is refused.
+- **`create` of a data entity says when another entity has the same label.** Only xppbp told
+  (`DataEntityDuplicateLabelCheck`). The reply names the entities.
+- **`create` with `operations[]` writes nothing when an entry can never run.** An unknown
+  operation, an invalid value or an entry that changes nothing was found when its turn came,
+  with the object already on disk and the rest not attempted. Every entry's arguments are now
+  checked before the create.
+- **Hints say what is true for the object at hand.** A form control search advises adding a
+  control inside only where the type holds controls. `run_bp_check` no longer tells to pass
+  an element name that xppbp does not have, nor that it printed no path when the path stands
+  elsewhere in the output. `delete` speaks of project entries only when it removed some, a batch
+  does not ask for a field group for a field it removes, and `create` says that `sourceCode`
+  beside `xmlContent` is ignored.
+- **The `create` contract names every property that is read.** For report, menu, macro,
+  business event, configuration key, data entity extension, aggregate measurement and license
+  code it said "takes no extra `properties`"; the table contract lacked `configurationKey`,
+  `replacementKey` (default: the primary index), `clusteredIndex`, `formRef`,
+  `supportInheritance` and the audit fields.
+- **Raw help text becomes a label reference, as a raw label does.** `helpText` of a table field,
+  EDT, enum and menu item was written as text without a note. A label created this way names an
+  existing label with the same text that the model can use. `labels` write actions without
+  `model` use the one that owns the label file, and a wrong argument is told in words, not as a JSON dump.
+- **`prepare` offers the extension that fits the object.** For an EDT or an enum it advised a
+  class extension; now each type gets its own element (`edt-extension`, `enum-extension`,
+  `view-extension`, `menu-extension`, …), and `mode="change"` takes the menu types and the
+  other published types instead of answering with a validation error. `mode="create"` looks
+  labels up by the parts of the name and the subject of the goal and says what it searched,
+  names `get_object_info` instead of tools that are not published, and counts a property with a
+  stated value as set ("TableGroup: set by 0% of standard tables" stood next to "Main (49%)").
+- **`add-index` with `indexAlternateKey` says when the table has no ReplacementKey.** Only the
+  build told (`BPTableWithRecIdIndexMissingReplacementKey`). The reply names the call that sets
+  it, unless a later entry of the same batch does. The note about two equal title fields now
+  also covers a table extension that repeats a title field of its base table, and a batch that
+  stops halfway.
+- **`modify-property` sets any plain-value property of a member, in the place where the
+  platform reads it.** An absent property of a field, index, relation or enum value
+  (`Fields.Description.AllowEditOnCreate`, `Relations.CustTable.Validate`) was refused or left
+  to the bridge; now it is written in the metamodel's order and its value is checked. The same
+  holds for every property of a form's Design (`HideToolbar`, `ColumnSpace`), where only some
+  were known, and for the properties of menu item and data entity extensions, which are
+  recorded as property modifications. A path to a collection (`FieldGroups.A.Fields`) is
+  refused instead of getting text written into it.
+- **`modify-property` on a class changes `extends`, `implements`, `abstract` and `final`.**
+  They stand in the class header, but the bridge set them on the metamodel object and reported
+  a success that changed nothing. The header is now edited, and what the compiler rejects is
+  refused: an `[ExtensionOf]` class that is not final or that extends another class, and a
+  class both abstract and final.
+- **An EDT extension can change `StringSize` of a root EDT, and takes only properties of its
+  base's type.** Every size change was refused with "not extensible (IsExtensible = false)",
+  a property no EDT has. A size on a derived EDT is allowed when an EDT it extends has
+  `StringSizeIsExtensible=Yes`; `DisplayLength` is allowed on any. `NoOfDecimals` on the
+  extension of a string EDT was stored without a word and is now refused. `create` makes the
+  same checks as `modify`, and refuses a `propertyModifications` value the property does not
+  take.
+- **Two title fields on the same field are pointed out.** Setting `TitleField1` to the field that
+  `TitleField2` already holds was reported as a plain success, and `BPErrorTableTitleField2NotDeclared`
+  came up only in the best-practice run. `modify-property` and create now say so. The write itself is
+  not refused: 568 shipped tables are like that.
 - **`modify-property` with a path changes the element the path names, or nothing.** Only the last
   part was used: `Fields.A.Mandatory` changed another field when that was the only one stating
   `Mandatory`, and `Design.Grid.Caption` changed the caption of the whole form, both with a
@@ -884,6 +983,8 @@ those are called out explicitly below.
 ## [1.27.1] — 2026-12-04
 
 ### Changed
+- **The tool list is 369 characters shorter.** Parameter descriptions no longer repeat what their
+  type or the tool's own description says. No parameter changed.
 - **The form pattern you ask for is the one written, or the create is refused.** With the
   C# bridge connected, `d365fo_file` form create ignored `pattern` and wrote a form with no
   design; without it, patterns lacking a template (`DropDialog`, `Wizard`, `TaskParentChild`,

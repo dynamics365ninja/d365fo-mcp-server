@@ -13,6 +13,8 @@
  * default, and it equals the new instance's value for every entry here.
  */
 
+import { MEMBER_TYPES } from '../../utils/memberTypes.js';
+
 /** Enum name → its members with their numbers, spelled as the serializer writes them. */
 const ENUMS: Record<string, string> = {
   Adjustment: 'Left=0 Right=1',
@@ -127,6 +129,50 @@ const ENUMS: Record<string, string> = {
     'Auto=0 Dynamic=1 Fixed=2',
   WindowType_ITxt:
     'Standard=0 Popup=1 ListPage=2 Workspace=3 ContentPage=4 Slider=5',
+  // Of the parts in memberTypes.ts.
+  Aggregation:
+    'None=0 Min=1 Max=2 Avg=3 Count=4 Sum=5',
+  AutoManual_ITxt:
+    'Auto=0 Manual=1',
+  ConcurrencyModel:
+    'Auto=0 Optimistic=1 Pessimistic=2',
+  EntryPointType:
+    'None=0 MenuItemDisplay=1 MenuItemOutput=2 MenuItemAction=3 ServiceOperation=76',
+  ExtensionItemPositionType:
+    'Begin=0 End=1 AfterItem=2',
+  FetchMode_ITxt:
+    'OneToOne=0 OneToN=1',
+  FieldAccessModifier:
+    'Private=0 Public=1 Internal=2',
+  FieldUpdate:
+    'Absolute=0 Relative=1',
+  GeneralDataProtectionRegulation:
+    'AccessControlData=0 CustomerContent=1 EndUserIdentifiableInformation_EUII=2 ' +
+    'EndUserPseudonymousInformation_EUPI=3 SupportData=4 AccountData=5 ' +
+    'PublicPersonalData=6 OrganizationIdentifiableInformation_OII=7 SystemMetadata=8 ' +
+    'PublicNonPersonalData=9',
+  HavingType:
+    'Avg=0 Sum=1 Count=2 Min=3 Max=4',
+  IndexType:
+    'Index=0 ColumnStore=1',
+  IntegrationMode:
+    'All=0 DataServices=1 DataManagement=2',
+  JoinMode_ITxt:
+    'InnerJoin=0 OuterJoin=1 ExistsJoin=2 NoExistsJoin=3',
+  OrderByDirection:
+    'Ascending=0 Descending=1',
+  QueryFieldListDynamic:
+    'No=0 Yes=1 Unselected=99',
+  RangeStatus:
+    'Open=0 Locked=1 Hidden=2',
+  SysSharingType:
+    'Always=0 Optional=1 Never=2',
+  UnionType:
+    'None=0 Union=1 UnionAll=2',
+  ValidTimeStateMode:
+    'NoGap=0 Gap=1',
+  ValidTimeStateUpdate:
+    'CreateNewTimePeriod=1 Correction=2 EffectiveBased=3',
 };
 
 /** What every AxEdt subtype has. */
@@ -233,7 +279,7 @@ const ROOTS: Record<string, string> = {
     'OperationalDomain:OperationalDomain=NotSpecified TableGroup:TableGroup=Miscellaneous ' +
     'Updatable:NoYes=No ValidTimeStateEnabled:NoYes=No Visibility:CompilerVisibility=Public ' +
     'Visible:NoYes=Yes',
-  // No documents: what a form (extension) and a relation (modification) state.
+  // No document: what a form and its extension state in the design.
   AxFormDesign:
     'AlignChild:NoYes=Yes AlignChildren:NoYes=Yes AllowDocking:NoYes=No ' +
     'AllowFormCompanyChange:NoYes=No AllowUserSetup:AllowUserSetup_ITxt=Yes ' +
@@ -254,13 +300,6 @@ const ROOTS: Record<string, string> = {
     'UseCaptionFromMenuItem:NoYes=No ViewEditMode:ViewEditMode=Auto Visible:NoYes=Yes ' +
     'WidthMode:FormWidthHeightMode=Auto WindowResize:WindowResize_ITxt=Auto ' +
     'WindowType:WindowType_ITxt=Standard WorkflowEnabled:NoYes=No',
-  AxTableRelation:
-    'Cardinality:Cardinality=NotSpecified CreateNavigationPropertyMethods:NoYes=No ' +
-    'EDTRelation:NoYes=No IsManuallyUpdated:NoYes=No IsSystemGenerated:NoYes=No ' +
-    'OnDelete:DeleteAction=None ' +
-    'RelatedTableCardinality:RelatedTableCardinality=NotSpecified ' +
-    'RelationshipType:RelationshipType=NotSpecified UseDefaultRoleNames:NoYes=Yes ' +
-    'Validate:NoYes=Yes',
 };
 
 export interface ScalarProperty {
@@ -275,11 +314,12 @@ export interface ScalarProperty {
 
 /** The scalar property `name` (any case) of a `root` type; undefined when the metamodel has none. */
 export function scalarProperty(root: string | null, name: string): ScalarProperty | undefined {
-  const spec = root && Object.hasOwn(ROOTS, root) ? ROOTS[root] : undefined;
+  const spec = !root ? undefined : Object.hasOwn(ROOTS, root) ? ROOTS[root]
+    : Object.hasOwn(MEMBER_TYPES, root) ? MEMBER_TYPES[root] : undefined;
   const wanted = name.trim().toLowerCase();
   for (const entry of spec?.split(' ') ?? []) {
-    const [, prop, type, defaultValue] = /^(\w+):(\w+)=(.*)$/.exec(entry)!;
-    if (prop.toLowerCase() !== wanted) continue;
+    const [, prop, type, defaultValue] = /^(\w+):(\w+)=(.*)$/.exec(entry) ?? [];
+    if (prop?.toLowerCase() !== wanted) continue;
     return { name: prop, type, defaultValue, members: ENUMS[type]?.split(' ').map(m => m.split('=')[0]) };
   }
   return undefined;

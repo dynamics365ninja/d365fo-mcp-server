@@ -135,10 +135,10 @@ describe('entity modify-property with a dotted path', () => {
   });
   afterEach(async () => { await fsp.rm(dir, { recursive: true, force: true }); });
 
-  it('refuses Fields.MyField.Label instead of rewriting the entity label', async () => {
+  it('refuses Fields.MyField.Label, a field it has not, instead of rewriting the entity label', async () => {
     const r = await directXmlModifyProperty(file, 'Fields.MyField.Label', 'Hijacked', 'test');
     expect(r?.success).toBe(false);
-    expect(r?.message).toMatch(/one property|dotted|nested/i);
+    expect(r?.message).toContain("no element 'Fields.MyField'");
     expect(await fsp.readFile(file, 'utf-8')).toContain('<Label>@X:E</Label>');
   });
   it('still accepts a plain property name', async () => {

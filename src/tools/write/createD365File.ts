@@ -3,6 +3,9 @@
  * Creates physical XML files in the AOT package structure
  */
 
+import { edtExtensionCreateRefusal } from '../xml/edtExtensionGuard.js';
+import { entityLabelNote } from './entityLabelNote.js';
+import { sameTitleFieldsNote } from './titleFieldNote.js';
 import * as fs from 'fs/promises';
 import { aotFolderFor } from '../../metadata/aotFolders.js';
 import { directXmlModifyIndex, directXmlSetIndexFields, directXmlSetIndexValidTimeState, coerceNoYesFlag } from './directXmlWriters.js';
@@ -119,7 +122,7 @@ function buildNoProjectPathWarning(): string {
     'no-project-path',
     scope,
     buildNoProjectPathWarningFull(),
-    `\n⚠️ Not added to a project (no projectPath resolved \u2014 see the first create in this session).\n`,
+    `\n⚠️ Not added to a project (no projectPath resolved; pass projectPath, or set it in .mcp.json).\n`,
   );
 }
 
@@ -667,6 +670,7 @@ export function defaultObjectLabelText(
  * that is already an `@Ref` is left alone and produces no note.
  */
 async function autoResolveRawLabels(
+  objectType: string,
   properties: Record<string, unknown> | undefined,
   target: AutoLabelTarget,
   symbolIndex?: import('../../metadata/symbolIndex.js').XppSymbolIndex,
@@ -692,6 +696,7 @@ async function autoResolveRawLabels(
   };
 
   await resolveInto(properties, 'Label');
+  if (/^(edt|enum|menu-item-(display|action|output))(-extension)?$/.test(objectType)) await resolveInto(properties, 'Help text', undefined, 'helpText');
 
   for (const { key, singular } of LABELLED_COLLECTIONS) {
     const entries = properties[key];
@@ -706,6 +711,7 @@ async function autoResolveRawLabels(
         typeof e.enumType === 'string' ? e.enumType : undefined,
       );
       // A field's GroupPrompt is a label too (BPErrorLabelIsText alike).
+      if (key === 'fields') await resolveInto(e, `help text of field${name ? ` "${name}"` : ''}`, undefined, 'helpText');
       if (key === 'fields') await resolveInto(e, `group prompt of field${name ? ` "${name}"` : ''}`, undefined, 'groupPrompt');
     }
   }
@@ -959,12 +965,13 @@ async function unwrittenNote(
   objectName: string,
   asked: unknown,
   said: string,
+  symbolIndex?: CreateContext['symbolIndex'],
 ): Promise<string> {
   const xml = filePath ? await fs.readFile(filePath, 'utf-8').catch(() => '') : '';
   if (typeof xml !== 'string' || !xml) return '';
   const source = args.xmlContent ? 'xmlContent' : 'create';
   const keys = unwrittenCreateKeys({ objectType: args.objectType, objectName, properties: args.properties, asked, xml, source });
-  return unwrittenKeysNote(args.objectType, keys, said, source) +
+  return unwrittenKeysNote(args.objectType, keys, said, source) + sameTitleFieldsNote(xml) + entityLabelNote(xml, objectName, symbolIndex) +
     (args.xmlContent ? '' : unreadEntryKeysNote(unreadEntryKeys(args.objectType, objectName, args.properties)));
 }
 
@@ -1011,7 +1018,8 @@ export async function handleCreateD365File(
   const first = result.content[0];
   if (result.isError || outcome.alreadyExisted || !first) return result;
   // Last, over the finished file: both writers, the patches after them and their own notes are done.
-  first.text += await unwrittenNote(outcome.diskPath, args, outcome.finalObjectName ?? args.objectName, asked, first.text);
+  first.text += await unwrittenNote(outcome.diskPath, args, outcome.finalObjectName ?? args.objectName, asked, first.text, context?.symbolIndex);
+  if (args.xmlContent && args.sourceCode?.trim()) first.text += '\n⚠️ Ignored sourceCode: xmlContent is the whole file. Put the code in its <SourceCode>, or add it with operation="add-method".';
   return result;
 }
 
@@ -1033,6 +1041,8 @@ async function runCreate(
     const specs = normalizeCreateSpecValues(args.objectType, args.properties);
     if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
     args.properties = specs.properties;
+    const edt = args.objectType === 'edt-extension' ? await edtExtensionCreateRefusal(args.objectName, args.properties, context?.symbolIndex, context?.bridge) : undefined;
+    if (edt) return { content: [{ type: 'text', text: edt }], isError: true };
   }
 
   // Grounding enforcement: extension objects modify the behaviour of existing
@@ -1449,6 +1459,7 @@ async function runCreate(
     const autoLabelNotes = args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? await timer.time('label auto-resolve', () => autoResolveRawLabels(
+          args.objectType,
           args.properties as Record<string, unknown> | undefined,
           {
             model: actualModelName as string,

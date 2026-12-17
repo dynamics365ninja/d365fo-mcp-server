@@ -52,8 +52,8 @@ describe('setElementAtPath', () => {
   });
 
   it.each([
-    ['Fields.A.Mandatory', 'Fields.A does not state <Mandatory>. Use operation="modify-field"'],
-    ['Fields.A.Visible', 'It states: Name, HelpText'],
+    ['Fields.A.Updatable', "'Updatable' is not a property of AxTableFieldString. Properties: AliasFor, AllowEdit,"],
+    ['FieldGroups.B.Fields', '<Fields> of AxTableFieldGroup contains child elements'],
     ['ContosoRent.CacheLookup', 'Pass "CacheLookup" alone'],
     ['Fields.Mandatory', 'It states: AxTableField, AxTableField'],
     ['Fields.AxTableField.Mandatory', "no element 'Fields.AxTableField' in the file. <Mandatory> stands at: Fields.B.Mandatory"],
@@ -70,6 +70,16 @@ describe('setElementAtPath', () => {
     const r = setElementAtPath(TABLE, path, 'Yes');
     if (path === 'Fields.B') expect(r).toMatchObject({ ok: false });
     else expect(r).toMatchObject({ ok: false, error: expect.stringContaining(why) });
+  });
+
+  it.each([
+    // H-079: only what the file stated could be set. The platform reads the elements in this order alone.
+    ['Fields.A.allowEdit', '<HelpText />', '<AllowEdit>No</AllowEdit>\n\t\t\t<HelpText />'],
+    ['Fields.B.Visible', '<Mandatory>No</Mandatory>', '<Mandatory>No</Mandatory>\n\t\t\t<Visible>No</Visible>'],
+  ])('%s is added where the platform reads it', (path, before, after) => {
+    expect(ok(TABLE, path, 'No').xml).toBe(TABLE.replace(`\t\t\t${before}`, `\t\t\t${after}`));
+    const crlf = TABLE.replace(/\n/g, '\r\n');
+    expect(ok(crlf, path, 'No').xml).toBe(ok(TABLE, path, 'No').xml.replace(/\n/g, '\r\n'));
   });
 
   it('refuses a value that is neither Yes nor No where one of them stands', () => {
@@ -131,4 +141,11 @@ describe('a control named through the design', () => {
   it('Design.Caption is the form\'s own', () => {
     expect(resolveControlPropertyTarget('Design.Caption')).toBeNull();
   });
+});
+
+it('an empty collection that is stated takes no text either', () => {
+  const xml = TABLE.replace('<Label>@SYS1</Label>', '<Label>@SYS1</Label>\n\t\t\t<Fields />');
+  for (const value of ['AccountNum', '']) {
+    expect(setElementAtPath(xml, 'FieldGroups.B.Fields', value)).toMatchObject({ ok: false, error: expect.stringContaining('contains child elements') });
+  }
 });

@@ -37,7 +37,7 @@ export const extensionInfoTool = {
         },
         goal: {
           type: 'string',
-          description: '[strategy] REQUIRED. What you want to achieve — e.g. "validate that SalesLine quantity is positive".',
+          description: '[strategy] REQUIRED — e.g. "validate that SalesLine quantity is positive".',
         },
         scenario: {
           type: 'string',

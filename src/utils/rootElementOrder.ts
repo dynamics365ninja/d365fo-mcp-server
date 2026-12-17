@@ -9,6 +9,7 @@
  * 90,000 shipped files: no element is missing here, and 155 files (edited by hand) differ in
  * the order. A name with `*` holds child elements, the others a plain value.
  */
+import { MEMBER_TYPES } from './memberTypes.js';
 
 /** What every AxEdt subtype has; its own properties follow the collections. */
 const EDT =
@@ -104,7 +105,7 @@ const ORDER: Record<string, string> = {
   AxMenuItemDisplay: MENU_ITEM,
   AxMenuItemOutput: MENU_ITEM,
   AxMenuItemAction: MENU_ITEM + ' StateMachine StateMachineDataSource StateMachineTransitionTo',
-  // Not documents: what a form extension and a relation modification change.
+  // Not a document: the design of a form, and what its extension changes.
   AxFormDesign:
     'AlignChild AlignChildren AllowDocking AllowFormCompanyChange AllowUserSetup ' +
     'AlwaysOnTop ArrangeMethod ArrangeWhen BackgroundColor BackgroundColorRGB Bold ' +
@@ -118,20 +119,17 @@ const ORDER: Record<string, string> = {
     'TopMargin TopMarginMode TopMode Underline UseCaptionFromMenuItem ViewEditMode ' +
     'Visible Width WidthMode WindowResize WindowType WorkflowDataSource WorkflowEnabled ' +
     'WorkflowType Controls*',
-  AxTableRelation:
-    'Name Cardinality CreateNavigationPropertyMethods EDTRelation EntityRelationshipRole ' +
-    'IsManuallyUpdated IsSystemGenerated NavigationPropertyMethodNameOverride OnDelete ' +
-    'RelatedTable RelatedTableCardinality RelatedTableRole RelationshipType Role Tags ' +
-    'UseDefaultRoleNames Validate Constraints*',
 };
 
 const parsed = new Map<string, { names: readonly string[]; scalars: ReadonlySet<string> }>();
 
 function parse(root: string | null) {
-  if (!root || !Object.hasOwn(ORDER, root)) return undefined;
+  const row = !root ? undefined : Object.hasOwn(ORDER, root) ? ORDER[root]
+    : Object.hasOwn(MEMBER_TYPES, root) ? MEMBER_TYPES[root].replace(/:\S+/g, '') : undefined;
+  if (!root || !row) return undefined;
   let entry = parsed.get(root);
   if (!entry) {
-    const all = ORDER[root].split(' ');
+    const all = row.split(' ');
     entry = {
       names: all.map(n => n.replace(/\*$/, '')),
       scalars: new Set(all.filter(n => !n.endsWith('*'))),
@@ -141,7 +139,7 @@ function parse(root: string | null) {
   return entry;
 }
 
-/** The elements of a `root` document in order, `Name` first; undefined for a type not listed. */
+/** The elements of a `root` document, or of a part of one (memberTypes.ts), in order, `Name` first; undefined for a type not listed. */
 export function rootElementOrder(root: string | null): readonly string[] | undefined {
   return parse(root)?.names;
 }

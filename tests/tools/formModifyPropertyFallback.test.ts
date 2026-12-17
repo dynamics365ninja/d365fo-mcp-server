@@ -233,7 +233,7 @@ describe('modify-property direct-XML fallback for forms (regression)', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
-  it('surfaces the original bridge error when the property element is not found on disk', async () => {
+  it('names the properties there are when a form has no such one (the bridge, which only says it serves no form, is not asked)', async () => {
     const result = await modifyD365FileTool(
       req('modify_d365fo_file', {
         objectType: 'form',
@@ -247,7 +247,7 @@ describe('modify-property direct-XML fallback for forms (regression)', () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(/not supported for objectType 'form'/i);
+    expect(result.content[0].text).toMatch(/'ThisPropertyDoesNotExist' is not a property of a form's design\. Properties: .*Caption/);
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 });

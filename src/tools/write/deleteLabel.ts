@@ -11,6 +11,7 @@
  * Any reference refuses the delete unless `force=true`. `dryRun=true` writes nothing.
  */
 
+import { argumentProblem } from './zodRefusal.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { promises as fs } from 'fs';
@@ -336,7 +337,7 @@ export async function deleteLabelTool(request: CallToolRequest, context: XppServ
     return { content: [{ type: 'text', text: lines.join('\n') }] };
   } catch (err: any) {
     return {
-      content: [{ type: 'text', text: `Error deleting label: ${err.message}` }],
+      content: [{ type: 'text', text: `Error deleting label: ${argumentProblem(err)}` }],
       isError: true,
     };
   }

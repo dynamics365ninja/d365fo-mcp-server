@@ -6,6 +6,7 @@
  * and the second read as UTF-8 is noise. Use these for files a person or another
  * program saves (configuration, .env, an editor's .mcp.json), not for our own.
  */
+import { isUtf8 } from 'node:buffer';
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
@@ -16,6 +17,22 @@ function isUtf16(head: Uint8Array): boolean {
 /** The text of a UTF-8 or UTF-16 (little endian) file, without its byte order mark. */
 export function decodeText(bytes: Buffer): string {
   return bytes.toString(isUtf16(bytes) ? 'utf16le' : 'utf8').replace(/^\uFEFF/, '');
+}
+
+const ANSI = 'it is saved in the ANSI code page (PowerShell 5.1 Set-Content does that), so its non-ASCII characters are lost here: save the file as UTF-8';
+
+/**
+ * Why the characters of a file cannot all be read, or null (also when there is no such file). Which
+ * code page it was is not to be told from the bytes, so it is not guessed; writing the text back
+ * would put U+FFFD in place of every such character.
+ */
+export function notUtf8Problem(file: string): string | null {
+  try {
+    const bytes = readFileSync(file);
+    return isUtf16(bytes) || isUtf8(bytes) ? null : ANSI;
+  } catch {
+    return null;
+  }
 }
 
 export function readTextSync(file: string): string {
@@ -50,6 +67,16 @@ export function encodingOption(file: string): { encoding?: 'utf16le' } {
  * possible only for plain text.
  */
 export function envFileProblem(file: string): string | null {
+  const mixed = mixedEncodingProblem(file);
+  if (mixed) return mixed;
+  // A lost character in a comment changes no setting. The bytes decide: a U+FFFD an earlier version
+  // wrote is valid UTF-8, and saving the file again would not remove it.
+  return notUtf8Problem(file) && readTextSync(file).split('\n').some(line => line.includes('\uFFFD') && !/^\s*#/.test(line))
+    ? ANSI : null;
+}
+
+/** The part of envFileProblem() that loses whole lines, so that the file must not be taken for the settings. */
+export function mixedEncodingProblem(file: string): string | null {
   let bytes: Buffer;
   try {
     bytes = readFileSync(file);

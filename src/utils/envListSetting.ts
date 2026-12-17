@@ -9,7 +9,7 @@
  */
 
 import { withFileLock, writeFileAtomic } from './atomicFileWrite.js';
-import { envFileProblem, readText } from './textFile.js';
+import { envFileProblem, notUtf8Problem, readText } from './textFile.js';
 
 const eqi = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -118,7 +118,7 @@ async function persist(
       return { key, persisted: false, appliedToProcess, value, note: `could not read ${envFile.envPath}: ${e?.message ?? e}` };
     }
   }
-  const unreadable = envFileProblem(envFile.envPath);
+  const unreadable = envFileProblem(envFile.envPath) ?? notUtf8Problem(envFile.envPath);
   if (unreadable) return { key, persisted: false, appliedToProcess, value, note: `${envFile.envPath}: ${unreadable}` };
   // The file is the source for the next start, so it is edited from ITS list,
   // not from process.env (config/d365fo-mcp.json may have supplied that one).
