@@ -1017,7 +1017,7 @@ export interface ModifyOutcome {
    * a file to its bytes before the batch's first write to it, which for a file this
    * call created is the empty extension, not "nothing": the rollback has to say so.
    */
-  createdExtension?: { objectType: string; objectName: string; filePath: string };
+  createdExtension?: { objectType: string; objectName: string; filePath: string; emptyBytes?: Buffer | null };
   /**
    * The bridge declined this operation and wrote nothing (an element of that
    * name is already there). The call did not fail, so it is not counted as a

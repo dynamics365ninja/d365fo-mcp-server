@@ -41,6 +41,9 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A failed `atomic` batch removes the extension it created.** It left an empty extension on disk
+  and in the project. A property set on a form data source to its default is no longer reported
+  as missing from the file, and a label on a base field no longer passes for the table's own.
 - **A module reference added in Visual Studio counts at once.** The label search and the check of
   references went by the set read first, until the server restarted. Both now also work when
   the packages folder is not named `PackagesLocalDirectory`, as in a UDE.

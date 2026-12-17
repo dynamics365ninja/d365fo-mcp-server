@@ -41,4 +41,14 @@ describe('claim check on an extension', () => {
   it('SubscriberAccessLevel on an extension is a pair, not child elements', () => {
     expect(check('table-extension', 'SubscriberAccessLevel', 'Read=Allow', xml('AxTableExtension', 'SubscriberAccessLevel', 'Read=Allow'))).toBe('');
   });
+
+  it('a pair on a base field does not stand in for the table (H-027)', () => {
+    const onField = '<FieldModifications><AxTableFieldModification><Name>Name</Name><PropertyModifications><AxPropertyModification>' +
+      '<Name>Label</Name><Value>@SYS21829</Value></AxPropertyModification></PropertyModifications></AxTableFieldModification></FieldModifications>';
+    expect(check('table-extension', 'Label', '@SYS21829', xml('AxTableExtension', 'HelpText', 'x', onField))).toContain('is NOT in the file');
+  });
+
+  it('a data source property is the writer\'s to report: a default it removed is not a lost write', () => {
+    expect(claimedMarkerFor('modify-property', { objectType: 'form-extension', dataSourceName: 'CustTable', propertyPath: 'AllowEdit', propertyValue: 'Yes' })).toBeNull();
+  });
 });

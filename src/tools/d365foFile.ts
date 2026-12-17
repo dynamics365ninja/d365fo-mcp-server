@@ -276,7 +276,7 @@ async function modifyWithExtensionAutoCreate(
   const finalName = createOutcome.finalObjectName ?? pending.objectName;
   const createdPath = createOutcome.filePath;
   const emptyBytes = await readFile(createdPath).catch(() => null);
-  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createdPath };
+  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createdPath, emptyBytes };
   const retry = await modifyD365FileTool(
     subRequest('modify_d365fo_file', {
       ...args,
@@ -293,15 +293,10 @@ async function modifyWithExtensionAutoCreate(
   // write that did not happen and saying nothing about the empty object now on
   // disk and registered in the project.
   const retryFailed = (retry as { isError?: boolean }).isError === true;
-  // Nobody asked for an empty extension: take it back, through the ordinary delete (project
-  // entries included), but only while its bytes are still the ones the create wrote.
-  if (retryFailed && emptyBytes && (await readFile(createdPath).catch(() => null))?.equals(emptyBytes)) {
-    const removed = await handleDeleteD365File(subRequest('delete_d365fo_file', {
-      objectType: pending.objectType, objectName: finalName, filePath: createdPath,
-      modelName: args.modelName, packagePath: args.packagePath, projectPath: args.projectPath,
-      groundingToken: args.groundingToken,
-    }), context);
-    if (!removed.isError) {
+  // Nobody asked for an empty extension: take it back.
+  if (retryFailed && emptyBytes) {
+    const removed = await removeEmptyExtension(outcome.createdExtension, emptyBytes, args, context);
+    if (removed) {
       // An atomic batch would otherwise write the empty file back when it rolls back.
       outcome.createdExtension = undefined;
       outcome.originalBytes = undefined;
@@ -330,6 +325,22 @@ async function modifyWithExtensionAutoCreate(
     }],
     ...(retryFailed ? { isError: true } : {}),
   };
+}
+
+/**
+ * Removes an extension a call created for an operation that then failed, through the ordinary
+ * delete (project entries included), but only while its bytes are still the ones the create wrote.
+ */
+async function removeEmptyExtension(
+  created: NonNullable<ModifyOutcome['createdExtension']>, emptyBytes: Buffer, args: Record<string, unknown>, context: XppServerContext,
+): Promise<boolean> {
+  if (!(await readFile(created.filePath).catch(() => null))?.equals(emptyBytes)) return false;
+  const removed = await handleDeleteD365File(subRequest('delete_d365fo_file', {
+    objectType: created.objectType, objectName: created.objectName, filePath: created.filePath,
+    modelName: args.modelName, packagePath: args.packagePath, projectPath: args.projectPath,
+    groundingToken: args.groundingToken,
+  }), context).catch(() => ({ isError: true }));
+  return !removed.isError;
 }
 
 /**
@@ -528,6 +539,7 @@ async function runModifyBatch(
   // sessions had 11 batches stop that way, e.g. "4/13 operation(s) applied").
   const rolledBack: string[] = [];
   const rollbackErrors: string[] = [];
+  const takenBack: typeof createdExtensions = [];
   if (atomic && failed > 0) {
     for (const [file, bytes] of originals) {
       try {
@@ -541,8 +553,12 @@ async function runModifyBatch(
       void debouncedRefresh.refresh(context.bridge);
       await debouncedRefresh.flush();
     }
+    // "Before the call" is no file at all for an extension the batch created.
+    for (const created of createdExtensions) {
+      if (created.emptyBytes && await removeEmptyExtension(created, created.emptyBytes, shared, context)) takenBack.push(created);
+    }
     for (const file of rolledBack) {
-      await upsertWrittenFileIntoIndex(file, context);
+      if (!takenBack.some(c => c.filePath === file)) await upsertWrittenFileIntoIndex(file, context);
       written.delete(file);
     }
   }
@@ -585,7 +601,10 @@ async function runModifyBatch(
         (rollbackErrors.length > 0
           ? `\n> ⚠️ Could not restore: ${rollbackErrors.join('; ')} — that file keeps the operations above.`
           : '') +
-        createdExtensions
+        takenBack
+          .map(c => `\n> ${c.objectType} "${c.objectName}", which the batch had created, is removed again.`)
+          .join('') +
+        createdExtensions.filter(c => !takenBack.includes(c))
           .map(c =>
             `\n> ⚠️ ${c.objectType} "${c.objectName}" did not exist before this call. The batch created it ` +
             `before its first operation, and the rollback leaves it as created: EMPTY, on disk and registered ` +
