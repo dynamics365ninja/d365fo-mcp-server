@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`run_bp_check` shows the place and the message of findings whose line names no rule.** For
+  `BPErrorUnknownLabel` the reply said "printed no element path for this rule" and left out the
+  line with the object and the label. Such lines now go to the rule that was only counted, or
+  are listed without a rule when more than one was.
 - **`create` refuses what the platform cannot read back.** A misspelled `edtType` ("Reel")
   became a string EDT, or without the bridge a file with that word as its type; now the valid
   types are named, and `Time` works without the bridge too. An empty element for an enum,

@@ -74,6 +74,21 @@ describe('a rule printed only as a tally', () => {
     expect(text).not.toMatch(/BPIndentationError[^\n]*\(3\)/);
   });
 
+  // Live: a line of BPErrorUnknownLabel gives the object and the message, not the rule.
+  it('gives the lines without a rule to the one rule that was only counted', () => {
+    const line = (name: string) => `BestPractices Warning: AxEnum dynamics://Enum/${name}: Unknown label '@Contoso:A'.`;
+    const one = parseBpFindings(`${line('ContosoA')}\n\nBPErrorUnknownLabel: 1`);
+    expect(one).toMatchObject([{ moniker: 'BPErrorUnknownLabel', path: 'dynamics://Enum/ContosoA', message: "Unknown label '@Contoso:A'." }]);
+    expect(one[0].tallyOnly).toBeUndefined();
+    // The same object with a finding that does name its rule.
+    expect(parseBpFindings(`BestPractices Warning: AxEnum dynamics://Enum/ContosoA: BPEnumTooLong: x.\n${line('ContosoA')}\nBPEnumTooLong: 1\nBPErrorUnknownLabel: 1`).map(f => [f.moniker, f.tallyOnly]))
+      .toEqual([['BPEnumTooLong', undefined], ['BPErrorUnknownLabel', undefined]]);
+    const two = parseBpFindings(`${line('ContosoA')}\n${line('ContosoB')}\n\nBPErrorUnknownLabel: 1\nBPIndentationError: 1`);
+    expect(two.map(f => f.moniker)).toEqual(['BPErrorUnknownLabel', 'BPIndentationError', null, null]);
+    expect(renderFindingsSection(`${line('ContosoA')}\n${line('ContosoB')}\nBPErrorUnknownLabel: 1\nBPIndentationError: 1`))
+      .toContain("dynamics://Enum/ContosoB (rule not named on this line): Unknown label");
+  });
+
   it('keeps a tally the detail lines already cover out of the list (no double report)', () => {
     const findings = parseBpFindings([DETAIL, 'BPXmlDocNoDocumentationComments: 1'].join('\n'));
     expect(findings).toHaveLength(1);

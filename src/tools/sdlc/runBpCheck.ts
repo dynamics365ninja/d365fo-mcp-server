@@ -429,6 +429,29 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
   return recoverTallyPaths(kept, output);
 }
 
+/** A detail line that names no rule: `BestPractices Warning: AxEnum dynamics://Enum/X: Unknown label '@A:B'.` */
+const UNNAMED_DETAIL_LINE = /^\s*BestPractices\s+(Warning|Error)\s*:\s*(\w+)\s+(dynamics:\/\/\S+?):(?:\s+(\[[^\]]*\]):)?\s+(.*?)\s*$/;
+
+/**
+ * Put the lines that name no rule to the rules that were only counted. With one such rule, counted
+ * as often as there are lines, they are its findings. Otherwise each is listed without a rule.
+ */
+function withUnnamedLines(findings: ParsedBpFinding[], lines: string[]): ParsedBpFinding[] {
+  const counted = findings.filter(f => f.tallyOnly);
+  if (counted.length === 0) return findings;
+  // A line that holds a rule's name was read already (recoverTallyPaths).
+  const rules = new Set(findings.map(f => f.moniker));
+  const unnamed = lines.flatMap(line => {
+    const m = BP_DETAIL_LINE.test(line) ? null : UNNAMED_DETAIL_LINE.exec(line);
+    return m && !(line.match(/\w+/g) ?? []).some(word => rules.has(word)) ? [{ severity: m[1], elementType: m[2], target: m[3], path: m[3], position: m[4], message: m[5] }] : [];
+  });
+  if (counted.length === 1 && Number(counted[0].target) === unnamed.length) {
+    const { tallyOnly: _, ...rule } = counted[0];
+    return findings.flatMap(f => (f === counted[0] ? unnamed.map(u => ({ ...rule, ...u })) : [f]));
+  }
+  return [...findings, ...unnamed.map(u => ({ ...u, moniker: null, description: null, knownMoniker: false }))];
+}
+
 /** A `dynamics://` element URI on a line, up to the `: ` or whitespace that ends it. */
 const DYNAMICS_URI = /(dynamics:\/\/\S+?)(?::\s|\s|$)/;
 
@@ -467,7 +490,7 @@ function recoverTallyPaths(findings: ParsedBpFinding[], output: string): ParsedB
     }
     result.push(...(recovered.length > 0 ? recovered : [{ ...f, tallyOnly: true }]));
   }
-  return result;
+  return withUnnamedLines(result, lines);
 }
 
 /**
@@ -514,13 +537,12 @@ export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>):
 
 function renderFindingLines(findings: ParsedBpFinding[]): string {
   const lines = findings.map(f => {
-    if (f.moniker === null) return `  • ${f.target} (rule not named on this line)`;
+    if (f.moniker === null) return `  • ${f.target} (rule not named on this line)${f.message ? `: ${f.message}` : ''}`;
     const flag = f.knownMoniker ? '' : ' ⚠️ not in the extracted moniker catalog — verify the spelling';
     const desc = f.description ? ` — ${f.description}` : '';
     // A bare count is not a location: say so, rather than let "(1)" read like one.
     if (f.tallyOnly) {
-      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s), no element path next to the rule in the output — ` +
-        `run_bp_check on one object (objects:[{objectName}]) names the place${flag}`;
+      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s), no element path next to the rule in the output${flag}`;
     }
     const head = `  • ${f.moniker}${desc} (${f.target})${flag}`;
     if (!f.path) return head;
