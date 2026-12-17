@@ -526,7 +526,6 @@ describe('the three entries written from probe evidence, not from memory', () =>
     const { codeGenTool } = await import('../../src/tools/smart/codeGen.js');
     const res = await codeGenTool(
       { params: { arguments: { pattern: 'sysoperation', name: 'ConPosting' } } } as never,
-      {} as never,
     ) as { content: Array<{ text: string }> };
     expect(res.content[0].text).not.toContain('SysEntryPointAttribute');
   });
@@ -535,7 +534,6 @@ describe('the three entries written from probe evidence, not from memory', () =>
     const { codeGenTool } = await import('../../src/tools/smart/codeGen.js');
     const res = await codeGenTool(
       { params: { arguments: { pattern: 'service-class-ais', name: 'ConOrder' } } } as never,
-      {} as never,
     ) as { content: Array<{ text: string }> };
     expect(res.content[0].text).not.toContain('SysEntryPointAttribute');
   });

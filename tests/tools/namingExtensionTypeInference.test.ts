@@ -42,7 +42,6 @@ const buildContext = (): XppServerContext => {
   return {
     symbolIndex: { db, getReadDb: () => db } as any,
     parser: {} as any,
-    cache: {} as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
   };

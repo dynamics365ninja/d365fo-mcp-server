@@ -86,7 +86,7 @@ describe('apiKeyAuth — configuration resolved per request, not at import time'
     const { apiKeyAuth } = await import('../../src/middleware/apiKeyAuth.js');
     process.env.API_KEY = 'supersecret123';
 
-    for (const headers of [
+    for (const headers of <Record<string, string>[]>[
       { 'x-api-key': 'supersecret123' },
       { authorization: 'Bearer supersecret123' },
     ]) {
