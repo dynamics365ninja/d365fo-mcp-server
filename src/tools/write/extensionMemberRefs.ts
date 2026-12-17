@@ -11,8 +11,9 @@
  * field. So only the case with one reading is corrected: the extension has no such member, it has the
  * prefixed one, and the base object has none of the given name either.
  *
- * Advisory, like every other auto-correction: anything unreadable (the extension file, the base
- * object, the prefix rules) means "no correction", not a failed modify.
+ * Advisory, like every other auto-correction: an unreadable extension file or
+ * prefix rule means "no correction", not a failed modify. A base object that cannot be read does not
+ * stop it: the extension has the prefixed member, and the reply names the correction.
  */
 
 import * as fs from 'fs/promises';

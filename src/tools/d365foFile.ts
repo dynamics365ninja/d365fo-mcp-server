@@ -18,7 +18,7 @@
  */
 
 import { forgetProjectWalks } from '../utils/workspaceDetector.js';
-import { createOperationsRefusal } from './write/createOperations.js';
+import { createOperationsRefusal, MAX_BATCH_OPERATIONS } from './write/createOperations.js';
 import { setsTitleField, titleFieldNoteFor } from './write/titleFieldNote.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -76,7 +76,6 @@ function subRequest(name: string, args: Record<string, unknown>): CallToolReques
 }
 
 /** Ceiling on one batch — matches get_object_info's objects[] cap. */
-const MAX_BATCH_OPERATIONS = 20;
 
 /**
  * Per-operation output budget inside a batch.
@@ -276,7 +275,7 @@ async function modifyWithExtensionAutoCreate(
   const finalName = createOutcome.finalObjectName ?? pending.objectName;
   const createdPath = createOutcome.filePath;
   const emptyBytes = await readFile(createdPath).catch(() => null);
-  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createdPath, emptyBytes };
+  outcome.createdExtension = { objectType: pending.objectType, objectName: finalName, filePath: createdPath, emptyBytes, projectPath: args.projectPath };
   const retry = await modifyD365FileTool(
     subRequest('modify_d365fo_file', {
       ...args,
@@ -304,7 +303,7 @@ async function modifyWithExtensionAutoCreate(
         content: [{
           type: 'text',
           text: `❌ ${args.operation} NOT applied. ${pending.objectType} "${finalName}" does not exist; it was ` +
-            `created for this operation and removed again when the operation failed.\n\n---\n\n${resultText(retry)}`,
+            `created for this operation and removed again when the operation failed.${removed.note}\n\n---\n\n${resultText(retry)}`,
         }],
         isError: true,
       };
@@ -333,14 +332,17 @@ async function modifyWithExtensionAutoCreate(
  */
 async function removeEmptyExtension(
   created: NonNullable<ModifyOutcome['createdExtension']>, emptyBytes: Buffer, args: Record<string, unknown>, context: XppServerContext,
-): Promise<boolean> {
-  if (!(await readFile(created.filePath).catch(() => null))?.equals(emptyBytes)) return false;
+): Promise<{ note: string } | null> {
+  if (!(await readFile(created.filePath).catch(() => null))?.equals(emptyBytes)) return null;
   const removed = await handleDeleteD365File(subRequest('delete_d365fo_file', {
     objectType: created.objectType, objectName: created.objectName, filePath: created.filePath,
-    modelName: args.modelName, packagePath: args.packagePath, projectPath: args.projectPath,
+    modelName: args.modelName, packagePath: args.packagePath, projectPath: created.projectPath ?? args.projectPath,
     groundingToken: args.groundingToken,
-  }), context).catch(() => ({ isError: true }));
-  return !removed.isError;
+  }), context).catch(() => null);
+  if (!removed || removed.isError) return null;
+  // The delete succeeds although a project still lists the file: that has to be passed on.
+  const left = /⚠️ Could not update[^\n]*(?:\n[^\n]+)*/.exec(resultText(removed))?.[0];
+  return { note: left ? `\n${left}` : '' };
 }
 
 /**
@@ -539,7 +541,7 @@ async function runModifyBatch(
   // sessions had 11 batches stop that way, e.g. "4/13 operation(s) applied").
   const rolledBack: string[] = [];
   const rollbackErrors: string[] = [];
-  const takenBack: typeof createdExtensions = [];
+  const takenBack: ((typeof createdExtensions)[number] & { note: string })[] = [];
   if (atomic && failed > 0) {
     for (const [file, bytes] of originals) {
       try {
@@ -555,7 +557,8 @@ async function runModifyBatch(
     }
     // "Before the call" is no file at all for an extension the batch created.
     for (const created of createdExtensions) {
-      if (created.emptyBytes && await removeEmptyExtension(created, created.emptyBytes, shared, context)) takenBack.push(created);
+      const removed = created.emptyBytes && await removeEmptyExtension(created, created.emptyBytes, shared, context);
+      if (removed) takenBack.push({ ...created, ...removed });
     }
     for (const file of rolledBack) {
       if (!takenBack.some(c => c.filePath === file)) await upsertWrittenFileIntoIndex(file, context);
@@ -602,9 +605,9 @@ async function runModifyBatch(
           ? `\n> ⚠️ Could not restore: ${rollbackErrors.join('; ')} — that file keeps the operations above.`
           : '') +
         takenBack
-          .map(c => `\n> ${c.objectType} "${c.objectName}", which the batch had created, is removed again.`)
+          .map(c => `\n> ${c.objectType} "${c.objectName}", which the batch had created, is removed again.${c.note}`)
           .join('') +
-        createdExtensions.filter(c => !takenBack.includes(c))
+        createdExtensions.filter(c => !takenBack.some(b => b.filePath === c.filePath))
           .map(c =>
             `\n> ⚠️ ${c.objectType} "${c.objectName}" did not exist before this call. The batch created it ` +
             `before its first operation, and the rollback leaves it as created: EMPTY, on disk and registered ` +

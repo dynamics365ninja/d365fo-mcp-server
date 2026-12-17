@@ -8,11 +8,17 @@ import { MODIFY_OPERATIONS } from './ops/registry.js';
 import { securityReferenceTypeRefusal } from './securityReferences.js';
 import { argumentProblem } from './zodRefusal.js';
 
+/** How many operations one call runs, on create and on modify. */
+export const MAX_BATCH_OPERATIONS = 20;
+
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Why the first unusable entry cannot run, without looking at any file; undefined when all can be tried. */
 export function createOperationsRefusal(operations: unknown, create: Record<string, unknown>): string | undefined {
   if (!Array.isArray(operations)) return undefined;
+  if (operations.length > MAX_BATCH_OPERATIONS) {
+    return `❌ operations[] has ${operations.length} entries, max ${MAX_BATCH_OPERATIONS}. Send the rest in a modify call. Nothing was written.`;
+  }
   for (const [i, entry] of operations.entries()) {
     const problem = entryProblem(entry, create);
     if (problem) return `❌ operations[${i}]: ${problem.replace(/^❌ */, '')}\n\nNothing was written: neither the object was created nor any operation run.`;

@@ -10,7 +10,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 import { resolveConfigFiles } from '../../src/config/configFile';
 import { updateListSetting } from '../../src/utils/envListSetting';
-import { envFileProblem, notUtf8Problem } from '../../src/utils/textFile';
+import { envFileProblem, mixedEncodingProblem, notUtf8Problem } from '../../src/utils/textFile';
 
 const ansi = (text: string) => Buffer.from(text, 'latin1');
 
@@ -24,6 +24,13 @@ describe('a configuration file that is not UTF-8', () => {
     writeFileSync(envPath, 'PROJECT_PATH=K:/Dépôt\n');
     expect(notUtf8Problem(envPath)).toBeNull();
     expect(notUtf8Problem(join(dir, 'none'))).toBeNull();
+  });
+
+  it('a U+FFFD that was saved as UTF-8 is not an encoding problem, and ANSI does not stop a policy reload', () => {
+    writeFileSync(envPath, 'PROJECT_PATH=K:/D\uFFFDp\uFFFDt\n');
+    expect(envFileProblem(envPath)).toBeNull();
+    writeFileSync(envPath, ansi('PROJECT_PATH=K:/Dépôt\n'));
+    expect(mixedEncodingProblem(envPath)).toBeNull();
   });
 
   it('is not written back, be it for a comment', async () => {

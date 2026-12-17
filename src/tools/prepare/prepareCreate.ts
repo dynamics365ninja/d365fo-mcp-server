@@ -498,6 +498,7 @@ function minedPropertyDefaults(objectType: string, context: XppServerContext): s
     for (const prop of ['Label', 'TableGroup', 'PrimaryIndex', 'ClusteredIndex', 'AlternateKeyIndex']) {
       const r = idx.getPropertyPresenceRatio('AxTable', prop);
       if (r.total === 0) continue;
+      if (prop === 'TableGroup' && r.present === 0) continue; // only its values are known
       lines.push(`  ${prop}: set by ${Math.round(r.ratio * 100)}% of standard tables${r.ratio >= 0.8 ? ' → REQUIRED' : ''}`);
     }
     const dist = idx.getPropertyValueDistribution('AxTable', 'TableGroup', 4);

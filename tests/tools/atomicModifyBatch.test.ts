@@ -109,7 +109,7 @@ describe('atomic operations[]', () => {
   it.each([[true], [false]])('takes back an extension the batch created (delete works: %s)', async deletes => {
     mockDelete.mockReset().mockImplementation(async () => {
       if (deletes) await fs.rm(file);
-      return deletes ? { content: [] } : { content: [], isError: true };
+      return deletes ? { content: [{ type: 'text', text: 'Deleted\n⚠️ Could not update 1 project file(s): Contoso.rnrproj' }] } : { content: [], isError: true };
     });
     mockModify
       .mockImplementationOnce(async (_req: unknown, _ctx: unknown, outcome: any) => {
@@ -131,6 +131,7 @@ describe('atomic operations[]', () => {
     if (deletes) {
       await expect(fs.readFile(file)).rejects.toThrow();
       expect(text).toContain('is removed again');
+      expect(text).toContain('Could not update 1 project file(s)');
       expect(text).not.toContain('EMPTY');
       return;
     }

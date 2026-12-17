@@ -75,3 +75,10 @@ describe('clearModels removes property stats for the cleared model', () => {
     expect(r.total).toBe(1);
   });
 });
+
+it('requires nothing on an index that never recorded a missing value', () => {
+  const index = new XppSymbolIndex(':memory:', ':memory:');
+  index.recordPropertyStat('AxTable', 'TableGroup', 'Main', 'ApplicationSuite');
+  index.flushPropertyStats();
+  expect(index.getPropertyPresenceRatio('AxTable', 'TableGroup')).toEqual({ present: 0, total: 1, ratio: 0 });
+});

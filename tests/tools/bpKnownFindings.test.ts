@@ -84,9 +84,12 @@ describe('a rule printed only as a tally', () => {
     expect(parseBpFindings(`BestPractices Warning: AxEnum dynamics://Enum/ContosoA: BPEnumTooLong: x.\n${line('ContosoA')}\nBPEnumTooLong: 1\nBPErrorUnknownLabel: 1`).map(f => [f.moniker, f.tallyOnly]))
       .toEqual([['BPEnumTooLong', undefined], ['BPErrorUnknownLabel', undefined]]);
     const two = parseBpFindings(`${line('ContosoA')}\n${line('ContosoB')}\n\nBPErrorUnknownLabel: 1\nBPIndentationError: 1`);
-    expect(two.map(f => f.moniker)).toEqual(['BPErrorUnknownLabel', 'BPIndentationError', null, null]);
+    expect(two.map(f => f.moniker)).toEqual([null, null]); // two findings, not two counts and two lines
+    // The same line is the same finding, whatever else the run counted.
+    expect(bpFindingKey(two[0])).toBe(bpFindingKey(one[0]));
+    expect(parseBpFindings(`${line('ContosoA')}\n\nBPErrorUnknownLabel: 2\nBPIndentationError: 1`).map(f => f.tallyOnly)).toEqual([true, true]);
     expect(renderFindingsSection(`${line('ContosoA')}\n${line('ContosoB')}\nBPErrorUnknownLabel: 1\nBPIndentationError: 1`))
-      .toContain("dynamics://Enum/ContosoB (rule not named on this line): Unknown label");
+      .toContain("dynamics://Enum/ContosoB (one of BPErrorUnknownLabel, BPIndentationError): Unknown label");
   });
 
   it('keeps a tally the detail lines already cover out of the list (no double report)', () => {

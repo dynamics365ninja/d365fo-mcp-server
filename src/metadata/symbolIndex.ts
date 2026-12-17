@@ -4084,6 +4084,9 @@ export class XppSymbolIndex {
       total += row.c;
       if (row.value !== '(absent)') present += row.c; // '(present)', or the value itself where values are counted
     }
+    // Values only: the index was built when a missing TableGroup was read as a value, so how many
+    // leave it out is not known. Nothing may be required on that.
+    if (!rows.some(r => r.value === '(present)' || r.value === '(absent)')) present = 0;
     return { present, total, ratio: total > 0 ? present / total : 0 };
   }
 
@@ -4182,7 +4185,7 @@ export class XppSymbolIndex {
       // xmlParser defaults label to the table name — same value means no real label
       const hasLabel = !!tableData.label && tableData.label !== tableData.name;
       this.recordPropertyStat('AxTable', 'Label', presence(hasLabel), model);
-      this.recordPropertyStat('AxTable', 'TableGroup', tableData.tableGroup || '(absent)', model);
+      this.recordPropertyStat('AxTable', 'TableGroup', (tableData.tableGroupStated !== false && tableData.tableGroup) || '(absent)', model);
       this.recordPropertyStat('AxTable', 'PrimaryIndex', presence(tableData.primaryIndex), model);
       this.recordPropertyStat('AxTable', 'ClusteredIndex', presence(tableData.clusteredIndex), model);
       const indexes = Array.isArray(tableData.indexes) ? tableData.indexes : [];

@@ -285,6 +285,9 @@ export interface ParsedBpFinding {
    * keyed on. Detail lines only.
    */
   path?: string;
+  /** The line itself names no rule; `moniker` comes from the counts, or `possibleRules` does. */
+  ruleInferred?: boolean;
+  possibleRules?: string[];
   /** Source positions xppbp printed, e.g. '[(6,5),(8,6)]'. Detail lines only. */
   position?: string;
   /** The rule's own sentence about this occurrence. Detail lines only. */
@@ -433,8 +436,10 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
 const UNNAMED_DETAIL_LINE = /^\s*BestPractices\s+(Warning|Error)\s*:\s*(\w+)\s+(dynamics:\/\/\S+?):(?:\s+(\[[^\]]*\]):)?\s+(.*?)\s*$/;
 
 /**
- * Put the lines that name no rule to the rules that were only counted. With one such rule, counted
- * as often as there are lines, they are its findings. Otherwise each is listed without a rule.
+ * Put the lines that name no rule to the rules that were only counted, when there are as many lines
+ * as the counts add up to: the lines then replace the counts. With one such rule they are its
+ * findings; with more, each names the rules it can be. Otherwise the counts stand: adding the lines
+ * would report one finding twice.
  */
 function withUnnamedLines(findings: ParsedBpFinding[], lines: string[]): ParsedBpFinding[] {
   const counted = findings.filter(f => f.tallyOnly);
@@ -445,11 +450,16 @@ function withUnnamedLines(findings: ParsedBpFinding[], lines: string[]): ParsedB
     const m = BP_DETAIL_LINE.test(line) ? null : UNNAMED_DETAIL_LINE.exec(line);
     return m && !(line.match(/\w+/g) ?? []).some(word => rules.has(word)) ? [{ severity: m[1], elementType: m[2], target: m[3], path: m[3], position: m[4], message: m[5] }] : [];
   });
-  if (counted.length === 1 && Number(counted[0].target) === unnamed.length) {
+  if (unnamed.length === 0 || counted.reduce((sum, f) => sum + Number(f.target), 0) !== unnamed.length) return findings;
+  if (counted.length === 1) {
     const { tallyOnly: _, ...rule } = counted[0];
-    return findings.flatMap(f => (f === counted[0] ? unnamed.map(u => ({ ...rule, ...u })) : [f]));
+    return findings.flatMap(f => (f === counted[0] ? unnamed.map(u => ({ ...rule, ...u, ruleInferred: true })) : [f]));
   }
-  return [...findings, ...unnamed.map(u => ({ ...u, moniker: null, description: null, knownMoniker: false }))];
+  const possibleRules = counted.map(f => f.moniker!);
+  return [
+    ...findings.filter(f => !f.tallyOnly),
+    ...unnamed.map(u => ({ ...u, moniker: null, description: null, knownMoniker: false, ruleInferred: true, possibleRules })),
+  ];
 }
 
 /** A `dynamics://` element URI on a line, up to the `: ` or whitespace that ends it. */
@@ -504,9 +514,10 @@ export function renderFindingsSection(output: string): string {
   return `\n\nFindings (moniker-checked against ${BP_MONIKER_CATALOG.length} known monikers):\n${renderFindingLines(findings)}`;
 }
 
-/** Identity of a finding for the baseline: rule, element path and message — never the position. */
+/** Identity of a finding for the baseline: rule, element path and message — never the position.
+ * Not the rule where it is inferred: which one it is depends on what else the run counted. */
 export function bpFindingKey(f: ParsedBpFinding): string {
-  return [f.moniker ?? '', f.path ?? f.target, f.message ?? ''].join('|');
+  return [f.ruleInferred ? '' : f.moniker ?? '', f.path ?? f.target, f.message ?? ''].join('|');
 }
 
 /**
@@ -537,7 +548,7 @@ export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>):
 
 function renderFindingLines(findings: ParsedBpFinding[]): string {
   const lines = findings.map(f => {
-    if (f.moniker === null) return `  • ${f.target} (rule not named on this line)${f.message ? `: ${f.message}` : ''}`;
+    if (f.moniker === null) return `  • ${f.target} (${f.possibleRules ? `one of ${f.possibleRules.join(', ')}` : 'rule not named on this line'})${f.message ? `: ${f.message}` : ''}`;
     const flag = f.knownMoniker ? '' : ' ⚠️ not in the extracted moniker catalog — verify the spelling';
     const desc = f.description ? ` — ${f.description}` : '';
     // A bare count is not a location: say so, rather than let "(1)" read like one.

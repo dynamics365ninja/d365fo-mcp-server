@@ -81,6 +81,24 @@ const ACTION_ALIASES: Record<string, LabelAction> = {
 /** There is no dedicated "create label file" action — action=create auto-creates a missing AxLabelFile as a side effect. */
 const LABEL_FILE_ACTIONS = new Set(['create-label-file', 'create-file', 'create-labelfile', 'new-label-file']);
 
+/**
+ * The model of a label write that names none: the one that owns the label file, so that the guard on
+ * writes into another model sees it; the configured one when the file is its own or unknown to the
+ * index and is not named like another model.
+ */
+function defaultLabelModel(labelFileId: unknown, context: XppServerContext): string | undefined {
+  const configured = getConfigManager().getModelName() ?? undefined;
+  const id = typeof labelFileId === 'string' ? labelFileId.trim() : '';
+  if (!id || id.toLowerCase() === configured?.toLowerCase()) return configured;
+  try {
+    const owners = context.symbolIndex.getLabelFileIds(undefined, id).map(f => f.model);
+    if (owners.length > 0) return owners.find(m => m.toLowerCase() === configured?.toLowerCase()) ?? (owners.length === 1 ? owners[0] : undefined);
+  } catch {
+    // No label index: then nothing is known about the file.
+  }
+  return undefined; // the label writers say what they need, or take the label file's name
+}
+
 export async function labelsTool(request: CallToolRequest, context: XppServerContext) {
   // Write plumbing (packagePath, languages, sortLabels, …) left the wire schema —
   // it is auto-resolved on the normal path, so publishing all thirteen knobs cost
@@ -96,7 +114,7 @@ export async function labelsTool(request: CallToolRequest, context: XppServerCon
   const rawArgs = { ...nested, ...incoming };
   // The schema calls model optional; the label writers need one, and the configured model is the one written to.
   if (typeof rawArgs.model !== 'string' || !rawArgs.model.trim()) {
-    const configured = /^(create|add|new|update|edit|set|rename|delete|remove|overwrite)/i.test(String(rawArgs.action ?? '').trim()) && getConfigManager().getModelName();
+    const configured = /^(create|add|new|update|edit|set|rename|delete|remove|overwrite)/i.test(String(rawArgs.action ?? '').trim()) && defaultLabelModel(rawArgs.labelFileId, context);
     if (configured) rawArgs.model = configured;
   }
   const rawAction = typeof rawArgs.action === 'string' ? rawArgs.action.trim().toLowerCase() : rawArgs.action;

@@ -25,6 +25,8 @@ import { PackageResolver } from '../../utils/packageResolver.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
 import { resolveAnchorModel } from './writeAnchorGuard.js';
 import { detectEol } from '../../utils/eolUtils.js';
+import { isLabelLikelyResolvable, labelFilePackage } from '../../utils/labelReference.js';
+import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
 import {
   deriveLabelIdFromText, formatLabelReference, isValidLabelFileId, labelIdSpellings,
   parseLabelReference, suggestLabelFileId,
@@ -598,12 +600,15 @@ async function enumOwnLabelId(
   }
 }
 
-/** A label is reused from the own model only; say when another one has the same text. */
-function sameTextElsewhere(text: string, ref: string, symbolIndex?: XppSymbolIndex): string {
+/** A label is reused from the own model only; say when another one it can use has the same text. */
+function sameTextElsewhere(text: string, ref: string, model: string, symbolIndex?: XppSymbolIndex): string {
   try {
+    const visibility = resolverModelVisibility();
+    const visible = visibility?.model.toLowerCase() === model.toLowerCase() ? visibility.visiblePackages : undefined;
     const wanted = text.toLowerCase();
-    const other = symbolIndex?.searchLabels(text, { language: 'en-US', limit: 5 })
-      .find(r => r.text.trim().toLowerCase() === wanted && formatLabelReference(r.labelFileId, r.labelId) !== ref);
+    const other = symbolIndex?.searchLabels(text, { language: 'en-US', limit: 50 })
+      .find(r => r.text.trim().toLowerCase() === wanted && formatLabelReference(r.labelFileId, r.labelId) !== ref
+        && isLabelLikelyResolvable(r.labelFileId, r.model, model, visible?.has((labelFilePackage(r.filePath) ?? '').toLowerCase()) === true));
     return other ? ` ${formatLabelReference(other.labelFileId, other.labelId)} (${other.model}) has the same text: pass it as the label to use it instead.` : '';
   } catch {
     return '';
@@ -748,7 +753,7 @@ export async function resolveOrCreateLabelRef(
     note:
       `${req.what}: "${text}" is raw text, not a label ID — ` +
       `${reused ? 'reused' : 'created'} ${ref}${disambiguated} and wrote that reference.` +
-      (reused ? '' : sameTextElsewhere(text, ref, symbolIndex)) +
+      (reused ? '' : sameTextElsewhere(text, ref, target.model, symbolIndex)) +
       enumCaveat,
   };
 }

@@ -67,6 +67,16 @@ export function encodingOption(file: string): { encoding?: 'utf16le' } {
  * possible only for plain text.
  */
 export function envFileProblem(file: string): string | null {
+  const mixed = mixedEncodingProblem(file);
+  if (mixed) return mixed;
+  // A lost character in a comment changes no setting. The bytes decide: a U+FFFD an earlier version
+  // wrote is valid UTF-8, and saving the file again would not remove it.
+  return notUtf8Problem(file) && readTextSync(file).split('\n').some(line => line.includes('\uFFFD') && !/^\s*#/.test(line))
+    ? ANSI : null;
+}
+
+/** The part of envFileProblem() that loses whole lines, so that the file must not be taken for the settings. */
+export function mixedEncodingProblem(file: string): string | null {
   let bytes: Buffer;
   try {
     bytes = readFileSync(file);
@@ -74,9 +84,7 @@ export function envFileProblem(file: string): string | null {
     return null;
   }
   const mixed = isUtf16(bytes) ? /\w{3,}=/.test(bytes.toString('latin1')) : bytes.includes(0);
-  // A lost character in a comment changes no setting.
-  const garbled = !isUtf16(bytes) && bytes.toString('utf8').split('\n').some(line => line.includes('\uFFFD') && !/^\s*#/.test(line));
   return mixed
     ? 'it mixes UTF-8 and UTF-16 lines (Windows PowerShell appends UTF-16 with ">>"), so some cannot be read: save the file as UTF-8'
-    : garbled ? ANSI : null;
+    : null;
 }

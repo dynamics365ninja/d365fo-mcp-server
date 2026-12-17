@@ -171,6 +171,8 @@ function findDescriptor(packagesRoot: string, modelName: string): { file: string
 /** Cache key → resolved visibility, with the descriptor it was read from and that file's time. */
 const visibilityCache = new Map<string, { value: ModelVisibility; file: string; mtimeMs: number }>();
 
+const missUntil = new Map<string, number>();
+
 function mtimeOf(file: string): number {
   try { return statSync(file).mtimeMs; } catch { return -1; }
 }
@@ -192,9 +194,15 @@ export function getModelVisibility(
   const cached = visibilityCache.get(key);
   if (cached && mtimeOf(cached.file) === cached.mtimeMs) return cached.value;
 
-  const file = findDescriptor(packagesRoot, modelName)?.file;
+  // Looking through every package costs 30 ms here, so a miss is not repeated at once; a model
+  // created meanwhile in a package of its own name is found by the one stat.
+  if (Date.now() < (missUntil.get(key) ?? 0) && !existsSync(path.join(packagesRoot, modelName, 'Descriptor', `${modelName}.xml`))) return null;
+
+  const found = findDescriptor(packagesRoot, modelName);
+  const file = found?.file;
   const mtimeMs = file ? mtimeOf(file) : -1; // before the read: a save in between is then seen next time
-  const built = buildModelVisibility(packagesRoot, modelName);
+  const built = found && buildModelVisibility(packagesRoot, modelName, found);
+  if (!found) missUntil.set(key, Date.now() + 30_000);
   if (built && file) visibilityCache.set(key, { value: built, file, mtimeMs });
   else visibilityCache.delete(key);
   return built;
@@ -211,6 +219,7 @@ export function getModelVisibility(
  */
 export function invalidateModelVisibility(modelName: string): void {
   const suffix = `|${modelName.toLowerCase()}`;
+  missUntil.clear();
   for (const key of visibilityCache.keys()) {
     if (key.endsWith(suffix)) visibilityCache.delete(key);
   }
@@ -220,9 +229,10 @@ export function invalidateModelVisibility(modelName: string): void {
 export function buildModelVisibility(
   packagesRoot: string | null | undefined,
   modelName: string | null | undefined,
+  descriptor?: { file: string; pkg: string },
 ): ModelVisibility | null {
   if (!packagesRoot || !modelName) return null;
-  const found = findDescriptor(packagesRoot, modelName);
+  const found = descriptor ?? findDescriptor(packagesRoot, modelName);
   if (!found) return null;
 
   let refs: string[];

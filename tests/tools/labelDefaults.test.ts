@@ -16,8 +16,8 @@ import { argumentProblem } from '../../src/tools/write/zodRefusal';
 import { LABEL_OP_PARAMS } from '../../src/tools/write/modifyD365File';
 import { z } from 'zod';
 
-const labels = (args: Record<string, unknown>) =>
-  labelsTool({ method: 'tools/call', params: { name: 'labels', arguments: args } } as any, { symbolIndex: {} } as any);
+const labels = (args: Record<string, unknown>, files: { model: string }[] = []) =>
+  labelsTool({ method: 'tools/call', params: { name: 'labels', arguments: args } } as any, { symbolIndex: { getLabelFileIds: () => files } } as any);
 
 describe('labels without a model', () => {
   it('writes to the configured one; a given one stands', async () => {
@@ -25,6 +25,18 @@ describe('labels without a model', () => {
     expect(seen.model).toBe('ContosoExt');
     await labels({ action: 'delete', labelId: 'A', labelFileId: 'ContosoExt', model: 'ContosoCore' });
     expect(seen.model).toBe('ContosoCore');
+  });
+
+  it('a label file of another model goes to that model, where the guard sees it', async () => {
+    const write = (files: { model: string }[]) => labels({ action: 'delete', labelId: 'A', labelFileId: 'ContosoLabels' }, files);
+    await write([{ model: 'ContosoCore' }]);
+    expect(seen.model).toBe('ContosoCore');
+    await write([{ model: 'ContosoCore' }, { model: 'ContosoExt' }]);
+    expect(seen.model).toBe('ContosoExt');
+    // Unknown file: never silently the configured model.
+    seen.model = undefined;
+    await write([]);
+    expect(seen.model).not.toBe('ContosoExt');
   });
 
   it('a validation error is told in words', () => {

@@ -14,11 +14,12 @@ import { getConfigManager } from './configManager.js';
  */
 export function resolverModelVisibility(): ModelVisibility | undefined {
   try {
-    const ctx = getConfigManager().getContext();
+    const config = getConfigManager();
+    const ctx = config.getContext();
     const model = (ctx?.modelName ?? process.env.D365FO_MODEL_NAME ?? '').trim();
     if (!model) return undefined;
     // The configured roots are taken as they are: a UDE's are not named PackagesLocalDirectory.
-    const roots = [packagesRootFromPath(ctx?.packagePath), packagesRootFromPath(ctx?.workspacePath), ctx?.packagePath, ctx?.customPackagesPath];
+    const roots = [packagesRootFromPath(ctx?.packagePath), packagesRootFromPath(ctx?.workspacePath), ctx?.packagePath, config.getLoadedCustomPackagesPath?.()];
     for (const root of new Set(roots)) {
       const visibility = root ? getModelVisibility(root, model) : null;
       if (visibility) return visibility;

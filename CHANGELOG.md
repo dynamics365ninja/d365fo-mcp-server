@@ -41,6 +41,9 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A table without a TableGroup is shown as Miscellaneous.** The index said Main, which is not what
+  the platform takes a missing one for, and the statistics behind `prepare` and `validate_code`
+  could not tell how many tables leave it out. Rebuild the index to correct both.
 - **`get_knowledge` and SEL017 say when the ttsLevel check fails.** Both claimed that updating a
   record selected in an earlier transaction is always rejected at run time. A test shows that
   only a pessimistic lock does that; with optimistic concurrency, the default, the risk is an
