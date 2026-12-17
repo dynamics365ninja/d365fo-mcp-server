@@ -41,6 +41,19 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify-property` with a path changes the element the path names, or nothing.** Only the last
+  part was used: `Fields.A.Mandatory` changed another field when that was the only one stating
+  `Mandatory`, and `Design.Grid.Caption` changed the caption of the whole form, both with a
+  success reply. Every part is checked now. A path that names nothing, or several elements, is
+  refused with the places where the property stands. `Grid.Visible`, `Grid/Visible` and
+  `Design.Controls.Grid.Visible` all name the control `Grid`. A path that skips a level
+  (`DataSources.Status.Enabled` for a range) no longer works: write it in full.
+- **An extension no longer stores property names that its base object does not have.**
+  `modify-property` on a table, form, enum or EDT extension and `propertyModifications` on create
+  took any text. The compiler does not report such a name, so the change had no effect and nobody
+  was told. Names and values are now checked against the metamodel and refused with the valid
+  ones, also for a relation (`Relations.<name>.<property>`) and a control of the base form.
+  Extensions written earlier are not cleaned up.
 - **`modify-property` no longer writes a table's property onto one of its fields.** `Visible` on a
   table that does not state it changed the `Visible` of its only field that did, and reported
   success. On tables, EDTs, enums, queries, views, maps, data entities and security objects a

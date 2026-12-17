@@ -195,14 +195,15 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     description:
       'Property name to set. Supported names by objectType:\n' +
       '    table: TableGroup, TitleField1/2, TableType (TempDB/InMemory/RegularTable), CacheLookup, ' +
-      'ClusteredIndex, PrimaryIndex, SaveDataPerCompany, Label, HelpText, Extends, SystemTable.\n' +
+      'ClusteredIndex, PrimaryIndex, SaveDataPerCompany, Label, Extends, SystemTable.\n' +
       '    table-extension (stored as <AxPropertyModification>): the table names above plus ' +
       'ModifiedDateTime, CreatedDateTime, ModifiedBy, CreatedBy (Yes/No), CountryRegionCodes ("CZ,SK").\n' +
       '    edt: Extends, StringSize, Label, HelpText, ReferenceTable, ReferenceField (the related field ' +
       'of the EDT\'s table reference: "AccountNum" once ReferenceTable is set, or "CustTable.AccountNum" ' +
       'to set table and field in one call).\n' +
       '    class: Extends, Abstract, Final, Label.\n' +
-      '    form: any single text element (Caption, Pattern) via XML fallback.\n' +
+      '    form: a Design property (Caption, Pattern).\n' +
+      '    A path goes to one member, every part of it checked: "Fields.AccountNum.Label". It sets or removes what the file states; modify-field and modify-index also add.\n' +
       '    Example: propertyPath="TableGroup" propertyValue="Group".',
   },
   propertyValue: { type: 'string', description: 'New property value.' },

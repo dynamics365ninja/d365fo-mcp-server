@@ -128,6 +128,11 @@ typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured
 vitest 10,152 passed, 0 failed, 6 skipped; coverage statements 81.76, branches 74.02, functions 85.04, lines 83.69 %;
 typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: no schema change. No eval run.
 
+### 2026-12-17 · run 19 (branch claude/harden-property-path, on top of #1471)
+
+vitest 10,205 passed, 0 failed, 6 skipped; coverage statements 81.81, branches 74.09, functions 85.09, lines 83.73 %;
+typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: only op-spec text changed. No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -200,7 +205,9 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-042 | S4 | wrong figures | The extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here). The false "Restored after the write: UseEnumValue=Yes" note is gone since H-040 | Recount |
 | H-045 | S2 | incomplete result | xppbp processes 0 existing enums of Ledger, GeneralLedger, Tax, Currency, Dimensions and SourceDocumentationTypes, but all of Leave, PersonnelCore and the sandbox; also some services and a configuration key. Reported as INCOMPLETE since H-036, cause unknown | Find what those modules share; a custom model may be hit too |
 | H-046 | S4 | wrong guidance | run_bp_check on an explicit type xppbp lacks (view-extension, tile, …) advises "pass xppbp's own element name", which does not exist for it; only enum and EDT extensions get a real explanation | One sentence for every unsupported kind |
-| H-076 | S1 | write to the wrong element | modify-property with a dotted path uses its last part only: `Fields.A.Mandatory` on a table where only field B states Mandatory changes B and reports success (run in run 18, existed before). Forms use the same path (`PostButton.MultiSelect`) | Resolve every part of the path against the ancestors of the element, else refuse |
+| H-078 | S2 | stored without effect | An EDT extension takes a property of any EDT type: NoOfDecimals on the extension of a string EDT passes the check of H-077 (resolver run, not built) | Read the type of the base EDT in validateEdtExtensionChange |
+| H-079 | S2 | valid write impossible | A path sets only what the file states: Relations.X.Validate on a relation without it is refused, and a form takes 12 Design properties, others (HideToolbar) only when they are there already | Place absent members by the metamodel order, as rootElementOrder does for roots |
+| H-080 | S3 | token waste | A nested path first asks the bridge, which refuses it: the reply of a successful write carries the bridge's list of supported names and a "bridge errored" warning (live) | Do not send a path to the bridge, except for Relations on a table extension |
 
 ## Closed findings
 
@@ -247,6 +254,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-073 | S1 | elements are placed in the platform's order | rootElementOrder | platform reader: Modules on a table lost ModifiedBy and ModifiedDateTime, Visible=No and an EDT's Extends were lost → all read; 2057669f |
 | H-074 | S1 | any plain-value property of an object can be written | rootScalarWrite | Visible on a table rewrote its field's Visible under a success → the table's own, or refused; 41cd9063 |
 | H-075 | S2 | a project file changed twice in one instant is read again | projectMembership.action | cached by mtime alone, a test failed once in a full run → keyed on the text; 2d643493 |
+| H-076 | S1 | a property path and an extension's property name are checked | elementPath | live: Fields.A.Mandatory changed field B, Design.Grid.Caption the form's caption, as a success → refused, the full path writes the named element; 3a240c38 |
+| H-077 | S1 | a property path and an extension's property name are checked | rootScalarWrite, elementPath | live: ContosoBogus, Fields.Name.Mandatory, Grid/Visible stored and built with no diagnostic → refused; 0 of 48 shipped names refused; 3a240c38 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -329,6 +338,13 @@ on written files, a live stdio server with the bridge, full build, one adversari
 beside granted entry points, an unescaped table property, StateMachine ahead of SubscriberAccessLevel, names outside the
 metamodel still matched in a field, Extends lost by the EDT template (all fixed and tested, not reviewed again).
 Opened H-073 to H-076, closed all but H-076. Not repaired: files that earlier versions wrote out of order.
+
+Run 19 (focus H-076): every step of modify-property read for use of the last path part, a live server before and after,
+a census of property names in shipped extensions, full build, one adversarial review. It found ten defects; fixed: a label
+that reads "No" taken for a Yes/No, exact paths called ambiguous, a skipped level writing to a range, Controls taken for a
+control, unchecked values on form extensions and relations, hints at operations that cannot do it, clearing what is absent.
+Its EDT type point is H-078. The fixes after the review ran live but were not reviewed again. SubscriberAccessLevel on a
+table extension is refused now (the metamodel holds it as child elements); whether the platform took the text is not known.
 
 ## Rejected ideas
 

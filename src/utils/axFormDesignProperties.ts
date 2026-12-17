@@ -45,6 +45,7 @@ export function upsertAxFormDesignProperty(
   property: string,
   value: string,
 ): string | null {
+  property = [...AX_FORM_DESIGN_PROPERTIES].find(p => p.toLowerCase() === property.toLowerCase()) ?? property;
   if (!xml.includes('\r\n')) return upsertLf(xml, property, value);
   const r = upsertLf(xml.replace(/\r\n/g, '\n'), property, value);
   return r === null ? null : r.replace(/\n/g, '\r\n');

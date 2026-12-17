@@ -104,6 +104,25 @@ const ORDER: Record<string, string> = {
   AxMenuItemDisplay: MENU_ITEM,
   AxMenuItemOutput: MENU_ITEM,
   AxMenuItemAction: MENU_ITEM + ' StateMachine StateMachineDataSource StateMachineTransitionTo',
+  // Not documents: what a form extension and a relation modification change.
+  AxFormDesign:
+    'AlignChild AlignChildren AllowDocking AllowFormCompanyChange AllowUserSetup ' +
+    'AlwaysOnTop ArrangeMethod ArrangeWhen BackgroundColor BackgroundColorRGB Bold ' +
+    'BottomMargin BottomMarginMode Caption ColorScheme ColumnSpace ColumnSpaceMode ' +
+    'Columns ColumnsMode DataSource DefaultAction DialogSize Font FontSize Frame Height ' +
+    'HeightMode HideIfEmpty HideToolbar ImageMode ImageName ImageResource Italic ' +
+    'LabelBold LabelFont LabelFontSize LabelItalic LabelUnderline Left LeftMargin ' +
+    'LeftMarginMode LeftMode MaximizeBox MinimizeBox Mode NewRecordAction Pattern ' +
+    'PatternVersion RightMargin RightMarginMode SaveSize Scrollbars SetCompany ' +
+    'ShowDeleteButton ShowNewButton StatusBarStyle Style Tags TitleDataSource Top ' +
+    'TopMargin TopMarginMode TopMode Underline UseCaptionFromMenuItem ViewEditMode ' +
+    'Visible Width WidthMode WindowResize WindowType WorkflowDataSource WorkflowEnabled ' +
+    'WorkflowType Controls*',
+  AxTableRelation:
+    'Name Cardinality CreateNavigationPropertyMethods EDTRelation EntityRelationshipRole ' +
+    'IsManuallyUpdated IsSystemGenerated NavigationPropertyMethodNameOverride OnDelete ' +
+    'RelatedTable RelatedTableCardinality RelatedTableRole RelationshipType Role Tags ' +
+    'UseDefaultRoleNames Validate Constraints*',
 };
 
 const parsed = new Map<string, { names: readonly string[]; scalars: ReadonlySet<string> }>();
