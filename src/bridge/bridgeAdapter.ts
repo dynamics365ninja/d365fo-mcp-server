@@ -1588,6 +1588,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   // schema. Both this set AND XML_ONLY_MODIFY_PAIRS have to name it; either alone
   // still returns false. (eval case L2-object-delete-and-entry-point-cleanup)
   'remove-control', 'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
+  // No C# op writes AxServiceOperation entries — served entirely by a direct-XML writer.
+  'add-service-operation', 'remove-service-operation',
   // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
   'rename-control',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
@@ -1685,6 +1687,9 @@ const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   'add-data-source': new Set(['query-extension']),
   'add-query-field': new Set(['query-extension']),
   'add-query-range': new Set(['query-extension']),
+  // AxService has no bridge write path for <ServiceOperations>: served by directXml writers.
+  'add-service-operation': new Set(['service']),
+  'remove-service-operation': new Set(['service']),
 };
 
 /**

@@ -29,6 +29,11 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`d365fo_file(action="modify")` adds and removes the operations of an existing service.** New
+  `add-service-operation` and `remove-service-operation` on `objectType="service"`. Until now the
+  only route was `create(overwrite=true, xmlContent=...)`, i.e. hand-written XML. Both take
+  `operationName`; `methodName` defaults to it. Adding a name that is there writes nothing, and is
+  refused when the existing operation calls another method.
 - **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
   data entity to an existing security privilege.** Until now the only route was
   `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a
