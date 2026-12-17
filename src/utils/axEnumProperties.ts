@@ -162,7 +162,29 @@ export function nextEnumValue(enumXml: string | null): number {
     const v = /<Value>\s*(-?\d+)\s*<\/Value>/.exec(m[1]);
     return v ? Number(v[1]) : 0;
   });
-  return values.length > 0 ? Math.max(...values) + 1 : 0;
+  return values.length > 0 ? skipReservedEnumValue(Math.max(...values) + 1) : 0;
+}
+
+/**
+ * The one enum value xppc refuses: "Value '255' is reserved and cannot be used."
+ * Probed on xppc 7.0.8358.21 with UseEnumValue=Yes and with IsExtensible=true. 254,
+ * 256 and enums of 300 members compile, so there is no 251-member limit, although
+ * Learn (xpp-data-primitive) states one.
+ */
+export const RESERVED_ENUM_VALUE = 255;
+
+/** An automatically assigned value, moved past the reserved one. */
+export function skipReservedEnumValue(value: number): number {
+  return value === RESERVED_ENUM_VALUE ? value + 1 : value;
+}
+
+/** Refuse a value the caller asked for by number: changing it silently would be worse. */
+export function assertEnumValueNotReserved(value: unknown, enumName: string, valueName: string): void {
+  if (value === undefined || value === null || Number(value) !== RESERVED_ENUM_VALUE) return;
+  throw new Error(
+    `Enum '${enumName}': value ${RESERVED_ENUM_VALUE} for '${valueName}' is reserved — nothing was written. ` +
+      `xppc refuses it: "Value '${RESERVED_ENUM_VALUE}' is reserved and cannot be used". Use another number, for example 256.`,
+  );
 }
 
 /** What an enum reader says after "Extensible:", and why the number is not the last word when it is Yes. */

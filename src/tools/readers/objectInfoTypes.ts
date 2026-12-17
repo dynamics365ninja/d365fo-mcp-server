@@ -10,7 +10,7 @@
  */
 export const OBJECT_INFO_TYPES = [
   'class', 'table', 'form', 'query', 'view', 'enum', 'edt', 'report',
-  'data-entity', 'menu-item', 'menu', 'service', 'map', 'config-key', 'security-policy', 'macro', 'model',
+  'data-entity', 'menu-item', 'menu', 'service', 'map', 'config-key', 'security-policy', 'security-privilege', 'macro', 'model',
   'ignore-diagnostic-list',
   // Extension types
   'table-extension', 'class-extension', 'form-extension', 'enum-extension',

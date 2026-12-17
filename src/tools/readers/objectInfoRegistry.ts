@@ -27,6 +27,7 @@ import { getServiceInfoTool } from './serviceInfo.js';
 import { getMapInfoTool } from './mapInfo.js';
 import { getConfigKeyInfoTool } from './configKeyInfo.js';
 import { getSecurityPolicyInfoTool } from './securityPolicyInfo.js';
+import { getSecurityPrivilegeInfoTool } from './securityPrivilegeInfo.js';
 import { getIgnoreDiagnosticListInfoTool } from './ignoreDiagnosticListInfo.js';
 import { getMacroInfoTool } from './macroInfo.js';
 import { menuExtensionInfoTool, menuInfoTool } from './menuInfo.js';
@@ -89,7 +90,8 @@ export const READER_DISPATCH: Record<string, ReaderDispatch> = {
   'service':            { tool: getServiceInfoTool,       toolName: 'get_service_info',           buildArgs: byName('serviceName') },
   'map':                { tool: getMapInfoTool,           toolName: 'get_map_info',               buildArgs: byName('mapName') },
   'config-key':         { tool: getConfigKeyInfoTool,     toolName: 'get_config_key_info',        buildArgs: byName('name') },
-  'security-policy':    { tool: getSecurityPolicyInfoTool,toolName: 'get_security_policy_info',   buildArgs: byName('policyName') },
+  'security-policy':    { tool: getSecurityPolicyInfoTool,     toolName: 'get_security_policy_info',    buildArgs: byName('policyName') },
+  'security-privilege': { tool: getSecurityPrivilegeInfoTool, toolName: 'get_security_privilege_info', buildArgs: byName('privilegeName') },
   'macro':              { tool: getMacroInfoTool,         toolName: 'get_macro_info',             buildArgs: byName('macroName') },
   // BP suppression list: read from the file on disk (options.path / options.moniker filter).
   'ignore-diagnostic-list': { tool: getIgnoreDiagnosticListInfoTool, toolName: 'get_ignore_diagnostic_list_info', buildArgs: byName('name') },

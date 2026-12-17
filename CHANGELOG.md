@@ -29,6 +29,11 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`d365fo_file(action="modify")` adds and removes the operations of an existing service.** New
+  `add-service-operation` and `remove-service-operation` on `objectType="service"`. Until now the
+  only route was `create(overwrite=true, xmlContent=...)`, i.e. hand-written XML. Both take
+  `operationName`; `methodName` defaults to it. Adding a name that is there writes nothing, and is
+  refused when the existing operation calls another method.
 - **`d365fo_file(action="modify", operation="add-data-entity-permission")` adds a second
   data entity to an existing security privilege.** Until now the only route was
   `create(overwrite=true, xmlContent=...)`, i.e. hand-authored XML, because `create` takes a
@@ -39,7 +44,11 @@ those are called out explicitly below.
   Correct+Create+Delete+Read+Update, default `view`; any other value is refused, not
   degraded to Read). Idempotent on the entity name, case-insensitively. It writes the XML
   directly, like `add-entry-point`: security objects have no bridge write path.
-
+- **`get_object_info` reads `objectType="security-privilege"`.** It answers what
+  `security_info(mode="artifact")` does, plus the data entity permissions, which no tool showed
+  (a privilege that only grants an entity read as having no entry points), the tags and the file.
+  `options={"include":"xml"}` and `objects:[]` work as for every other type, so a privilege can be
+  read before it is overwritten.
 ### Fixed
 - **A table without a TableGroup is shown as Miscellaneous.** The index said Main, which is not what
   the platform takes a missing one for, and the statistics behind `prepare` and `validate_code`
@@ -205,6 +214,14 @@ those are called out explicitly below.
 - **The `service-class-ais` pattern validates before it updates or deletes.** Only its `create`
   did; `update` and `delete` skipped `validateWrite()` and `validateDelete()`. Its header said
   the class is called over OData: it is a custom service, at `/api/services`.
+- **Enums with more than 251 values can be created, and value 255 is handled.** `create` refused
+  every enum over 251 members because Learn states that limit. The compiler has no such limit:
+  enums of 300 members compile, extensible or not (xppc 7.0.8358.21). What it does refuse is the
+  value 255 ("Value '255' is reserved and cannot be used"), which nothing here knew. Automatic
+  numbering in `create` and `add-enum-value` now goes from 254 to 256, and an explicit 255 is
+  refused with nothing written, on an enum extension too.
+- **Two `get_knowledge` rules no longer repeat errors in the Microsoft reference.** An invalid `as`
+  between tables returns null, and `new` on a static class compiles and returns an object.
 - **The prompts show X++ that compiles, and names that exist.** `xpp_data_entity_guide` put four
   attributes on the entity class that the platform does not have, left out an argument of
   `SysComputedColumn::returnField`, created the entity as a `view` and named the wrong
@@ -463,6 +480,11 @@ those are called out explicitly below.
   these are now refused before anything is written. When the index already exists, the reply
   names the properties it did not apply (a different `indexAlternateKey` or
   `indexAllowDuplicates` included) and points to `modify-index`.
+- **A build that fails on a missing module reference says how to add it.** For `A reference to
+  'Dynamics.AX.<Package>' is required to compile this module`, `build_d365fo_project` and
+  `get_knowledge(kind="error")` now give the `add-module-reference` call. The error had no hint,
+  so an agent searched for the package, found nothing (packages are not indexed) and took it for
+  missing.
 - **The stdio server no longer comes up disconnected on the first start after a reboot.**
   Before it could answer `initialize`, Node loaded about 1,400 files: every tool
   implementation (with MSAL), the Azure Storage SDK and express, although the handshake
@@ -642,6 +664,11 @@ those are called out explicitly below.
   Deletions are now read from git as paths, and a deleted object of one of those types is
   listed in the sync line as `<Name> (deleted)`. Deleted objects get no row in the table.
   `run_bp_check` is unchanged.
+
+- **SEL002 and the select-statement knowledge say that placeholders are the default for joins too.**
+  They said "the default for non-join selects". `getSQLStatement()` on a join shows `?` for the values
+  unless `forceLiterals` is given. The transaction topic now quotes the run-time error of the ttsLevel
+  check.
 
 ### Added
 - **`modify-field` now accepts `fieldAllowEditOnCreate` (boolean).** Previously, only
