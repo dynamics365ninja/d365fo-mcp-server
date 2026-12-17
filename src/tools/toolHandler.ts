@@ -59,6 +59,7 @@ import { refusePathAsName } from '../utils/nameArguments.js';
  * dispatch loop.
  */
 const WRITE_CAPABLE_TOOLS = new Set(['d365fo_file', 'labels']);
+import { labelSearchLoopEnded } from './analysis/labelSearchHistory.js';
 import { buildProgressMessage } from '../utils/toolProgressMessage.js';
 import { createProgressReporter, startProgressHeartbeat } from '../utils/progressReporter.js';
 import { describeDbWait } from '../utils/startupProgress.js';
@@ -480,14 +481,12 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       // is the failure this guards against.
       if (MUTATING_TOOLS.has(toolName)) {
         bumpWriteEpoch();
+        if (toolName === 'd365fo_file' || toolName === 'generate_object') labelSearchLoopEnded();
         // Same reasoning, second cache: WorkspaceScanner holds a 15s TTL cache of
-        // the .xml files on disk, and its own doc comment claimed writes invalidated
-        // it — nothing did, so for up to 15s after a create the workspace-backed
+        // the .xml files on disk, so for up to 15s after a create the workspace-backed
         // readers (hybridSearch, get_object_info/completion with includeWorkspace)
-        // and workspace://files, workspace://active could not see a file this
-        // server had just written. Full clear, not per-path: the write's workspace
-        // is not reliably known here, and clearing a Map is cheaper than guessing
-        // wrong. The next scan re-globs.
+        // and workspace://files, workspace://active could not see the new file. Full
+        // clear, not per-path: the write's workspace is not reliably known here.
         context.workspaceScanner?.invalidate();
       }
       inFlightHandle?.resolve(capped);

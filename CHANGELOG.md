@@ -74,6 +74,14 @@ those are called out explicitly below.
   `d365fo-mcp.json` were lost, and an edit of the `.env` saved the loss. The first tool result
   now names the file; save it as UTF-8. `ENV_FILE` naming a file that does not exist is named
   in the first-run hint, which only said to run setup.
+- **The duplicate-label warning for a data entity compares label texts, as xppbp does.** It
+  compared label ids, so `@SYS333909` passed next to `CustCustomerEntity`, whose `@SYS11307`
+  says "Customers" too, and the build then reported `DataEntityDuplicateLabelCheck`. Entities
+  without `DataManagementEnabled=Yes` are no longer named: the rule does not look at them. The
+  warning now also comes with `modify-property Label`.
+- **The "STOP" of `labels(action="search")` counts from the last work on an object.** It counted
+  every search of the last 30 minutes, so the first search of a new task could be told "that
+  was label search call 5", and it claimed that another wording cannot find anything new.
 - **`get_workspace_info(diagnostics=true)` counts the indexed models.** It always said "across 0
   model(s)", because it read the checkpoint of a running index build.
 - **A re-index no longer reports an object deleted through `d365fo_file` as "deleted from disk".**
