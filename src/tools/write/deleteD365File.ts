@@ -424,10 +424,11 @@ export async function handleDeleteD365File(
         // the one call already says.
         `\n\nNext: build_d365fo_project — every remaining reference to "${resolvedName}" is now a compile error ` +
         `(find_references lists them).\n` +
-        `Undo (git-backed models only): d365fo_file(action="undo", filePath="${filePath}") restores the XML, but not the ` +
-        `project entr${unregistered.length === 1 ? 'y' : 'ies'} removed above — re-add ` +
-        `${unregistered.length > 0 ? `\`${axFolder}\\${resolvedName}\` in ${unregistered.join(', ')}` : 'any project entry'} ` +
-        `by hand or from source control.`,
+        `Undo (git-backed models only): d365fo_file(action="undo", filePath="${filePath}") restores the XML` +
+        (unregistered.length > 0
+          ? `, but not the project entr${unregistered.length === 1 ? 'y' : 'ies'} removed above — re-add ` +
+            `\`${axFolder}\\${resolvedName}\` in ${unregistered.join(', ')} by hand or from source control.`
+          : '.'),
     }],
   };
 }

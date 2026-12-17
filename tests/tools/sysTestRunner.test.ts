@@ -957,7 +957,7 @@ describe('run_systest_class — a SysTestConsole that cannot start hands over to
     const text = result.content[0].text;
 
     expect(result.isError).toBeFalsy();
-    expect(execFileMock.mock.calls.map(c => c[0])).toEqual([SYSTEST_CONSOLE_17, SYSTEST_CONSOLE]);
+    expect(execFileMock.mock.calls.map((c: unknown[]) => c[0])).toEqual([SYSTEST_CONSOLE_17, SYSTEST_CONSOLE]);
     expect(text).toContain('SysTestConsole.17.0.exe could not start (System.ValueTuple 4.0.3.0 would not load), so SysTestConsole.exe ran instead.');
     expect(text).not.toContain('could not start: System.ValueTuple');
   });
@@ -968,7 +968,7 @@ describe('run_systest_class — a SysTestConsole that cannot start hands over to
     const result = await sysTestRunnerTool({ className: 'ContosoMyTest' }, {});
 
     expect(result.isError).toBeFalsy();
-    expect(execFileMock.mock.calls.map(c => c[0])).toEqual([SYSTEST_CONSOLE_17, SYSTEST_CONSOLE]);
+    expect(execFileMock.mock.calls.map((c: unknown[]) => c[0])).toEqual([SYSTEST_CONSOLE_17, SYSTEST_CONSOLE]);
     expect(result.content[0].text).toContain("its .config could not log in as 'AOSUser'");
   });
 

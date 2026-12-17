@@ -196,7 +196,7 @@ describe('apiKeyAuth — request enforcement', () => {
   it('accepts the key via X-Api-Key and via Authorization: Bearer', async () => {
     const { apiKeyAuth } = await loadWithKey(KEY);
 
-    for (const headers of [{ 'x-api-key': KEY }, { authorization: `Bearer ${KEY}` }]) {
+    for (const headers of <Record<string, string>[]>[{ 'x-api-key': KEY }, { authorization: `Bearer ${KEY}` }]) {
       const next = vi.fn();
       apiKeyAuth(fakeReq('/mcp', headers), fakeRes(), next as unknown as NextFunction);
       expect(next, JSON.stringify(headers)).toHaveBeenCalledOnce();

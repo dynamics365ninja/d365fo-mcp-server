@@ -883,8 +883,8 @@ class MyReportDP extends SrsReportDataProviderBase
     rules: [
       'IsExtensible=true REQUIRES <UseEnumValue>No</UseEnumValue>. xppc rejects the alternative with: "UseEnumValue property must be set to \'No\' when the IsExtensible property is \'True\'"',
       'An <AxEnumValue> with NO <Value> child is 0 — not "the next ordinal". An enum written without them stores 0 for EVERY member. With UseEnumValue=Yes (or absent) a full build refuses it: "Duplicate value \'0\' detected". With UseEnumValue=No it compiles with 0 errors, and a closed enum\'s members are then all 0 at run time, while database synchronization numbers those of an extensible enum apart, so you get numbers nobody chose. Give every member after the first its number',
-      'UseEnumValue=No does NOT forbid <Value>. Verified twice: an xppc probe compiled IsExtensible=true + UseEnumValue=No + non-positional values clean, and 645 of the 688 shipped extensible enums carry explicit <Value> elements (AtlIntercompanyOrderType pins PurchaseOrder=2, SalesOrder=1). Only the UseEnumValue=Yes + IsExtensible pairing is an error',
-      'Of the 3,818 shipped multi-member AxEnum files, six omit <Value> everywhere and all six are extensible — the all-zero shape is what you get by accident, never by design',
+      'UseEnumValue=No does NOT forbid <Value>. Verified twice: an xppc probe compiled IsExtensible=true + UseEnumValue=No + non-positional values clean, and 2,042 of the 2,130 shipped extensible enums carry explicit <Value> elements (AtlIntercompanyOrderType pins PurchaseOrder=2, SalesOrder=1). Only the UseEnumValue=Yes + IsExtensible pairing is an error',
+      'Of the 8,055 shipped multi-member AxEnum files, seven omit <Value> everywhere and all seven are extensible — the all-zero shape is what you get by accident, never by design',
       'AxEnum element order is fixed: Name → ConfigurationKey → Label → UseEnumValue → EnumValues → IsExtensible. IsExtensible comes AFTER EnumValues and its value is lowercase true/false (not Yes/No)',
       'The <AxEnum> root needs xmlns:i="http://www.w3.org/2001/XMLSchema-instance" — a missing namespace makes the element unloadable in Visual Studio',
       'HARD LIMIT: 251 enum elements (values 0–250). Past that, redesign as a class hierarchy or split the enum — the compiler rejects it',
@@ -1171,8 +1171,8 @@ MyRentEquipmentId newId = numSeq.num();
       'The suppression has a lifecycle in this server: d365fo_file(operation="add-diagnostic-suppression") adds one and operation="remove-diagnostic-suppression" takes it away, so a suppression added for a temporary reason can be found and removed rather than living forever',
       'BPXmlDocNoDocumentationComments: every public/protected class and method needs a MEANINGFUL /// <summary> — "MyClass class." or "validateWrite." fail BP review; describe what it does, parameters, and the semantic meaning of the return value',
       'Comments in code — // lines and /// doc comments alike — are ALWAYS written in English, whatever language the conversation with the user is in; use another language only when the user explicitly asks for it. Shipped code and the people who maintain it read English, and BP/xppc never flag the language of a comment, so nothing else catches it. A comment explains what the code below it does and why, so the next developer can follow it without re-deriving it — not a restatement of the syntax',
-      'EDT extensions (AxEdtExtension, objectType="edt-extension") can ONLY change Label, HelpText, FormHelp, ConfigurationKey, HelpAlign, Alignment, NoOfDecimals, DecimalSeparator, SignDisplay — and only when the base EDT has IsExtensible=Yes',
-      'EDT extensions can NEVER change Extends (re-parenting) or StringSize/DisplayLength on a derived EDT — to widen a string, create a new EDT extending the existing one, or use a table extension modify-field with stringSize (mind databaseStringSize so data is not truncated)',
+      'EDT extensions (AxEdtExtension, objectType="edt-extension") change Label, HelpText, FormHelp, ConfigurationKey, DisplayLength, Alignment and the other properties of the base EDT\'s own type (NoOfDecimals only on a real). An EDT has no IsExtensible property: any EDT can be extended',
+      'EDT extensions can NEVER change Extends (re-parenting). StringSize can be set on a root EDT, and on a derived one only when an EDT it extends has StringSizeIsExtensible=Yes — otherwise create a new EDT extending the existing one, or use a table extension modify-field with stringSize (mind databaseStringSize so data is not truncated)',
       'The d365fo_file(action="modify") validator refuses illegal EDT-extension property changes up-front — relay the message verbatim, do not work around it',
     ],
     related: ['labels', 'deprecated', 'set-based'],
@@ -1566,6 +1566,11 @@ while select crosscompany : companies
         + 'setting one does not set the other. EntityCategory is Master (3,148, the default: the file then has no element), Reference (1,002), Document (710), '
         + 'Transaction (676), Parameters (297) or Configuration (23); it drives sequencing in a data '
         + 'project, so a Transaction entity marked Reference imports before its own master data',
+      'copyCustomStagingToTarget replaces the DMF copy from staging to target. DMF looks for a STATIC method on the entity: '
+        + 'public static container copyCustomStagingToTarget(DMFDefinitionGroupExecution _dmfDefinitionGroupExecution), and calls it '
+        + 'only while the entity has set-based processing on (off by default). It returns [inserted, updated] and sets TransferStatus '
+        + 'itself; the import ends in error when the counts do not add up to NoOfRecords. 25 shipped entities have one. '
+        + 'Skeleton: generate_object(mode="pattern", pattern="data-entity-staging")',
       'postGetStagingData is STATIC and takes the DMF execution, not the entity: '
         + 'public static void postGetStagingData(DMFDefinitionGroupExecution _dmfDefinitionGroupExecution). '
         + 'It runs on the staging table after a DMF import, so it is the seam for fixing imported rows '
@@ -3795,7 +3800,7 @@ while (ss.findNext(so))
       'Use "select" for: inline data access where no dynamic filter UI is needed',
       'RANGE vs FILTER, and they are not the same: a range restricts the data source BEFORE the join, a QueryFilter restricts the joined RESULT. On an outer join a range on the child table silently turns it into an inner join — a filter is what keeps the unmatched parents. query.addQueryFilter(qbds, fieldStr(T, Field)).value(SysQuery::value(v)). QueryFilter is a kernel class, so no metadata lookup will find it',
       'Range VALUES are a small expression language, not literals: "A..B" is a range, "!X" excludes, "X*" is a prefix, and "((Field1 == 1) || (Field2 == 2))" is a whole expression in ONE range string. Build them with SysQuery:: rather than by hand — SysQuery::value(v) (escapes reserved characters), ::valueNot(v), ::range(from, to), ::valueEmptyString(), ::valueNotEmptyString(), ::valueUnlimited(), ::valueLike(v)',
-      'qbds.addLink(fieldNum(Parent, F), fieldNum(Child, F)) joins a child data source when no AOT relation exists (or the relation is not the one you want); relations() and fetchMode() decide whether the platform adds its own links on top',
+      'qbds.addLink(fieldNum(MyParent, F), fieldNum(MyChild, F)) joins a child data source when no AOT relation exists (or the relation is not the one you want); relations() and fetchMode() decide whether the platform adds its own links on top',
       'A user-callable range function: put a static method on an extension of SysQueryRangeUtil, decorate it [QueryRangeFunction()], and users can type "(myOpenOnly())" into the filter dialog. Verified to compile: [ExtensionOf(classStr(SysQueryRangeUtil))] public static class MyRanges_Extension with public static str myOpenOnly(). The shipped ones — currentUserId(), currentDate(), dateRange(), monthRange(), greaterThanDate() — are the model to copy',
       'SysQuery::findOrCreateQueryFilter is the filter twin of findOrCreateRange; both are the idempotent form and are what a form extension should use, since it may run after the base form already added its own',
       'JoinMode (ExistsJoin / InnerJoin / NoExistsJoin / OuterJoin) is a KERNEL enum, like QueryFilter — no metadata lookup will find it, and that is not evidence against it',
@@ -6095,7 +6100,7 @@ final class MyRentalForm_Extension
       'To drop parents whose child does not match, test the child after the fetch (child.RecId != 0), or use a plain join or exists join. To keep only parents WITHOUT a child, use notexists join, not outer join plus a test',
       'doInsert / doUpdate / doDelete skip ALL table logic: the overridden insert()/update()/delete(), every Chain of Command wrapper on them, AND the data events (onInserting/onInserted, onUpdating/onUpdated, onDeleting/onDeleted). Learn (xpp-insert, xpp-update) calls them bad practice and says not to use them. They write the system fields (RecId and the rest) and nothing else, so an extension that validates or audits in a CoC wrapper or a data-event handler never sees the row',
       'DuplicateKeyException: a duplicate key from a single insert() inside a transaction CAN be caught there, with catch (the DuplicateKeyException value of the Exception enum) named explicitly — a catch-all does not catch it inside tts. A duplicate key raised by a SET-BASED statement such as insert_recordset can NOT be caught in the transaction (Learn xpp-insert, "Handling DuplicateKeyException exceptions"; xpp-exceptions, "Exceptions inside transactions")',
-      'ttsLevel check: a record can be updated or deleted only in the SAME transaction scope in which it was selected forUpdate. Selecting forUpdate in one ttsbegin/ttscommit block and calling update() in a later block fails the check at run time even though both blocks are balanced (Learn xpp-transaction, "Example of code that the ttsLevel check rejects"). Select again inside the transaction that writes',
+      'ttsLevel check: a record selected with a pessimistic lock (pessimisticLock, or a table with OccEnabled=No) can be updated or deleted only in the SAME transaction scope that selected it; otherwise update() throws at run time although both blocks are balanced (Learn xpp-transaction, "Example of code that the ttsLevel check rejects"). Under optimistic concurrency, the default, it does not fail: a record selected forUpdate before the transaction, or in an earlier one, was updated without an error (SysTest probe on a shipped table; the same two shapes with pessimisticLock both threw). What guards it there is the UpdateConflict when somebody changed the row in between, so still select inside the transaction that writes',
       'forUpdate check: update()/delete() on a buffer that was not selected forUpdate (or with selectForUpdate(true)) is rejected — the select and the write belong in the same transaction',
       'ttsAbort rolls back the WHOLE transaction, every nesting level, not only the innermost ttsbegin block (Learn xpp-transaction). A throw does the same automatically, which is why Learn prefers exception handling over an explicit ttsAbort',
       'SQL statement timeout: every statement has one, set by the session type — 30 minutes in an interactive session, 3 hours in non-interactive sessions (batch, services, OData). On expiry the kernel throws the Timeout value of the Exception enum with the message "A time-out occurred in the database while the query was executing." (Learn xpp-data-home-page, "SQL statement timeout"). Override it per buffer with the queryTimeout API (Common.queryTimeout) only after fixing the query or the blocking',
@@ -6121,12 +6126,12 @@ while select myOrder
 }`,
       },
       {
-        label: 'ttsLevel check: select forUpdate and update in the same transaction',
+        label: 'ttsLevel check: select and update in the same transaction',
         code: `MyTable myTable;
 
 // WRONG: selected in one transaction, updated in another — rejected at run time
 ttsbegin;
-select forupdate myTable where myTable.MyKey == 'A';
+select pessimisticlock myTable where myTable.MyKey == 'A';
 ttscommit;
 
 ttsbegin;

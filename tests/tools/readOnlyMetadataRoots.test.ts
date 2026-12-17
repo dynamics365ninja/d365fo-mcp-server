@@ -269,6 +269,23 @@ describe('tools write nothing for a read-only model', () => {
     expect(await scaffoldWriteRefusal({ ...target, targetModel: 'ContosoLocal', packagePath: roots.local })).toBeNull();
   });
 
+  it('scaffolds, into a package linked from a read-only root', async () => {
+    const link = path.join(roots.local, 'ContosoLinked');
+    const target = path.join(roots.foundation, 'ContosoLinked');
+    makeModel(roots.foundation, 'ContosoLinked', 'ContosoLinked', 'ContosoLinkedClass');
+    try {
+      try {
+        fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+      } catch { return; } // no right to create links here
+      expect(await scaffoldWriteRefusal({
+        objectName: 'ContosoThing', objectType: 'form', targetModel: 'ContosoLinked', packagePath: roots.local,
+      })).toMatch(REFUSED);
+    } finally {
+      if (fs.existsSync(link)) fs.unlinkSync(link); // the link, not what it leads to
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+  });
+
   it('the file writer itself', async () => {
     await expect(writeFileAtomic(foundationClass, 'x')).rejects.toThrow(REFUSED);
   });

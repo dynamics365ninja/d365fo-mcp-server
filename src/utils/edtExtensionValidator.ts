@@ -14,7 +14,10 @@
  *        - deriving a new EDT from the inherited one with the larger size, or
  *        - using a table extension to point the field at a wider EDT.
  *
- *   2. **DisplayLength** follows the same inheritance rule as StringSize.
+ *      The platform lets a child state its own size when the parent has
+ *      StringSizeIsExtensible = Yes (`sizeIsExtensible`).
+ *
+ *   2. **DisplayLength** can be set on any EDT: shipped extensions set it on derived ones.
  *
  *   3. **Extends** cannot be changed on an extension — that would mean
  *      re-parenting the base EDT.
@@ -24,9 +27,8 @@
  *      DecimalSeparator, SignDisplay) are always allowed on extensions
  *      regardless of whether the base EDT carries them itself.
  *
- *   5. The base EDT must be marked IsExtensible = true. Microsoft EDTs
- *      typically are; user-created EDTs default to false. We can only check
- *      this when the bridge is connected.
+ * An EDT has no IsExtensible property (that is an enum's). Asking for it refused every size change,
+ * although 5 of the 14 shipped EDT extensions set StringSize on a root EDT.
  */
 
 import type { BridgeClient } from '../bridge/bridgeClient.js';
@@ -44,8 +46,8 @@ export interface EdtBaseInfo {
    * Inherited through the Extends chain when not specified locally.
    */
   databaseStringSize?: string | null;
-  /** From bridge, when available; null/undefined when SQLite-only lookup. */
-  isExtensible?: boolean | null;
+  /** An EDT of the chain has StringSizeIsExtensible = Yes: a child may state its own size. */
+  sizeIsExtensible?: boolean;
 }
 
 export interface EdtExtensionValidationResult {
@@ -55,7 +57,7 @@ export interface EdtExtensionValidationResult {
 
 /** Properties that propagate from the root via inheritance and cannot be
  * overridden via an EDT extension at intermediate levels. */
-const INHERITED_PROPERTIES = new Set(['stringsize', 'displaylength', 'databasestringsize']);
+const INHERITED_PROPERTIES = new Set(['stringsize', 'databasestringsize']);
 
 /** Properties that should never be set via an extension at all. */
 const FORBIDDEN_EXT_PROPERTIES = new Set(['extends']);
@@ -189,7 +191,7 @@ export function resolveEffectiveDatabaseStringSize(
 }
 
 /**
- * Try to enrich base info with IsExtensible from the live bridge metadata.
+ * Try to enrich base info from the live bridge metadata.
  * Returns the same struct when bridge is unavailable or read fails.
  */
 async function enrichWithBridge(
@@ -199,7 +201,7 @@ async function enrichWithBridge(
   if (!bridge?.isReady || !bridge.metadataAvailable) return base;
   try {
     const live = (await bridge.readEdt(base.edtName)) as
-      (BridgeEdtInfo & { isExtensible?: boolean; databaseStringSize?: number }) | null;
+      (BridgeEdtInfo & { databaseStringSize?: number }) | null;
     if (!live) return base;
     return {
       ...base,
@@ -208,7 +210,6 @@ async function enrichWithBridge(
       databaseStringSize: typeof live.databaseStringSize === 'number'
         ? String(live.databaseStringSize)
         : base.databaseStringSize,
-      isExtensible: typeof live.isExtensible === 'boolean' ? live.isExtensible : base.isExtensible,
     };
   } catch {
     return base;
@@ -241,7 +242,7 @@ export function validateEdtExtensionProperty(
   }
 
   if (INHERITED_PROPERTIES.has(propLower)) {
-    if (base.extends && base.extends.trim().length > 0) {
+    if (base.extends && base.extends.trim().length > 0 && !base.sizeIsExtensible) {
       const chain = db ? resolveEdtChain(db, base.edtName) : [base];
       const root = chain[chain.length - 1];
       const chainStr = chain.length > 1
@@ -254,40 +255,14 @@ export function validateEdtExtensionProperty(
           `⛔ Cannot modify '${propertyPath}' via AxEdtExtension on derived EDT '${base.edtName}'.\n\n` +
           `'${propertyPath}' is **inherited** through the Extends chain:\n` +
           `  ${chainStr}\n\n` +
-          `Only the root EDT '${root?.edtName ?? '?'}'${rootSize} controls ${propertyPath}, and you cannot ` +
-          `extend Microsoft's root EDTs to widen them. Use one of these approved patterns instead:\n\n` +
+          `Only the root EDT '${root?.edtName ?? '?'}'${rootSize} controls ${propertyPath} ` +
+          `(no EDT of the chain has StringSizeIsExtensible = Yes). Use one of these approved patterns instead:\n\n` +
           `  • **Create a new EDT** that extends '${base.edtName}' with the desired ${propertyPath}, ` +
           `then point your field at the new EDT (table extension → modify-field → edt=NewEdt).\n` +
           `  • **Use a table extension** on the consuming field to override the size locally ` +
           `(modify-field with stringSize=...) — but watch databaseStringSize on existing data.\n\n` +
-          `(For details see the X++ extension framework rules: StringSize/DisplayLength are not ` +
-          `extension points on derived EDTs.)`,
-      };
-    }
-    // Root EDT still must be IsExtensible (when known).
-    if (base.isExtensible === false) {
-      return {
-        ok: false,
-        message:
-          `⛔ Cannot modify '${propertyPath}' on EDT '${base.edtName}' — base EDT is **not extensible** ` +
-          `(IsExtensible = false). Microsoft has marked this EDT as closed to extension.\n` +
-          `Create a new EDT extending '${base.edtName}' with the desired ${propertyPath} instead.`,
-      };
-    }
-    // Unknown IsExtensible (no bridge / EDT not in live metadata): refuse rather
-    // than silently allow a change that may be a no-op or get rejected at compile time.
-    if (base.isExtensible == null) {
-      return {
-        ok: false,
-        message:
-          `⛔ Cannot verify whether EDT '${base.edtName}' is marked **IsExtensible = true**.\n` +
-          `${propertyPath} can only be changed via AxEdtExtension when the base EDT explicitly opts in.\n\n` +
-          `Use one of these safe alternatives instead:\n` +
-          `  • **Create a new EDT** that extends '${base.edtName}' with the desired ${propertyPath}, ` +
-          `then point your field at the new EDT (table extension → modify-field → edt=NewEdt).\n` +
-          `  • **Use a table extension** on the consuming field to widen the size locally ` +
-          `(modify-field with stringSize=...) — but watch databaseStringSize on existing data.\n\n` +
-          `Re-run with a connected bridge to verify IsExtensible if you believe extension is permitted.`,
+          `(For details see the X++ extension framework rules: StringSize is not an ` +
+          `extension point on derived EDTs.)`,
       };
     }
     // Refuse shrinking StringSize — would truncate/corrupt existing column data.
@@ -358,6 +333,7 @@ export async function validateEdtExtensionChange(
   propertyValue: string,
   db: any,
   bridge: BridgeClient | undefined,
+  fromFile?: EdtBaseInfo,
 ): Promise<EdtExtensionValidationResult> {
   const baseName = extractBaseEdtName(extensionObjectName);
   let base = lookupBaseEdtFromIndex(db, baseName);
@@ -366,7 +342,7 @@ export async function validateEdtExtensionChange(
     if (bridge?.isReady && bridge.metadataAvailable) {
       try {
         const live = (await bridge.readEdt(baseName)) as
-          (BridgeEdtInfo & { isExtensible?: boolean; databaseStringSize?: number }) | null;
+          (BridgeEdtInfo & { databaseStringSize?: number }) | null;
         if (live) {
           base = {
             edtName: live.name,
@@ -375,7 +351,6 @@ export async function validateEdtExtensionChange(
             databaseStringSize: typeof live.databaseStringSize === 'number'
               ? String(live.databaseStringSize)
               : null,
-            isExtensible: typeof live.isExtensible === 'boolean' ? live.isExtensible : null,
           };
         }
       } catch {
@@ -386,9 +361,12 @@ export async function validateEdtExtensionChange(
     base = await enrichWithBridge(base, bridge);
   }
 
+  if (!base && fromFile) base = fromFile; // not indexed yet
+  if (base) base.sizeIsExtensible = fromFile?.sizeIsExtensible;
+
   if (!base) {
     // We genuinely don't know whether this EDT is a root or a derived type.
-    // For inherited size properties (StringSize/DisplayLength) and the
+    // For inherited size properties (StringSize/DatabaseStringSize) and the
     // forbidden Extends property, refuse rather than passing through — the
     // bridge silently accepts illegal extension edits and the change becomes
     // an ineffective metadata modification.
@@ -401,13 +379,13 @@ export async function validateEdtExtensionChange(
           `base EDT '${baseName}' was not found in the symbol index or live metadata, ` +
           `so the validator cannot confirm whether the change is allowed.\n\n` +
           `${propertyPath} is **inheritance-controlled**: it can only be changed via AxEdtExtension on a ` +
-          `*root* EDT marked IsExtensible = true. To stay safe, use one of these patterns instead:\n` +
+          `*root* EDT. To stay safe, use one of these patterns instead:\n` +
           `  • **Create a new EDT** extending '${baseName}' with the desired ${propertyPath}, then ` +
           `point your field at it (table extension → modify-field → edt=NewEdt).\n` +
           `  • **Use a table extension** on the consuming field to override the size locally ` +
           `(watch databaseStringSize on existing data).\n\n` +
           `If you genuinely need to extend '${baseName}' directly, run update_symbol_index (and start ` +
-          `the C# bridge) so the validator can verify Extends/IsExtensible.`,
+          `the C# bridge) so the validator can read what it extends.`,
       };
     }
     // Other properties (Label, HelpText, ...) are always safe — let through.

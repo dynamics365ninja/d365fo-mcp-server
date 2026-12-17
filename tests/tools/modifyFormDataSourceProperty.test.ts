@@ -53,7 +53,7 @@ const FORM_XML = [
 
 const { fixture, mockWriteFile } = vi.hoisted(() => ({
   fixture: { xml: '' },
-  mockWriteFile: vi.fn(async () => {}),
+  mockWriteFile: vi.fn(async (..._args: any[]) => {}),
 }));
 
 vi.mock('fs/promises', () => ({
@@ -127,11 +127,10 @@ const buildContext = (): XppServerContext => {
       searchSymbols: vi.fn(() => []),
       getSymbolByName: vi.fn(() => undefined),
       getCustomModels: vi.fn(() => ['ContosoExt']),
-      db: { prepare: vi.fn(() => stmt) },
+      db: { prepare: vi.fn((..._args: any[]) => stmt) },
       getReadDb: vi.fn(function (this: any) { return this.db; }),
     } as any,
     parser: {} as any,
-    cache: {} as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     bridge: { isReady: true, metadataAvailable: true } as any,

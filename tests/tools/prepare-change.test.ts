@@ -33,11 +33,6 @@ const buildContext = (overrides: Partial<XppServerContext> = {}): XppServerConte
     parseClassFile: vi.fn(async () => ({ success: false })),
     parseTableFile: vi.fn(async () => ({ success: false })),
   } as any,
-  cache: {
-    get: vi.fn(async () => null),
-    set: vi.fn(async () => {}),
-    generateSearchKey: vi.fn((q: string) => `k:${q}`),
-  } as any,
   workspaceScanner: {} as any,
   hybridSearch: { searchWorkspace: vi.fn(async () => []) } as any,
   bridge: undefined,
@@ -98,5 +93,19 @@ describe('prepare_change aggregation', () => {
     );
     const text = result.content?.[0]?.text ?? '';
     expect(text).toMatch(/naming|valid|CustTable_MyExt_Extension/i);
+  });
+});
+
+describe('the extension strategy fits the type (H-024)', () => {
+  it.each([
+    ['edt', 'edt-extension (AxEdtExtension)'], ['enum', 'enum-extension (AxEnumExtension)'], ['view', '[ExtensionOf(viewStr(...))]'],
+    ['query', 'query-extension (AxQuerySimpleExtension)'], ['data-entity', 'dataEntityViewStr'],
+    ['menu-item-display', 'menu-item-display-extension'], ['tile', 'A tile has no extension element'], ['table-extension', 'It is an extension itself'], ['menu', 'menu-extension (AxMenuExtension)'],
+  ])('%s: %s', async (objectType, offered) => {
+    const text = (await prepareChangeTool(req({ goal: 'change it', objectName: 'CustTable', objectType }), buildContext())).content[0].text as string;
+    expect(text).toContain(offered);
+    expect(text).not.toContain('check the object type for supported extension mechanisms');
+    // No class can extend these.
+    expect(text.includes('New standalone class')).toBe(['view', 'query', 'data-entity'].includes(objectType));
   });
 });

@@ -26,7 +26,7 @@ describe('the prompts', () => {
   });
 
   it('show no X++ that validate_code calls an error', () => {
-    expect(xpp.flatMap(x => runRules(x.code, 'xpp').filter(v => v.severity === 'error').map(v => `${x.at}: ${v.rule} ${v.message}`))).toEqual([]);
+    expect(xpp.flatMap(x => runRules(x.code, 'xpp').filter(v => v.severity === 'error').map(v => `${x.at}: ${v.rule} ${v.fix}`))).toEqual([]);
   });
 
   it.each([

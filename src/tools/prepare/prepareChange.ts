@@ -54,6 +54,9 @@ export const prepareChangeArgsSchema = z.object({
   objectType: z.enum([
     'class', 'table', 'form', 'query', 'view', 'enum', 'edt',
     'data-entity', 'map', 'report', 'security-duty', 'security-role',
+    'menu-item-display', 'menu-item-action', 'menu-item-output', 'menu', 'security-privilege', 'service', 'service-group',
+    'tile', 'kpi', 'macro', 'configuration-key', 'security-policy', 'business-event', 'aggregate-measurement', 'license-code',
+    'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
   ]).optional().describe(
     'D365FO object type. Auto-detected from the symbol index when omitted.',
   ),
@@ -375,6 +378,17 @@ async function fetchEligibility(
   return '(could not determine — method not found in symbol index)';
 }
 
+/** Type → the extension element of it, what that changes, and the intrinsic function for a class on it. */
+const ELEMENT_EXTENSIONS: Record<string, readonly [string, string, string?]> = {
+  view: ['view-extension (AxViewExtension)', 'add fields, data sources and ranges', 'viewStr'],
+  query: ['query-extension (AxQuerySimpleExtension)', 'add data sources, fields and ranges', 'queryStr'],
+  'data-entity': ['data-entity-extension (AxDataEntityViewExtension)', 'add fields and data sources, change properties', 'dataEntityViewStr'],
+  'menu-item-display': ['menu-item-display-extension', 'change label, help text and other properties'],
+  'menu-item-action': ['menu-item-action-extension', 'change label, help text and other properties'],
+  'menu-item-output': ['menu-item-output-extension', 'change label, help text and other properties'],
+  menu: ['menu-extension (AxMenuExtension)', 'add menu items and submenus'],
+};
+
 /** Suggest relevant extension strategies based on object type. */
 function fetchStrategy(objectType: string | undefined): string {
   const strategies: string[] = [];
@@ -397,10 +411,26 @@ function fetchStrategy(objectType: string | undefined): string {
   } else if (objectType === 'security-role') {
     strategies.push('• security-role-extension (AxSecurityRoleExtension) — add duties/privileges to this EXISTING role without overlaying it');
     strategies.push('• New standalone security-role — only if this role is not a fit for the new duty at all');
+  } else if (objectType === 'edt') {
+    strategies.push('• edt-extension (AxEdtExtension) — label, help text, form help and other properties of this EDT; StringSize only on one without Extends');
+    strategies.push('• New EDT with extends=<this EDT> — for another size or meaning');
+  } else if (objectType === 'enum') {
+    strategies.push('• enum-extension (AxEnumExtension) — add values, when the enum is extensible; the values it has cannot be changed');
+    strategies.push('• New enum — when it is not extensible');
+  } else if (objectType && ELEMENT_EXTENSIONS[objectType]) {
+    const [extension, what, code] = ELEMENT_EXTENSIONS[objectType];
+    strategies.push(`• ${extension} — ${what}`);
+    if (code) strategies.push(`• Extension class [ExtensionOf(${code}(...))] — CoC on its methods`);
+  } else if (objectType?.endsWith('-extension')) {
+    strategies.push('• It is an extension itself: change it directly when its model is yours, else add your own extension of the same base');
+  } else if (objectType) {
+    strategies.push(`• A ${objectType} has no extension element: change it directly when its model is yours, else create your own`);
   } else {
-    strategies.push('• Extension class via [ExtensionOf] — check the object type for supported extension mechanisms');
+    strategies.push('• Extension class via [ExtensionOf] — pass objectType for the mechanisms this object supports');
   }
-  strategies.push('• New standalone class — if no suitable extension point exists');
+  if (!objectType || ['table', 'class', 'form', 'map', 'view', 'query', 'data-entity'].includes(objectType)) {
+    strategies.push('• New standalone class — if no suitable extension point exists');
+  }
   return strategies.join('\n');
 }
 

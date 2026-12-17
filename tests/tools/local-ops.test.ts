@@ -44,7 +44,7 @@ describe('local tools - undo_last_modification', () => {
   });
 
   it('returns error for invalid filePath', async () => {
-    const result = await undoLastModificationTool({ filePath: '' }, {});
+    const result = await undoLastModificationTool({ filePath: '' }, {} as any);
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/invalid filepath/i);
   });
@@ -52,7 +52,7 @@ describe('local tools - undo_last_modification', () => {
   it('returns error when file is not inside a git repository', async () => {
     execFilePromisified.mockRejectedValueOnce(new Error('not a git repository'));
 
-    const result = await undoLastModificationTool({ filePath: '/tmp/a.txt' }, {});
+    const result = await undoLastModificationTool({ filePath: '/tmp/a.txt' }, {} as any);
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/not inside a git repository/i);
   });
@@ -64,7 +64,7 @@ describe('local tools - undo_last_modification', () => {
       .mockResolvedValueOnce({ stdout: '', stderr: '' });
 
     const fsMod = await getFs();
-    const result = await undoLastModificationTool({ filePath: '/repo/src/a.ts' }, {});
+    const result = await undoLastModificationTool({ filePath: '/repo/src/a.ts' }, {} as any);
 
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toMatch(/reverted tracked file/i);
@@ -101,7 +101,7 @@ describe('local tools - undo_last_modification', () => {
     ((fsMod as any).promises.stat as any).mockResolvedValue({ isFile: () => true });
     recordCreatedArtifact({ filePath: '/repo/src/new-file.ts', objectType: 'class', objectName: 'NewFile' });
 
-    const result = await undoLastModificationTool({ filePath: '/repo/src/new-file.ts' }, {});
+    const result = await undoLastModificationTool({ filePath: '/repo/src/new-file.ts' }, {} as any);
 
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toMatch(/deleted untracked file/i);
@@ -120,7 +120,7 @@ describe('local tools - undo_last_modification', () => {
     (fsMod.existsSync as any).mockReturnValue(true);
     ((fsMod as any).promises.stat as any).mockResolvedValue({ isFile: () => true });
 
-    const result = await undoLastModificationTool({ filePath: '/repo/src/old-file.ts' }, {});
+    const result = await undoLastModificationTool({ filePath: '/repo/src/old-file.ts' }, {} as any);
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/did not\s+create it/);
@@ -136,7 +136,7 @@ describe('local tools - undo_last_modification', () => {
     (fsMod.existsSync as any).mockReturnValue(true);
     ((fsMod as any).promises.stat as any).mockResolvedValue({ isFile: () => false });
 
-    const result = await undoLastModificationTool({ filePath: '/repo/src/folder' }, {});
+    const result = await undoLastModificationTool({ filePath: '/repo/src/folder' }, {} as any);
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/non-file path/i);
@@ -153,7 +153,7 @@ describe('local tools - undo_last_modification', () => {
     (fsMod.existsSync as any).mockReturnValue(true);
     ((fsMod as any).promises.stat as any).mockResolvedValue({ isFile: () => true });
 
-    const result = await undoLastModificationTool({ filePath: '/repo/src/not-untracked.ts' }, {});
+    const result = await undoLastModificationTool({ filePath: '/repo/src/not-untracked.ts' }, {} as any);
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/not a git-untracked file/i);

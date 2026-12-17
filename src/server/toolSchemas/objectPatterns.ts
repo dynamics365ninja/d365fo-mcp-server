@@ -13,8 +13,8 @@ export const objectPatternsTool = {
       '   - analyze → pattern advisor + usage analysis. For a NEW form pass `recommend` (preferred): the Microsoft decision tree picks the pattern and names reference forms to clone. Or filter by formPattern / dataSource / similarTo.\n' +
       '   - spec → structure spec of a pattern/sub-pattern: hierarchy, ordering, allowed children, reference forms, lifecycle.\n' +
       '   - validate → AxForm XML validator (hierarchy/order, sub-patterns, PatternVersion) → FP001-FP011. Call before d365fo_file action=create.\n' +
-      '• report → SSRS implementation recipes: object roster, scaffold call, checks. Optional pattern=<id>.\n' +
-      '• mobile-app → warehouse-app screen recipes, led by the choice between the two frameworks that build them (ProcessGuide vs WHSWorkExecuteDisplay): create a flow, add or replace one screen, step icon/title, GS1 scan input. Optional pattern=<id>.',
+      '• report → SSRS implementation recipes: object roster, scaffold call, checks.\n' +
+      '• mobile-app → warehouse-app screen recipes, led by the choice between the two frameworks that build them (ProcessGuide vs WHSWorkExecuteDisplay): create a flow, add or replace one screen, step icon/title, GS1 scan input.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -27,19 +27,19 @@ export const objectPatternsTool = {
         tableGroup: {
           type: 'string',
           enum: ['Main', 'Transaction', 'Parameter', 'Group', 'Reference', 'Miscellaneous', 'WorksheetHeader', 'WorksheetLine'],
-          description: '[table] Table group type to analyze (choose one).',
+          description: '[table] Table group type.',
         },
         // domain=form
         action: {
           type: 'string',
           enum: ['analyze', 'validate', 'spec', 'repair'],
-          description: '[form] Which form-pattern operation to run. repair = auto-fill missing required controls.',
+          description: '[form] repair = auto-fill missing required controls.',
         },
         // domain=form, action=analyze
         formPattern: {
           type: 'string',
           enum: ['DetailsTransaction', 'ListPage', 'SimpleList', 'SimpleListDetails', 'Dialog', 'DropDialog', 'FormPart', 'Lookup'],
-          description: '[analyze] D365FO form pattern to analyze',
+          description: '[analyze] Form pattern',
         },
         dataSource: {
           type: 'string',

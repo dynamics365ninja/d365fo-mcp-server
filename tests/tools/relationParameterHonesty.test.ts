@@ -111,7 +111,6 @@ const ctx = (): XppServerContext => ({
     getReadDb: vi.fn(function (this: any) { return this.db; }),
   } as any,
   parser: {} as any,
-  cache: { get: vi.fn(async () => null), set: vi.fn(async () => {}), generateSearchKey: vi.fn((q: string) => `k:${q}`) } as any,
   workspaceScanner: {} as any,
   hybridSearch: {} as any,
   // A table the bridge does not know yet: the call goes on to the on-disk writer.
@@ -162,5 +161,13 @@ describe('add-relation refuses values the metamodel does not have', () => {
     expect(r.isError, text(r)).toBeFalsy();
     expect(lastWritten()).toContain('<RelationshipType>Association</RelationshipType>');
     expect(text(r)).toMatch(/Not applied: relationshipType/);
+  });
+
+  it('an in-place edit that changes nothing is skipped, not applied (H-011)', async () => {
+    await add({ relationOnDelete: 'Cascade' });
+    const written = tableWrites().length;
+    const r = await add({ relationOnDelete: 'Cascade' });
+    expect(text(r)).toContain('SKIPPED, nothing was written');
+    expect(tableWrites()).toHaveLength(written);
   });
 });

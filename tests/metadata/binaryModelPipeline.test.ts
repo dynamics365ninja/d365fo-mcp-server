@@ -343,7 +343,10 @@ describe('index and labels', () => {
   it('validate_code(references) grounds calls into the ISV and catches invented ones', async () => {
     const index = new XppSymbolIndex(':memory:', ':memory:');
     await index.indexMetadataDirectory(outDir, [MODEL]);
-    const deps = { db: index.getReadDb() };
+    const deps = {
+      db: index.getReadDb(),
+      getLabelById: index.getLabelById.bind(index), getLabelFileIds: index.getLabelFileIds.bind(index),
+    };
     const ok = resolveXppReferences('class T { void run() { ContosoPrinter p = ContosoPrinter::construct(); } }', deps);
     expect(ok.violations).toEqual([]);
     expect(ok.verifiedCount).toBeGreaterThan(0);

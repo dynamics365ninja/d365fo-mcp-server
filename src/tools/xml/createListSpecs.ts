@@ -8,6 +8,8 @@
  * `{name: "A"}` as `[object Object]` (H-054). The shapes are declared once here and checked
  * before either writer runs. What can only mean one thing is converted, the rest is refused.
  */
+import { checkScalarValue } from './metamodelScalars.js';
+import { extensionPropertyName } from './extensionPropertyName.js';
 
 type Rec = Record<string, unknown>;
 
@@ -168,6 +170,16 @@ export function normalizeCreateLists(objectType: string, properties: Rec, proble
   const out: Rec = { ...properties };
   for (const [key, shape] of Object.entries(SHAPES[objectType] ?? {})) {
     if (!isAbsent(out[key])) out[key] = asList(out[key], shape, key, problems);
+  }
+  if (Array.isArray(out.propertyModifications)) {
+    out.propertyModifications = out.propertyModifications.map(m => {
+      const known = isRec(m) && isText(m.name) ? extensionPropertyName(objectType, m.name) : undefined;
+      if (known && 'refusal' in known) problems.push(`propertyModifications: ${known.refusal}`);
+      if (!known || !('name' in known)) return m;
+      const checked = checkScalarValue(known.root, known.name, String((m as Rec).value ?? ''));
+      if (checked && 'refusal' in checked) problems.push(`propertyModifications: ${checked.refusal.replace(/\.$/, '')}`);
+      return { ...m, name: known.name, ...(checked && 'value' in checked ? { value: checked.value } : {}) };
+    });
   }
   for (const [key, needed] of Object.entries(DEPENDS_ON[objectType] ?? {})) {
     if (Array.isArray(out[key]) && out[key].length > 0 && needed.every(k => isAbsent(out[k]))) {

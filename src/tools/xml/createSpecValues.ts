@@ -8,6 +8,7 @@
  * before either writer runs; text that is not readable as the type is refused, not guessed.
  */
 
+import { EDT_TYPE_NAMES, edtITypeOf } from './edtTypes.js';
 import { RELATED_TABLE_CARDINALITIES, RELATION_CARDINALITIES, RELATIONSHIP_TYPES } from '../../utils/axEnumProperties.js';
 import { coerceNoYesFlag } from '../write/directXmlWriters.js';
 import { createProperty } from './metamodelScalars.js';
@@ -251,6 +252,12 @@ export function normalizeCreateSpecValues<T>(
     if (key && !isAbsent(out[key]) && (isAbsent(out.edtType) || out.edtType === out[key])) {
       out.edtType = out[key];
       delete out[key];
+    }
+    // The bridge makes a string EDT of a type it does not know, the template an unreadable file.
+    if (!isAbsent(out.edtType)) {
+      const type = edtITypeOf(out.edtType);
+      if (type) out.edtType = type;
+      else problems.push(`edtType '${out.edtType}' is not a base type of an EDT. Valid: ${EDT_TYPE_NAMES}`);
     }
   } else if (objectType === 'security-policy') {
     out = withFlags(out, ['enabled', 'constrainedTable'], '', problems);

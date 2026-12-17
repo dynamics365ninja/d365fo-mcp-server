@@ -88,7 +88,9 @@ export const addRelation: ModifyOperation = {
       const note = unapplied.length
         ? `\n⚠️ Not applied: ${unapplied.join(', ')} — the relation exists and keeps its own. To change them, remove-relation then add-relation.`
         : '';
-      bridgeResult = viaXmlFallback({ ...edited, message: edited.message + note });
+      // Skipped also stops the tags from being written, so with tags it is not one.
+      const skipped = edited.unchanged === true && !hasTagsToWrite((args as any).tags);
+      bridgeResult = viaXmlFallback({ success: true, message: edited.message + note, ...(skipped ? { skipped } : {}) });
       return { bridgeResult };
     }
     if ((args as any).relationName && (args as any).relatedTable) {

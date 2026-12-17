@@ -9,6 +9,7 @@
  * finally appends.
  */
 import * as fs from 'node:fs';
+import { readTextSync } from '../utils/textFile.js';
 
 /** First active (non-commented) value of `key`, or null. */
 export function getValue(content: string, key: string): string | null {
@@ -63,7 +64,7 @@ export function missingVars(exampleContent: string, envContent: string): { name:
 
 export function readEnvValue(envFile: string, key: string): string | null {
   if (!fs.existsSync(envFile)) return null;
-  return getValue(fs.readFileSync(envFile, 'utf8'), key);
+  return getValue(readTextSync(envFile), key);
 }
 
 function escapeRe(s: string): string {

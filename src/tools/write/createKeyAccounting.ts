@@ -10,6 +10,7 @@
  */
 
 import { XmlTemplateGenerator } from '../xml/xmlTemplateGenerator.js';
+import { rootScalarName } from '../xml/rootScalarWrite.js';
 import { unappliedFormProperties } from '../xml/formXml.js';
 import { scalarProperty } from '../xml/metamodelScalars.js';
 import { scanXmlLeaves } from '../../utils/xmlScan.js';
@@ -117,7 +118,7 @@ const spelling = (v: unknown): string => {
 
 /** Whether the finished file holds this key: a scalar with its value, a list or an object with content. */
 function inFile(xml: string, root: string | null, key: string, value: unknown): boolean {
-  const lower = key.toLowerCase();
+  const lower = (rootScalarName(root, key) ?? key).toLowerCase();
   const leaf = scanXmlLeaves(xml).find(l => l.depth === 1 && l.name.toLowerCase() === lower);
   const composite = typeof value === 'object' || lower === 'subscriberaccesslevel';
   if (leaf) return composite ? leaf.text.trim() !== '' : spelling(leaf.text) === spelling(escapeXml(value));
@@ -164,7 +165,7 @@ export function unwrittenCreateKeys(input: {
     const header = root === 'AxClass' ? inClassHeader(xml, lower, value) : undefined;
     if (header !== undefined) return !header;
     // A grant with nothing to grant on.
-    if (objectType === 'security-privilege' && GRANT_KEYS.has(lower)) return isBlank(properties.targetObject) && isBlank(properties.dataEntity);
+    if (objectType === 'security-privilege' && GRANT_KEYS.has(lower)) return ['targetObject', 'dataEntity', 'entryPoints'].every(k => isBlank(properties[k]));
     if (inFile(xml, root, key, value)) return false;
     if (!read.has(key)) return true;
     // Read and yet not there: certain only for a property that is an element of its own name,

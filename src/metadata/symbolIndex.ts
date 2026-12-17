@@ -4082,8 +4082,11 @@ export class XppSymbolIndex {
     let total = 0;
     for (const row of rows) {
       total += row.c;
-      if (row.value === '(present)') present += row.c;
+      if (row.value !== '(absent)') present += row.c; // '(present)', or the value itself where values are counted
     }
+    // Values only: the index was built when a missing TableGroup was read as a value, so how many
+    // leave it out is not known. Nothing may be required on that.
+    if (!rows.some(r => r.value === '(present)' || r.value === '(absent)')) present = 0;
     return { present, total, ratio: total > 0 ? present / total : 0 };
   }
 
@@ -4182,7 +4185,7 @@ export class XppSymbolIndex {
       // xmlParser defaults label to the table name — same value means no real label
       const hasLabel = !!tableData.label && tableData.label !== tableData.name;
       this.recordPropertyStat('AxTable', 'Label', presence(hasLabel), model);
-      this.recordPropertyStat('AxTable', 'TableGroup', tableData.tableGroup || '(absent)', model);
+      this.recordPropertyStat('AxTable', 'TableGroup', (tableData.tableGroupStated !== false && tableData.tableGroup) || '(absent)', model);
       this.recordPropertyStat('AxTable', 'PrimaryIndex', presence(tableData.primaryIndex), model);
       this.recordPropertyStat('AxTable', 'ClusteredIndex', presence(tableData.clusteredIndex), model);
       const indexes = Array.isArray(tableData.indexes) ? tableData.indexes : [];
@@ -5397,7 +5400,11 @@ export class XppSymbolIndex {
           AND LOWER(l.language) = ?`;
       if (model)       sql += `\n          AND l.model = ?`;
       if (labelFileId) sql += `\n          AND l.label_file_id = ?`;
-      sql += `\n        LIMIT ?`;
+      // Without an order the cap cut at random. Sorting makes a query that matches most labels read
+      // the whole language too (1 ms -> 0.3 s on 630 MB), as one with few matches always did.
+      sql += `\n        ORDER BY CASE WHEN l.text = ? COLLATE NOCASE OR l.label_id = ? COLLATE NOCASE THEN 0 ELSE 1 END,
+                 LENGTH(l.text), l.label_file_id, l.label_id
+        LIMIT ?`;
       stmt = this.labelsDb.prepare(sql);
       this.labelsStmtCache.set(stmtKey, stmt);
     }
@@ -5407,7 +5414,7 @@ export class XppSymbolIndex {
     const params: any[] = [pattern, pattern, pattern, language.toLowerCase()];
     if (model)       params.push(model);
     if (labelFileId) params.push(labelFileId);
-    params.push(limit);
+    params.push(query, query, limit);
     return stmt.all(...params) as any[];
   }
 

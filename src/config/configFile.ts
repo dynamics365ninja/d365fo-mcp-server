@@ -18,6 +18,7 @@
  */
 import * as fs from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { notUtf8Problem, readTextSync } from '../utils/textFile.js';
 import { SETTINGS, serializeValue } from './settings.js';
 import { PATH_LIST_SEPARATOR, splitPathList } from '../utils/additionalMetadataPaths.js';
 
@@ -83,8 +84,15 @@ export function configCandidates(baseDir: string): string[] {
 function readJson(file: string, unreadable: UnreadableConfigFile[]): ConfigObject | null {
   try {
     if (!fs.existsSync(file)) return null;
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) return parsed;
+    const parsed = JSON.parse(readTextSync(file));
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      const problem = notUtf8Problem(file);
+      if (problem) {
+        process.stderr.write(`[config] ${file}: ${problem}\n`);
+        unreadable.push({ file, error: problem });
+      }
+      return parsed; // the settings in plain ASCII are right
+    }
     unreadable.push({ file, error: 'not a JSON object' });
     return null;
   } catch (err) {

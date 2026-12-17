@@ -121,10 +121,10 @@ describe('what is left is named', () => {
     ['data-entity', { primaryTable: 'T' }, 'fields', { name: 'A' }], ['data-entity-extension', { dataSource: 'T' }, 'fields', { name: 'A' }],
     ['map', {}, 'fields', { name: 'A' }], ['security-policy', {}, 'constrainedTables', { name: 'A' }],
     ['aggregate-measurement', {}, 'measureGroups', { name: 'A', table: 'T' }], ['service', {}, 'operations', { name: 'A' }],
-    ['service-group', {}, 'services', { name: 'A' }], ['report', {}, 'fields', { name: 'A' }], ['edt-extension', {}, 'propertyModifications', { name: 'A', value: 'x' }],
+    ['service-group', {}, 'services', { name: 'A' }], ['report', {}, 'fields', { name: 'A' }], ['edt-extension', {}, 'propertyModifications', { name: 'Label', value: 'x' }],
     ['form', { pattern: 'Dialog' }, 'sections', { name: 'A', caption: '@SYS1' }],
   ])('%s %j %s', (type, base, list, entry) => {
-    expect(create(type, { ...base, [list]: [{ ...entry, contosoTypo: 1 }] }).unread).toEqual([`${list} 'A': contosoTypo`]);
+    expect(create(type, { ...base, [list]: [{ ...entry, contosoTypo: 1 }] }).unread).toEqual([`${list} '${(entry as { name?: string }).name === 'Label' ? 'Label' : 'A'}': contosoTypo`]);
     expect(create(type, { ...base, [list]: [entry] }).unread).toEqual([]);
   });
 
