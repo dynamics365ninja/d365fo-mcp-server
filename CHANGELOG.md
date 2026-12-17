@@ -44,7 +44,11 @@ those are called out explicitly below.
   Correct+Create+Delete+Read+Update, default `view`; any other value is refused, not
   degraded to Read). Idempotent on the entity name, case-insensitively. It writes the XML
   directly, like `add-entry-point`: security objects have no bridge write path.
-
+- **`get_object_info` reads `objectType="security-privilege"`.** It answers what
+  `security_info(mode="artifact")` does, plus the data entity permissions, which no tool showed
+  (a privilege that only grants an entity read as having no entry points), the tags and the file.
+  `options={"include":"xml"}` and `objects:[]` work as for every other type, so a privilege can be
+  read before it is overwritten.
 ### Fixed
 - **A table without a TableGroup is shown as Miscellaneous.** The index said Main, which is not what
   the platform takes a missing one for, and the statistics behind `prepare` and `validate_code`
