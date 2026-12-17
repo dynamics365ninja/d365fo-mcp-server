@@ -235,6 +235,46 @@ describe('what a whole-model run left out', () => {
     expect(replyLeavesBpUnchecked(r.content[0].text)).toBe(true);
   });
 
+  // Currency, Ledger, Tax: their rule list has no rule for enums, and xppbp skips them without a word.
+  it('names the kind no enabled rule of the model covers', async () => {
+    object('AxEnum', 'ConKind');
+    object('AxRuleSet', 'BPRules');
+    const ruleSet = (...rules: string[]) => writeFileSync(path.join(store, 'Con', 'Con', 'AxRuleSet', 'BPRules.xml'),
+      `<RuleSet><Rules>${rules.map(r => `<Rule><Moniker>${r}</Moniker></Rule>`).join('')}</Rules></RuleSet>`);
+    ruleSet('BPErrorMenuHasImage');
+    xppbpExits(all(2));
+    const r = await checkModel();
+    // ConA, ConName and ConKind are one object each, but only an enum is of a kind a rule list leaves out.
+    expect(firstLine(r)).toContain('INCOMPLETE: xppbp processed 2 of 3 objects; skipped by the number the 1 enum, which probably no rule');
+    expect(firstLine(r)).toContain('BPErrorUnknownLabel would cover enums');
+    expect(replyLeavesBpUnchecked(r.content[0].text)).toBe(true);
+
+    // Two kinds fit the number: none is named.
+    object('AxConfigurationKey', 'ConKey');
+    xppbpExits(all(3));
+    expect(firstLine(await checkModel())).toContain('processed 3 of 4 objects; skipped are some it does not name');
+
+    // The label rule covers enums and keys, so only the service can be the one left out.
+    object('AxService', 'ConService');
+    ruleSet('BPErrorUnknownLabel');
+    xppbpExits(all(4));
+    expect(firstLine(await checkModel())).toContain('processed 4 of 5 objects; skipped by the number the 1 service,');
+    ruleSet('BPErrorMenuHasImage');
+
+    const one = () => runBpCheckTool({ objects: [{ objectName: 'ConKind', objectType: 'enum' }] }, {}) as Promise<any>;
+    xppbpExits('Enabled rules: BPErrorMenuHasImage;X\n0 elements processed.\n\nWarnings: 0\nErrors: 0\n');
+    expect((await one()).content[0].text).toContain('none of the 1 rules this model enables in AxRuleSet/BPRules.xml covers the kind "enum"');
+
+    // A rule commented out is not enabled; a model of nothing but such kinds gets the reason too.
+    writeFileSync(path.join(store, 'Con', 'Con', 'AxRuleSet', 'BPRules.xml'),
+      '<RuleSet><Rule><Moniker>BPErrorMenuHasImage</Moniker></Rule><!-- <Rule><Moniker>BPErrorUnknownLabel</Moniker></Rule> --></RuleSet>');
+    for (const folder of ['AxClass', 'AxEdt', 'AxConfigurationKey', 'AxService']) rmSync(path.join(store, 'Con', 'Con', folder), { recursive: true });
+    xppbpExits('Enabled rules: BPErrorMenuHasImage\n0 elements processed.\n\nWarnings: 0\nErrors: 0\n');
+    const empty = (await checkModel()).content[0].text;
+    expect(empty).toContain('processed 0 of the 1 objects');
+    expect(empty).toContain('BPErrorUnknownLabel would cover enums');
+  });
+
   it('a run that processed nothing says what the model holds', async () => {
     rmSync(path.join(store, 'Con', 'Con', 'AxClass'), { recursive: true });
     rmSync(path.join(store, 'Con', 'Con', 'AxEdt'), { recursive: true });

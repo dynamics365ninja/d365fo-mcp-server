@@ -14,7 +14,9 @@ import { formDataSourcesAllLocal } from '../xml/formDataSourceDomain.js';
 import {
   CHECKABLE_INDEX_TYPES, PRIMARY_INDEX_TYPES, SECONDARY_INDEX_TYPES, elementTypeForHit, elementTypeForIndexType,
 } from './bpElementTypes.js';
-import { describeEmptyRun, describeUncheckable, processedElements, readModelCoverage } from './bpCoverage.js';
+import {
+  describeEmptyRun, describeSkippedKinds, describeUncheckable, describeUncoveredKind, processedElements, readEnabledRules, readModelCoverage,
+} from './bpCoverage.js';
 import { splitChangedSince, changedFilesSince, objectsFromChangedFiles } from './bpChangedSince.js';
 import { compareAndStoreBaseline, bpBaselineEntry, type KeyedDelta } from '../../utils/warningBaseline.js';
 
@@ -102,7 +104,7 @@ export function normalizeElementType(raw: string): string {
  * `✅ clean`, which is the one BP outcome worse than a failure: it is a pass the
  * caller will act on.
  */
-export function describeNonRun(output: string, targetName?: string): string {
+export function describeNonRun(output: string, targetName?: string, uncoveredKind = ''): string {
   const invalidType = output.match(/The element type '([^']*)' is invalid/i);
   if (invalidType) {
     const uncheckable = XPPBP_UNCHECKABLE_EXTENSIONS[invalidType[1].toLowerCase().replace(/[-_\s]/g, '')];
@@ -113,11 +115,11 @@ export function describeNonRun(output: string, targetName?: string): string {
     // translatable set instead, and say what to do when the type is not in it.
     return `xppbp rejected the element type "${invalidType[1]}", so no rules were evaluated for this object. ` +
       `Translatable objectTypes: ${CHECKABLE_INDEX_TYPES.join(', ')}. ` +
-      'targetElementType also takes CompositeDataEntityView, AggregateDataEntity and InfoPart; xppbp has no name for any other kind, the build (xppc) validates it.';
+      'targetElementType also takes CompositeDataEntityView, AggregateDataEntity, AggregateDimension, AggregateMeasurement and InfoPart; xppbp has no name for any other kind, the build (xppc) validates it.';
   }
   if (/\b0 elements processed\b/i.test(output)) {
-    return 'xppbp processed 0 elements, so this result is not evidence of a clean object. Either the model has no such object, ' +
-      'or xppbp skipped it: it does that to some existing enums, services and configuration keys, and repeating the check does not help.';
+    return uncoveredKind || 'xppbp processed 0 elements, so this result is not evidence of a clean object. Either the model has no such object, ' +
+      'or no enabled rule covers its kind; repeating the check does not help.';
   }
   // A missing object counts as "1 elements processed" with the error ItemNotFound.
   if (targetName) {
@@ -1010,8 +1012,12 @@ export const runBpCheckTool = async (params: any, context: any) => {
 
     // Judged once, on xppbp's own output: a rejection it explains (describeNonRun),
     // else a run that broke off (describeFailedRun).
+    const modelDir = path.join(metadataPath, modelName, modelName);
+    const enabledRules = await readEnabledRules(modelDir);
     const verdicts = runs.map((r, i) => {
-      const rejected = describeNonRun(combinedByTarget[i], runTargets[i]?.name);
+      const target = runTargets[i];
+      const rejected = describeNonRun(combinedByTarget[i], target?.name,
+        target && enabledRules ? describeUncoveredKind(target.elementType, enabledRules) : '');
       return rejected
         ? { reason: rejected, brokeOff: false }
         : { reason: describeFailedRun(combinedByTarget[i], r.failure), brokeOff: true };
@@ -1038,18 +1044,18 @@ export const runBpCheckTool = async (params: any, context: any) => {
 
     // A whole-model run passes over the kinds xppbp does not know without a word, and now and
     // then over kinds it does know: only its count tells.
-    let skippedByXppbp: { processed: number; checkable: number } | undefined;
+    let skippedByXppbp: { processed: number; checkable: number; kinds: string } | undefined;
     if (runTargets[0] === null) {
-      const coverage = await readModelCoverage(path.join(metadataPath, modelName, modelName));
+      const coverage = await readModelCoverage(modelDir);
       if (coverage) uncheckable = coverage.uncheckable;
       const processed = processedElements(combinedByTarget[0]);
-      if (coverage && processed === 0 && !verdicts[0].brokeOff) nonRunByTarget[0] = describeEmptyRun(coverage);
+      if (coverage && processed === 0 && !verdicts[0].brokeOff) nonRunByTarget[0] = describeEmptyRun(coverage, enabledRules);
       else if (coverage && processed !== undefined && processed < coverage.checkable) {
-        skippedByXppbp = { processed, checkable: coverage.checkable };
+        skippedByXppbp = { processed, checkable: coverage.checkable, kinds: describeSkippedKinds(coverage, processed, enabledRules) };
       }
     }
     const coverageNote = (skippedByXppbp
-      ? ` — INCOMPLETE: xppbp processed ${skippedByXppbp.processed} of ${skippedByXppbp.checkable} objects and does not say which it skipped`
+      ? ` — INCOMPLETE: xppbp processed ${skippedByXppbp.processed} of ${skippedByXppbp.checkable} objects; skipped ${skippedByXppbp.kinds ? skippedByXppbp.kinds : 'are some it does not name'}`
       : '') +
       (uncheckable.length > 0 ? ` — NOT checked, xppbp does not check: ${describeUncheckable(uncheckable)}` : '');
 

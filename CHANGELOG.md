@@ -74,6 +74,13 @@ those are called out explicitly below.
   `d365fo-mcp.json` were lost, and an edit of the `.env` saved the loss. The first tool result
   now names the file; save it as UTF-8. `ENV_FILE` naming a file that does not exist is named
   in the first-run hint, which only said to run setup.
+- **`run_bp_check` says why xppbp skips enums, configuration keys, license codes or services.**
+  It processes an object only when a rule enabled in the model's `AxRuleSet/BPRules.xml` covers its
+  kind. The reply said the model might have no such object, or that xppbp skips some without a
+  known cause; now it names the rule list, the kinds left out when the numbers allow it, and
+  `BPErrorUnknownLabel` as a rule that would cover enums, configuration keys and license codes.
+  Aggregate dimensions and measurements no longer count as unknown to xppbp: it checks them when
+  a rule for them is enabled.
 - **`run_bp_check` shows the place and the message of findings whose line names no rule.** For
   `BPErrorUnknownLabel` the reply said "printed no element path for this rule" and left out the
   line with the object and the label. Such lines now go to the rule that was only counted, or
