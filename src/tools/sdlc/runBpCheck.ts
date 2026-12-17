@@ -113,7 +113,7 @@ export function describeNonRun(output: string, targetName?: string): string {
     // translatable set instead, and say what to do when the type is not in it.
     return `xppbp rejected the element type "${invalidType[1]}", so no rules were evaluated for this object. ` +
       `Translatable objectTypes: ${CHECKABLE_INDEX_TYPES.join(', ')}. ` +
-      `For anything else, pass xppbp's own element name in targetElementType (e.g. "DataEntityView").`;
+      'targetElementType also takes CompositeDataEntityView, AggregateDataEntity and InfoPart; xppbp has no name for any other kind, the build (xppc) validates it.';
   }
   if (/\b0 elements processed\b/i.test(output)) {
     return 'xppbp processed 0 elements, so this result is not evidence of a clean object. Either the model has no such object, ' +
@@ -519,8 +519,8 @@ function renderFindingLines(findings: ParsedBpFinding[]): string {
     const desc = f.description ? ` — ${f.description}` : '';
     // A bare count is not a location: say so, rather than let "(1)" read like one.
     if (f.tallyOnly) {
-      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s) — xppbp printed no element path for this rule; ` +
-        `run_bp_check on the object (objects:[{objectName}]) to locate it${flag}`;
+      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s), no element path next to the rule in the output — ` +
+        `run_bp_check on one object (objects:[{objectName}]) names the place${flag}`;
     }
     const head = `  • ${f.moniker}${desc} (${f.target})${flag}`;
     if (!f.path) return head;

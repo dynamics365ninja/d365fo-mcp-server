@@ -417,7 +417,9 @@ async function runModifyBatch(
   const fieldsNeedingGroup = operations
     .filter(e => entryParam(e, 'operation') === 'add-field')
     .map(e => entryParam(e, 'fieldName'))
-    .filter((f): f is string => !!f && !groupedFields.has(f));
+    .filter((f): f is string => !!f && !groupedFields.has(f))
+    // A field this batch takes out again needs no group.
+    .filter(f => !operations.some(e => entryParam(e, 'operation') === 'remove-field' && entryParam(e, 'fieldName')?.toLowerCase() === f.toLowerCase()));
   const adviceIndex = operations.findIndex(
     e => entryParam(e, 'operation') === 'add-field' &&
       !!entryParam(e, 'fieldName') &&
@@ -430,8 +432,6 @@ async function runModifyBatch(
   // once per entry and repeated its answer in the reply just as often.
   const written = new Map<string, ModifyOutcome>();
 
-  for (let i = 0; i < operations.length; i++) {
-    const entry = operations[i];
   /** A later entry for the same object as entry `i`. */
   const later = (i: number, is: (e: unknown) => boolean): boolean => {
     const target = (e: unknown): string =>
@@ -441,9 +441,11 @@ async function runModifyBatch(
   /** Files whose title-field note waits for a later entry. */
   const titleNotePending = new Set<string>();
 
+  for (let i = 0; i < operations.length; i++) {
+    const entry = operations[i];
+    const titleSetLater = later(i, e => setsTitleField(entryParam(e, 'operation'), entryParam(e, 'propertyPath')));
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       results.push({ label: `#${i + 1}`, ok: false, text: 'entry is not an object — expected { operation, … }' });
-    const titleSetLater = later(i, e => setsTitleField(entryParam(e, 'operation'), entryParam(e, 'propertyPath')));
       stoppedAt = i;
       break;
     }
@@ -463,9 +465,9 @@ async function runModifyBatch(
       peerOperations,
       batchAdvice: {
         suppressFieldGroupNote: i !== adviceIndex,
+        setsReplacementKey: later(i, e => /^replacementkey$/i.test(entryParam(e, 'propertyPath') ?? '')),
         // A later entry may still change the pair: the last one judges it.
         suppressTitleFieldNote: titleSetLater,
-        setsReplacementKey: later(i, e => /^replacementkey$/i.test(entryParam(e, 'propertyPath') ?? '')),
         ...(i === adviceIndex ? { fieldGroupNoteFields: fieldsNeedingGroup } : {}),
       },
     };
@@ -500,12 +502,12 @@ async function runModifyBatch(
     // operation's own outcome.
     if (ok && !outcome.skipped && outcome.filePath) written.set(outcome.filePath, outcome);
 
-    // Stop on the first failure. These operations are ordered on purpose — a
-    // field group references a field added two operations earlier — so carrying
     if (ok && outcome.filePath && setsTitleField(opName, entryParam(entry, 'propertyPath'))) {
       titleNotePending[titleSetLater ? 'add' : 'delete'](outcome.filePath);
     }
 
+    // Stop on the first failure. These operations are ordered on purpose — a
+    // field group references a field added two operations earlier — so carrying
     // on past a failure produces a cascade of confusing secondary errors on top
     // of a half-applied change.
     if (!ok) { stoppedAt = i; break; }
@@ -543,8 +545,6 @@ async function runModifyBatch(
     }
   }
 
-  const head =
-    `${failed === 0 ? (declined ? '⏭️' : '✅') : '⚠️'} d365fo_file(action="${calledAs}") — ` +
   // The entry that was to judge the pair was never reached, and what came before it stays.
   let titleNotes = '';
   if (failed > 0 && !atomic) {
@@ -553,6 +553,8 @@ async function runModifyBatch(
     }
   }
 
+  const head =
+    `${failed === 0 ? (declined ? '⏭️' : '✅') : '⚠️'} d365fo_file(action="${calledAs}") — ` +
     (rolledBack.length > 0
       ? `0/${operations.length} operation(s) applied (${succeeded} rolled back)`
       : `${succeeded}/${operations.length} operation(s) applied`) +

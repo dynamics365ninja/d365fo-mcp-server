@@ -121,7 +121,7 @@ function buildNoProjectPathWarning(): string {
     'no-project-path',
     scope,
     buildNoProjectPathWarningFull(),
-    `\n⚠️ Not added to a project (no projectPath resolved \u2014 see the first create in this session).\n`,
+    `\n⚠️ Not added to a project (no projectPath resolved; pass projectPath, or set it in .mcp.json).\n`,
   );
 }
 
@@ -1017,6 +1017,7 @@ export async function handleCreateD365File(
   if (result.isError || outcome.alreadyExisted || !first) return result;
   // Last, over the finished file: both writers, the patches after them and their own notes are done.
   first.text += await unwrittenNote(outcome.diskPath, args, outcome.finalObjectName ?? args.objectName, asked, first.text);
+  if (args.xmlContent && args.sourceCode?.trim()) first.text += '\n⚠️ Ignored sourceCode: xmlContent is the whole file. Put the code in its <SourceCode>, or add it with operation="add-method".';
   return result;
 }
 
@@ -1038,12 +1039,12 @@ async function runCreate(
     const specs = normalizeCreateSpecValues(args.objectType, args.properties);
     if (specs.refusal) return { content: [{ type: 'text', text: specs.refusal }], isError: true };
     args.properties = specs.properties;
+    const edt = args.objectType === 'edt-extension' ? await edtExtensionCreateRefusal(args.objectName, args.properties, context?.symbolIndex, context?.bridge) : undefined;
+    if (edt) return { content: [{ type: 'text', text: edt }], isError: true };
   }
 
   // Grounding enforcement: extension objects modify the behaviour of existing
   // code, so when GROUNDING_ENFORCE=true the model must prove (via prepare_change)
-    const edt = args.objectType === 'edt-extension' ? await edtExtensionCreateRefusal(args.objectName, args.properties, context?.symbolIndex, context?.bridge) : undefined;
-    if (edt) return { content: [{ type: 'text', text: edt }], isError: true };
   // that it inspected the real object before writing the extension.
   if (args.objectType.endsWith('-extension')) {
     const groundingError = enforceGrounding(
@@ -1456,8 +1457,8 @@ async function runCreate(
     const autoLabelNotes = args.autoCorrect !== false && actualModelName &&
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? await timer.time('label auto-resolve', () => autoResolveRawLabels(
-          args.properties as Record<string, unknown> | undefined,
           args.objectType,
+          args.properties as Record<string, unknown> | undefined,
           {
             model: actualModelName as string,
             packagePath: args.packagePath,

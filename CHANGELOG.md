@@ -41,6 +41,12 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Hints say what is true for the object at hand.** A form control search advises adding a
+  control inside only where the type holds controls. `run_bp_check` no longer tells to pass
+  an element name that xppbp does not have, nor that it printed no path when the path stands
+  elsewhere in the output. `delete` speaks of project entries only when it removed some, a batch
+  does not ask for a field group for a field it removes, and `create` says that `sourceCode`
+  beside `xmlContent` is ignored.
 - **The `create` contract names every property that is read.** For report, menu, macro,
   business event, configuration key, data entity extension, aggregate measurement and license
   code it said "takes no extra `properties`"; the table contract lacked `configurationKey`,
