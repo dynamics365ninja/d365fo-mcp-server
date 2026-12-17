@@ -41,6 +41,12 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A property is written where Visual Studio reads it.** The platform drops an element that stands
+  out of order, or one next to it, without an error, and the order kept here for tables and data
+  entities was wrong in places. Adding `Modules` to a table lost its `ModifiedBy` and
+  `ModifiedDateTime`, `Visible=No` was lost itself, and an EDT created without the bridge lost
+  its `Extends`. The order now comes from the platform's own metadata classes. Files written
+  earlier are not repaired: check such tables and EDTs in Visual Studio.
 - **A project file is read again after every change.** The list of objects in a `.rnrproj` was
   cached by the time of its last change only. After two writes within one clock tick the server
   went on using the older list, so an object just added or removed could be reported the
