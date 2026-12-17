@@ -223,10 +223,6 @@ describe('addServiceOperation', () => {
   });
 
   it('adds an operation to a service with a paired-empty <ServiceOperations></ServiceOperations>', () => {
-    const xml = BASE_SERVICE_XML.replace('<ServiceOperations />', '<ServiceOperations></ServiceOperations>');
-    const result = addServiceOperation(xml, { operationName: 'getEquipment' });
-    // BASE_SERVICE_XML already has getEquipment, so this tests the paired-empty path with
-    // a different base; build a truly empty paired-empty form first.
     const emptyPaired = buildAxServiceXml('ContosoRentEquipmentService')
       .replace('<ServiceOperations />', '<ServiceOperations></ServiceOperations>');
     const r2 = addServiceOperation(emptyPaired, { operationName: 'getEquipment' });
