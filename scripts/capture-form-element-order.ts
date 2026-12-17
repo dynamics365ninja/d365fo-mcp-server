@@ -167,18 +167,17 @@ function censusFile(xml: string, before: Map<string, WeightedEdges>, counts: Map
  * for consensus unnoticed.
  */
 function resolveOrder(
-  edges: Map<string, number>,
+  edges: WeightedEdges,
   report: (message: string) => void,
 ): string[] {
   /** "A>B" → weight, minus the direction that lost. */
   const weight = new Map<string, Map<string, number>>();
   const nodes = new Set<string>();
-  for (const [a, row] of edges as unknown as Map<string, Map<string, number>>) {
+  for (const [a, row] of edges) {
     nodes.add(a);
     for (const b of row.keys()) nodes.add(b);
   }
-  const raw = edges as unknown as Map<string, Map<string, number>>;
-  const w = (a: string, b: string) => raw.get(a)?.get(b) ?? 0;
+  const w = (a: string, b: string) => edges.get(a)?.get(b) ?? 0;
 
   for (const a of nodes) {
     for (const b of nodes) {

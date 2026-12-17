@@ -122,7 +122,7 @@ export function readMembers(requested: string, preferType?: string): MemberRepor
   const all = buildIndex().get(requested.toLowerCase()) ?? [];
   if (!all.length) return { requested, found: false };
 
-  const hit = (preferType && all.find(l => l.type.toLowerCase() === preferType.toLowerCase())) ?? all[0];
+  const hit = (preferType ? all.find(l => l.type.toLowerCase() === preferType.toLowerCase()) : undefined) ?? all[0];
   const alsoFoundAs = all
     .filter(l => l !== hit)
     .map(l => `${l.packageName}/${l.type}`);
@@ -142,7 +142,7 @@ export function readMembers(requested: string, preferType?: string): MemberRepor
   const implementsM = declLine ? /\bimplements\s+([\w\s,]+)/.exec(declLine) : null;
   const classAttributes = [...declaration.matchAll(/^\s*\[([^\]]+)\]\s*$/gm)].map(m => m[1].trim());
 
-  const methods: { name: string; signature: string; attributes: string[] }[] = [];
+  const methods: NonNullable<MemberReport['methods']> = [];
   const methodRe = /<Method>\s*<Name>([^<]+)<\/Name>\s*<Source><!\[CDATA\[([\s\S]*?)\]\]><\/Source>/g;
   let m: RegExpExecArray | null;
   while ((m = methodRe.exec(xml)) !== null) {

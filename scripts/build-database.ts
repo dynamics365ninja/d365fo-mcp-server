@@ -8,10 +8,7 @@ import '../src/bootstrapIndexEnv.js';
 import * as fsSync from 'fs';
 import * as path from 'path';
 import { XppSymbolIndex } from '../src/metadata/symbolIndex.js';
-import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 import { isCustomModel, isStandardModel, getCustomModels } from '../src/utils/modelClassifier.js';
 import { readExtractedCustomModels } from '../src/utils/extractManifest.js';
