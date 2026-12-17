@@ -27,7 +27,7 @@ export function edtRelationFromXml(xml: string): EdtRelationTarget | undefined {
     if (!body) continue;
     const table = /<Table>\s*([^<]+?)\s*<\/Table>/.exec(body)?.[1];
     const relatedField = /<RelatedField>\s*([^<]+?)\s*<\/RelatedField>/.exec(body)?.[1];
-    if (table && relatedField) return { table, relatedField };
+    if (table && relatedField) return { table, relatedField, ...(/<AxEdtRelation[\s>]/.test(xml) ? { legacy: true } : {}) };
   }
   const legacy = /<ReferenceTable>\s*([^<]+?)\s*<\/ReferenceTable>/.exec(xml)?.[1];
   const name = /<Name>\s*([^<]+?)\s*<\/Name>/.exec(xml)?.[1];

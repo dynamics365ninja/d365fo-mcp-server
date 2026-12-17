@@ -119,6 +119,17 @@ those are called out explicitly below.
 - **Raw text in `developerDocumentation` becomes a label on create.** On a table, data entity or map
   it was written as text without a word, and xppbp then reported BPErrorLabelIsText. It is now
   resolved like `label`; so is the `helpText` of a business event.
+- **A scaffolded report builds without best-practice findings on its temporary table.** The table has
+  no index now; its unique index on `RecId` was reported (BPErrorTableNaturalKeyWithRecordID).
+- **A field whose EDT has a relation of its own is marked as migrated.** A created table got the
+  table relation, but xppbp still reported BPErrorEDTNotMigrated and BPUpgradeMetadataEDTRelation;
+  the field now also gets `IgnoreEDTRelation = Yes`.
+- **The parameters of a scaffolded report are named as in its contract.** The dataset, the report and
+  the design called them `<dataset>_ds_<parameter>`, a name no shipped report uses for a dataset
+  parameter. Parameters of a second dataset are declared on the report too. Reports created
+  earlier keep the old names.
+- **The report scaffold says that `processReport()` is a stub.** It ended with "task is COMPLETE",
+  though the report stays empty until you fill in the data provider.
 - **`run_bp_check` says why xppbp skips enums, configuration keys, license codes or services.**
   It processes an object only when a rule enabled in the model's `AxRuleSet/BPRules.xml` covers its
   kind. The reply said the model might have no such object, or that xppbp skips some without a

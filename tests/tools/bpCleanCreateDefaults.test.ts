@@ -396,6 +396,16 @@ describe('applyTableBpDefaults: EDT relations', () => {
     expect(r.notes).toContain('table relations for EDT relations: CustAccount → CustTable.AccountNum');
   });
 
+  it('marks the field migrated when the EDT carries a relation of its own', () => {
+    // BPCheckEDTNotMigrated: the EDT has <Relations> and the field does not ignore them (report eval, CustGroupId).
+    const xml = structuredTable({ fields: field('CustAccount', '\t\t\t<ExtendedDataType>CustAccount</ExtendedDataType>\n') });
+    const opts = { edtRelations: { CustAccount: { ...edtRelations.CustAccount, legacy: true } } };
+    const r = applyTableBpDefaults(xml, opts);
+    expect(r.xml).toContain('<RelatedTable>CustTable</RelatedTable>');
+    expect(r.xml).toContain('<ExtendedDataType>CustAccount</ExtendedDataType>\n\t\t\t<IgnoreEDTRelation>Yes</IgnoreEDTRelation>');
+    expect(applyTableBpDefaults(r.xml, opts).xml).toBe(r.xml);
+  });
+
   it('does not tie a key field to itself when its EDT points back at this table', () => {
     const own = { ContosoRentLineId: { table: 'contosorentline', relatedField: 'RentLineId' } };
     const xml = structuredTable({
@@ -563,7 +573,7 @@ describe('edtRelationFromXml', () => {
   it('reads <Relations> when the EDT has no ReferenceTable (CustAccount → CustTable.AccountNum)', () => {
     const xml = '<AxEdt xmlns:i="" xmlns="" i:type="AxEdtString">\n\t<Name>CustAccount</Name>\n\t<Extends>CustVendAC</Extends>\n' +
       '\t<Relations>\n\t\t<AxEdtRelation>\n\t\t\t<RelatedField>AccountNum</RelatedField>\n\t\t\t<Table>CustTable</Table>\n\t\t</AxEdtRelation>\n\t</Relations>\n\t<TableReferences />\n</AxEdt>';
-    expect(edtRelationFromXml(xml)).toEqual({ table: 'CustTable', relatedField: 'AccountNum' });
+    expect(edtRelationFromXml(xml)).toEqual({ table: 'CustTable', relatedField: 'AccountNum', legacy: true });
   });
 
   it('falls back to <TableReferences>, then to the legacy ReferenceTable with the EDT name', () => {

@@ -61,6 +61,8 @@ import { escapeXml } from '../../utils/xmlEscape.js';
 export interface EdtRelationTarget {
   table: string;
   relatedField: string;
+  /** The EDT's own XML has `<AxEdtRelation>`: xppbp holds the field not migrated until it ignores that. */
+  legacy?: boolean;
 }
 
 export interface TableBpDefaultsOptions {
@@ -71,8 +73,8 @@ export interface TableBpDefaultsOptions {
   /**
    * Fields (any case) the CALLER's own relations constrain. When such a field's EDT also carries a
    * relation it gets IgnoreEDTRelation=Yes: the table relation replaces the EDT's (xppbp otherwise
-   * reports BPErrorEDTNotMigrated). Relations this module wrote itself are not listed, so a second
-   * pass changes nothing.
+   * reports BPErrorEDTNotMigrated). A relation this module writes itself sets it as it is written, for
+   * an EDT marked `legacy`; those fields are not listed, so a second pass changes nothing.
    */
   callerRelatedFields?: readonly string[];
   /** Fields the caller asked to be optional (mandatory: false): not made mandatory as key fields. */
@@ -378,6 +380,10 @@ function applyEdtRelations(
     covered.add(f.name.toLowerCase());
     rendered += renderRelation(u, name, target, f.name, /^yes$/i.test(f.mandatory ?? ''));
     added.push(`${f.name} → ${target.table}.${target.relatedField}`);
+    if (target.legacy) {
+      const r = upsertTableFieldProperty(xml, f.name, 'IgnoreEDTRelation', 'Yes');
+      if (r.ok) { xml = r.xml!; ignored.push(f.name); }
+    }
   }
   if (ignored.length > 0) notes.push(`IgnoreEDTRelation=Yes (the table relation replaces the EDT's): ${ignored.join(', ')}`);
   if (!rendered) return xml;

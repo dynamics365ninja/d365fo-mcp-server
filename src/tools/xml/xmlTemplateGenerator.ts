@@ -733,7 +733,9 @@ ${enumValuesXml}${isExtensibleXml}</AxEnum>
     const buildDatasetXml = (ds: DatasetDef): string => {
       const dpParamName = `${ds.dpClassName.toUpperCase()}_DynamicParameter`;
       const contractDatasetParamsXml = (ds.contractParams || []).map(cp => {
-        const pn = `${ds.name}_ds_${cp.name}`;
+        // The contract's member name: 8,339 of the 8,342 dataset parameters of shipped data
+        // provider reports are named so. `<dataset>_ds_<param>` occurs in none.
+        const pn = cp.name;
         const dt = cp.dataType || 'System.String';
         return `\t\t\t\t<AxReportDataSetParameter>\n\t\t\t\t\t<Name>${pn}</Name>\n\t\t\t\t\t<Alias>${pn}</Alias>\n\t\t\t\t\t<DataType>${dt}</DataType>\n\t\t\t\t\t<Parameter>${pn}</Parameter>\n\t\t\t\t</AxReportDataSetParameter>`;
       }).join('\n');
@@ -822,12 +824,14 @@ ${contractDatasetParamsXml ? contractDatasetParamsXml + '\n' : ''}\t\t\t\t<AxRep
     const aotQueryLine = firstDs.aotQuery ? `\n\t\t\t\t<AOTQuery>${firstDs.aotQuery}</AOTQuery>` : '';
 
     // Contract parameters (from DataContract class with [DataMember] attributes)
-    const contractParamsXml = (firstDs.contractParams || []).map(cp => {
+    // One report parameter per name, whichever dataset asks for it.
+    const reportParams = [...new Map(datasets.flatMap(d => d.contractParams ?? []).map(cp => [cp.name.toLowerCase(), cp])).values()];
+    const contractParamsXml = reportParams.map(cp => {
       const dataTypeLine = cp.dataType ? `\n\t\t\t\t<DataType>${cp.dataType}</DataType>` : '';
       const promptLine = cp.label ? `\n\t\t\t\t<PromptString>${cp.label}</PromptString>` : '';
       return `\t\t\t<AxReportParameterBase xmlns=""
 \t\t\t\t\ti:type="AxReportParameter">
-\t\t\t\t<Name>${firstDs.name}_ds_${cp.name}</Name>${dataTypeLine}${promptLine}
+\t\t\t\t<Name>${cp.name}</Name>${dataTypeLine}${promptLine}
 \t\t\t\t<DefaultValue />
 \t\t\t\t<Values />
 \t\t\t</AxReportParameterBase>`;
@@ -923,7 +927,7 @@ ${contractParamsXml}${contractParamsXml ? '\n' : ''}\t\t\t<AxReportParameterBase
       // Build one RDL DataSet per AxReportDataSet
       const buildRdlDataset = (ds: DatasetDef): string => {
         const dsDpParam   = `${ds.dpClassName.toUpperCase()}_DynamicParameter`;
-        const contractParamNamesRdl = (ds.contractParams || []).map(cp => `${ds.name}_ds_${cp.name}`);
+        const contractParamNamesRdl = (ds.contractParams || []).map(cp => cp.name);
         const paramNames  = [
           'AX_PartitionKey', 'AX_CompanyName', 'AX_UserContext',
           'AX_RenderingCulture', 'AX_ReportContext', 'AX_RdpPreProcessedId',
@@ -1035,8 +1039,8 @@ ${rdlFields}      <rd:DataSetInfo>
         : `        <ReportItems />`;
 
       // ReportParameters — 6 AX system params + DynamicParameter + contract params (all hidden)
-      const contractRdlParams = (firstDs.contractParams || []).map(cp => ({
-        name: `${firstDs.name}_ds_${cp.name}`,
+      const contractRdlParams = reportParams.map(cp => ({
+        name: cp.name,
         nullable: true, blank: true, usedInQuery: true,
       }));
       const rdlParamDefs = [
