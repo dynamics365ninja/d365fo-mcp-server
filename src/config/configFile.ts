@@ -18,7 +18,7 @@
  */
 import * as fs from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { readTextSync } from '../utils/textFile.js';
+import { notUtf8Problem, readTextSync } from '../utils/textFile.js';
 import { SETTINGS, serializeValue } from './settings.js';
 
 /** Bumped only when the on-disk shape changes in a way the loader must handle. */
@@ -84,7 +84,14 @@ function readJson(file: string, unreadable: UnreadableConfigFile[]): ConfigObjec
   try {
     if (!fs.existsSync(file)) return null;
     const parsed = JSON.parse(readTextSync(file));
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) return parsed;
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      const problem = notUtf8Problem(file);
+      if (problem) {
+        process.stderr.write(`[config] ${file}: ${problem}\n`);
+        unreadable.push({ file, error: problem });
+      }
+      return parsed; // the settings in plain ASCII are right
+    }
     unreadable.push({ file, error: 'not a JSON object' });
     return null;
   } catch (err) {

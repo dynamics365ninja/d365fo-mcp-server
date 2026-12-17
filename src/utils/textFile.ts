@@ -6,6 +6,7 @@
  * and the second read as UTF-8 is noise. Use these for files a person or another
  * program saves (configuration, .env, an editor's .mcp.json), not for our own.
  */
+import { isUtf8 } from 'node:buffer';
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
@@ -16,6 +17,22 @@ function isUtf16(head: Uint8Array): boolean {
 /** The text of a UTF-8 or UTF-16 (little endian) file, without its byte order mark. */
 export function decodeText(bytes: Buffer): string {
   return bytes.toString(isUtf16(bytes) ? 'utf16le' : 'utf8').replace(/^\uFEFF/, '');
+}
+
+const ANSI = 'it is saved in the ANSI code page (PowerShell 5.1 Set-Content does that), so its non-ASCII characters are lost here: save the file as UTF-8';
+
+/**
+ * Why the characters of a file cannot all be read, or null (also when there is no such file). Which
+ * code page it was is not to be told from the bytes, so it is not guessed; writing the text back
+ * would put U+FFFD in place of every such character.
+ */
+export function notUtf8Problem(file: string): string | null {
+  try {
+    const bytes = readFileSync(file);
+    return isUtf16(bytes) || isUtf8(bytes) ? null : ANSI;
+  } catch {
+    return null;
+  }
 }
 
 export function readTextSync(file: string): string {
@@ -57,7 +74,9 @@ export function envFileProblem(file: string): string | null {
     return null;
   }
   const mixed = isUtf16(bytes) ? /\w{3,}=/.test(bytes.toString('latin1')) : bytes.includes(0);
+  // A lost character in a comment changes no setting.
+  const garbled = !isUtf16(bytes) && bytes.toString('utf8').split('\n').some(line => line.includes('\uFFFD') && !/^\s*#/.test(line));
   return mixed
     ? 'it mixes UTF-8 and UTF-16 lines (Windows PowerShell appends UTF-16 with ">>"), so some cannot be read: save the file as UTF-8'
-    : null;
+    : garbled ? ANSI : null;
 }

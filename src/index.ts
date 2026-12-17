@@ -786,6 +786,7 @@ async function main() {
         // Only the real environment counts: loadEnv() fills defaults for both paths.
         configuredByEnvironment: ['DB_PATH', 'METADATA_PATH', 'AZURE_STORAGE_CONNECTION_STRING']
           .some(key => !!process.env[key] && (loadedEnvFile()?.ownedByRealEnv(key) ?? true)),
+        missingEnvFile: process.env.ENV_FILE && !fsSync.existsSync(resolve(process.env.ENV_FILE)) ? process.env.ENV_FILE : undefined,
         databaseBytes: fsSync.existsSync(DB_PATH) ? fsSync.statSync(DB_PATH).size : 0,
         fromCheckout: fsSync.existsSync(resolve(__serverDir, '..', '.git')),
       }) ?? undefined,

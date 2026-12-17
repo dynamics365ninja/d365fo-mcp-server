@@ -41,6 +41,11 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A configuration file saved in the ANSI code page is reported and never written back.**
+  Windows PowerShell 5.1 `Set-Content` saves like that. Non-ASCII characters of the `.env` or
+  `d365fo-mcp.json` were lost, and an edit of the `.env` saved the loss. The first tool result
+  now names the file; save it as UTF-8. `ENV_FILE` naming a file that does not exist is named
+  in the first-run hint, which only said to run setup.
 - **`run_bp_check` shows the place and the message of findings whose line names no rule.** For
   `BPErrorUnknownLabel` the reply said "printed no element path for this rule" and left out the
   line with the object and the label. Such lines now go to the rule that was only counted, or

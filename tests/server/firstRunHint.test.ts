@@ -106,3 +106,10 @@ describe('prependNote', () => {
     expect(out).toEqual({ content: [{ type: 'text', text: 'N\n\nfailed' }], isError: true });
   });
 });
+
+it('names an ENV_FILE that is not there, since that may be all that is wrong (H-071)', () => {
+  const hint = firstRunHint({ ...unconfigured, missingEnvFile: '.env.contoso' })!;
+  expect(hint).toContain(FIRST_RUN_MARKER);
+  expect(hint).toContain('ENV_FILE names .env.contoso, and there is no such file');
+  expect(firstRunHint({ ...unconfigured, configFileFound: true, missingEnvFile: '.env.contoso' })).toBeNull();
+});
