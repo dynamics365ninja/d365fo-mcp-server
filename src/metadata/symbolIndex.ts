@@ -1852,6 +1852,8 @@ export class XppSymbolIndex {
       return result;
     });
     const result = removeAll();
+    // Else the next re-index of the model reports the file as deleted from disk once more.
+    for (const form of forms) this.forgetIndexedFile(form);
     this.invalidateSymbolCounts();
     return { deletedCount: result.changes, objectNames };
   }
@@ -2829,6 +2831,12 @@ export class XppSymbolIndex {
   /**
    * Get the set of models already indexed (for RESUME=true builds).
    */
+  /** The models that have symbols. getIndexedModels() is the checkpoint of a running build, empty after it. */
+  getModelNames(): string[] {
+    return (this.getReadDb().prepare(`SELECT DISTINCT model FROM symbols ORDER BY model`).all() as { model: string }[])
+      .map(r => r.model);
+  }
+
   getIndexedModels(): Set<string> {
     try {
       const rows = this.db.prepare(`SELECT model FROM _build_progress`).all() as { model: string }[];

@@ -74,6 +74,10 @@ those are called out explicitly below.
   `d365fo-mcp.json` were lost, and an edit of the `.env` saved the loss. The first tool result
   now names the file; save it as UTF-8. `ENV_FILE` naming a file that does not exist is named
   in the first-run hint, which only said to run setup.
+- **`get_workspace_info(diagnostics=true)` counts the indexed models.** It always said "across 0
+  model(s)", because it read the checkpoint of a running index build.
+- **A re-index no longer reports an object deleted through `d365fo_file` as "deleted from disk".**
+  The delete removed its symbols but not the record that the file had been indexed.
 - **`run_bp_check` says why xppbp skips enums, configuration keys, license codes or services.**
   It processes an object only when a rule enabled in the model's `AxRuleSet/BPRules.xml` covers its
   kind. The reply said the model might have no such object, or that xppbp skips some without a

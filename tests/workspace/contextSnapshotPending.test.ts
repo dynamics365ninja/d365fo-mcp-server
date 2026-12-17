@@ -32,7 +32,7 @@ function buildContext(scan: () => Promise<any[]>, counts: { cached: any } = { ca
     symbolIndex: {
       getSymbolCounts,
       getCachedSymbolCounts: () => counts.cached,
-      getIndexedModels: () => ['Foundation'],
+      getModelNames: () => ['Foundation'],
       getLastIndexedAt: () => null,
     },
     workspaceScanner: { scanWorkspace },

@@ -211,7 +211,7 @@ export async function buildContextSnapshot(
       // Not awaited: it memoizes itself, so the next snapshot has the number.
       void symbolIndex.getSymbolCounts().catch(() => { /* counts are best-effort */ });
     }
-    index.indexedModels = Array.from(symbolIndex.getIndexedModels()).sort();
+    index.indexedModels = symbolIndex.getModelNames();
     index.lastIndexedAt = symbolIndex.getLastIndexedAt?.() ?? null;
   } catch {
     /* index may not be built yet */
