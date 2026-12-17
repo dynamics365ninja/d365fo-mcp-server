@@ -2533,9 +2533,7 @@ async function runCreate(
       } else if (!projectPath && otherModelProjectNote) {
         projectMessage = otherModelProjectNote;
       } else if (!projectPath) {
-        projectMessage = `\n⚠️ Cannot add to project: projectPath could not be resolved.\n` +
-          `Add projectPath to .mcp.json config, or pass it as a tool argument.\n` +
-          `Example .mcp.json: { "servers": { "context": { "projectPath": "K:\\\\VSProjects\\\\MySolution\\\\MyModel\\\\MyModel.rnrproj" } } }\n`;
+        projectMessage = buildNoProjectPathWarning();
       }
 
       if (projectPath) {

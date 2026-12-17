@@ -407,7 +407,10 @@ export async function createLabelsBulk(
     // Recurses into the single-label path: mergedArgs carries no `labels` array,
     // so extractBulkLabels returns null and the normal handler runs.
     const res = await runSingle(subRequest, context);
-    const text = res?.content?.[0]?.text ?? '(no output)';
+    const full = res?.content?.[0]?.text ?? '(no output)';
+    // The same id in other label files comes first in the reply, as a list: one line per label here.
+    const clash = /^⚠️ Label ID "[^"]*" (already exists in \d+ other label file\(s\)):\n[\s\S]*?\n\n(?=\S)/.exec(full);
+    const text = clash ? full.slice(clash[0].length) : full;
     if (res?.isError) {
       failed++;
       lines.push(`🔴 ${labelId}: ${text.split('\n')[0]}`);
@@ -420,7 +423,7 @@ export async function createLabelsBulk(
       else if (/" updated successfully/.test(text)) counts.updated++;
       else if (/" created successfully/.test(text)) counts.created++;
       else counts[isUpdate(mergedArgs.overwriteExisting) ? 'updated' : 'created']++;
-      lines.push(`🟢 ${labelId}: ${text.split('\n')[0]}`);
+      lines.push(`🟢 ${labelId}: ${text.split('\n')[0]}${clash ? ` (the id ${clash[1]})` : ''}`);
       // The summary keeps one line per label; a fallback is the part of the
       // detail that must not be dropped with the rest.
       lines.push(...text.split('\n').filter((l: string) => /^⚠ (Translation fallback|Kept existing text)/.test(l.trimStart())).map((l: string) => `    ${l.trim()}`));
@@ -606,9 +609,10 @@ function sameTextElsewhere(text: string, ref: string, model: string, symbolIndex
   try {
     const visibility = resolverModelVisibility();
     const visible = visibility?.model.toLowerCase() === model.toLowerCase() ? visibility.visiblePackages : undefined;
-    const wanted = text.toLowerCase();
+    // Case counts: "lines" is no label for "Lines".
+    const wanted = text.trim();
     const other = symbolIndex?.searchLabels(text, { language: 'en-US', limit: 50 })
-      .find(r => r.text.trim().toLowerCase() === wanted && formatLabelReference(r.labelFileId, r.labelId) !== ref
+      .find(r => r.text.trim() === wanted && formatLabelReference(r.labelFileId, r.labelId) !== ref
         && isLabelLikelyResolvable(r.labelFileId, r.model, model, visible?.has((labelFilePackage(r.filePath) ?? '').toLowerCase()) === true));
     return other ? ` ${formatLabelReference(other.labelFileId, other.labelId)} (${other.model}) has the same text: pass it as the label to use it instead.` : '';
   } catch {

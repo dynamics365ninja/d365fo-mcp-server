@@ -514,7 +514,9 @@ ${tabFieldControls}\t\t\t\t\t\t\t\t</Controls>
       ? `\t\t<Caption xmlns="">${caption}</Caption>\n`
       : '';
 
-    const overviewFieldControls = gridFields.map(f =>
+    // Two tabs of one page: each field is on one of them.
+    const overviewCount = gridFields.length > 1 ? Math.ceil(gridFields.length / 2) : gridFields.length;
+    const overviewFieldControls = gridFields.slice(0, overviewCount).map(f =>
       FormPatternTemplates.fieldControl(f, dsName, '\t\t\t\t\t\t\t\t\t\t', 'Overview_', opt.fieldTypes)
     ).join('');
 
@@ -524,7 +526,7 @@ ${tabFieldControls}\t\t\t\t\t\t\t\t</Controls>
       FormPatternTemplates.fieldControl(f, dsName, '\t\t\t\t\t\t', 'NavList_', opt.fieldTypes)
     ).join('');
 
-    const generalFieldControls = gridFields.map(f =>
+    const generalFieldControls = gridFields.slice(overviewCount).map(f =>
       FormPatternTemplates.fieldControl(f, dsName, '\t\t\t\t\t\t\t\t\t\t\t\t', 'General_', opt.fieldTypes)
     ).join('');
 
@@ -535,8 +537,8 @@ ${tabFieldControls}\t\t\t\t\t\t\t\t</Controls>
     // DetailsMaster 1.4 wraps the detail view in a single "Panel Tab" page whose
     // header is a DetailTitleContainer group carrying a TitleField bound to the
     // record's identifying field.
-    // Bind the title to the table's TitleField1 when it is known. `gridFields` is
-    // alphabetically ordered, so gridFields[0] is an arbitrary field — it is only
+    // Bind the title to the table's TitleField1 when it is known. gridFields[0]
+    // is whatever field the table declares first — it is only
     // a last-resort fallback (findings #32).
     const titleField = opt.titleField && opt.titleField.trim().length > 0
       ? opt.titleField.trim()

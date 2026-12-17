@@ -3,6 +3,7 @@
  * Generate X++ code templates for common patterns
  */
 
+import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { atlNodesForTable, atlArrangeLine } from '../../knowledge/atlNodes.generated.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -623,7 +624,8 @@ export function applyAtlArrange(code: string, targetTable: string | undefined): 
   return code.replace(/^([ \t]*\/\/ Arrange\b.*)$/gm, (_m, marker: string) => `${marker}\n${block}`);
 }
 
-function sysTestTemplate(targetClass: string, methods: string[]): string {
+function sysTestTemplate(targetClass: string, methods: string[], staticMethods: ReadonlySet<string> = new Set()): string {
+  const isStatic = (method: string): boolean => staticMethods.has(method.toLowerCase());
   const testFor = (method: string): string => {
     // (class targets — the table shape is sysTestTableTemplate below)
     const cap = method.charAt(0).toUpperCase() + method.slice(1);
@@ -634,11 +636,12 @@ function sysTestTemplate(targetClass: string, methods: string[]): string {
     [SysTestMethod]
     public void test${cap}()
     {
-        // Arrange
-        ${targetClass} instance = new ${targetClass}();
+        // Arrange${isStatic(method) ? `
+        // TODO: the arguments. ${method} is static, no instance is needed.` : `
+        ${targetClass} instance = new ${targetClass}();`}
 
         // Act
-        // TODO: call ${targetClass}.${method}(...) and capture the result.
+        // TODO: call ${isStatic(method) ? `${targetClass}::` : 'instance.'}${method}(...) and capture the result.
 
         // Assert
         // TODO: replace with the assertion this test exists for, e.g.
@@ -678,9 +681,9 @@ ${bodies}
     [SysTestMethod]
     public void testRejectsInvalidInput()
     {
-        ${targetClass} instance = new ${targetClass}();
+${methods.length > 0 && methods.every(isStatic) ? '' : `        ${targetClass} instance = new ${targetClass}();
 
-        this.parmExceptionExpected(true);
+`}        this.parmExceptionExpected(true);
 
         // TODO: call the method with input that must be rejected.
         this.fail('testRejectsInvalidInput is not implemented yet.');
@@ -2861,7 +2864,24 @@ const PATTERN_BASE_TYPE: Record<string, string> = {
   'form-control-extension': 'form-control',
 };
 
-export async function codeGenTool(request: CallToolRequest) {
+/** The static ones of `methods`, lower-cased, as the index has them. Empty when the class is not in it. */
+function staticMethodsOf(db: any, className: string, methods: string[]): Set<string> {
+  const out = new Set<string>();
+  if (!db) return out;
+  try {
+    const owner = lookupSymbolNocase(db, className, ['class'])?.name ?? className;
+    const rows = db.prepare(`SELECT name, source_snippet FROM symbols WHERE type = 'method' AND parent_name = ?`).all(owner) as Array<{ name: string; source_snippet?: string }>;
+    const wanted = new Set(methods.map(m => m.toLowerCase()));
+    for (const row of rows) {
+      // The declaration line: everything up to the parameter list, comments and attributes aside.
+      const head = /^[^(]*/.exec((row.source_snippet ?? '').replace(/^\s*\/\/.*$/gm, '').replace(/^\s*\[[\s\S]*?\]\s*$/gm, ''))?.[0] ?? '';
+      if (wanted.has(row.name.toLowerCase()) && /\bstatic\b/i.test(head)) out.add(row.name.toLowerCase());
+    }
+  } catch { /* the scaffold then assumes instance methods */ }
+  return out;
+}
+
+export async function codeGenTool(request: CallToolRequest, context?: { symbolIndex?: { getReadDb(): unknown } }) {
   try {
     const args = CodeGenArgsSchema.parse(request.params.arguments);
 
@@ -3109,7 +3129,8 @@ export async function codeGenTool(request: CallToolRequest) {
       // guess that invented it.
       const contractClass = (args.baseName ?? '').trim()
         || `${targetClass.replace(/Service$/i, '')}Contract`;
-      const testClassName = {
+      const requestedName = args.className?.trim();
+      const defaultName = {
         class: `${targetClass}Test`,
         table: `${targetClass}Test`,
         coc: `${targetClass}CocTest`,
@@ -3117,6 +3138,7 @@ export async function codeGenTool(request: CallToolRequest) {
         service: `${targetClass}Test`,
         'report-dp': `${targetClass}Test`,
       }[kind] ?? `${targetClass}Test`;
+      const testClassName = requestedName && /^[A-Za-z_]\w*$/.test(requestedName) ? requestedName : defaultName;
       // A report DP test needs two names the generator cannot derive: the dataset
       // getter (developer-written, and the platform ships a typo'd one) and the
       // temp-table type it returns. `datasetAccessor` already exists for the
@@ -3129,7 +3151,8 @@ export async function codeGenTool(request: CallToolRequest) {
         : kind === 'service' ? sysTestServiceTemplate(targetClass, contractClass, methods)
         : kind === 'report-dp'
           ? sysTestReportDpTemplate(targetClass, contractClass, accessor, tmpBuffer, methods)
-          : sysTestTemplate(targetClass, methods);
+          : sysTestTemplate(targetClass, methods, staticMethodsOf(context?.symbolIndex?.getReadDb(), targetClass, methods));
+      code = code.replace(`class ${defaultName} extends SysTestCase`, `class ${testClassName} extends SysTestCase`);
       // Attributes and the ATL arrange are post-processing on purpose: they apply
       // identically to all six shapes, and threading two more parameters through
       // six template signatures would put the placement rule in six places.

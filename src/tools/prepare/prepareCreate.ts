@@ -223,7 +223,9 @@ function checkCollisions(
         .map(r => `⚠️  "${r.name}" already exists as ${r.type} in model "${r.model}" — pick a different name or extend it instead.`)
         .join(NEWLINE);
     }
-    return `✅ No collision — neither "${finalName}" nor "${baseName}" exists in the index.`;
+    return finalName === baseName
+      ? `✅ No collision — "${finalName}" does not exist in the index.`
+      : `✅ No collision — neither "${finalName}" nor "${baseName}" exists in the index.`;
   } catch {
     return '(collision check unavailable — index not ready)';
   }

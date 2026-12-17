@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   renderContextSnapshotSection,
   renderContextSnapshotCompact,
-  type ContextSnapshot,
+  type ContextSnapshot, isModelMetadata
 } from '../../src/workspace/contextSnapshot.js';
 import { isClassUri, CLASS_URI_PREFIX } from '../../src/resources/classResource.js';
 
@@ -139,5 +139,18 @@ describe('isClassUri', () => {
     expect(isClassUri(`${CLASS_URI_PREFIX}CustTable`)).toBe(true);
     expect(isClassUri('workspace://context')).toBe(false);
     expect(isClassUri('xpp://table/CustTable')).toBe(false);
+  });
+});
+
+describe('isModelMetadata', () => {
+  it.each([
+    ['ContosoCore/ContosoCore/AxClass/ContosoRent.xml', true],
+    ['ContosoCore\\Descriptor\\ContosoCore.xml', true],
+    ['AxLabelFile/ContosoExt_en-US.xml', true],
+    ['pom.xml', false],
+    ['config/Axis.xml', false],
+    ['tests/fixtures/oracles/AxClass/FixtureLiteralShapes.xml', false],
+  ])('%s: %s', (file, expected) => {
+    expect(isModelMetadata(file)).toBe(expected);
   });
 });
