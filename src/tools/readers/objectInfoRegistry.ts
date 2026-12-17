@@ -108,11 +108,4 @@ export const READER_DISPATCH: Record<string, ReaderDispatch> = {
 };
 
 /** Homogeneous "object by name → structure" types exposed by get_object_info. */
-export const OBJECT_INFO_TYPES = [
-  'class', 'table', 'form', 'query', 'view', 'enum', 'edt', 'report',
-  'data-entity', 'menu-item', 'menu', 'service', 'map', 'config-key', 'security-policy', 'security-privilege', 'macro', 'model',
-  'ignore-diagnostic-list',
-  // Extension types
-  'table-extension', 'class-extension', 'form-extension', 'enum-extension',
-  'edt-extension', 'data-entity-extension', 'menu-extension',
-] as const;
+export { OBJECT_INFO_TYPES } from './objectInfoTypes.js';
