@@ -114,7 +114,7 @@ function parse(root: string | null) {
   if (!entry) {
     const all = ORDER[root].split(' ');
     entry = {
-      names: all.map(n => n.replace('*', '')),
+      names: all.map(n => n.replace(/\*$/, '')),
       scalars: new Set(all.filter(n => !n.endsWith('*'))),
     };
     parsed.set(root, entry);
