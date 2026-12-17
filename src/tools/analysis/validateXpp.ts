@@ -2078,7 +2078,8 @@ function checkAttributeArguments(code: string): ValidationViolation[] {
   // last test a container literal at the start of a line — `[DatabaseLogType::Update,
   // tableNum(X), fieldNum(X, Y)]` — and a multi-assignment `[a, b] = f();` read as
   // attributes, which is 195 shipped classes' worth of noise.
-  const bracketRe = /^[ \t]*\[([^\];=]*(?:\n[^\];=]*){0,5}?)\]\s*$/gm;
+  // [^\];=]* spans lines by itself; a repeated \n group on top of it made a 9 kB class take 88 s.
+  const bracketRe = /^[ \t]*\[([^\];=]*)\]\s*$/gm;
   const attrInBracket = /([A-Za-z_]\w*)\s*\(/g;
   let bracket: RegExpExecArray | null;
   const found: Array<{ name: string; argText: string; at: number }> = [];

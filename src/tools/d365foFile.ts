@@ -18,7 +18,7 @@
  */
 
 import { forgetProjectWalks } from '../utils/workspaceDetector.js';
-import { createOperationsRefusal, MAX_BATCH_OPERATIONS } from './write/createOperations.js';
+import { createOperationsRefusal, MAX_BATCH_OPERATIONS, renameInBatchRefusal } from './write/createOperations.js';
 import { setsTitleField, titleFieldNoteFor } from './write/titleFieldNote.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -395,6 +395,9 @@ async function runModifyBatch(
       isError: true,
     };
   }
+
+  const rename = renameInBatchRefusal(operations);
+  if (rename) return { content: [{ type: 'text', text: rename }], isError: true };
 
   const results: Array<{ label: string; ok: boolean; text: string; skipped?: boolean }> = [];
   let stoppedAt = -1;
