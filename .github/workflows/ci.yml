@@ -34,8 +34,7 @@ jobs:
   # it emits to dist/ and runs esbuild afterwards; this is the same check in a
   # fraction of the time, so a type error is reported before anything expensive.
   #
-  # NOTE: this covers src/, and scripts/ and eval/ through tsconfig.scripts.json. tests/ is NOT
-  # covered. The lint job below is the only automated check those files get.
+  # Covers src/, and scripts/, eval/ and tests/ through tsconfig.scripts.json.
   typecheck:
     runs-on: ubuntu-latest
     steps:

@@ -31,14 +31,14 @@ const {
   mockTryBridgeReport,
   mockTryBridgeTable,
 } = vi.hoisted(() => ({
-  mockTryBridgeEnum: vi.fn(async () => null),
-  mockTryBridgeEdt: vi.fn(async () => null),
-  mockTryBridgeForm: vi.fn(async () => null),
-  mockTryBridgeQuery: vi.fn(async () => null),
-  mockTryBridgeView: vi.fn(async () => null),
-  mockTryBridgeDataEntity: vi.fn(async () => null),
-  mockTryBridgeReport: vi.fn(async () => null),
-  mockTryBridgeTable: vi.fn(async () => null),
+  mockTryBridgeEnum: vi.fn(async (..._args: any[]): Promise<any> => null),
+  mockTryBridgeEdt: vi.fn(async (..._args: any[]): Promise<any> => null),
+  mockTryBridgeForm: vi.fn(async (..._args: any[]): Promise<any> => null),
+  mockTryBridgeQuery: vi.fn(async (..._args: any[]): Promise<any> => null),
+  mockTryBridgeView: vi.fn(async (..._args: any[]): Promise<any> => null),
+  mockTryBridgeDataEntity: vi.fn(async (..._args: any[]): Promise<any> => null),
+  mockTryBridgeReport: vi.fn(async (..._args: any[]): Promise<any> => null),
+  mockTryBridgeTable: vi.fn(async (..._args: any[]): Promise<any> => null),
 }));
 vi.mock('../../src/bridge/bridgeAdapter', () => ({
   tryBridgeTable: mockTryBridgeTable,
@@ -139,7 +139,7 @@ const buildContext = (overrides: Partial<XppServerContext> = {}): XppServerConte
     getTableFields: vi.fn(() => []),
     searchLabels: vi.fn(() => []),
     getCustomModels: vi.fn(() => []),
-    db: { prepare: vi.fn(() => makeStmt()) },
+    db: { prepare: vi.fn((..._args: any[]) => makeStmt()) },
     getReadDb: vi.fn(function(this: any) { return this.db; }),
   } as any,
   parser: {
@@ -151,14 +151,6 @@ const buildContext = (overrides: Partial<XppServerContext> = {}): XppServerConte
     parseEnumFile: vi.fn(async () => ({ success: false })),
     parseEdtFile: vi.fn(async () => ({ success: false })),
     parseReportFile: vi.fn(async () => ({ success: false })),
-  } as any,
-  cache: {
-    get: vi.fn(async () => null),
-    set: vi.fn(async () => {}),
-    setClassInfo: vi.fn(async () => {}),
-    generateSearchKey: vi.fn((q: string) => `k:${q}`),
-    generateClassKey: vi.fn((n: string) => `c:${n}`),
-    generateTableKey: vi.fn((n: string) => `t:${n}`),
   } as any,
   workspaceScanner: {} as any,
   hybridSearch: {} as any,
@@ -260,7 +252,7 @@ describe('get_method_signature', () => {
       all: vi.fn(() => []),
       run: vi.fn(),
     };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     // Bridge returns source for signature parsing
     ctx.bridge = {
@@ -282,7 +274,7 @@ describe('get_method_signature', () => {
 
   it('returns not-found for missing method', async () => {
     const stmt = { get: vi.fn(() => undefined), all: vi.fn(() => []), run: vi.fn() };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     const result = await getMethodSignatureTool(
       req('get_method_signature', { className: 'CustTable', methodName: 'noSuchMethod' }),
@@ -318,7 +310,7 @@ describe('get_object_info (form)', () => {
 
   it('returns not-found for unknown form', async () => {
     const stmt = { get: vi.fn(() => undefined), all: vi.fn(() => []), run: vi.fn() };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     const result = await getObjectInfoTool(req('get_object_info', { objectType: 'form', name:'NoForm' }), ctx);
     expect(result.isError).toBe(true);
@@ -351,7 +343,7 @@ describe('get_object_info (query)', () => {
 
   it('returns not-found for unknown query', async () => {
     const stmt = { get: vi.fn(() => undefined), all: vi.fn(() => []), run: vi.fn() };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     const result = await getObjectInfoTool(req('get_object_info', { objectType: 'query', name:'NoQuery' }), ctx);
     expect(result.isError).toBe(true);
@@ -384,7 +376,7 @@ describe('get_object_info (view)', () => {
 
   it('returns not-found for unknown view', async () => {
     const stmt = { get: vi.fn(() => undefined), all: vi.fn(() => []), run: vi.fn() };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     const result = await getObjectInfoTool(req('get_object_info', { objectType: 'view', name:'NoView' }), ctx);
     expect(result.isError).toBe(true);
@@ -451,7 +443,7 @@ describe('get_object_info (enum)', () => {
 
   it('returns not-found for unknown enum', async () => {
     const stmt = { get: vi.fn(() => undefined), all: vi.fn(() => []), run: vi.fn() };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     const result = await getObjectInfoTool(req('get_object_info', { objectType: 'enum', name:'NoEnum' }), ctx);
     expect(result.isError).toBe(true);
@@ -484,7 +476,7 @@ describe('get_object_info (edt)', () => {
 
   it('returns not-found for unknown EDT', async () => {
     const stmt = { get: vi.fn(() => undefined), all: vi.fn(() => []), run: vi.fn() };
-    ctx.symbolIndex.db.prepare = vi.fn(() => stmt) as any;
+    ctx.symbolIndex.db.prepare = vi.fn((..._args: any[]) => stmt) as any;
 
     const result = await getObjectInfoTool(req('get_object_info', { objectType: 'edt', name:'NoEdt' }), ctx);
     expect(result.isError).toBe(true);

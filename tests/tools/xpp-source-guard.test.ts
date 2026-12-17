@@ -117,7 +117,6 @@ const buildContext = (): XppServerContext => {
       getReadDb: vi.fn(function (this: any) { return this.db; }),
     } as any,
     parser: {} as any,
-    cache: {} as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     bridge: { isReady: true, metadataAvailable: true } as any,

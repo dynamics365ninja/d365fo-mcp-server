@@ -19,7 +19,7 @@ const { mockBridgeSetProperty, mockWriteFile } = vi.hoisted(() => ({
     success: false,
     message: "Bridge error [-32602]: modify-property not supported for objectType 'form' via bridge",
   })),
-  mockWriteFile: vi.fn(async () => {}),
+  mockWriteFile: vi.fn(async (..._args: any[]) => {}),
 }));
 
 vi.mock('../../src/bridge/bridgeAdapter', async (orig) => {
@@ -128,15 +128,10 @@ const buildContext = (): XppServerContext => {
       searchSymbols: vi.fn(() => []),
       getSymbolByName: vi.fn(() => undefined),
       getCustomModels: vi.fn(() => ['MyModel']),
-      db: { prepare: vi.fn(() => stmt) },
+      db: { prepare: vi.fn((..._args: any[]) => stmt) },
       getReadDb: vi.fn(function (this: any) { return this.db; }),
     } as any,
     parser: {} as any,
-    cache: {
-      get: vi.fn(async () => null),
-      set: vi.fn(async () => {}),
-      generateSearchKey: vi.fn((q: string) => `k:${q}`),
-    } as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     bridge: { isReady: true, metadataAvailable: true } as any,

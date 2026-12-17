@@ -8,7 +8,7 @@
  * moments later by another route.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { getConfigManager } from '../../src/utils/configManager.js';
 import { getWorkspaceDetectionStatus, resetWorkspaceDetectionStatus } from '../../src/utils/workspaceDetectionStatus.js';
 
@@ -42,7 +42,7 @@ function makeManager() {
   return mgr as any;
 }
 
-let stderr: ReturnType<typeof vi.spyOn>;
+let stderr: MockInstance<typeof console.error>;
 const logged = () => stderr.mock.calls.map(c => c.join(' ')).join('\n');
 const savedSolutionsPath = process.env.D365FO_SOLUTIONS_PATH;
 const realPlatform = process.platform;

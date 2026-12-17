@@ -178,7 +178,6 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 
 | ID | Sev | Class | Evidence | Next step |
 | --- | --- | --- | --- | --- |
-| H-081 | S4 | static | tests/ are still not type-checked (about 2,000 errors, mostly missing .js suffixes) | A tsconfig for tests with Bundler resolution, as tsconfig.scripts.json |
 
 ## Closed findings
 
@@ -263,6 +262,7 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-079 | S2 | a path adds an absent member in metamodel order | elementPath, memberTypes | refused → written; 1,370,136 shipped members, 0 unknown; ea964325 |
 | H-080 | S3 | a nested path is not sent to the bridge | elementPath | ea964325 |
 | H-045 | S3 | the reply says why xppbp skips a kind | runBpCheckFailedRun, bpElementTypes | cause found: an object is processed only when a rule in the model's AxRuleSet/BPRules.xml covers its kind (Leave 38 of 38 enums, without BPErrorUnknownLabel 0; Currency 0 of 19, with it 19). "Skips some existing enums" → rule list, kinds and rule named; 8 of 8 incomplete shipped models get the kinds |
+| H-081 | S4 | tests/ are type-checked | npm run typecheck | 283 errors (not 2,003: those were mostly module resolution) → 0; one test that checked nothing found (COC001 on the CoC template, method-signature-parse); lint warnings 14 → 6 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -363,6 +363,9 @@ Run 21 (focus H-045): oracle is xppbp itself: `<type>:*` for 28 kinds with the m
 BPErrorUnknownLabel and with it alone; `-all` of nine shipped models. One adversarial review: 8 points, all fixed; the
 fixes were not reviewed again. The symbol index was rebuilt from scratch (1,193,581 symbols); prepare now says TableGroup
 is set by 68 % of the standard tables, not 100 %.
+
+Run 22 (focus H-081): technique 1 (static). One review: one stale line in docs/TESTING.md, fixed. Blind spot that
+remains: tools whose handler takes `params: any` accept a misspelled parameter in a test without a type error.
 
 ## Rejected ideas
 

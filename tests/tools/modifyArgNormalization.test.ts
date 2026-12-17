@@ -534,7 +534,6 @@ describe('the array coercion refuses to complete an under-specified field list',
   it('leaves replace-all-fields name lists alone, so validation still refuses them', () => {
     const { args, notes } = normalizeModifyArgs(
       { operation: 'replace-all-fields', fields: ['CustAccount', 'Amount'] },
-      'replace-all-fields',
     );
     expect(args.fields, 'a bare field-name list must reach validation unchanged').toEqual(['CustAccount', 'Amount']);
     expect(notes.join(' ')).not.toMatch(/fields was sent as a list of names/);
@@ -543,7 +542,6 @@ describe('the array coercion refuses to complete an under-specified field list',
   it('still coerces indexFields, where the name IS the whole entry', () => {
     const { args, notes } = normalizeModifyArgs(
       { operation: 'add-index', indexName: 'Idx', indexFields: ['ProbeId'] },
-      'add-index',
     );
     expect(args.indexFields).toEqual([{ fieldName: 'ProbeId' }]);
     expect(notes.join(' ')).toMatch(/indexFields was sent as a list of names/);

@@ -243,7 +243,9 @@ export const updateSymbolIndexRequest = async (params: any, context: XppServerCo
   return updateSymbolIndexTool(params, context);
 };
 
-export const updateSymbolIndexTool = async (params: any, context: XppServerContext) => {
+export const updateSymbolIndexTool = async (
+  params: any, context: XppServerContext,
+): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> => {
   const filePaths = normalizeFilePaths(params?.filePath);
   const model = typeof params?.model === 'string' ? params.model.trim() : '';
 
