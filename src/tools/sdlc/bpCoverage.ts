@@ -13,6 +13,7 @@
 
 import fs from 'fs/promises';
 import path from 'path';
+import { scanXmlLeaves } from '../../utils/xmlScan.js';
 import { elementTypeForFolder, holdsObjects } from './bpElementTypes.js';
 
 /** Up to this many objects are named; above it they are counted per kind. */
@@ -40,7 +41,7 @@ const LABEL_RULE = 'BPErrorUnknownLabel';
 export async function readEnabledRules(modelDir: string): Promise<string[] | undefined> {
   try {
     const xml = await fs.readFile(path.join(modelDir, 'AxRuleSet', 'BPRules.xml'), 'utf8');
-    const rules = [...xml.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<Moniker>\s*([^<\s]+)\s*<\/Moniker>/g)].map(m => m[1]);
+    const rules = scanXmlLeaves(xml).filter(l => l.name === 'Moniker').map(l => l.text.trim()).filter(Boolean);
     return rules.length > 0 ? rules : undefined;
   } catch {
     return undefined;
