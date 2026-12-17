@@ -77,7 +77,7 @@ those are called out explicitly below.
 - **`run_bp_check` shows the place and the message of findings whose line names no rule.** For
   `BPErrorUnknownLabel` the reply said "printed no element path for this rule" and left out the
   line with the object and the label. Such lines now go to the rule that was only counted, or
-  are listed without a rule when more than one was.
+  name the rules they can belong to when more than one was.
 - **`create` refuses what the platform cannot read back.** A misspelled `edtType` ("Reel")
   became a string EDT, or without the bridge a file with that word as its type; now the valid
   types are named, and `Time` works without the bridge too. An empty element for an enum,
@@ -102,8 +102,8 @@ those are called out explicitly below.
   `supportInheritance` and the audit fields.
 - **Raw help text becomes a label reference, as a raw label does.** `helpText` of a table field,
   EDT, enum and menu item was written as text without a note. A label created this way names an
-  existing label of another model with the same text. `labels` write actions use the configured
-  model when `model` is left out, and a wrong argument is told in words, not as a JSON dump.
+  existing label with the same text that the model can use. `labels` write actions without
+  `model` use the one that owns the label file, and a wrong argument is told in words, not as a JSON dump.
 - **`prepare` offers the extension that fits the object.** For an EDT or an enum it advised a
   class extension; now each type gets its own element (`edt-extension`, `enum-extension`,
   `view-extension`, `menu-extension`, …), and `mode="change"` takes the menu types and the

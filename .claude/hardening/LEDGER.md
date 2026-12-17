@@ -133,6 +133,12 @@ typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured
 vitest 10,205 passed, 0 failed, 6 skipped; coverage statements 81.81, branches 74.09, functions 85.09, lines 83.73 %;
 typecheck clean, lint 0 errors, 14 warnings. tools/list and startup not measured: only op-spec text changed. No eval run.
 
+### 2026-12-17 · run 20 (branch claude/harden-remaining)
+
+vitest 10,358 passed, 0 failed, 6 skipped; coverage (before the fixes of the review) statements 81.97, branches 74.37,
+functions 85.25, lines 83.89 %; typecheck clean, now with scripts/ and eval/; lint 0 errors, 14 warnings. tools/list
+44,726 chars; process start to tools/list median 3,481 ms, first get_workspace_info 820 ms (5 runs). No eval run.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -172,42 +178,8 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 
 | ID | Sev | Class | Evidence | Next step |
 | --- | --- | --- | --- | --- |
-| H-006 | S2 | VALIDATOR_GAP | eval entity-security: an entity reusing a standard entity's label got no warning; xppbp raised DataEntityDuplicateLabelCheck | Check the label against indexed entities on create |
-| H-008 | S2 | half write | Found in review: create with operations[] creates the object before the values of its operations are checked | Ask `refuse` for every entry before the create |
-| H-009 | S3 | performance | First get_workspace_info 11.2 s median after start, against 3.1 s for tools/list | Profile; bridge start suspected, not shown |
-| H-010 | S3 | tokens | tools/list is 5 chars under its ceiling | Trim before the next schema addition |
-| H-011 | S4 | accounting | Found in review: an in-place relation edit that changes nothing is counted as applied in a batch | Set `skipped` |
-| H-012 | S4 | contract | Found in review: add-index on a table-extension prefixes the name, so modify-index with the short name later in the same batch misses it | Apply the same prefix rule |
-| H-013 | S4 | static | tests/ and scripts/ under tsc: 2,015 errors, 1,394 of them TS2835 (missing .js suffix). Those in scripts/ include real type errors (oracles/aotMembers.ts 132–175) | Type-check scripts/ first |
-| H-017 | S2 | false assertion | Nested keys are only checked on table, table-extension, enum and enum-extension. Map, view, query, service, report, tile and business-event lists are not audited | Same check per builder |
-| H-018 | S4 | clarity | create with `xmlContent` and `properties` writes the XML as it is and says nothing about the ignored lists (table extension, enum); `sourceCode` on a table extension not checked either | One line in the reply |
-| H-022 | S2 | false assertion | Review: modify-property Label on a data-entity-extension falls back to the XML writer, which overwrites the first <Label> of the file, e.g. a field's. Read from the code, not reproduced | Reproduce with an added field; write the pair or refuse |
-| H-023 | S2 | incomplete result | eval change-lifecycle: add-index with indexAlternateKey leaves ReplacementKey unset and says nothing; BPTableWithRecIdIndexMissingReplacementKey at build. ReplacementKey works but is not in the op-spec's table names | Name it in the reply and the spec |
-| H-024 | S2 | wrong guidance | eval extensions: prepare(mode=change) for an EDT or enum offers a class extension, never the edt-/enum-extension | Add the metadata extension per type |
-| H-025 | S4 | false assertion | eval change-lifecycle: the BP summary says "printed no element path" for a rule whose path is in the same output; delete speaks of "project entries removed above" when none were; the batch field-group hint names a field the batch removed | One fix per text |
-| H-026 | S4 | clarity | eval extensions: raw helpText stays text with no note while raw label becomes a label id; the hint "autoCorrect=false" suggests all raw text was handled | Same treatment or a note |
-| H-027 | S4 | half write | Review: an atomic batch whose later operation fails leaves the empty extension it created (said in the reply); the claim check can also be satisfied by an equal pair under FieldModifications, and misfires on a form-extension data source property removed because it is the default | Take the file back in the batch rollback; anchor the pair |
-| H-028 | S2 | wrong guidance | eval data-model: the op-spec says configuration-key takes no extra properties, yet `label` works and is needed; the table contract omits configurationKey, and create writes ReplacementKey, SubscriberAccessLevel and AutoLookup defaults it does not report | Correct the contracts; list the defaults |
-| H-029 | S2 | wrong guidance | eval data-model / extensions: prepare(mode=create) looks labels up by object name ("no matching labels"), names unpublished get_table_info / get_class_info; "TableGroup: set by 0% of standard tables" next to "Main (49%)" | Search by goal text; name published tools |
-| H-030 | S4 | error text | eval data-model: labels delete without model answers with a raw validation dump although the schema calls model optional; a raw label equal to a SYS text creates a duplicate without saying only the own model was searched | Default the model; say what was searched |
-| H-031 | S4 | eval | Eval records stamp the repository HEAD as serverSha, not the build the server runs | Stamp the sha into dist at build |
-| H-032 | S4 | stale cache | Review: a module reference added outside the server stays unknown to getModelVisibility until a restart, so label search and resolve_references judge by the old set; resolverModelVisibility also knows only roots named PackagesLocalDirectory | Key the cache by descriptor mtime; use the configured roots |
-| H-033 | S4 | incomplete result | Review: label queries with `%` or `_` go to a LIKE scan without an order, so the cap cuts at random (said as "only the 200 best matches were judged") | Exact-first order, measured |
-| H-035 | S2 | incomplete result | eval change-lifecycle, third run in a row: modify-property TitleField1 to the field TitleField2 already holds leaves both equal without a word; xppbp then raises BPErrorTableTitleField2NotDeclared | Note in the reply |
-| H-037 | S4 | wrong guidance | eval extensions: searchControl advises adding a control inside a String control; create replies refer to "the first create in this session" that a new agent never saw | Containers only; self-contained text |
-| H-071 | S4 | wording | An ENV_FILE naming a file that is not there is not reported; without any other configuration the first-run hint says "run setup", which is true but does not name the variable. JSON-only instances may set such an ENV_FILE, so it cannot simply count as unreadable | Name ENV_FILE in the first-run hint |
-| H-072 | S3 | encoding | A .env or JSON saved in the ANSI code page (Set-Content default in PowerShell 5.1) loses its non-ASCII characters, and an edit of the .env writes the loss back. By reading, not run | Refuse to rewrite a file that is not valid UTF-8 |
-| H-052 | S2 | unreadable write | Review of H-050: without the bridge, an EDT with edtType "Reel" gets i:type="Reel"; `<TableGroup></TableGroup>` in xmlContent passes the check; edt-extension stringSize and menu item extension values are written unchecked. Run on the builders, not against the platform | Check the base type; ask the metamodel what it does with an empty element |
-| H-053 | S2 | false assertion | create on a table calls occEnabled and aosAuthorization "not a known AxTable property"; the metamodel has both | Take the known names and the element order from the metamodel |
-| H-049 | S2 | valid write impossible | modify-property on a class accepts extends, isAbstract and isFinal, the bridge reports success and the declaration never changes (the metamodel does not serialize them; live, 5 of 5). The reply says failed, also for isAbstract=false on a class that is not abstract, where it is wrong | Edit the class header in the declaration, or refuse and name the way that works |
-| H-069 | S4 | knowledge | The ttsLevel rule says a record is updated only in the transaction scope that selected it. A forupdate select BEFORE any ttsbegin, then update inside, ran without an error (SysTest); Learn's example is two tts blocks | Probe both shapes, say which one fails |
-| H-067 | S4 | audit gap | knowledgeRefs.ts does not read attributes in a bracket that holds `::`, short attribute names after a comma, fieldStr(Table, ...), nor static calls to instance methods (SecurityRights::hasTableAccess passed as ok) | Extend the extractor and the lookup one by one; each may surface defects |
-| H-042 | S4 | wrong figures | The extensible-enums figures (688 extensible, six unnumbered) are of an older install (2,158 and seven here). The false "Restored after the write: UseEnumValue=Yes" note is gone since H-040 | Recount |
-| H-045 | S2 | incomplete result | xppbp processes 0 existing enums of Ledger, GeneralLedger, Tax, Currency, Dimensions and SourceDocumentationTypes, but all of Leave, PersonnelCore and the sandbox; also some services and a configuration key. Reported as INCOMPLETE since H-036, cause unknown | Find what those modules share; a custom model may be hit too |
-| H-046 | S4 | wrong guidance | run_bp_check on an explicit type xppbp lacks (view-extension, tile, …) advises "pass xppbp's own element name", which does not exist for it; only enum and EDT extensions get a real explanation | One sentence for every unsupported kind |
-| H-078 | S2 | stored without effect | An EDT extension takes a property of any EDT type: NoOfDecimals on the extension of a string EDT passes the check of H-077 (resolver run, not built) | Read the type of the base EDT in validateEdtExtensionChange |
-| H-079 | S2 | valid write impossible | A path sets only what the file states: Relations.X.Validate on a relation without it is refused, and a form takes 12 Design properties, others (HideToolbar) only when they are there already | Place absent members by the metamodel order, as rootElementOrder does for roots |
-| H-080 | S3 | token waste | A nested path first asks the bridge, which refuses it: the reply of a successful write carries the bridge's list of supported names and a "bridge errored" warning (live) | Do not send a path to the bridge, except for Relations on a table extension |
+| H-045 | S3 | incomplete result | xppbp processes 0 enums of Ledger, Tax, Currency and others, all of Leave and the sandbox. Copies of a Ledger and a Tax enum in the sandbox were processed, so the module is the cause, not the enum; a custom model is not shown to be affected. Reported as INCOMPLETE since H-036 | Find what those modules share |
+| H-081 | S4 | static | tests/ are still not type-checked (about 2,000 errors, mostly missing .js suffixes) | A tsconfig for tests with Bundler resolution, as tsconfig.scripts.json |
 
 ## Closed findings
 
@@ -256,6 +228,41 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 | H-075 | S2 | a project file changed twice in one instant is read again | projectMembership.action | cached by mtime alone, a test failed once in a full run → keyed on the text; 2d643493 |
 | H-076 | S1 | a property path and an extension's property name are checked | elementPath | live: Fields.A.Mandatory changed field B, Design.Grid.Caption the form's caption, as a success → refused, the full path writes the named element; 3a240c38 |
 | H-077 | S1 | a property path and an extension's property name are checked | rootScalarWrite, elementPath | live: ContosoBogus, Fields.Name.Mandatory, Grid/Visible stored and built with no diagnostic → refused; 0 of 48 shipped names refused; 3a240c38 |
+| H-006 | S2 | entity label repeated by another is said on create | createOperations | no warning → the entities named; 256 labels are shared among 5,717 entities; e0c7d003 |
+| H-008 | S2 | operations of a create are checked before the write | createOperations, createOperationsLimit | object written, then refused → nothing written; d969b53e, 14cd6c06 |
+| H-009 | S3 | first get_workspace_info | projectWalk | median 11,644 → 855 ms, 5 runs (six walks of the same tree → one); 72f95570 |
+| H-010 | S3 | tools/list below its ceiling | toolSchemaBudget | 45,095 → 44,726 chars, ceiling 45,100 → 44,800; 1ccbf4b6 |
+| H-011 | S4 | an in-place relation edit that changes nothing is skipped | relationParameterHonesty | counted as applied → skipped; c73fbac1 |
+| H-012 | S4 | a short member name finds the prefixed extension member | fieldGroupEntryRetarget | "not found" → corrected and said, for 13 operations; 536c144f |
+| H-013 | S4 | scripts/ and eval/ are type-checked | npm run typecheck | 12 errors → 0; tests/ still are not; 31896690 |
+| H-017 | S2 | nested keys of every create are checked | createEntryKeys | closed by evidence: unreadEntryKeys covers each builder |
+| H-018 | S4 | create with xmlContent says what it ignores | no test of its own (text only) | f5697a17 |
+| H-022 | S2 | a property of an extension goes to the extension | elementPath | first <Label> of the file overwritten → refused or written in place; ea964325 |
+| H-023 | S2 | an alternate key alone is no ReplacementKey | titleFieldNote | silence → note; f070e407 |
+| H-024 | S2 | prepare offers the extension that fits the type | prepare-change | class extension for an EDT → edt-extension; 117ca5c9 |
+| H-025 | S4 | a best-practice line without a rule keeps its path | bpKnownFindings | "printed no element path" → the path; 526f1d15, 14cd6c06 |
+| H-026 | S4 | raw help text becomes a label | labelDefaults | e0144d79 |
+| H-027 | S4 | a failed atomic batch removes the extension it created | atomicModifyBatch, claimCheckExtensions | empty file left → removed, a project that still lists it is named; c9cafdc1 |
+| H-028 | S2 | op-spec and create agree | createPropertySpecAgreement | 43e14bb1 |
+| H-029 | S2 | prepare(create) searches labels by meaning | prepare-create | 117ca5c9, 14cd6c06 |
+| H-030 | S4 | labels without a model | labelDefaults | raw validation dump → words, the model owning the file; e0144d79, 14cd6c06 |
+| H-031 | S4 | eval records name the build | dist/.build-sha | HEAD → commit of the build, -dirty if changed; 31896690 |
+| H-032 | S4 | module references follow the descriptor | moduleReferenceWriter | until restart → at once; a UDE root counts; 23011e5c, 14cd6c06 |
+| H-033 | S4 | LIKE label search is ordered | labelsCommentSearch | random cut → exact first; few matches 306–380 ms before and after, "%" 1 → 314 ms; 14862a03 |
+| H-035 | S2 | equal title fields are said | titleFieldNote | 951de32e, f070e407 |
+| H-037 | S4 | hints that fit | no test of its own (text only) | ten control types hold controls (6,886 forms); f5697a17 |
+| H-042 | S4 | figures on extensible enums | recounted | 688 → 2,130 extensible, 2,042 with values, seven without; 00a6c330 |
+| H-046 | S4 | run_bp_check on a type xppbp lacks | no test of its own (text only) | f5697a17 |
+| H-049 | S2 | modify-property on a class header | classHeaderEdit | 5 of 5 without effect → written; ea964325 |
+| H-052 | S2 | unreadable EDT type and empty values | unreadableCreate, createSpecValues | written → refused; 0 of 106,027 shipped files refused; a8cbce65 |
+| H-053 | S2 | occEnabled and aosAuthorization are known | createPropertySpecAgreement | closed by evidence: both are written |
+| H-067 | S4 | the knowledge audit reads fields, static calls, attribute arguments | knowledgeAudit | 524 → 573 references, 0 defects; 00a6c330 |
+| H-069 | S4 | what the ttsLevel check rejects | SysTest probe | "always rejected" → only with a pessimistic lock (both shapes threw; optimistic: both passed); 94a77c22 |
+| H-071 | S4 | a missing ENV_FILE is named | firstRunHint | 28959efe |
+| H-072 | S3 | an ANSI configuration file is not written back | ansiConfigFile | loss saved → refused and reported; 28959efe, 14cd6c06 |
+| H-078 | S2 | an EDT extension takes only what its type has | edtExtensionGuard, edtExtensionValidator | ea964325 |
+| H-079 | S2 | a path adds an absent member in metamodel order | elementPath, memberTypes | refused → written; 1,370,136 shipped members, 0 unknown; ea964325 |
+| H-080 | S3 | a nested path is not sent to the bridge | elementPath | ea964325 |
 
 Techniques used in run 1: contract audit of op-spec parameters against their readers, SDK serializer
 probe, census of 24,581 shipped indexes, removal of the check as a mutation, one adversarial review.
@@ -345,6 +352,12 @@ that reads "No" taken for a Yes/No, exact paths called ambiguous, a skipped leve
 control, unchecked values on form extensions and relations, hints at operations that cannot do it, clearing what is absent.
 Its EDT type point is H-078. The fixes after the review ran live but were not reviewed again. SubscriberAccessLevel on a
 table extension is refused now (the metamodel holds it as child elements); whether the platform took the text is not known.
+
+Run 20 (focus H-035, then all open findings): 35 findings closed, H-045 left open with new evidence. Two adversarial
+reviews. The first (ea964325) found ten defects, the second (f070e407..94a77c22) eleven, all fixed; the worst of the
+second: a presence ratio that made TableGroup required everywhere, a label written to the configured model although its
+file belongs to another, a valid UTF-8 file called ANSI. The fixes after the second review were not reviewed again. The
+TableGroup statistics need a rebuilt index; until then they say nothing.
 
 ## Rejected ideas
 
