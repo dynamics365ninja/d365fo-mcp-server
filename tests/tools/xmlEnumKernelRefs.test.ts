@@ -75,7 +75,7 @@ describe('xml <EnumType> against kernel enums', () => {
     // invention, so it must not hard-error: the agent obeys, swaps in a
     // real-but-different enum from search, and the result compiles clean meaning
     // something else.
-    for (const en of ['TableGroup', 'HRMApplicantType']) {
+    for (const en of ['HRMApplicantType']) {
       const r: any = await call(tableXml(en));
       expect(r.isError, en + ' must not fail the call').toBeFalsy();
       expect(text(r), en + ' must still be reported').toContain(en);
@@ -91,7 +91,7 @@ describe('xml <EnumType> against kernel enums', () => {
     // the product itself writes. A warning about a name we have positively
     // identified is noise, and noise is what trains a reader to skip the warning
     // that matters.
-    for (const en of ['AccessRight', 'SortOrder', 'MenuItemType', 'AccessType', 'NoYes']) {
+    for (const en of ['AccessRight', 'SortOrder', 'MenuItemType', 'AccessType', 'NoYes', 'TableGroup']) {
       const r: any = await call(tableXml(en));
       expect(r.isError, en + ' must not fail the call').toBeFalsy();
       expect(text(r), en + ' is a known kernel enum and needs no comment').not.toContain(en);

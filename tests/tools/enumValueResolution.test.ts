@@ -195,4 +195,24 @@ describe('values another model adds', () => {
     expect(enumViolations(uses(`${ENUM}::Shipped`))).toEqual([]);
     expect(enumViolations(uses(`${ENUM}::StillBogus`))).toHaveLength(1);
   });
+
+  it('takes a compiled value only from an extension of that enum, read by the index of the file', async () => {
+    // ModuleAxapta::Other passed: ApplicationSuite extends ModuleAxapta, and another enum there has Other.
+    const entries = [[`${ENUM}.PkgA`, 'Mine'], ['ContosoOtherEnum.PkgA', 'Foreign']] as const;
+    const bodies = entries.map(([, value]) => Buffer.concat([Buffer.from([0x04, value.length]), Buffer.from(value, 'latin1'), Buffer.from([0x81, 0x00])]));
+    let offset = 0;
+    const index = entries.map(([name], i) => {
+      const numbers = Buffer.alloc(12);
+      numbers.writeInt32LE(0x11, 0);
+      numbers.writeInt32LE(offset, 4);
+      numbers.writeInt32LE(bodies[i].length, 8);
+      offset += bodies[i].length;
+      return Buffer.concat([Buffer.from([name.length]), Buffer.from(name, 'latin1'), numbers]);
+    });
+    await write('BinaryOnly/bin/BinaryOnly_AxEnumExtension.md', Buffer.concat([Buffer.from([1, 0, 0, 0]), ...index, ...bodies]));
+    resetCompiledEnumExtensionCache();
+
+    expect(enumViolations(uses(`${ENUM}::Mine`))).toEqual([]);
+    expect(enumViolations(uses(`${ENUM}::Foreign`))).toHaveLength(1);
+  });
 });

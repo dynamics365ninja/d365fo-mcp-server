@@ -98,6 +98,11 @@ those are called out explicitly below.
 - **`run_bp_check` names the rule of a line that carries none when its text says which.** With two
   such rules in one run every line read `one of A, B`. A line with the catalog's text of one rule
   is now that rule's, and the line left over goes to the rule left over.
+- **`validate_code(mode="references")` refuses an enum value that only another enum has, and accepts
+  `TableGroup::Main`.** `ModuleAxapta::Other` passed, because some compiled extension in the same
+  package adds a value `Other` to another enum, and the build then failed. A compiled value now
+  counts only in an extension of its own enum. `TableGroup` is a kernel enum without a metadata
+  file and was reported as missing.
 - **`run_bp_check` says why xppbp skips enums, configuration keys, license codes or services.**
   It processes an object only when a rule enabled in the model's `AxRuleSet/BPRules.xml` covers its
   kind. The reply said the model might have no such object, or that xppbp skips some without a
