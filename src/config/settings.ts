@@ -16,11 +16,12 @@
  * inputs, not configuration.
  */
 
+import { PATH_LIST_SEPARATOR, splitPathList } from '../utils/additionalMetadataPaths.js';
 import { SQL_SETTINGS } from './sqlSettings.js';
 import { TRACE_SETTINGS } from './traceSettings.js';
 import { TFVC_SETTINGS } from './tfvcSettings.js';
 
-export type SettingType = 'string' | 'path' | 'boolean' | 'int' | 'list' | 'enum';
+export type SettingType = 'string' | 'path' | 'boolean' | 'int' | 'list' | 'pathList' | 'enum';
 
 /**
  * basic = asked during setup · advanced = asked only in the advanced pass ·
@@ -235,6 +236,18 @@ export const SETTINGS: Setting[] = [
     description:
       'Where custom model XML is written and tracked by git. Normally read from the XPP config — override only when ' +
       'your working tree lives somewhere else.',
+  },
+  {
+    path: 'environment.additionalMetadataPaths',
+    env: 'D365FO_ADDITIONAL_METADATA_PATHS',
+    section: 'environment',
+    tier: 'advanced',
+    type: 'pathList',
+    label: 'Additional read-only metadata roots',
+    description:
+      'Folders with other teams\' models, for example a foundation repo and a regional repo. Their models are indexed ' +
+      'and readable, and every write into them is refused. Order matters: after the writable root, the first folder ' +
+      'that holds a package wins. Separated by ; in the environment variable. Re-index after changing it.',
   },
   {
     path: 'environment.microsoftPackagesPath',
@@ -1359,6 +1372,8 @@ export function serializeValue(setting: Setting, value: unknown): string | null 
       return String(value);
     case 'list':
       return Array.isArray(value) ? value.join(',') : String(value);
+    case 'pathList':
+      return (Array.isArray(value) ? value.map(v => String(v).trim()).filter(Boolean).join(PATH_LIST_SEPARATOR) : String(value)) || null;
     default: {
       const s = String(value);
       return s.length > 0 ? s : null;
@@ -1378,6 +1393,8 @@ export function parseValue(setting: Setting, raw: string): unknown {
     }
     case 'list':
       return trimmed ? trimmed.split(',').map(s => s.trim()).filter(Boolean) : [];
+    case 'pathList':
+      return splitPathList(trimmed);
     default:
       return trimmed;
   }

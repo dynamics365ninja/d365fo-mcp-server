@@ -10,7 +10,7 @@ import { createLabelTool } from '../../src/tools/write/createLabel';
 import { renameLabelTool } from '../../src/tools/write/renameLabel';
 import { labelsTool, mapWithConcurrency } from '../../src/tools/labels';
 import { isExtensionLabelFile } from '../../src/metadata/labelParser';
-import { resetLabelSearchHistory } from '../../src/tools/analysis/labelSearchHistory';
+import { resetLabelSearchHistory } from '../../src/utils/labelSearchHistory';
 import type { XppServerContext } from '../../src/types/context';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import path from 'path';

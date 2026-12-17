@@ -9,6 +9,7 @@ import * as path from 'path';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
+import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { readProjectIncludes, resolveMembership, projectDisplayName } from '../../workspace/projectMembership.js';
 import { defaultPackagesRoot } from '../../utils/packagesRoot.js';
@@ -143,7 +144,7 @@ export async function verifyD365ProjectTool(
     } else if (envType === 'ude') {
       const customPath = await configManager.getCustomPackagesPath();
       const msPath = await configManager.getMicrosoftPackagesPath();
-      const roots = [customPath, msPath].filter(Boolean) as string[];
+      const roots = [customPath, ...additionalMetadataRoots(), msPath].filter(Boolean) as string[];
       const resolver = new PackageResolver(roots);
       const resolved = await resolver.resolve(actualModelName);
       if (resolved) {

@@ -205,7 +205,50 @@ trace, reindex, workspace inspection, verify) is not advertised there.
 
 ---
 
+## Several metadata repositories, one writable
+
+When your model builds on other teams' models that live in their own repositories (a foundation
+repo, a regional repo and your local repo), list the other repositories as read-only roots:
+
+```json
+{
+  "environment": {
+    "customPackagesPath": "K:\\repos\\local\\Metadata",
+    "additionalMetadataPaths": [
+      "K:\\repos\\regional\\Metadata",
+      "K:\\repos\\foundation\\Metadata"
+    ]
+  }
+}
+```
+
+In an `env` block: `D365FO_ADDITIONAL_METADATA_PATHS`, separated by `;`. Each folder is one that
+contains package folders. On UDE leave `customPackagesPath` out when the XPP config's
+`ModelStoreFolder` is your writable root.
+
+- **Indexed like your own models.** `extract-metadata` and `build-database` read every root, and
+  models there count as custom. Run `d365fo-mcp index` after changing the list.
+- **Never written.** Create, modify, delete, rename, labels and undo refuse a file or a model in
+  these folders, also through a junction. `packagePath` and `D365FO_ALLOW_CROSS_MODEL_WRITE` do not
+  change that. Extend the object in your own model instead.
+- **Order counts.** Your writable root comes first, then the list, then Microsoft's packages. A
+  package in two roots is read from the first. `d365fo-mcp doctor` names such packages and any
+  folder that is missing or overlaps another.
+- **Read by the C# bridge too.** It looks in the same order, and refuses to create or change an
+  object in a model of these folders. Rebuild the bridge once after updating (`d365fo-mcp setup`).
+  An older one ignores the list, and objects there are then answered from the index.
+- **Referenced by builds.** `build_d365fo_project` passes these folders to `xppc`. The compiler reads
+  a referenced package from its `bin` folder, not from its source, so the packages you reference must
+  be compiled: build them in their own workspace, or list a folder that holds them compiled. A failed
+  build names the packages that are source only. Building a model of these folders is refused.
+
+---
+
 ## Symlink / junction layouts
+
+> [!TIP]
+> To only read and reference other teams' repositories, no junctions are needed: see
+> [Several metadata repositories, one writable](#several-metadata-repositories-one-writable).
 
 A common D365FO setup keeps custom metadata in a **Git working tree** and exposes it to the AOS by
 **junctioning** the package into `PackagesLocalDirectory`:

@@ -18,6 +18,7 @@ import { METHOD_OP_SPECS } from '../write/ops/methods/specs.js';
 import { ENUM_OP_SPECS } from '../write/ops/enum/specs.js';
 import { SECURITY_OP_SPECS } from '../write/ops/security/specs.js';
 import { FORM_OP_SPECS } from '../write/ops/form/specs.js';
+import { SERVICE_OP_SPECS } from '../write/ops/service/specs.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
 export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description: string }> = {
@@ -27,7 +28,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     description:
       'Method name. add-method/add-display-method: derived from the source signature when omitted; ' +
       'remove-method: required. replace-code: optional scope — for form control overrides use ' +
-      '"ControlName.methodName" (e.g. "PostButton.clicked").',
+      '"ControlName.methodName" (e.g. "PostButton.clicked"). add-service-operation: the method of the ' +
+      'service class to call, operationName when omitted.',
   },
   methodCode: {
     type: 'string',
@@ -557,6 +559,14 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to ' +
       '(e.g. "ContosoVendReceiptLineV2Entity"). Matched case-insensitively for idempotency.',
   },
+  // service operations
+  operationName: {
+    type: 'string',
+    description:
+      'add-service-operation / remove-service-operation: REQUIRED — externally visible name of the ' +
+      '<AxServiceOperation> to add or remove. Matched case-insensitively. add-service-operation is ' +
+      'idempotent: if a matching name is already present, nothing is written.',
+  },
   // security role/duty references
   dutyName: {
     type: 'string',
@@ -871,6 +881,8 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   'remove-duty': SECURITY_OP_SPECS['remove-duty'],
   'add-privilege': SECURITY_OP_SPECS['add-privilege'],
   'remove-privilege': SECURITY_OP_SPECS['remove-privilege'],
+  'add-service-operation': SERVICE_OP_SPECS['add-service-operation'],
+  'remove-service-operation': SERVICE_OP_SPECS['remove-service-operation'],
   'remove-diagnostic-suppression': {
     required: ['diagnosticPath'],
     optional: ['diagnosticMoniker'],

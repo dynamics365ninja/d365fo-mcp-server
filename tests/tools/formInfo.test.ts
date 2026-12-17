@@ -19,7 +19,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // arbitrary local files. That behaviour has its own suites; here it would only
 // force every fixture path to sit under a real package root.
 vi.mock('../../src/utils/pathContainment.js', () => ({
-  assertWritePathAllowed: vi.fn(async (p: string) =>
+  assertReadPathAllowed: vi.fn(async (p: string) =>
     p.includes('outside-roots') ? { ok: false, reason: 'Refusing to read outside roots' } : { ok: true },
   ),
 }));

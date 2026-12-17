@@ -12,7 +12,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { labelsTool } from '../../src/tools/labels';
-import { labelSearchCallCount, resetLabelSearchHistory } from '../../src/tools/analysis/labelSearchHistory';
+import { labelSearchCallCount, resetLabelSearchHistory } from '../../src/utils/labelSearchHistory';
 import { normalizeLabelText } from '../../src/utils/labelText';
 import { clearAutoDetectedModels } from '../../src/utils/modelClassifier';
 import { lookupOpSpec } from '../../src/tools/specs/opSpecs';

@@ -314,6 +314,14 @@ function scanDataEntityPermissions(xml: string): Array<{ entityName: string; fro
   return found;
 }
 
+/** The entities a privilege grants, with the rights whose value is Allow. */
+export function listDataEntityPermissions(xml: string): Array<{ name: string; allowed: string[] }> {
+  return scanDataEntityPermissions(xml).map(({ entityName, from, to }) => {
+    const grant = /<Grant>([\s\S]*?)<\/Grant>/.exec(xml.slice(from, to))?.[1] ?? '';
+    return { name: entityName, allowed: [...grant.matchAll(/<(\w+)>\s*Allow\s*<\/\1>/g)].map(m => m[1]) };
+  });
+}
+
 /**
  * Add one <AxSecurityDataEntityPermission> to an AxSecurityPrivilege.
  *

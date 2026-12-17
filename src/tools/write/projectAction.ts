@@ -6,6 +6,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { z } from 'zod';
+import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
 import { PackageResolver } from '../../utils/packageResolver.js';
@@ -213,7 +214,8 @@ async function labelLanguages(
   cfg: ReturnType<typeof getConfigManager>, modelName: string | undefined, labelFileId: string, packagePath?: string,
 ): Promise<string[]> {
   if (!modelName) throw new Error('modelName is required for a label file.');
-  const roots = [packagePath, cfg.getPackagePath(), await cfg.getCustomPackagesPath(), await cfg.getMicrosoftPackagesPath()]
+  const roots = [packagePath, cfg.getPackagePath(), await cfg.getCustomPackagesPath(), ...additionalMetadataRoots(),
+    await cfg.getMicrosoftPackagesPath()]
     .filter((r): r is string => !!r);
   const resolved = await new PackageResolver(roots).resolve(modelName);
   const dir = resolved

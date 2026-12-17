@@ -22,7 +22,7 @@ import { createPhaseTimer } from '../utils/phaseTimer.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import {
   recordLabelSearchCall, repeatSearchNotice, searchBudgetNotice,
-} from './analysis/labelSearchHistory.js';
+} from '../utils/labelSearchHistory.js';
 import { exactLabelLookupTool, isExactLookup } from './analysis/exactLabelLookup.js';
 import { getLabelInfoTool } from './readers/getLabelInfo.js';
 import { createLabelTool } from './write/createLabel.js';

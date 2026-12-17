@@ -13,7 +13,8 @@ import { XppSymbolIndex } from '../src/metadata/symbolIndex.js';
 import { isCustomModel, isStandardModel, getCustomModels } from '../src/utils/modelClassifier.js';
 import { readExtractedCustomModels } from '../src/utils/extractManifest.js';
 import { indexAllLabels } from '../src/metadata/labelParser.js';
-import { XppConfigProvider } from '../src/utils/xppConfigProvider.js';
+import { labelFilterForRoot, metadataScanPlan, packageClaims } from '../src/utils/metadataRoots.js';
+import { XppConfigProvider, type XppEnvironmentConfig } from '../src/utils/xppConfigProvider.js';
 import { defaultPackagesRoot } from '../src/utils/packagesRoot.js';
 import { crossCheckPatternCatalog, formatCrossCheckReport } from '../src/knowledge/formPatterns/crossCheck.js';
 import { box, kv, sectionTitle, statusLine, spread, c, log, shortPath, supportsUnicode, sanitize } from '../src/utils/terminalUi.js';
@@ -283,28 +284,29 @@ async function buildDatabase() {
   } else if (INCLUDE_LABELS) {
     // Build list of package root paths to scan for labels.
     // Priority: XPP config auto-detection > PACKAGES_PATH fallback
-    const labelRootPaths: string[] = [];
+    let xppConfig: XppEnvironmentConfig | null = null;
     const devEnvType = process.env.DEV_ENVIRONMENT_TYPE || 'auto';
     if (devEnvType !== 'traditional') {
       const xppProvider = new XppConfigProvider();
       const configName = process.env.XPP_CONFIG_NAME || undefined;
-      const xppConfig = await xppProvider.getActiveConfig(configName);
+      xppConfig = await xppProvider.getActiveConfig(configName);
       if (xppConfig) {
         log.detail(`UDE config: ${xppConfig.configName} v${xppConfig.version}`);
-        labelRootPaths.push(xppConfig.customPackagesPath);
-        labelRootPaths.push(xppConfig.microsoftPackagesPath);
       }
     }
-    // Fallback: traditional single path
-    if (labelRootPaths.length === 0) {
-      labelRootPaths.push(PACKAGES_PATH);
-    }
+    const scanPlan = metadataScanPlan(xppConfig, PACKAGES_PATH);
+    const labelRootPaths = [...scanPlan.roots];
 
     // Binary ISV models (extract-binary-models) keep their label texts beside their metadata JSON.
     const binaryLabelRoot = path.resolve(INPUT_PATH);
     if (!labelRootPaths.some(p => path.resolve(p) === binaryLabelRoot) && hasModelLabelFiles(binaryLabelRoot)) {
       labelRootPaths.push(binaryLabelRoot);
     }
+
+    // The binary root is not a packages root: its folders are models whose package another
+    // root can hold too, so it neither claims a package nor is skipped for one.
+    const claimedPackages = packageClaims();
+    const claimsFor = (root: string) => path.resolve(root) === binaryLabelRoot ? undefined : claimedPackages;
 
     console.log('');
     log.step(`Indexing AxLabelFile labels from ${labelRootPaths.length} package root(s):`);
@@ -344,7 +346,7 @@ async function buildDatabase() {
             symbolIndex,
             rootPath,
             (modelName) => modelsToRebuild.includes(modelName),
-            { ftsStrategy: 'incremental' },
+            { ftsStrategy: 'incremental', claimedPackages: claimsFor(rootPath) },
           );
           grandTotalLabels += totalLabels;
           grandTotalModels += modelsIndexed;
@@ -371,8 +373,8 @@ async function buildDatabase() {
             const { totalLabels, modelsIndexed, ftsRebuildPending } = await indexAllLabels(
               symbolIndex,
               rootPath,
-              labelModelFilter,
-              { skipFtsRebuild: true },
+              labelFilterForRoot(scanPlan, rootPath, EXTRACT_MODE) ?? labelModelFilter,
+              { skipFtsRebuild: true, claimedPackages: claimsFor(rootPath) },
             );
             grandTotalLabels += totalLabels;
             grandTotalModels += modelsIndexed;

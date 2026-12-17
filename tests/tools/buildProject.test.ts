@@ -46,6 +46,8 @@ vi.mock('child_process', () => ({ spawn: spawnMock, execFile: execFileMock }));
 vi.mock('fs', () => ({
   openSync: vi.fn().mockReturnValue(3),
   closeSync: vi.fn(),
+  existsSync: () => false,
+  realpathSync: Object.assign((p: string) => p, { native: (p: string) => p }),
 }));
 vi.mock('fs/promises', () => ({
   access: accessMock,
@@ -436,6 +438,27 @@ describe('build_d365fo_project', () => {
     // The framework directory stays reachable as a reference folder, so Microsoft's
     // compiler metadata still resolves.
     expect(args).toContain(`-referenceFolder=${MSFT}`);
+  });
+
+  it('passes the read-only metadata roots that exist as reference folders', async () => {
+    const CUSTOM = 'C:\\Repos\\MyCode\\Metadata';
+    const MSFT = 'C:\\AOSService\\PackagesLocalDirectory';
+    const REGIONAL = 'C:\\Repos\\Regional\\Metadata';
+    vi.stubEnv('D365FO_ADDITIONAL_METADATA_PATHS', `${REGIONAL};C:\\Repos\\Gone`);
+    try {
+      cfgGetCustomPackagesPath.mockResolvedValue(CUSTOM);
+      cfgGetMicrosoftPackagesPath.mockResolvedValue(MSFT);
+      spawnMock.mockReturnValue(makeFakeChild(55));
+      allowPaths([PROJECT_PATH, path.join(MSFT, 'bin', 'xppc.exe'), REGIONAL]);
+
+      await buildProjectTool({ projectPath: PROJECT_PATH, wait: false }, {});
+
+      const [, args] = spawnMock.mock.calls[0];
+      expect(args.filter((a: string) => a.startsWith('-referenceFolder=')))
+        .toEqual([MSFT, CUSTOM, REGIONAL].map(f => `-referenceFolder=${f}`));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('points -compilermetadata at the model store, never the framework directory', async () => {

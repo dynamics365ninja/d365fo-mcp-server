@@ -16,7 +16,7 @@ import { promises as fs } from 'fs';
 import { parseStringPromise } from '../../utils/xml.js';
 import { tryBridgeReport } from '../../bridge/bridgeAdapter.js';
 import { readIndexedXml, indexedXmlSourceLabel, bridgeUnavailableNote } from '../../utils/indexedXmlLookup.js';
-import { assertWritePathAllowed } from '../../utils/pathContainment.js';
+import { assertReadPathAllowed } from '../../utils/pathContainment.js';
 import { truncateOnBlockBoundary } from '../../utils/payloadBudget.js';
 
 /**
@@ -89,7 +89,7 @@ export async function getReportInfoTool(request: CallToolRequest, context: XppSe
     // 2. Explicit file path fallback for newly-created reports
     if (explicitFilePath) {
       // Must fall within a configured D365FO package root before reading any file content.
-      const containment = await assertWritePathAllowed(explicitFilePath);
+      const containment = await assertReadPathAllowed(explicitFilePath);
       if (!containment.ok) {
         return {
           content: [{ type: 'text', text: `❌ get_object_info(report): filePath rejected — ${containment.reason}` }],
@@ -103,7 +103,7 @@ export async function getReportInfoTool(request: CallToolRequest, context: XppSe
         if (trimmed.startsWith('{')) {
           const meta = JSON.parse(raw);
           if (meta.sourcePath) {
-            const srcContainment = await assertWritePathAllowed(meta.sourcePath);
+            const srcContainment = await assertReadPathAllowed(meta.sourcePath);
             if (!srcContainment.ok) {
               return {
                 content: [{ type: 'text', text: `❌ get_object_info(report): sourcePath rejected — ${srcContainment.reason}` }],

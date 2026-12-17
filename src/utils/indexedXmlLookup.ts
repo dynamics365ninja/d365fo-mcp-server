@@ -22,6 +22,7 @@ import { promises as fsp } from 'fs';
 import { lookupSymbolNocase } from './symbolLookup.js';
 import * as path from 'path';
 import { resolveDbPathLocally, remapDbPathLocally } from './metadataResolver.js';
+import { additionalMetadataRoots } from './additionalMetadataPaths.js';
 import { getConfigManager, fallbackPackagePath } from './configManager.js';
 import { isAotSourcePath } from './packagesRoot.js';
 import { bridgeStartupState, type BridgeReadinessSource } from '../bridge/bridgeReadiness.js';
@@ -152,6 +153,7 @@ async function localMetadataRoots(): Promise<string[]> {
     const candidates = [
       cm.getPackagePath() || fallbackPackagePath(),
       await cm.getCustomPackagesPath?.().catch(() => null),
+      ...additionalMetadataRoots(),
       await cm.getMicrosoftPackagesPath?.().catch(() => null),
     ];
     for (const r of candidates) {

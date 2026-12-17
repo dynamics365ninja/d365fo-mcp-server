@@ -16,34 +16,7 @@ import {
   runWithSideEffectScope, renderSideEffectNote, type WriteSideEffect,
 } from '../utils/writeSideEffects.js';
 import * as debouncedRefresh from '../bridge/debouncedRefresh.js';
-import { searchUnifiedTool } from './analysis/searchUnified.js';
-import { getObjectInfoTool } from './readers/getObjectInfo.js';
-import { findReferencesTool } from './analysis/findReferences.js';
-import { getMethodTool } from './readers/getMethod.js';
-import { analyzeCodeTool } from './analysis/analyzeCode.js';
-import { d365foFileTool } from './d365foFile.js';
-import { labelsTool } from './labels.js';
-import { objectPatternsTool } from './knowledge/objectPatterns.js';
-import { generateObjectTool } from './generateObject.js';
-import { handleSuggestEdt } from './smart/suggestEdt.js';
-import { securityInfoTool } from './readers/securityInfo.js';
-import { extensionInfoTool } from './readers/extensionInfo.js';
-import { getKnowledgeTool } from './knowledge/getKnowledge.js';
-import { validateObjectNamingTool } from './analysis/validateObjectNaming.js';
-import { verifyD365ProjectTool } from './sdlc/verifyD365Project.js';
-import { updateSymbolIndexRequest } from './sdlc/updateSymbolIndex.js';
-import { buildProjectTool } from './sdlc/buildProject.js';
-import { dbSyncTool } from './sdlc/dbSync.js';
-import { runBpCheckTool } from './sdlc/runBpCheck.js';
-import { axdbSqlTool } from './sdlc/axdbSql.js';
-import { traceD365foTool } from './sdlc/traceD365fo.js';
-import { tfvcTool } from './sdlc/tfvcTool.js';
-import { sysTestRunnerTool } from './sdlc/sysTestRunner.js';
-import { reviewWorkspaceChangesTool } from './sdlc/reviewWorkspaceChanges.js';
-import { undoLastModificationTool } from './sdlc/undoLastModification.js';
-import { validateCodeTool } from './analysis/validateCode.js';
-import { prepareTool } from './prepare/prepare.js';
-import { getWorkspaceInfoTool } from './readers/getWorkspaceInfo.js';
+import { toolModules } from './toolModules.js';
 import { recordToolStart, startMetricsLogging, recordCallSequence, occurrencesInEpoch, reportSlowCall } from '../utils/toolMetrics.js';
 import {
   DEDUP_EXCLUDED_TOOLS, DEDUP_TTL_MS, dedupKey, getDedupedResult, storeDedupResult, appendNote,
@@ -59,7 +32,7 @@ import { refusePathAsName } from '../utils/nameArguments.js';
  * dispatch loop.
  */
 const WRITE_CAPABLE_TOOLS = new Set(['d365fo_file', 'labels']);
-import { labelSearchLoopEnded } from './analysis/labelSearchHistory.js';
+import { labelSearchLoopEnded } from '../utils/labelSearchHistory.js';
 import { buildProgressMessage } from '../utils/toolProgressMessage.js';
 import { createProgressReporter, startProgressHeartbeat } from '../utils/progressReporter.js';
 import { describeDbWait } from '../utils/startupProgress.js';
@@ -328,16 +301,17 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
 
       return (async () => { switch (toolName) {
       case 'search':
-        return searchUnifiedTool(request, context);
+        return (await toolModules.searchUnified()).searchUnifiedTool(request, context);
       case 'get_object_info':
-        return getObjectInfoTool(request, context);
-      case 'generate_object':        return generateObjectTool(request, context);
+        return (await toolModules.getObjectInfo()).getObjectInfoTool(request, context);
+      case 'generate_object':
+        return (await toolModules.generateObject()).generateObjectTool(request, context);
       case 'analyze_code':
-        return analyzeCodeTool(request, context);
+        return (await toolModules.analyzeCode()).analyzeCodeTool(request, context);
       case 'd365fo_file':
-        return d365foFileTool(request, context);
+        return (await toolModules.d365foFile()).d365foFileTool(request, context);
       case 'find_references':
-        return findReferencesTool(request, context);
+        return (await toolModules.findReferences()).findReferencesTool(request, context);
       // get_method and suggest_edt are no longer PUBLISHED (their contracts moved
       // into get_object_info options.method and prepare's fieldsHint, which both
       // already had the object in hand). Same for undo_last_modification,
@@ -348,47 +322,61 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       // rather than an "unknown tool" it cannot recover from — and, for
       // trigger_db_sync, so a partial sync with no rebuild stays reachable.
       case 'get_method':
-        return getMethodTool(request, context);
+        return (await toolModules.getMethod()).getMethodTool(request, context);
       case 'labels':
-        return labelsTool(request, context);
-      case 'object_patterns':        return objectPatternsTool(request, context);
+        return (await toolModules.labels()).labelsTool(request, context);
+      case 'object_patterns':
+        return (await toolModules.objectPatterns()).objectPatternsTool(request, context);
       case 'suggest_edt': {
-        const r = await handleSuggestEdt(
+        const r = await (await toolModules.suggestEdt()).handleSuggestEdt(
           request.params.arguments as any,
           context.symbolIndex
         );
         return { content: r?.content ?? [{ type: 'text', text: 'No results returned' }] };
       }
       case 'security_info':
-        return securityInfoTool(request, context);
-      case 'extension_info':        return extensionInfoTool(request, context);
+        return (await toolModules.securityInfo()).securityInfoTool(request, context);
+      case 'extension_info':
+        return (await toolModules.extensionInfo()).extensionInfoTool(request, context);
       case 'validate_object_naming':
-        return validateObjectNamingTool(request, context);
+        return (await toolModules.validateObjectNaming()).validateObjectNamingTool(request, context);
       case 'verify_d365fo_project':
-        return verifyD365ProjectTool(request, context);
+        return (await toolModules.verifyD365Project()).verifyD365ProjectTool(request, context);
       case 'update_symbol_index':
-        return await updateSymbolIndexRequest(request.params.arguments as any, context);
+        return await (await toolModules.updateSymbolIndex())
+          .updateSymbolIndexRequest(request.params.arguments as any, context);
       case 'build_d365fo_project':
         // Streams progress while xppc runs, so a build longer than any timeout
         // still completes inside this one call instead of handing back a stub.
-        return await buildProjectTool(request.params.arguments as any, context, reportProgress);
+        return await (await toolModules.buildProject())
+          .buildProjectTool(request.params.arguments as any, context, reportProgress);
       case 'trigger_db_sync':
-        return await dbSyncTool(request.params.arguments as any, context);
-      case 'run_bp_check':          return await runBpCheckTool(request.params.arguments as any, context);
-      case 'axdb_sql':              return await axdbSqlTool(request.params.arguments, context);
-      case 'trace_d365fo':          return await traceD365foTool(request.params.arguments, context);
-      case 'tfvc':                  return await tfvcTool(request.params.arguments);
+        return await (await toolModules.dbSync()).dbSyncTool(request.params.arguments as any, context);
+      case 'run_bp_check':
+        return await (await toolModules.runBpCheck()).runBpCheckTool(request.params.arguments as any, context);
+      case 'axdb_sql':
+        return await (await toolModules.axdbSql()).axdbSqlTool(request.params.arguments, context);
+      case 'trace_d365fo':
+        return await (await toolModules.traceD365fo()).traceD365foTool(request.params.arguments, context);
+      case 'tfvc':
+        return await (await toolModules.tfvc()).tfvcTool(request.params.arguments);
       case 'run_systest_class':
-        return await sysTestRunnerTool(request.params.arguments as any, context);
+        return await (await toolModules.sysTestRunner())
+          .sysTestRunnerTool(request.params.arguments as any, context);
       case 'review_workspace_changes':
-        return await reviewWorkspaceChangesTool(request.params.arguments as any, context);
+        return await (await toolModules.reviewWorkspaceChanges())
+          .reviewWorkspaceChangesTool(request.params.arguments as any, context);
       case 'undo_last_modification':
-        return await undoLastModificationTool(request.params.arguments as any, context);
-      case 'get_knowledge':         return getKnowledgeTool(request);
-      case 'validate_code':        return validateCodeTool(request, context);
-      case 'prepare':               return prepareTool(request, context);
+        return await (await toolModules.undoLastModification())
+          .undoLastModificationTool(request.params.arguments as any, context);
+      case 'get_knowledge':
+        return (await toolModules.getKnowledge()).getKnowledgeTool(request);
+      case 'validate_code':
+        return (await toolModules.validateCode()).validateCodeTool(request, context);
+      case 'prepare':
+        return (await toolModules.prepare()).prepareTool(request, context);
       case 'get_workspace_info':
-        return getWorkspaceInfoTool(request, context);
+        return (await toolModules.getWorkspaceInfo()).getWorkspaceInfoTool(request, context);
       default:
         return {
           content: [

@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import type { XppServerContext } from '../../types/context.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
+import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js';
 import { getAutoDetectedCustomModels, getCustomModels, isCustomModel } from '../../utils/modelClassifier.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
@@ -53,8 +54,8 @@ export async function resolveModelFolder(
   let roots: Array<string | null> = [];
   try {
     const info = await getConfigManager().getWorkspaceInfoDiagnostics();
-    roots = [info.customPackagesPath, info.packagePath];
-  } catch { /* no configuration — nothing more to try */ }
+    roots = [info.customPackagesPath, ...additionalMetadataRoots(), info.packagePath];
+  } catch { roots = additionalMetadataRoots(); /* nothing else is configured */ }
   for (const root of roots) {
     if (!root || !fs.existsSync(root)) continue;
     let packages: fs.Dirent[] = [];

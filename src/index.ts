@@ -9,22 +9,23 @@
 import './bootstrapEnv.js';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
-import express from 'express';
+// Keep heavy, mode-specific modules OUT of this file's static imports and load
+// them where they are used: a stdio client times the server from spawn to the
+// `initialize` reply, and every static import is read before main() runs. See
+// tests/server/startupImportGraph.test.ts.
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createXppMcpServer } from './server/mcpServer.js';
-import { createStreamableHttpTransport } from './server/transport.js';
+import { preloadToolModules } from './tools/toolModules.js';
 import { XppSymbolIndex } from './metadata/symbolIndex.js';
 import { shouldWarmIndexes, warmIndexes, renderWarmupReport } from './metadata/indexWarmup.js';
 import { canIndexOffThread, indexMetadataOffThread } from './metadata/startupIndexing.js';
 import { XppMetadataParser } from './metadata/xmlParser.js';
 import { WorkspaceScanner } from './workspace/workspaceScanner.js';
 import { HybridSearch } from './workspace/hybridSearch.js';
-import { initializeDatabase } from './database/download.js';
 import { initializeConfig, getConfigManager } from './utils/configManager.js';
 import { SERVER_MODE, LOCAL_TOOLS, TOOL_PROFILE, EXTRA_TOOLS, isToolEnabled } from './server/serverMode.js';
 import { TOOL_ANNOTATIONS } from './server/toolAnnotations.js';
 import { authStartupError, resolveBindHost } from './middleware/apiKeyAuth.js';
-import { installHttpMiddleware } from './middleware/httpPipeline.js';
 import { VERSION } from './version.js';
 import { setInitializeParams } from './utils/stdioSessionInfo.js';
 import { firstRunHint } from './server/firstRunHint.js';
@@ -291,6 +292,9 @@ async function initializeServices() {
     if (process.env.AZURE_STORAGE_CONNECTION_STRING && process.env.BLOB_CONTAINER_NAME) {
       try {
         serverState.statusMessage = 'Checking database version...';
+        // Loaded here: it brings the Azure Storage SDK (~230 files), which a
+        // server that never downloads should not read at startup.
+        const { initializeDatabase } = await import('./database/download.js');
         await initializeDatabase();
       } catch (error) {
         console.error(statusLine('warn', 'Failed to download database from blob storage:'), error);
@@ -551,6 +555,15 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
       }
     }
 
+    // Other repositories' read-only roots, between the writable root and Microsoft's.
+    const { existsSync: rootExists } = await import('fs');
+    const { additionalMetadataRoots } = await import('./utils/additionalMetadataPaths.js');
+    const additionalPackagesPaths = additionalMetadataRoots().filter(root => {
+      if (rootExists(root)) return true;
+      console.error(`[Bridge] ⚠️ Additional metadata root not found, skipped: ${root}`);
+      return false;
+    });
+
     // Pass xref connection details: configured (traditional VM) or the XPP config (UDE)
     const xrefServer = await configMgr.getXrefDbServer() ?? undefined;
     const xrefDatabase = await configMgr.getXrefDbName() ?? undefined;
@@ -581,6 +594,7 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
       axdb,
       packagesPath,
       referencePackagesPath,
+      additionalPackagesPaths,
       binPath,
       resolveLaunchPaths,
       xrefServer,
@@ -640,13 +654,22 @@ async function main() {
   // the event loop, and the server answers nothing at all until it clears.
   void warmPackagesRoots();
 
+  let toolPreloadStarted = false;
+  /** Load the tool implementations in the background, once. Stdio only. */
+  function startToolPreload(): void {
+    if (toolPreloadStarted) return;
+    toolPreloadStarted = true;
+    void preloadToolModules();
+  }
+
   // ─────────────────────────────────────────────────────────────────────────────
   // Stdin sniffer: capture the `initialize` request params for get_workspace_info.
   // ─────────────────────────────────────────────────────────────────────────────
   /**
    * Wraps process.stdin to capture the `initialize` request params (clientInfo,
-   * capabilities, roots) so get_workspace_info can surface them. Passes every
-   * byte through unchanged — this feeds a real tool, it is not a diagnostic trace.
+   * capabilities, roots) so get_workspace_info can surface them, and to start
+   * the tool preload once the client confirms the handshake. Passes every byte
+   * through unchanged.
    */
   function createInitializeParamsSniffer(): Transform {
     let buf = Buffer.alloc(0);
@@ -663,6 +686,9 @@ async function main() {
             const msg = JSON.parse(line);
             if (msg.method === 'initialize' && msg.params) {
               setInitializeParams(msg.params);
+            } else if (msg.method === 'notifications/initialized') {
+              // The client only sends this once it has our `initialize` reply.
+              startToolPreload();
             }
           } catch { /* non-JSON line, skip */ }
         }
@@ -808,6 +834,13 @@ async function main() {
     await mcpServer.connect(transport);
     log.ok('Stdio transport connected (DB loading in background)');
 
+    // The tool implementations stay out of the handshake (see
+    // src/tools/toolModules.ts). The sniffer starts loading them once the client
+    // says it has the `initialize` reply; this timer covers a client that never sends
+    // `initialized`. Started any earlier, the load competes with the handshake
+    // for the cold disk it was moved out of the way of.
+    setTimeout(startToolPreload, 30_000).unref();
+
     // Step 3: yield the event loop so `initialized` + roots/list can be processed
     // BEFORE the synchronous new Database() call blocks the event loop.
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -905,6 +938,14 @@ async function main() {
     console.log(kv('Database', c.dim(shortPath(DB_PATH))));
     console.log('');
 
+    // HTTP-only modules, loaded here so a stdio start never reads them.
+    const [{ default: express }, { installHttpMiddleware }, { createStreamableHttpTransport }] =
+      await Promise.all([
+        import('express'),
+        import('./middleware/httpPipeline.js'),
+        import('./server/transport.js'),
+      ]);
+
     // Create Express app
     const app = express();
 
@@ -954,6 +995,11 @@ async function main() {
     // by the shutdown deadline, so a held-open keep-alive socket cannot stall the
     // exit.
     onShutdown('HTTP server', () => new Promise<void>(resolve => httpServer.close(() => resolve())));
+
+    // HTTP has no handshake deadline, but the tool implementations load lazily
+    // for stdio's sake (src/tools/toolModules.ts). Load them now, so the first
+    // request for each tool does not pay for it.
+    void preloadToolModules();
 
     // Initialise services in the background; register MCP routes once ready
     initializeServices().then(async ({ mcpServer, symbolIndex, parser, workspaceScanner, hybridSearch, context }) => {

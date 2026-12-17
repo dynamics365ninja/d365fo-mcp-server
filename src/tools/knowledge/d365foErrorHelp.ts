@@ -42,6 +42,8 @@ interface ErrorEntry {
   fix: string[];
   /** Optional code example showing the correct pattern */
   example?: string;
+  /** Language tag for the example fence — defaults to 'xpp' */
+  exampleLang?: string;
   /** Related knowledge base topic IDs */
   related?: string[];
 }
@@ -398,6 +400,30 @@ catch (Exception::CLRError)
     ],
     related: ['number-sequences'],
   },
+  {
+    // The whole prefix, not 'required to compile this module' alone: the compiler says that of
+    // any assembly, and only the X++ ones (Dynamics.AX.<Package>) are a module reference.
+    patterns: ["a reference to 'dynamics.ax."],
+    title: 'Missing Model Reference — Add to <ModuleReferences>',
+    explanation:
+      'The code uses a type of another X++ package that the model descriptor does not reference. ' +
+      'The assembly is named "Dynamics.AX.<Package>", so "Dynamics.AX.TaxEngine" means ' +
+      'the TaxEngine package must be listed in <ModuleReferences>.',
+    fix: [
+      // build_d365fo_project prints only this first step, so it carries the whole call.
+      'Reference the package named after "Dynamics.AX." in the error: d365fo_file(action="modify", ' +
+        'objectType="model-descriptor", modelName="<YourModel>", operation="add-module-reference", ' +
+        'params:{moduleReference:"<Package>"}), then rebuild',
+      'search finds X++ objects, not packages: no hit for the package name does not mean it is missing',
+    ],
+    example: `<!-- src/Metadata/ContosoExt/Descriptor/ContosoExt.xml -->
+<ModuleReferences xmlns:d2p1="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+  <d2p1:string>ApplicationSuite</d2p1:string>
+  <d2p1:string>TaxEngine</d2p1:string>  <!-- ← add the missing model here -->
+</ModuleReferences>`,
+    exampleLang: 'xml',
+    related: [],
+  },
 ];
 
 // Excluded from the word-level partial-match fallback below — filler/numeric tokens
@@ -458,7 +484,7 @@ function formatEntry(entry: ErrorEntry, context?: string): string {
   }
   if (entry.example) {
     lines.push('\n**Correct pattern:**');
-    lines.push('```xpp');
+    lines.push('```' + (entry.exampleLang ?? 'xpp'));
     lines.push(entry.example);
     lines.push('```');
   }

@@ -18,7 +18,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { labelSearchCallCount, recordLabelSearchCall, resetLabelSearchHistory, searchBudgetNotice } from '../../src/tools/analysis/labelSearchHistory';
+import { labelSearchCallCount, recordLabelSearchCall, resetLabelSearchHistory, searchBudgetNotice } from '../../src/utils/labelSearchHistory';
 import { clearAllInFlight, clearDedupCache } from '../../src/utils/callDedup';
 
 /** What the fake object reader currently "sees on disk". Mutated by the fake writer. */
