@@ -103,6 +103,22 @@ those are called out explicitly below.
   package adds a value `Other` to another enum, and the build then failed. A compiled value now
   counts only in an extension of its own enum. `TableGroup` is a kernel enum without a metadata
   file and was reported as missing.
+- **Creating a `business-event` writes the class you send.** `sourceCode` was dropped for a template,
+  with a success reply. Without `sourceCode` the template is now one class with its methods apart
+  and `label`/`helpText` in its `[BusinessEvents]` attribute; it used to hold the contract class too,
+  which ended up as a method `method1`. The default module is `ModuleAxapta::General`: the former
+  `Other` does not exist. The contract class remains yours to create.
+- **The number sequence and business event examples compile and take effect.** `get_knowledge` and
+  `generate_object(pattern="number-seq-handler")` now show the subscriber that registers the
+  module; they named a method `initModules` that does not exist, and without a subscriber
+  `loadModule()` never runs. `NumberSeqFormHandler::newForm` gets the form data source as its third
+  argument. The business event pattern names its contract in the attribute, has label ids without
+  `@`, and a public `buildContract()`.
+- **`find_references` names the event of a handler whatever the case of `delegateStr`.** A handler
+  written with `delegatestr(...)` was listed under "(unknown event)".
+- **Raw text in `developerDocumentation` becomes a label on create.** On a table, data entity or map
+  it was written as text without a word, and xppbp then reported BPErrorLabelIsText. It is now
+  resolved like `label`; so is the `helpText` of a business event.
 - **`run_bp_check` says why xppbp skips enums, configuration keys, license codes or services.**
   It processes an object only when a rule enabled in the model's `AxRuleSet/BPRules.xml` covers its
   kind. The reply said the model might have no such object, or that xppbp skips some without a

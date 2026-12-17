@@ -1242,7 +1242,7 @@ ${defaultParamGroupXml}
       case 'security-role-extension':
         return this.generateAxSecurityRoleExtensionXml(objectName, properties);
       case 'business-event':
-        return XmlTemplateGenerator.generateBusinessEventXml(objectName, properties);
+        return XmlTemplateGenerator.generateBusinessEventXml(objectName, properties, sourceCode);
       case 'tile':
         return XmlTemplateGenerator.generateAxTileXml(objectName, properties);
       case 'kpi':
@@ -2404,49 +2404,40 @@ ${relationsXml}
    * Generate BusinessEventsContract class XML (AxClass) for a Business Event.
    * The class extends BusinessEventsBase and includes a companion contract class.
    */
-  static generateBusinessEventXml(name: string, properties?: Record<string, any>): string {
-    const label      = properties?.label     || `@TODO:${name}Label`;
-    const helpText   = properties?.helpText  || `@TODO:${name}HelpText`;
-    const module     = properties?.module    || 'ModuleAxapta::Other';
-    const contractName = `${name}Contract`;
+  static generateBusinessEventXml(name: string, properties?: Record<string, any>, sourceCode?: string): string {
+    // The caller's class is the event. It used to be dropped for the template below, with a success reply.
+    if (sourceCode?.trim()) return XmlTemplateGenerator.generateAxClassXml(name, sourceCode, properties);
 
+    // The attribute takes a label without its '@': BusinessEventsAttribute resolves 'File:Id' itself.
+    const text = (value: unknown): string => String(value ?? name).replace(/^@/, '').replace(/(['\\])/g, '\\$1');
+    const module = properties?.module || 'ModuleAxapta::General';
+    const contractName = `${name}Contract`;
     const source =
-`[BusinessEvents(classStr(${contractName}),
-    '${name}',
-    '${name}',
-    ${module})]
+`[BusinessEvents(classStr(${contractName}), '${text(properties?.label)}', '${text(properties?.helpText ?? properties?.label)}', ${/::/.test(module) ? module : `ModuleAxapta::${module}`})]
 public final class ${name} extends BusinessEventsBase
 {
     private ${contractName} contract;
 
-    public static ${name} newFromContract(${contractName} _contract)
+    private void new()
     {
-        ${name} event = new ${name}();
-        event.contract = _contract;
-        return event;
     }
 
-    [Hookable(false)]
+    public static ${name} newFromContract(${contractName} _contract)
+    {
+        ${name} businessEvent = new ${name}();
+        businessEvent.contract = _contract;
+
+        return businessEvent;
+    }
+
+    [Wrappable(false), Replaceable(false)]
     public BusinessEventsContract buildContract()
     {
         return contract;
     }
-}
-
-// ── Contract class ──────────────────────────────────────────────────────────
-[DataContractAttribute]
-public final class ${contractName} extends BusinessEventsContract
-{
-    // TODO: add private fields and parmXxx() methods for the event payload
-
-    public static ${contractName} newDefault()
-    {
-        ${contractName} c = new ${contractName}();
-        return c;
-    }
 }`;
 
-    return XmlTemplateGenerator.generateAxClassXml(name, source, { label, helpText });
+    return XmlTemplateGenerator.generateAxClassXml(name, source);
   }
 
   /**

@@ -1092,7 +1092,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'designName? (default Report), caption?, style?, rdlContent? (the whole RDL). ' +
     'generate_object(objectType="report") also writes the classes and the table',
   menu: 'label. Fill it with modify add-menu-item-to-menu',
-  'business-event': 'label, helpText, module? (default "ModuleAxapta::Other"); the contract class <name>Contract is yours to create',
+  'business-event': 'label, helpText, module? (default "ModuleAxapta::General"), or sourceCode: the whole class; the contract class <name>Contract is yours to create',
   macro: 'source (the #define lines; sourceCode also works)',
   'configuration-key': 'label, parentKey?, licenseCode?',
   'aggregate-measurement':

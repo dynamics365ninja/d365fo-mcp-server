@@ -121,7 +121,8 @@ For whoever runs a task:
    Do this before **every** build.
 5. Build **once**, with everything in one call:
    `build_d365fo_project(modelName, fullBuild: true, force: true, bpCheck: true)`, adding
-   `dbSync: true` when a SysTest touches a table. Save the reply's verdict line and its
+   `dbSync: [<the tables concerned>]` when a SysTest touches a table (`true` syncs the whole
+   database, about 20 minutes). Save the reply's verdict line and its
    best-practice section verbatim to a file. If that section is only a summary, pass the
    full report it names with `--bp-output`.
 6. Run the SysTests with `run_systest_class`; save each reply verbatim.

@@ -669,7 +669,7 @@ export function defaultObjectLabelText(
  * reference rather than the text. Returns one note per label it touched; a value
  * that is already an `@Ref` is left alone and produces no note.
  */
-async function autoResolveRawLabels(
+export async function autoResolveRawLabels(
   objectType: string,
   properties: Record<string, unknown> | undefined,
   target: AutoLabelTarget,
@@ -696,7 +696,9 @@ async function autoResolveRawLabels(
   };
 
   await resolveInto(properties, 'Label');
-  if (/^(edt|enum|menu-item-(display|action|output))(-extension)?$/.test(objectType)) await resolveInto(properties, 'Help text', undefined, 'helpText');
+  if (/^(edt|enum|business-event|menu-item-(display|action|output))(-extension)?$/.test(objectType)) await resolveInto(properties, 'Help text', undefined, 'helpText');
+  // xppbp holds DeveloperDocumentation to a label id too (BPErrorLabelIsText).
+  if (/^(table|data-entity|map)$/.test(objectType)) await resolveInto(properties, 'Developer documentation', undefined, 'developerDocumentation');
 
   for (const { key, singular } of LABELLED_COLLECTIONS) {
     const entries = properties[key];
