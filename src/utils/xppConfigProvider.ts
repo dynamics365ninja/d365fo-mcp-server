@@ -7,6 +7,7 @@
 import * as fs from 'fs/promises';
 import * as fsSync from 'fs';
 import * as path from 'path';
+import { readText } from './textFile.js';
 
 export interface XppEnvironmentConfig {
   configName: string;
@@ -93,7 +94,7 @@ export class XppConfigProvider {
 
       const fullPath = path.join(this.configDir, entry.name);
       try {
-        const raw = await fs.readFile(fullPath, 'utf-8');
+        const raw = await readText(fullPath);
         const json: XppConfigJson = JSON.parse(raw);
 
         if (!json.ModelStoreFolder || !json.FrameworkDirectory) continue;

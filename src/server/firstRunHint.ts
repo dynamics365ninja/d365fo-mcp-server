@@ -19,6 +19,10 @@
  * METADATA_PATH or blob storage in the environment (someone wiring the server
  * by hand through a `.mcp.json` env block sets those), AND no real index on
  * disk (see INDEX_MIN_BYTES).
+ *
+ * A configuration that is there but cannot be read is the opposite case and gets its own hint,
+ * whatever else is set: "run setup" would send the user away from the file to repair, and silence
+ * would let the agent trust a server that runs without its models, paths and write policy.
  */
 
 export interface FirstRunState {
@@ -26,6 +30,8 @@ export interface FirstRunState {
   stdio: boolean;
   /** loadEnv() read a d365fo-mcp.json or a .env. */
   configFileFound: boolean;
+  /** Configuration files loadEnv() could not read, or not completely. */
+  unreadable: readonly { file: string; error: string }[];
   /** DB_PATH, METADATA_PATH or blob storage set in the real environment. */
   configuredByEnvironment: boolean;
   /** Size of the symbol database file, 0 when there is none. */
@@ -44,7 +50,21 @@ export const FIRST_RUN_MARKER = 'D365FO MCP server is not set up yet';
  */
 export const INDEX_MIN_BYTES = 5 * 1024 * 1024;
 
+/** JSON.parse quotes the text around the error; from a secrets.json that is part of a key. */
+function withoutFileContent(error: string): string {
+  return error.replace(/,\s*(\.\.\.)?".*$/s, ' (not valid JSON)');
+}
+
 export function firstRunHint(state: FirstRunState): string | null {
+  if (state.unreadable.length > 0) {
+    return [
+      "⛔ The server's configuration cannot be read completely, so settings may be missing here (models,",
+      'paths, write policy, connections):',
+      ...state.unreadable.map(u => `    ${u.file}: ${withoutFileContent(u.error)}`),
+      'Tell the user to fix this and restart the MCP server. Until then, confirm the target model with the',
+      'user before you write, and do not read empty results as "the object does not exist".',
+    ].join('\n');
+  }
   if (!state.stdio || state.configFileFound || state.configuredByEnvironment) return null;
   if (state.databaseBytes >= INDEX_MIN_BYTES) return null;
   const command = state.fromCheckout ? 'npm run setup' : 'npx d365fo-mcp setup';

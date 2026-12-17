@@ -18,6 +18,7 @@ import {
   type UnreadableConfigFile,
 } from '../config/configFile.js';
 import { SETTINGS, parseValue, type Setting } from '../config/settings.js';
+import { envFileProblem } from '../utils/textFile.js';
 import { readEnvValue } from './envFile.js';
 
 export interface SettingsStore {
@@ -47,6 +48,7 @@ export function openStore(baseDir: string, legacyEnvFile: string | null, fallbac
   // allowEnvOverride: false — the CLI opens several stores in one process, so a
   // D365FO_CONFIG inherited from the shell must not redirect all of them.
   const files = resolveConfigFiles(baseDir, { allowEnvOverride: false, fallbackConfigPath });
+  const envProblem = legacyEnvFile ? envFileProblem(legacyEnvFile) : null;
   return {
     dir: files.dir,
     baseDir: files.baseDir,
@@ -55,7 +57,7 @@ export function openStore(baseDir: string, legacyEnvFile: string | null, fallbac
     config: files.config ?? {},
     secrets: files.secrets ?? {},
     legacyEnvFile: legacyEnvFile && fs.existsSync(legacyEnvFile) ? legacyEnvFile : null,
-    unreadable: files.unreadable,
+    unreadable: envProblem ? [...files.unreadable, { file: legacyEnvFile!, error: envProblem }] : files.unreadable,
   };
 }
 
@@ -71,7 +73,7 @@ export function unreadableConfigRefusal(store: SettingsStore): string | null {
   const unreadable = store.unreadable ?? []; // stores built by hand (tests) predate the field
   if (unreadable.length === 0) return null;
   const files = unreadable.map(u => `   ${u.file}: ${u.error}`).join('\n');
-  return `The configuration cannot be read, so nothing was changed:\n${files}\n` +
+  return `The configuration cannot be read completely, so nothing was changed:\n${files}\n` +
     '   Fix the file and run the command again. In JSON, a Windows path needs \\\\ or / ' +
     '(K:/AosService/PackagesLocalDirectory).';
 }

@@ -41,6 +41,17 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Configuration saved by Windows PowerShell is read.** PowerShell 5.1 writes a byte order mark
+  (`-Encoding utf8`) or UTF-16 (`>`). `d365fo-mcp.json`, `secrets.json` and `.mcp.json` in
+  either form were refused as invalid JSON, and a UTF-16 `.env` counted as empty without a
+  word, so the server ran without those settings. XPP configs and project rules are read the
+  same way now. A `.env` that mixes both encodings (`>>` does that) is reported: index builds
+  and the CLI stop until it is saved as UTF-8, and the server no longer rewrites it.
+- **A configuration file that cannot be read is reported to the agent.** With a typo in
+  `d365fo-mcp.json` the server told it that no configuration was found and to run setup, or
+  said nothing when an index existed. The first tool result and `get_workspace_info` now name
+  the file and the error, and no longer call the configuration valid. Applies to a server
+  that a client starts over stdio; an HTTP server writes it to its log.
 - **The `data-entity-staging` pattern generates a custom copy that an import really calls.** It put
   `copyCustomStagingToTarget` as an instance method on a class of its own, where data
   management never looks, and it updated staging rows it had not selected for update. It is now

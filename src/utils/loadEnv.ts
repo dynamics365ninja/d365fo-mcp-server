@@ -26,10 +26,11 @@
  */
 
 import dotenv from 'dotenv';
-import { existsSync, readFileSync, statSync } from 'fs';
+import { existsSync, statSync } from 'fs';
 import { dirname, isAbsolute, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { defaultPathEnv, resolveConfigFiles, toEnvRecord, type UnreadableConfigFile } from '../config/configFile.js';
+import { encodingOption, envFileProblem, readTextSync } from './textFile.js';
 
 /** Env vars whose relative paths should resolve from the .env file directory. */
 const PATH_VARS = ['DB_PATH', 'LABELS_DB_PATH', 'METADATA_PATH', 'BP_CATALOG_PATH'] as const;
@@ -148,8 +149,11 @@ export function reloadWritePolicy(): void {
   const stamp = `${mtimeOf(src.envPath)}|${mtimeOf(src.configPath)}`;
   if (stamp === writePolicyStamp) return;
 
+  // Some of its lines cannot be read: keep the current policy instead of dropping what they set.
+  if (envFileProblem(src.envPath)) return;
+
   let fromEnvFile: Record<string, string> = {};
-  try { fromEnvFile = dotenv.parse(readFileSync(src.envPath, 'utf-8')); } catch { /* no file, no policy */ }
+  try { fromEnvFile = dotenv.parse(readTextSync(src.envPath)); } catch { /* no file, no policy */ }
 
   const files = resolveConfigFiles(src.envDir);
   // A config file caught half-saved does not parse. Keep the current policy and
@@ -204,8 +208,10 @@ export function reloadCustomModels(): void {
   if (stamp === customModelsStamp) return;
   customModelsStamp = stamp;
 
+  if (envFileProblem(src.envPath)) return; // as in reloadWritePolicy()
+
   let fromEnvFile: string | undefined;
-  try { fromEnvFile = dotenv.parse(readFileSync(src.envPath, 'utf-8')).CUSTOM_MODELS; } catch { /* no file */ }
+  try { fromEnvFile = dotenv.parse(readTextSync(src.envPath)).CUSTOM_MODELS; } catch { /* no file */ }
 
   const files = resolveConfigFiles(src.envDir);
   // A config file caught half-saved does not parse. Keep the current list
@@ -275,12 +281,14 @@ export function loadEnv(callerImportMetaUrl: string): void {
   // quiet: true suppresses dotenv v17's stdout logging, which would otherwise
   // corrupt the MCP JSON-RPC channel in stdio mode (writes to process.stdout
   // before the MCP stdio redirects are set up).
-  const result = dotenv.config({ path: envPath, quiet: true });
+  const result = dotenv.config({ path: envPath, quiet: true, ...encodingOption(envPath) });
   let envFileRead = !result.error;
+  let envFile = envPath;
   if (result.error && !process.env.ENV_FILE) {
+    envFile = resolve(process.cwd(), '.env');
     // Only fall back to process.cwd() when ENV_FILE wasn't explicitly set;
     // an explicit-but-missing file should surface as an error, not fall back silently.
-    envFileRead = !dotenv.config({ quiet: true }).error;
+    envFileRead = !dotenv.config({ quiet: true, ...encodingOption(envFile) }).error;
   }
 
   // Resolve relative paths in key variables relative to the .env file's
@@ -304,6 +312,11 @@ export function loadEnv(callerImportMetaUrl: string): void {
 
   const files = resolveConfigFiles(envDir);
   unreadableConfig = files.unreadable;
+  const envProblem = envFileRead ? envFileProblem(envFile) : null;
+  if (envProblem) {
+    process.stderr.write(`[config] ${envFile}: ${envProblem}\n`);
+    unreadableConfig.push({ file: envFile, error: envProblem });
+  }
   configurationFileRead = envFileRead || files.config !== null;
 
   // Remember where the write policy may be edited while the server runs, and
@@ -321,7 +334,7 @@ export function loadEnv(callerImportMetaUrl: string): void {
   // See reloadCustomModels(). When dotenv fell back to the working directory's
   // .env above, that is the file to watch.
   customModelsSource = fromRealEnv.has('CUSTOM_MODELS') ? null : {
-    envPath: result.error && !process.env.ENV_FILE ? resolve(process.cwd(), '.env') : envPath,
+    envPath: envFile,
     envDir,
     configPath: files.configPath,
     // Same rule as pinnedByEnvFile, kept as a rule rather than a snapshot so a

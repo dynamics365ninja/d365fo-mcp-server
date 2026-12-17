@@ -3,7 +3,6 @@
  * Loads and provides access to .mcp.json configuration
  */
 
-import * as fs from 'fs/promises';
 import { existsSync, realpathSync } from 'fs';
 import * as path from 'path';
 import { findDescriptorPath } from '../metadata/modelDescriptor.js';
@@ -18,6 +17,7 @@ import { debugLog } from './logger.js';
 import {
   recordDetectionSuccess, reportUnresolvedDetection, resetWorkspaceDetectionStatus,
 } from './workspaceDetectionStatus.js';
+import { readText } from './textFile.js';
 
 export interface McpContext {
   workspacePath?: string;
@@ -887,7 +887,7 @@ class ConfigManager {
     }
     try {
       console.error(`[ConfigManager] Loading config from: ${this.configPath}`);
-      const content = await fs.readFile(this.configPath, 'utf-8');
+      const content = await readText(this.configPath);
       this.config = JSON.parse(content);
       console.error('[ConfigManager] Config loaded successfully');
       return this.config;

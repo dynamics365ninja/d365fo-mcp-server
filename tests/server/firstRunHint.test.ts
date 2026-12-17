@@ -12,6 +12,7 @@ import {
 } from '../../src/server/firstRunHint.js';
 
 const unconfigured = {
+  unreadable: [],
   stdio: true, configFileFound: false, configuredByEnvironment: false, databaseBytes: 0, fromCheckout: false,
 };
 const text = (t: string) => ({ content: [{ type: 'text', text: t }] });
@@ -38,6 +39,31 @@ describe('firstRunHint', () => {
   ])('stays silent for %s', (_label, override) => {
     expect(firstRunHint({ ...unconfigured, ...override })).toBeNull();
   });
+});
+
+describe('firstRunHint for a configuration that cannot be read (H-070)', () => {
+  const unreadable = [{ file: 'C:/contoso/d365fo-mcp.json', error: 'Unexpected token' }];
+
+  it.each([
+    ['with no index', {}],
+    ['with a real index', { databaseBytes: INDEX_MIN_BYTES }],
+    ['with a .env that was read', { configFileFound: true }],
+  ])('names the file instead of asking for setup, %s', (_label, override) => {
+    const hint = firstRunHint({ ...unconfigured, ...override, unreadable });
+    expect(hint).toContain('C:/contoso/d365fo-mcp.json: Unexpected token');
+    expect(hint).toContain('confirm the target model');
+    expect(hint).not.toContain(FIRST_RUN_MARKER);
+    expect(hint).not.toContain('setup');
+  });
+});
+
+it('the hint does not carry what the parser quotes from a secrets.json', () => {
+  let error = '';
+  try { JSON.parse('{"server":{"apiKey":hunter2secret}}'); } catch (e: any) { error = e.message; }
+  expect(error).toContain('hunter2');
+  const hint = firstRunHint({ ...unconfigured, unreadable: [{ file: 'C:/contoso/secrets.json', error }] });
+  expect(hint).toContain("secrets.json: Unexpected token 'h' (not valid JSON)");
+  expect(hint).not.toContain('unter2');
 });
 
 describe('firstRunHint across restarts', () => {
