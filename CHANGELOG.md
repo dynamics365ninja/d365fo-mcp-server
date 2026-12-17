@@ -471,6 +471,11 @@ those are called out explicitly below.
   these are now refused before anything is written. When the index already exists, the reply
   names the properties it did not apply (a different `indexAlternateKey` or
   `indexAllowDuplicates` included) and points to `modify-index`.
+- **A build that fails on a missing module reference says how to add it.** For `A reference to
+  'Dynamics.AX.<Package>' is required to compile this module`, `build_d365fo_project` and
+  `get_knowledge(kind="error")` now give the `add-module-reference` call. The error had no hint,
+  so an agent searched for the package, found nothing (packages are not indexed) and took it for
+  missing.
 - **`add-entry-point` refuses an `accessLevel` it does not know instead of writing Read-only.**
   The op-spec says nothing but `view`, `read` and `maintain` is accepted, but the writer treated
   every other value (`"full"`, `"edit"`, `"update"`) as `view`: the privilege built clean, passed
