@@ -598,6 +598,18 @@ async function enumOwnLabelId(
   }
 }
 
+/** A label is reused from the own model only; say when another one has the same text. */
+function sameTextElsewhere(text: string, ref: string, symbolIndex?: XppSymbolIndex): string {
+  try {
+    const wanted = text.toLowerCase();
+    const other = symbolIndex?.searchLabels(text, { language: 'en-US', limit: 5 })
+      .find(r => r.text.trim().toLowerCase() === wanted && formatLabelReference(r.labelFileId, r.labelId) !== ref);
+    return other ? ` ${formatLabelReference(other.labelFileId, other.labelId)} (${other.model}) has the same text: pass it as the label to use it instead.` : '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Raw label text → a `@File:Id` reference, reusing an existing label when one
  * already carries that exact text and creating one when none does.
@@ -736,6 +748,7 @@ export async function resolveOrCreateLabelRef(
     note:
       `${req.what}: "${text}" is raw text, not a label ID — ` +
       `${reused ? 'reused' : 'created'} ${ref}${disambiguated} and wrote that reference.` +
+      (reused ? '' : sameTextElsewhere(text, ref, symbolIndex)) +
       enumCaveat,
   };
 }

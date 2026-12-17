@@ -11,6 +11,7 @@
  * underlying handler's clear error message when called from Azure read-only.
  */
 
+import { getConfigManager } from '../utils/configManager.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
@@ -93,6 +94,11 @@ export async function labelsTool(request: CallToolRequest, context: XppServerCon
   delete incoming.params;
   // Flat keys win: an explicit top-level value is the more specific statement.
   const rawArgs = { ...nested, ...incoming };
+  // The schema calls model optional; the label writers need one, and the configured model is the one written to.
+  if (typeof rawArgs.model !== 'string' || !rawArgs.model.trim()) {
+    const configured = /^(create|add|new|update|edit|set|rename|delete|remove|overwrite)/i.test(String(rawArgs.action ?? '').trim()) && getConfigManager().getModelName();
+    if (configured) rawArgs.model = configured;
+  }
   const rawAction = typeof rawArgs.action === 'string' ? rawArgs.action.trim().toLowerCase() : rawArgs.action;
 
   if (typeof rawAction === 'string') {

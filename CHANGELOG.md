@@ -41,6 +41,10 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **Raw help text becomes a label reference, as a raw label does.** `helpText` of a table field,
+  EDT, enum and menu item was written as text without a note. A label created this way names an
+  existing label of another model with the same text. `labels` write actions use the configured
+  model when `model` is left out, and a wrong argument is told in words, not as a JSON dump.
 - **`prepare` offers the extension that fits the object.** For an EDT or an enum it advised a
   class extension; now each type gets its own element (`edt-extension`, `enum-extension`,
   `view-extension`, `menu-extension`, …), and `mode="change"` takes the menu types and the

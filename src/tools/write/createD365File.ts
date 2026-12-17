@@ -669,6 +669,7 @@ export function defaultObjectLabelText(
  * that is already an `@Ref` is left alone and produces no note.
  */
 async function autoResolveRawLabels(
+  objectType: string,
   properties: Record<string, unknown> | undefined,
   target: AutoLabelTarget,
   symbolIndex?: import('../../metadata/symbolIndex.js').XppSymbolIndex,
@@ -694,6 +695,7 @@ async function autoResolveRawLabels(
   };
 
   await resolveInto(properties, 'Label');
+  if (/^(edt|enum|menu-item-(display|action|output))(-extension)?$/.test(objectType)) await resolveInto(properties, 'Help text', undefined, 'helpText');
 
   for (const { key, singular } of LABELLED_COLLECTIONS) {
     const entries = properties[key];
@@ -708,6 +710,7 @@ async function autoResolveRawLabels(
         typeof e.enumType === 'string' ? e.enumType : undefined,
       );
       // A field's GroupPrompt is a label too (BPErrorLabelIsText alike).
+      if (key === 'fields') await resolveInto(e, `help text of field${name ? ` "${name}"` : ''}`, undefined, 'helpText');
       if (key === 'fields') await resolveInto(e, `group prompt of field${name ? ` "${name}"` : ''}`, undefined, 'groupPrompt');
     }
   }
@@ -1454,6 +1457,7 @@ async function runCreate(
       !sourceCodeSplitFails(args.objectType, args.sourceCode, args.properties)
       ? await timer.time('label auto-resolve', () => autoResolveRawLabels(
           args.properties as Record<string, unknown> | undefined,
+          args.objectType,
           {
             model: actualModelName as string,
             packagePath: args.packagePath,

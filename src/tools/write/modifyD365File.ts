@@ -2957,7 +2957,7 @@ function allControlsFromFormXmlObj(xmlObj: any): ResolvedControl[] {
  * correction.
  */
 export const LABEL_OP_PARAMS: Array<{ key: string; noun: string; nameKey: string }> = [
-  { key: 'fieldLabel', noun: 'field', nameKey: 'fieldName' },
+  { key: 'fieldLabel', noun: 'field', nameKey: 'fieldName' }, { key: 'fieldHelpText', noun: 'help text of field', nameKey: 'fieldName' },
   { key: 'fieldGroupPrompt', noun: 'group prompt of field', nameKey: 'fieldName' },
   { key: 'fieldGroupLabel', noun: 'field group', nameKey: 'fieldGroupName' },
   { key: 'enumValueLabel', noun: 'enum value', nameKey: 'enumValueName' },
