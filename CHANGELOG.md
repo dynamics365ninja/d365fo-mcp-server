@@ -41,6 +41,13 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`prepare` offers the extension that fits the object.** For an EDT or an enum it advised a
+  class extension; now each type gets its own element (`edt-extension`, `enum-extension`,
+  `view-extension`, `menu-extension`, …), and `mode="change"` takes the menu types and the
+  other published types instead of answering with a validation error. `mode="create"` looks
+  labels up by the parts of the name and the subject of the goal and says what it searched,
+  names `get_object_info` instead of tools that are not published, and counts a property with a
+  stated value as set ("TableGroup: set by 0% of standard tables" stood next to "Main (49%)").
 - **`add-index` with `indexAlternateKey` says when the table has no ReplacementKey.** Only the
   build told (`BPTableWithRecIdIndexMissingReplacementKey`). The reply names the call that sets
   it, unless a later entry of the same batch does. The note about two equal title fields now

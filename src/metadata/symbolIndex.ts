@@ -4082,7 +4082,7 @@ export class XppSymbolIndex {
     let total = 0;
     for (const row of rows) {
       total += row.c;
-      if (row.value === '(present)') present += row.c;
+      if (row.value !== '(absent)') present += row.c; // '(present)', or the value itself where values are counted
     }
     return { present, total, ratio: total > 0 ? present / total : 0 };
   }
