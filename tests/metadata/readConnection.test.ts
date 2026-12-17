@@ -89,7 +89,7 @@ describe('read connection — default', () => {
       labelId: 'ContosoRentEquipment', labelFileId: 'ContosoExt', model: 'ContosoExt',
       language: 'en-US', text: 'Rental equipment', filePath: 'K:\\ContosoExt\\AxLabelFile\\ContosoExt.en-US.label.txt',
     } as any);
-    expect(idx.searchLabels('Rental', 'en-US').map((l: any) => l.labelId)).toContain('ContosoRentEquipment');
+    expect(idx.searchLabels('Rental', { language: 'en-US' }).map((l: any) => l.labelId)).toContain('ContosoRentEquipment');
   });
 
   it('has no read connection on :memory:, where the writer serves reads', () => {

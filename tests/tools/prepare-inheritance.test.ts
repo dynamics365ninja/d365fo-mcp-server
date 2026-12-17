@@ -103,7 +103,7 @@ afterAll(async () => {
 });
 
 async function prepareChange(objectName: string, methodName: string): Promise<string> {
-  const result = await prepareTool(
+  const result: any = await prepareTool(
     {
       method: 'tools/call' as const,
       params: {

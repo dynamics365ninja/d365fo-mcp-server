@@ -111,7 +111,6 @@ const ctx = (): XppServerContext => ({
     getReadDb: vi.fn(function (this: any) { return this.db; }),
   } as any,
   parser: {} as any,
-  cache: { get: vi.fn(async () => null), set: vi.fn(async () => {}), generateSearchKey: vi.fn((q: string) => `k:${q}`) } as any,
   workspaceScanner: {} as any,
   hybridSearch: {} as any,
   // A table the bridge does not know yet: the call goes on to the on-disk writer.

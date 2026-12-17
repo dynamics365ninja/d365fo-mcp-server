@@ -11,7 +11,7 @@ const XPPBP_LINE =
   'BestPractices Warning: AxTable dynamics://Table/ContosoEvalAsset: BPErrorTableMissingFormRef: Table has no FormRef.';
 const delta = (known: number, lines: string[]) =>
   `⚠️ BP Check completed with issues\n\n${describeBpDelta({
-    fresh: parseBpFindings(lines.join('\n')), knownCount: known, file: 'bp-baseline.json',
+    fresh: parseBpFindings(lines.join('\n')), knownCount: known, hadBaseline: true, file: 'bp-baseline.json',
   })}`;
 
 describe('judgeBuild', () => {

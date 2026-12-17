@@ -50,7 +50,6 @@ const buildContext = (firstRunHint?: string): XppServerContext => {
   return {
     symbolIndex: { db, getReadDb: () => db, getLastIndexedAt: () => null } as any,
     parser: {} as any,
-    cache: {} as any,
     workspaceScanner: {} as any,
     hybridSearch: {} as any,
     ...(firstRunHint ? { firstRunHint } : {}),

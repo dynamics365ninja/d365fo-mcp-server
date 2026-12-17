@@ -20,7 +20,6 @@ async function scaffold(
 ): Promise<string> {
   const res = await codeGenTool(
     { params: { arguments: { pattern: 'systest', name, testMethods, testTargetType } } } as never,
-    {} as never,
   ) as { content: Array<{ text: string }>; isError?: boolean };
   expect(res.isError, res.content?.[0]?.text).not.toBe(true);
   return res.content[0].text;
