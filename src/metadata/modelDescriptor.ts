@@ -12,7 +12,7 @@
  * reference because a third package contributes a table extension to it.
  */
 
-import { existsSync, readFileSync, readdirSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import * as path from 'path';
 
 /**
@@ -168,13 +168,20 @@ function findDescriptor(packagesRoot: string, modelName: string): { file: string
   return null;
 }
 
-/** Cache key → resolved visibility (or null when it could not be resolved). */
-const visibilityCache = new Map<string, ModelVisibility | null>();
+/** Cache key → resolved visibility, with the descriptor it was read from and that file's time. */
+const visibilityCache = new Map<string, { value: ModelVisibility; file: string; mtimeMs: number }>();
+
+function mtimeOf(file: string): number {
+  try { return statSync(file).mtimeMs; } catch { return -1; }
+}
 
 /**
  * Build (and memoise) the visibility oracle for `modelName`; null whenever the
  * answer would be a guess. Callers must then skip the check — a missing
  * descriptor turning into a wall of errors is worse than the gap it closes.
+ *
+ * One stat per call: a reference added in Visual Studio counts at once. "No descriptor" is not
+ * kept, or a model created later would stay unknown until a restart.
  */
 export function getModelVisibility(
   packagesRoot: string | null | undefined,
@@ -183,10 +190,13 @@ export function getModelVisibility(
   if (!packagesRoot || !modelName) return null;
   const key = `${packagesRoot.toLowerCase()}|${modelName.toLowerCase()}`;
   const cached = visibilityCache.get(key);
-  if (cached !== undefined) return cached;
+  if (cached && mtimeOf(cached.file) === cached.mtimeMs) return cached.value;
 
+  const file = findDescriptor(packagesRoot, modelName)?.file;
+  const mtimeMs = file ? mtimeOf(file) : -1; // before the read: a save in between is then seen next time
   const built = buildModelVisibility(packagesRoot, modelName);
-  visibilityCache.set(key, built);
+  if (built && file) visibilityCache.set(key, { value: built, file, mtimeMs });
+  else visibilityCache.delete(key);
   return built;
 }
 

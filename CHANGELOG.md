@@ -41,6 +41,9 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **A module reference added in Visual Studio counts at once.** The label search and the check of
+  references went by the set read first, until the server restarted. Both now also work when
+  the packages folder is not named `PackagesLocalDirectory`, as in a UDE.
 - **A label search for a text with `%` or `_` lists the exact label first.** Such a query had no
   order, so the result limit cut at random.
 - **`add-relation` on an existing relation that already has the values sent is reported as skipped.**

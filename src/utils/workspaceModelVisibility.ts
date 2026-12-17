@@ -17,9 +17,13 @@ export function resolverModelVisibility(): ModelVisibility | undefined {
     const ctx = getConfigManager().getContext();
     const model = (ctx?.modelName ?? process.env.D365FO_MODEL_NAME ?? '').trim();
     if (!model) return undefined;
-    const root = packagesRootFromPath(ctx?.packagePath)
-      ?? packagesRootFromPath(ctx?.workspacePath);
-    return getModelVisibility(root, model) ?? undefined;
+    // The configured roots are taken as they are: a UDE's are not named PackagesLocalDirectory.
+    const roots = [packagesRootFromPath(ctx?.packagePath), packagesRootFromPath(ctx?.workspacePath), ctx?.packagePath, ctx?.customPackagesPath];
+    for (const root of new Set(roots)) {
+      const visibility = root ? getModelVisibility(root, model) : null;
+      if (visibility) return visibility;
+    }
+    return undefined;
   } catch {
     return undefined;
   }
