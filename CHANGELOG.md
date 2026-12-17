@@ -41,6 +41,8 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **The figures on shipped extensible enums in `get_knowledge` are current.** They were those of an
+  older installation (688 instead of 2,130).
 - **A failed `atomic` batch removes the extension it created.** It left an empty extension on disk
   and in the project. A property set on a form data source to its default is no longer reported
   as missing from the file, and a label on a base field no longer passes for the table's own.
