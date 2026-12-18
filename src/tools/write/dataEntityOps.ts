@@ -293,6 +293,17 @@ export async function modifyFieldOp(
   if (args.fieldEnumType) fieldProps.enumType = args.fieldEnumType;
   if (args.fieldStringSize) fieldProps.stringSize = String(args.fieldStringSize);
   const xmlOnly = xmlOnlyFieldProps(args);
+  // Label/HelpText clearing only works on AxTable(Extension) XML. Catch non-table object types
+  // early: directXmlSetTableFieldProperties returns null for them and the caller would see a
+  // confusing "object not in metadata" error rather than a clear refusal.
+  if (xmlOnly.Label === '' || xmlOnly.HelpText === '') {
+    let xml = '';
+    try { xml = await fs.readFile(filePath, 'utf-8'); } catch {}
+    if (xml && !/<AxTable(?:Extension)?\b/.test(xml)) {
+      const props = (['Label', 'HelpText'] as const).filter(k => xmlOnly[k] === '').join('/');
+      return viaXmlFallback({ success: false, message: `❌ modify-field: clearing ${props} applies to table and table-extension fields only — nothing was written.` });
+    }
+  }
   const hasXmlOnly = Object.keys(xmlOnly).length > 0;
   const bridgeHasWork = Object.keys(fieldProps).length > 0;
   let result: OpResult = null;

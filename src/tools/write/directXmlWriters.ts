@@ -2319,7 +2319,7 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
     const existing = elementOf(prop);
     if (value === '') {
       // Empty value means "remove the element". If absent, the state is already correct — skip.
-      if (existing.test(el)) el = el.replace(new RegExp(`\n${indent}` + existing.source), '');
+      if (existing.test(el)) el = el.replace(new RegExp(`\n[ \\t]*` + existing.source), '');
       continue;
     }
     const text = `<${prop}>${escapeXml(value)}</${prop}>`;
