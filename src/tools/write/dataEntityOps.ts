@@ -194,7 +194,7 @@ export async function modifyExtensionFieldOp(filePath: string, args: Args): Prom
   return directXmlSetEntityExtensionFieldProps(filePath, String(args.fieldName), props);
 }
 
-/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt), as XML property → value. */
+/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt / Label / HelpText when clearing), as XML property → value. */
 export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   const out: Record<string, string> = {};
   if (args.fieldAllowEdit !== undefined) out.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
@@ -202,6 +202,10 @@ export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   if (args.fieldIgnoreEdtRelation !== undefined) out.IgnoreEDTRelation = args.fieldIgnoreEdtRelation ? 'Yes' : 'No';
   // An empty string is a value here: it removes the element.
   if (args.fieldGroupPrompt !== undefined && args.fieldGroupPrompt !== null) out.GroupPrompt = String(args.fieldGroupPrompt);
+  // An explicit empty string means "remove the <Label> / <HelpText> element". Non-empty values
+  // go through the bridge (fieldProps.label / .helpText), so only the removal case lands here.
+  if (args.fieldLabel === '') out.Label = '';
+  if (args.fieldHelpText === '') out.HelpText = '';
   return out;
 }
 

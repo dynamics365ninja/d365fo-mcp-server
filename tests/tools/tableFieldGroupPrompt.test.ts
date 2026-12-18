@@ -299,6 +299,24 @@ describe('add-field / modify-field fieldGroupPrompt', () => {
       expect(r?.success).toBe(false);
       expect(r?.message).toContain('table and table-extension fields only');
     });
+
+    it('fieldLabel="" removes the <Label> element without touching the bridge', async () => {
+      const file = await write('SalesLine.ContosoExt', base);
+      const r = await modifyFieldOp({} as any, 'SalesLine.ContosoExt', file, { fieldName: 'ContosoFrom', fieldLabel: '' });
+      expect(r?.success).toBe(true);
+      expect(bridgeModifyField).not.toHaveBeenCalled();
+      expect(r?.message).toContain('removed');
+      expect(await fs.readFile(file, 'utf-8')).not.toContain('<Label>');
+    });
+
+    it('fieldHelpText="" removes the <HelpText> element without touching the bridge', async () => {
+      const file = await write('SalesLine.ContosoExt', base);
+      const r = await modifyFieldOp({} as any, 'SalesLine.ContosoExt', file, { fieldName: 'ContosoFrom', fieldHelpText: '' });
+      expect(r?.success).toBe(true);
+      expect(bridgeModifyField).not.toHaveBeenCalled();
+      expect(r?.message).toContain('removed');
+      expect(await fs.readFile(file, 'utf-8')).not.toContain('<HelpText>');
+    });
   });
 
   it('add-field-modification refuses fieldGroupPrompt before writing the label', async () => {

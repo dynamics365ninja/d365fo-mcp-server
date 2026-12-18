@@ -46,6 +46,14 @@ those are called out explicitly below.
   directly, like `add-entry-point`: security objects have no bridge write path.
 
 ### Fixed
+- **`modify-field` now accepts `fieldLabel=""` and `fieldHelpText=""` to remove the field's
+  `<Label>` or `<HelpText>` element.** Previously an empty string was silently ignored (falsy
+  check), so the bridge was called with no properties and returned "given no properties, so it
+  would change nothing." Passing `""` now routes the removal through the XML writer, which drops
+  the element and leaves everything else in the file untouched. The workaround of using
+  `replace-code` for this is no longer needed. Applies to `objectType="table"` and
+  `objectType="table-extension"`.
+
 - **A table without a TableGroup is shown as Miscellaneous.** The index said Main, which is not what
   the platform takes a missing one for, and the statistics behind `prepare` and `validate_code`
   could not tell how many tables leave it out. Rebuild the index to correct both.
