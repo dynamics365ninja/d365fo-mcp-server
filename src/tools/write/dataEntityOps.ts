@@ -183,8 +183,8 @@ export async function modifyExtensionFieldOp(filePath: string, args: Args): Prom
     };
   }
   const props: Record<string, string> = {};
-  if (args.fieldLabel) props.Label = String(args.fieldLabel);
-  if (args.fieldHelpText) props.HelpText = String(args.fieldHelpText);
+  if (args.fieldLabel !== undefined && args.fieldLabel !== null) props.Label = String(args.fieldLabel);
+  if (args.fieldHelpText !== undefined && args.fieldHelpText !== null) props.HelpText = String(args.fieldHelpText);
   if (args.fieldMandatory !== undefined) props.Mandatory = args.fieldMandatory ? 'Yes' : 'No';
   if (args.fieldAllowEdit !== undefined) props.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
   if (args.fieldAllowEditOnCreate !== undefined) props.AllowEditOnCreate = args.fieldAllowEditOnCreate ? 'Yes' : 'No';
