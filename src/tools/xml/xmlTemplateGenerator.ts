@@ -76,6 +76,7 @@ import { buildAxDataEntityXml, assertDataEntityIsFunctional } from './dataEntity
 import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
 import { buildWorkflowXml } from './workflowXml.js';
+import { buildAxSkillXml } from './skillXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
 import { buildAxMapXml } from './mapXml.js';
 import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
@@ -1266,6 +1267,8 @@ ${defaultParamGroupXml}
       case 'workflow-type':
       case 'workflow-approval':
         return buildWorkflowXml(objectType, objectName, properties);
+      case 'skill':
+        return buildAxSkillXml(objectName, properties);
       default:
         throw new Error(`Unsupported object type: ${objectType}`);
     }

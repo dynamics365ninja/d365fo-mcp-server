@@ -43,6 +43,12 @@ export interface CreatedArtifact {
    * create itself added this model to, so undo removes only those and not a pre-existing entry.
    */
   addedConfigKeys?: string[];
+  /**
+   * skill only: the AxSkill/<Name> folder (SKILL.md and resources) the create made next to
+   * the element. Set only when the folder did not exist before, so undo never removes one
+   * that was already there.
+   */
+  companionDir?: string;
 }
 
 /**

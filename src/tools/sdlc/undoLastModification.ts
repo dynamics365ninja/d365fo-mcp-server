@@ -205,7 +205,7 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
     // the session removes and only VS reports. A model directory under source
     // control takes this path, not the ledger one below.
     const projectNote = await removeFromProjectAndForget(absolutePath);
-    const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(createdEntry);
+    const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(createdEntry) + await skillTidyNote(createdEntry);
     await cleanupIndexAfterUndo(context, absolutePath, 'deleted');
     return {
       content: [{ type: 'text', text: 'Successfully undid file creation (deleted untracked file): ' + absolutePath + projectNote + metaNote + '\nStale index entries cleaned up.' }],
@@ -295,7 +295,7 @@ async function undoViaLedger(
 
   fs.unlinkSync(absolutePath);
   const projectNote = await removeFromProjectAndForget(absolutePath);
-  const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(entry);
+  const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(entry) + await skillTidyNote(entry);
   await cleanupIndexAfterUndo(context, absolutePath, 'deleted');
 
   return {
@@ -315,6 +315,21 @@ async function modelTidyNote(entry: CreatedArtifact | undefined): Promise<string
     return await tidyAfterModelUndo(entry.filePath, entry.addedConfigKeys ?? []);
   } catch {
     return '';
+  }
+}
+
+/**
+ * A skill this session created has a folder beside its element: SKILL.md and the
+ * resources. Removed only when the create recorded making it (companionDir).
+ */
+async function skillTidyNote(entry: CreatedArtifact | undefined): Promise<string> {
+  if (entry?.objectType !== 'skill' || !entry.companionDir) return '';
+  const dir = entry.companionDir.replace(/\\/g, path.sep);
+  try {
+    await fsp.rm(dir, { recursive: true, force: true });
+    return '\nRemoved its SKILL.md folder: ' + entry.companionDir;
+  } catch (e: any) {
+    return '\n⚠️ Could not remove its SKILL.md folder ' + entry.companionDir + ': ' + (e?.message ?? e);
   }
 }
 
