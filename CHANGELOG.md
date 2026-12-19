@@ -28,6 +28,20 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="create", objectType="skill")` writes built-in business skills (AxSkill).**
+  One call writes the element `AxSkill\<Name>.xml` and its `AxSkill\<Name>\SKILL.md` (CRLF, no
+  BOM), plus optional resources beside it. `properties`: `instructions` (the whole SKILL.md) or
+  `instructionsFile` (an absolute path to it), `featureClass?` (an `IFeature` class, such as a
+  `Flight`), `resources?[{relativePath, content}]`. `Instructions` is set to the path from the
+  packages root for you. The element shape (Metadata.V1 root, Name, Instructions, Resources,
+  FeatureClass in that order) matches the shipped skills and round-trips through the bridge
+  unchanged. A SKILL.md the platform's skill sync would refuse is refused before anything is
+  written: no front matter, a name that is not lowercase letters, digits and hyphens (64 at most),
+  no description or one over 1,000 characters, a version that is not MAJOR.MINOR.PATCH. Undo and
+  `action="delete"` remove the skill's folder with the element. Visual Studio files it under
+  "Skills".
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

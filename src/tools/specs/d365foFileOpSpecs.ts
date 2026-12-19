@@ -1225,6 +1225,16 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'workItemsCreatedEventHandler?, configurationKey?. Approve and Reject need their action menu items before the ' +
     'build. Any other key is listed in the reply as NOT written.\n' +
     '  ⚠ CROSS-REFS are written VERBATIM — pass the FINAL names.',
+  skill:
+    'AxSkill, a built-in business skill for the Dynamics 365 ERP MCP server. instructions (the whole SKILL.md: ' +
+    '--- front matter with name, description, optional fno-is-listed and metadata.version, then the Markdown body) ' +
+    'OR instructionsFile (absolute path to that .md) — one is REQUIRED. featureClass? (an IFeature class, e.g. a ' +
+    'Flight; the skill is served only while it is on), resources?[{relativePath, content}] (files beside SKILL.md, ' +
+    'e.g. references/catalogue.md). Writes AxSkill\\<Name>.xml and AxSkill\\<Name>\\SKILL.md (CRLF, no BOM); ' +
+    'Instructions is set to <Package>\\<Model>\\AxSkill\\<Name>\\SKILL.md for you.\n' +
+    '  REFUSED, nothing written, when SKILL.md would fail the platform skill sync: no front matter, name not ' +
+    'lowercase-hyphen (max 64), no description or over 1000 chars, version not MAJOR.MINOR.PATCH. The front-matter ' +
+    'name must be unique across every skill in the environment. A skill is visible to every user: no secrets in it.',
 };
 
 /**

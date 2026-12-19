@@ -68,6 +68,37 @@ describe('undo_last_modification — non-git ledger fallback', () => {
     expect(lookupCreatedArtifact(filePath)).toBeUndefined();
   });
 
+  it('removes the SKILL.md folder of a skill it created, with the element', async () => {
+    const filePath = path.join(tmpDir, 'AxSkill', 'ConDemoTicketSkill.xml');
+    const dir = path.join(tmpDir, 'AxSkill', 'ConDemoTicketSkill');
+    fs.mkdirSync(path.join(dir, 'references'), { recursive: true });
+    fs.writeFileSync(filePath, '<AxSkill><Name>ConDemoTicketSkill</Name></AxSkill>', 'utf-8');
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: a\ndescription: b\n---\n', 'utf-8');
+    fs.writeFileSync(path.join(dir, 'references', 'x.md'), 'x', 'utf-8');
+    recordCreatedArtifact({ filePath, objectType: 'skill', objectName: 'ConDemoTicketSkill', companionDir: dir });
+
+    const result = await undoLastModificationTool({ filePath }, {} as any);
+
+    expect(result.isError).toBeFalsy();
+    expect(fs.existsSync(filePath)).toBe(false);
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(result.content[0].text).toContain('Removed its SKILL.md folder');
+  });
+
+  it('leaves a skill folder the create did not make', async () => {
+    const filePath = path.join(tmpDir, 'AxSkill', 'ConDemoTicketSkill.xml');
+    const dir = path.join(tmpDir, 'AxSkill', 'ConDemoTicketSkill');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(filePath, '<AxSkill/>', 'utf-8');
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), 'kept', 'utf-8');
+    recordCreatedArtifact({ filePath, objectType: 'skill', objectName: 'ConDemoTicketSkill' });
+
+    await undoLastModificationTool({ filePath }, {} as any);
+
+    expect(fs.existsSync(filePath)).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'SKILL.md'))).toBe(true);
+  });
+
   it('refuses to delete a file that was NOT recorded (safety — arbitrary files are never touched)', async () => {
     const filePath = path.join(tmpDir, 'PreexistingUnrelated.xml');
     fs.writeFileSync(filePath, '<AxClass/>', 'utf-8');
