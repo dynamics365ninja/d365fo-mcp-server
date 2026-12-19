@@ -197,7 +197,8 @@ export function toSkillFileText(text: string): string {
 
 /** `<Package>\<Model>\AxSkill\<Name>\SKILL.md`, from the packages root and the AxSkill folder. */
 export function skillInstructionsPath(basePath: string, modelPath: string, objectName: string): string {
-  const rel = path.relative(basePath, modelPath).replace(/\//g, '\\');
+  // Packages paths are Windows paths: path.win32 keeps a drive-letter root absolute on any host.
+  const rel = path.win32.relative(basePath, modelPath);
   return `${rel}\\${objectName}\\SKILL.md`;
 }
 
@@ -254,7 +255,7 @@ export async function prepareSkill(
   const file = typeof properties?.instructionsFile === 'string' ? properties.instructionsFile.trim() : '';
   if (text && file) return { error: 'Pass instructions OR instructionsFile, not both.' };
   if (!text && file) {
-    if (!path.isAbsolute(file)) return { error: `instructionsFile must be an absolute path: ${file}` };
+    if (!path.win32.isAbsolute(file) && !path.posix.isAbsolute(file)) return { error: `instructionsFile must be an absolute path: ${file}` };
     try {
       text = await readFile(file);
     } catch (e: any) {

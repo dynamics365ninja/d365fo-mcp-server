@@ -47,7 +47,7 @@ const {
   return {
     state,
     mockUnlink: vi.fn(async () => {}),
-    mockStat: vi.fn(async () => ({ isFile: () => true, isDirectory: () => false })),
+    mockStat: vi.fn(async (_p?: unknown) => ({ isFile: () => true, isDirectory: () => false })),
     mockRemoveFromProject: vi.fn(async () => true),
     mockResolveMembership: vi.fn(async () => ({ status: state.membershipStatus, owners: state.owners })),
     mockFindOnDisk: vi.fn(async (..._args: any[]) => state.onDisk),
