@@ -254,8 +254,13 @@ export class ProjectFileFinder {
       return;
     }
 
+    // Case-insensitive, as Windows file names are: `contosoext.rnrproj` or
+    // `ContosoExt.RNRPROJ` is the project of model ContosoExt as much as
+    // `ContosoExt.rnrproj` is, and an exact-case test found no project at all.
+    const model = modelName.toLowerCase();
     for (const entry of entries) {
-      if (entry.name.endsWith('.rnrproj') && entry.name.includes(modelName)) {
+      const name = entry.name.toLowerCase();
+      if (name.endsWith('.rnrproj') && name.includes(model)) {
         found.push(path.join(dir, entry.name));
       }
     }

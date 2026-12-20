@@ -28,6 +28,14 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **A model's `.rnrproj` is found in the solution whatever the case of its file name.** The
+  solution scan that picks the project to register a new object in (when `projectPath` is not
+  set) matched the model name and the `.rnrproj` extension case-sensitively, so
+  `contosoext.rnrproj` or `ContosoExt.RNRPROJ` was not found for model `ContosoExt` and the
+  create reported that no project exists. The match is now case-insensitive, as Windows file
+  names are.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
