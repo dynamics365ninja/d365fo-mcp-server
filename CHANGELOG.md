@@ -28,6 +28,14 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
+  punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
+  the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
+  "post", and `Discount OR surcharge` every label with either word. `posting profile?` and
+  `Note: posting` raised an FTS5 syntax error and fell to the slower LIKE scan. Every word is
+  now quoted, so it is matched as text.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
