@@ -28,6 +28,18 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **A created security policy keeps its context type, primary table and query.** The XML
+  writer for `security-policy` put `<ContextType>` after `<Label>` and `<RoleName>` before
+  `<PrimaryTable>` and `<Query>`. The metadata reader drops an element that comes after one it
+  has already passed, without an error, so a role-based policy came back with the default
+  context and without its primary table and query, and constrained nothing. Elements are now
+  written in the order every shipped policy uses (Name, ConstrainedTable, ContextString,
+  ContextType, Enabled, Label, Operation, PrimaryTable, Query, RoleName, ConstrainedTables).
+  The same fix puts `<LicenseCode>` before `<ParentKey>` in a created configuration key, and
+  `<AllowDuplicates>` before `<AlternateKey>` in a unique index written by the smart table
+  builder. Recreate a policy written by an earlier version.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
