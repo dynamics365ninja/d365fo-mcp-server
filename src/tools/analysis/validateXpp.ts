@@ -352,35 +352,6 @@ function checkFunctionInWhere(code: string): ValidationViolation[] {
 }
 
 /**
- * The body of the method whose declaration starts at `declIdx`, as masked lines,
- * located by brace depth. Returns [] when the declaration has no body.
- */
-function methodBodyLines(maskedLines: string[], declIdx: number): string[] {
-  let depth = 0;
-  let started = false;
-  const body: string[] = [];
-  for (let i = declIdx; i < maskedLines.length; i++) {
-    const line = maskedLines[i];
-    for (const ch of line) {
-      if (ch === '{') { depth++; started = true; }
-      else if (ch === '}') depth--;
-    }
-    if (started) {
-      if (i > declIdx) body.push(line);
-      if (depth <= 0) break;
-    } else if (i > declIdx + 2) {
-      break; // a declaration with no body within reach (interface method, abstract)
-    }
-  }
-  return body;
-}
-
-/** True when the method declared at `declIdx` calls `next` — i.e. it is a CoC wrapper. */
-function methodBodyCallsNext(maskedLines: string[], declIdx: number): boolean {
-  return methodBodyLines(maskedLines, declIdx).some(l => /\bnext\s+[A-Za-z_]/.test(l));
-}
-
-/**
  * The class declaration that follows line `fromIdx`, skipping doc comments and blank
  * lines. Scanning the raw text found `class` inside `/// Extends the <c>X</c> class …`
  * and reported the comment as the declaration (COC003 on
@@ -400,51 +371,83 @@ function classDeclarationAfter(
 }
 
 /**
+ * A method declaration header, whitespace collapsed and leading attributes removed:
+ * modifiers, a return type (dotted for a .NET type), the name and the parameter list.
+ * The header can span lines — a long parameter list is usually one parameter per line.
+ */
+const METHOD_HEADER =
+  /^(?:(?:public|protected|private|internal|static|final|abstract|display|edit|server|client)\s+)*[A-Za-z_][\w.]*(?:\[\])?\s+([A-Za-z_]\w*)\s*\((.*)\)$/s;
+
+/**
+ * The methods of masked source with their headers: the text between the previous
+ * ';', '{' or '}' and the body's '{'. Uses methodBlocks, so a pasted class is split
+ * into its methods.
+ */
+function methodsWithHeaders(masked: string): Array<{
+  name: string;
+  params: string;
+  paramsOffset: number;
+  body: string;
+}> {
+  const out: Array<{ name: string; params: string; paramsOffset: number; body: string }> = [];
+  for (const block of methodBlocks(masked)) {
+    if (masked[block.offset] !== '{') continue;
+    let start = block.offset - 1;
+    while (start >= 0 && !';{}'.includes(masked[start])) start--;
+    const raw = masked.slice(start + 1, block.offset);
+    // Drop leading attributes ([Hookable(false)], [SysObsolete('…')]) and whitespace.
+    const lead = /^(?:\s*\[[^\]]*\])*\s*/.exec(raw)?.[0].length ?? 0;
+    const header = raw.slice(lead).trimEnd();
+    const decl = METHOD_HEADER.exec(header.replace(/\s+/g, ' '));
+    if (!decl) continue;
+    const open = header.indexOf('(');
+    const close = header.lastIndexOf(')');
+    out.push({
+      name: decl[1],
+      params: header.slice(open + 1, close),
+      paramsOffset: start + 1 + lead + open + 1,
+      body: block.text,
+    });
+  }
+  return out;
+}
+
+/**
  * COC001 — Default parameter value copied into CoC wrapper signature.
- * Detects: inside an [ExtensionOf] class, any method whose parameter list
- * contains "= " (assignment default).
- * Pattern: public <type> <method>(...= ...) inside [ExtensionOf(...)] final class
+ * Detects: inside an [ExtensionOf] class, a method that calls `next` (a CoC wrapper)
+ * and whose parameter list contains "= " (assignment default). The parameter list
+ * may span lines.
  */
 function checkCocDefaultParam(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   if (!/\[ExtensionOf\s*\(/i.test(code)) return violations;
 
   const lines = code.split('\n');
-  const maskedLines = maskStringsAndComments(code).split('\n');
-  lines.forEach((rawLine, i) => {
-    if (rawLine.trimStart().startsWith('//')) return;
+  const masked = maskStringsAndComments(code);
+  for (const method of methodsWithHeaders(masked)) {
     // Only a CoC WRAPPER inherits the base signature; a brand-new method that an
     // extension class merely adds may carry defaults like any other method, and the
     // platform ships 20 such classes (HRMAbsenceCode_AppSuite_Extension.findByJobId,
     // SalesLineType_ApplicationSuite_Extension.saveStockPurchaseLine, …). The
     // distinguishing mark is a call to next inside the body.
-    if (!methodBodyCallsNext(maskedLines, i)) return;
-    // Method-like line with a default param: "public Foo method(Type _p = val)".
-    // The second alternative catches declarations with NO access modifier (legal
-    // X++ — members default to public). get_method's CoC template deliberately
-    // strips access modifiers, so a modifier-only regex misses the single most
-    // likely source of this defect: an agent pasting that template verbatim.
-    // It is anchored to a whole-line declaration (no trailing ';') so that call
-    // statements containing '=' inside parens — strFmt("a = %1", x) — don't match.
-    const withModifier = /\b(public|protected|private|internal)\b.*\([^)]*=\s*[^,)]+\)/.test(rawLine);
-    const bareDeclaration =
-      /^\s*(?:(?:static|final|abstract|display|edit|server|client)\s+)*[A-Za-z_]\w*\s+[A-Za-z_]\w*\s*\([^)]*=\s*[^,)]+\)\s*$/.test(rawLine);
-    if (withModifier || bareDeclaration) {
-      // Skip constructors (new()) — defaults there are intentional
-      if (/\bnew\s*\(/.test(rawLine)) return;
-      // Skip parm* accessor methods (standard DataContract pattern: parmX(T _v = v))
-      if (/\bparm[A-Z]/.test(rawLine)) return;
-      violations.push({
-        rule: 'COC001',
-        severity: 'error',
-        line: i + 1,
-        excerpt: rawLine.trim(),
-        fix: 'Remove default parameter values from CoC wrapper signatures. ' +
-          'The base method\'s defaults are already in effect when calling next. ' +
-          'Example: "public void salute(str message)" NOT "public void salute(str message = \\"Hi\\")".',
-      });
-    }
-  });
+    if (!new RegExp(`\\bnext\\s+${method.name}\\b`, 'i').test(method.body)) continue;
+    // Skip constructors (new()) — defaults there are intentional
+    if (method.name.toLowerCase() === 'new') continue;
+    // Skip parm* accessor methods (standard DataContract pattern: parmX(T _v = v))
+    if (/^parm[A-Z]/.test(method.name)) continue;
+    const eq = method.params.indexOf('=');
+    if (eq === -1) continue;
+    const line = lineNumber(masked, method.paramsOffset + eq);
+    violations.push({
+      rule: 'COC001',
+      severity: 'error',
+      line,
+      excerpt: lines[line - 1]?.trim() ?? '',
+      fix: 'Remove default parameter values from CoC wrapper signatures. ' +
+        'The base method\'s defaults are already in effect when calling next. ' +
+        'Example: "public void salute(str message)" NOT "public void salute(str message = \\"Hi\\")".',
+    });
+  }
   return violations;
 }
 
@@ -934,8 +937,6 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
 
   const lines = code.split('\n');
   const masked = maskStringsAndComments(code).split('\n');
-  const METHOD_DECL =
-    /^\s*(?:(?:public|protected|private|internal|static|final|display|edit|server|client)\s+)*[A-Za-z_]\w*\s+([A-Za-z_]\w*)\s*\([^;]*\)\s*$/;
 
   let depth = 0;
   // One entry per block open inside the current method body: does its header branch?
@@ -1007,7 +1008,8 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
     }
 
     if (method) {
-      const nextCall = new RegExp(`\\bnext\\s+${method.name}\\b`).exec(clean);
+      // X++ names are case-insensitive: `next Insert()` calls insert.
+      const nextCall = new RegExp(`\\bnext\\s+${method.name}\\b`, 'i').exec(clean);
       if (nextCall) {
         method.nexts.push({
           line: i + 1,
@@ -1023,17 +1025,24 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
       ) {
         method.earlyReturn = i + 1;
       }
-    } else if (classBodyDepth !== null && depthAtLineStart === classBodyDepth) {
-      const decl = METHOD_DECL.exec(clean);
-      if (decl && !/\bnew\s*\(/.test(clean)) {
-        method = { name: decl[1], bodyDepth: classBodyDepth + 1, nexts: [], earlyReturn: null };
-      }
     }
 
     let segmentStart = 0;
     for (let c = 0; c < clean.length; c++) {
       const ch = clean[c];
       if (ch === '{') {
+        // A method body opens at class-body depth. Its header is the text since the
+        // last ';', '{' or '}', which spans lines when the parameter list does.
+        if (!method && classBodyDepth !== null && depth === classBodyDepth) {
+          const header = `${pendingHeader} ${clean.slice(segmentStart, c)}`
+            .replace(/^(?:\s*\[[^\]]*\])*/, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const decl = METHOD_HEADER.exec(header);
+          if (decl && decl[1].toLowerCase() !== 'new') {
+            method = { name: decl[1], bodyDepth: classBodyDepth + 1, nexts: [], earlyReturn: null };
+          }
+        }
         depth++;
         if (method && depth > method.bodyDepth) {
           blocks.push(COC_CONDITIONAL_BLOCK.test(`${pendingHeader} ${clean.slice(segmentStart, c)}`));
