@@ -1728,7 +1728,9 @@ function checkTableProperties(code: string, stats?: PropertyStatsProvider): Vali
   if (label.applies && !/<Label>[^<]+<\/Label>/i.test(header)) {
     violations.push({
       rule: 'XML002',
-      severity: 'error',
+      // A table without a label compiles and deploys. Best practice asks for one,
+      // which makes this a warning, not a reason to refuse the write.
+      severity: 'warning',
       excerpt: '<AxTable> — missing <Label>',
       fix: `Add <Label>@YourModel:TableLabel</Label> to the table header (create the label first via labels). Evidence: ${label.evidence}.`,
     });
@@ -1750,9 +1752,11 @@ function checkTableProperties(code: string, stats?: PropertyStatsProvider): Vali
     }
     violations.push({
       rule: 'XML003',
-      severity: 'error',
+      // A missing TableGroup is legal: the platform reads it as Miscellaneous, and
+      // shipped tables leave it out (ASOHOrderClassTable). Setting it is advice.
+      severity: 'warning',
       excerpt: '<AxTable> — missing <TableGroup>',
-      fix: `Add <TableGroup> to the table header. Most common standard values: ${suggestion}. Evidence: ${tableGroup.evidence}.`,
+      fix: `Set <TableGroup> in the table header, or leave it out for Miscellaneous. Most common standard values: ${suggestion}. Evidence: ${tableGroup.evidence}.`,
     });
   }
 

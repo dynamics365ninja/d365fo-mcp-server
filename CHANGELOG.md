@@ -28,6 +28,12 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`validate_code` reports a table without a TableGroup or a Label as a warning, not an
+  error.** XML003 and XML002 made the result an error, but such a table compiles and deploys:
+  the platform reads a missing TableGroup as Miscellaneous, and shipped tables leave it out.
+  Both still show, and the XML003 fix now says that leaving it out means Miscellaneous.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
