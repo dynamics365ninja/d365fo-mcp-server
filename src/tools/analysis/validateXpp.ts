@@ -583,7 +583,9 @@ function checkGlobalFunctionOnTableBuffer(code: string): ValidationViolation[] {
  */
 function checkRecordReReadInTableCoc(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
-  if (!/\[ExtensionOf\s*\(\s*tableStr\s*\(/i.test(code)) return violations;
+  const target = /\[ExtensionOf\s*\(\s*tableStr\s*\(\s*(\w+)\s*\)/i.exec(code);
+  if (!target) return violations;
+  const extendedTable = target[1].toLowerCase();
 
   const masked = maskStringsAndComments(code);
   const lines = code.split('\n');
@@ -625,10 +627,14 @@ function checkRecordReReadInTableCoc(code: string): ValidationViolation[] {
     if (hit) report(m.index + hit.index, hit[0], 'a select on the same table is never the way to it —');
   }
 
-  // The same fetch spelled as a static find.
-  const findRe = /\b\w+\s*::\s*find\w*\s*\(([^)]*)\)/gi;
+  // The same fetch spelled as a static find — on the extended table only. A find on
+  // another table by this.RecId follows a foreign key to a different record
+  // (`LedgerJournalTable_Asset::findByLedgerJournalTable(this.RecId)` in
+  // LedgerJournalTableAsset_Extension), which this.orig() cannot replace.
+  const findRe = /\b(\w+)\s*::\s*find\w*\s*\(([^)]*)\)/gi;
   while ((m = findRe.exec(masked)) !== null) {
-    if (!/\bthis\s*\.\s*RecId\b/i.test(m[1])) continue;
+    if (m[1].toLowerCase() !== extendedTable) continue;
+    if (!/\bthis\s*\.\s*RecId\b/i.test(m[2])) continue;
     report(m.index, m[0], 'a find() on your own RecId is never the way to it —');
   }
 
