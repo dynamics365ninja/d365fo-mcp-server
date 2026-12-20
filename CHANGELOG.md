@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`find_references` with `ownerName` reads the owner's source, not three unrelated types.**
+  Without the cross-reference bridge, the fallback recovers calls below a method's first 10
+  lines by reading the source of a type that declares it. It took the first three types
+  declaring a method of that name and ignored `ownerName` (or `Owner.method`), so for a common
+  name such as `find` it listed calls in unrelated types and never read the owner. With an
+  owner it now reads only the owner, matched in any case. The rest of the fallback is still a
+  name-based match, and the result still says so.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
