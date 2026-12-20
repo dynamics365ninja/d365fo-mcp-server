@@ -28,6 +28,14 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`validate_code` SEL005 stays inside the where clause.** The clause ran on until the next
+  `;` or `{`, so the aggregates of a later join (`join sum(Amount) from …`), a macro call that
+  ends the clause, and SysDa's `.where(...)` builder method were reported as function calls in
+  a where clause. The clause now ends at `join`, `order by`, `group by` and an index hint too,
+  and macros, aggregates and `.where(` are skipped. The fix text no longer says the call
+  prevents index usage: X++ evaluates it before the query is sent and passes the value.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
