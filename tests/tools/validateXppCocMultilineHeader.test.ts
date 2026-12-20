@@ -98,6 +98,27 @@ final class ContosoRentExport_Extension
     expect(rules(code, 'COC004')).toHaveLength(1);
   });
 
+  it('reads a header below a class-level macro, a doc comment and a trailing comment', () => {
+    const code = `[ExtensionOf(classStr(ContosoRentTax))]
+final class ContosoRentTax_Extension
+{
+    #ContosoCountryRegionCodes
+
+    /// <summary>
+    /// Gets the tax amount.
+    /// </summary>
+    TaxAmountCur calcTax(TradeTotalsBase _totals) // wraps the base
+    {
+        if (ContosoTaxFeature::isEnabled())
+        {
+            return 0;
+        }
+        return next calcTax(_totals);
+    }
+}`;
+    expect(rules(code, 'COC004').length).toBeGreaterThan(0);
+  });
+
   it('accepts an unconditional next after a multi-line header', () => {
     const code = `[ExtensionOf(classStr(ContosoRentJournal))]
 final class ContosoRentJournal_Extension

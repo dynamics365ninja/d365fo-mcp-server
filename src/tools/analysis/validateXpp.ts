@@ -378,6 +378,16 @@ function classDeclarationAfter(
 const METHOD_HEADER =
   /^(?:(?:public|protected|private|internal|static|final|abstract|display|edit|server|client)\s+)*[A-Za-z_][\w.]*(?:\[\])?\s+([A-Za-z_]\w*)\s*\((.*)\)$/s;
 
+/** The comment markers masking leaves behind; the text between them is blank. */
+const COMMENT_MARKERS = /\/\/|\/\*|\*\//g;
+
+/**
+ * What can stand between the previous member and a method header: attributes, and the
+ * macro lines a class declaration often ends with (`#ISOCountryRegionCodes`), which
+ * have no ';' to end them.
+ */
+const LEADING_ATTRIBUTES_AND_MACROS = /^(?:\s*(?:\[[^\]]*\]|#\w+))*\s*/;
+
 /**
  * The methods of masked source with their headers: the text between the previous
  * ';', '{' or '}' and the body's '{'. Uses methodBlocks, so a pasted class is split
@@ -394,9 +404,11 @@ function methodsWithHeaders(masked: string): Array<{
     if (masked[block.offset] !== '{') continue;
     let start = block.offset - 1;
     while (start >= 0 && !';{}'.includes(masked[start])) start--;
-    const raw = masked.slice(start + 1, block.offset);
-    // Drop leading attributes ([Hookable(false)], [SysObsolete('…')]) and whitespace.
-    const lead = /^(?:\s*\[[^\]]*\])*\s*/.exec(raw)?.[0].length ?? 0;
+    // Masking blanks comment text but keeps the // and /* */ markers: drop them too.
+    const raw = masked.slice(start + 1, block.offset).replace(COMMENT_MARKERS, m => ' '.repeat(m.length));
+    // Drop leading attributes ([Hookable(false)], [SysObsolete('…')]), class-level
+    // macro lines (#ISOCountryRegionCodes) and whitespace.
+    const lead = LEADING_ATTRIBUTES_AND_MACROS.exec(raw)?.[0].length ?? 0;
     const header = raw.slice(lead).trimEnd();
     const decl = METHOD_HEADER.exec(header.replace(/\s+/g, ' '));
     if (!decl) continue;
@@ -1035,7 +1047,8 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
         // last ';', '{' or '}', which spans lines when the parameter list does.
         if (!method && classBodyDepth !== null && depth === classBodyDepth) {
           const header = `${pendingHeader} ${clean.slice(segmentStart, c)}`
-            .replace(/^(?:\s*\[[^\]]*\])*/, '')
+            .replace(COMMENT_MARKERS, ' ')
+            .replace(LEADING_ATTRIBUTES_AND_MACROS, '')
             .replace(/\s+/g, ' ')
             .trim();
           const decl = METHOD_HEADER.exec(header);
