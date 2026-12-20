@@ -28,6 +28,13 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`search` finds a word with letters outside ASCII.** The query cleaner kept only what `\w`
+  matches, which is ASCII, so `Přístup` became the words `P` and `stup`: the first was dropped
+  and the second searched as a prefix, which found words starting with "stup" and never the
+  description that holds "Přístup". The Czech stop words (`ukaž`, `třídy`) never matched for
+  the same reason. Letters of every script are now kept. No re-index needed.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

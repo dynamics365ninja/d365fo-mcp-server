@@ -1924,8 +1924,11 @@ export class XppSymbolIndex {
       'method', 'methods', 'class', 'classes', 'table', 'tables', 'třídy', 'třída'
     ]);
     
-    // Strip FTS5 special characters – keep alphanumeric, underscore and spaces
-    const cleaned = trimmed.replace(/[^\w\s]/g, ' ').trim();
+    // Strip FTS5 special characters – keep letters, digits, underscore and spaces.
+    // Letters in any script: `\w` is ASCII-only, so "Přístup" became "P stup" and
+    // searched for words starting with "stup", and the Czech stop words above never
+    // matched. unicode61 (the symbols_fts tokenizer) indexes these letters.
+    const cleaned = trimmed.replace(/[^\p{L}\p{M}\p{N}_\s]/gu, ' ').trim();
     const allTokens = cleaned
       .split(/\s+/)
       .map(t => t.toLowerCase())
