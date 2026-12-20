@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`validate_code` COC004 accepts a wrapper of a `[Replaceable]` method and warns on form
+  wrappers.** The compiler does not enforce an unconditional `next` when the wrapped method is
+  `[Replaceable]`, and does not hold form data source, control and data field wrappers to
+  SYS10028, yet COC004 reported both as errors, also on shipped code that compiles. With the
+  symbol index available it now looks up the wrapped method on the class or table and its
+  ancestors and stays silent when it is Replaceable. Without the index it keeps the error and
+  says that a Replaceable base method is the exception. A form-nested wrapper gets a warning.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
