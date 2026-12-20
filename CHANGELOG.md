@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`rename-field` repoints the related side of a self relation.** In a relation whose
+  `RelatedTable` is the table itself (a parent/child hierarchy, such as a `ParentId` pointing
+  at the same table's `Id`), both `Field` and `RelatedField` name fields of this table. The
+  bridge moved only `Field`, so the related side kept the old name and the table no longer
+  compiled after a rename that reported success. `RelatedField` of a field constraint and of a
+  related-fixed constraint now moves too when the relation points at the same table (for a
+  table extension, at its base table). Rebuild the C# bridge to get this fix.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
