@@ -28,6 +28,16 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **Adding a label no longer rewrites the rest of the `.label.txt` file.** `labels(action="create")`
+  and `action="update"` read the file into a list of labels and printed the list back, so every
+  other line was lost or changed on each write: blank lines, `#` lines, comment lines above the
+  first label, a comment of several lines (joined into one) and a comment's own indentation. A
+  one-label change showed up as a diff of the whole file. The file's lines are now kept as they
+  are, and only the added or changed label's lines are written. A new label lands in the group
+  of the label above it, before the blank line or `# Section` line of the next group. A line
+  starting with `#` is no longer read as a label.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
