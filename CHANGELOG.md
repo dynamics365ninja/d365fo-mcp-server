@@ -28,6 +28,13 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`validate_code` SEL004 reports only a while select nested in another.** The rule warned
+  about any method with two `while select` statements and no `join` anywhere, so loops that
+  follow one another were reported as N+1 queries, and a real nested loop passed as soon as
+  the method had a join elsewhere. It now locates each loop's body by brace depth and reports
+  the inner loop, naming the line of the loop around it.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
