@@ -28,6 +28,16 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`update_symbol_index` takes the AOT folder from the file's own folder.** It took the first
+  folder in the whole path whose name starts with `Ax`, so a folder above the model named like
+  one (`C:\Users\axel\…`, `D:\AxDev\…`, or a model called `AxContosoTools`) won: the file was
+  indexed with a type made from that folder's name (`dev`) and the folder above it as its
+  model, and a model descriptor under such a folder was indexed as an object. The AOT folder is
+  now the file's parent (`AxLabelFile` for a label text file), and model re-index lists only
+  the XML files directly in an AOT folder. Run `update_symbol_index` on a file indexed under
+  the wrong model to correct it.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
