@@ -1242,39 +1242,31 @@ function checkMissingAlternateKey(code: string): ValidationViolation[] {
  */
 function checkUnbalancedTts(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
-  const lines = masked.split('\n');
 
-  // Count per top-level brace block — i.e. per method when the input is a method
-  // source or a concatenated class. Counting across the whole text conflated
-  // separate methods and reported 21 shipped classes as unbalanced: one method
-  // opening two transactions and another closing three is not a defect.
+  // Count per method. Counting across the whole text conflated separate methods and
+  // reported 21 shipped classes as unbalanced: one method opening two transactions and
+  // another closing three is not a defect. methodBlocks splits a pasted class into its
+  // methods; taking each top-level block instead left a whole class as one block.
   type Region = { line: number; begins: number; commits: number; aborts: number };
-  const regions: Region[] = [];
-  let current: Region | null = null;
-  let depth = 0;
-  lines.forEach((line, i) => {
-    if (depth === 0 && line.includes('{')) current = { line: i + 1, begins: 0, commits: 0, aborts: 0 };
-    const target = current;
-    if (target) {
-      target.begins += (line.match(/\bttsbegin\b/gi) ?? []).length;
-      target.commits += (line.match(/\bttscommit\b/gi) ?? []).length;
-      target.aborts += (line.match(/\bttsabort\b/gi) ?? []).length;
+  const count = (text: string, re: RegExp) => (text.match(re) ?? []).length;
+  const maskedLines = masked.split('\n');
+  // The method's declaration line: the line of its '{', or the line above when the
+  // brace stands alone.
+  const declarationLine = (offset: number): number => {
+    let line = lineNumber(masked, offset);
+    if (maskedLines[line - 1]?.trim() === '{') {
+      for (let up = line - 1; up >= 1; up--) {
+        if (maskedLines[up - 1].trim() !== '') { line = up; break; }
+      }
     }
-    for (const ch of line) {
-      if (ch === '{') depth++;
-      else if (ch === '}') depth--;
-    }
-    if (depth <= 0 && target) { regions.push(target); current = null; depth = 0; }
-  });
-  if (current) regions.push(current);
-  if (regions.length === 0) {
-    regions.push({
-      line: 1,
-      begins: (masked.match(/\bttsbegin\b/gi) ?? []).length,
-      commits: (masked.match(/\bttscommit\b/gi) ?? []).length,
-      aborts: (masked.match(/\bttsabort\b/gi) ?? []).length,
-    });
-  }
+    return line;
+  };
+  const regions: Region[] = methodBlocks(masked).map(b => ({
+    line: declarationLine(b.offset),
+    begins: count(b.text, /\bttsbegin\b/gi),
+    commits: count(b.text, /\bttscommit\b/gi),
+    aborts: count(b.text, /\bttsabort\b/gi),
+  }));
 
   const violations: ValidationViolation[] = [];
   for (const r of regions) {
@@ -1919,30 +1911,22 @@ function checkSelectExpressionAndValidTimeState(code: string): ValidationViolati
 }
 
 /**
- * Top-level brace blocks of the masked source — one per method when the input is a
- * method body or a concatenated class. Text outside any block is returned as the
- * first region so class-declaration fields stay visible.
+ * The method bodies of the masked source (see methodBlocks), each prefixed by the text
+ * outside every body. A pasted class is split into its methods rather than taken as
+ * one block, so a buffer declared in one method cannot decide what a name means in
+ * another. The outside text (class declaration, field list) prefixes every region so
+ * a class field counts as declared in each method.
  */
 function topLevelRegions(masked: string): Array<{ text: string; offset: number }> {
-  const regions: Array<{ text: string; offset: number }> = [];
-  let depth = 0;
-  let start = 0;
+  const blocks = methodBlocks(masked);
   let outside = '';
-  for (let i = 0; i < masked.length; i++) {
-    const ch = masked[i];
-    if (ch === '{') {
-      if (depth === 0) { outside += masked.slice(start, i); start = i; }
-      depth++;
-    } else if (ch === '}') {
-      depth--;
-      if (depth <= 0) { regions.push({ text: masked.slice(start, i + 1), offset: start }); start = i + 1; depth = 0; }
-    }
+  let pos = 0;
+  for (const b of blocks) {
+    outside += masked.slice(pos, b.offset);
+    pos = b.offset + b.text.length;
   }
-  if (start < masked.length) outside += masked.slice(start);
-  if (regions.length === 0) return [{ text: masked, offset: 0 }];
-  // The prelude (class declaration / field list) prefixes every region so a class
-  // field counts as declared in each method.
-  return regions.map(r => ({ text: outside + r.text, offset: r.offset - outside.length }));
+  outside += masked.slice(pos);
+  return blocks.map(b => ({ text: outside + b.text, offset: b.offset - outside.length }));
 }
 
 function selectExpressionViolations(
