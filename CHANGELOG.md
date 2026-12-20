@@ -28,6 +28,14 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **Project writes treat `/` and `\` alike in `.rnrproj` Include and Folder entries.** MSBuild
+  reads both as a path separator, but every Include comparison used the text as written. A
+  project edited by hand or generated outside Visual Studio with `AxClass/Name` or
+  `Folder Include="Classes/"` got a second `AxClass\Name` entry and a second `Classes\` folder
+  on the next create, delete and undo did not find the entry to remove, and project removal did
+  not count it as membership. Includes are now compared with `/` folded to `\`.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

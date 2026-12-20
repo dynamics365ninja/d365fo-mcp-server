@@ -104,11 +104,15 @@ export function objectTypeForAxFolder(axFolder: string): string | undefined {
  * differently about the same entry: one reports the object registered while the
  * other adds a duplicate or fails to remove it.
  *
+ * MSBuild reads `/` in an Include as a path separator just like `\`, and a project
+ * edited by hand or generated outside Visual Studio may carry `AxClass/Name`. Both
+ * are the same item, so the separator is folded to `\` here too.
+ *
  * THE definition. Anything comparing an Include goes through this or through a
  * key built by includeKey, never through `===` on the raw attribute.
  */
 export function normalizeInclude(include: string): string {
-  return include.replace(/\.xml$/i, '').toLowerCase();
+  return include.replace(/\//g, '\\').replace(/\.xml$/i, '').toLowerCase();
 }
 
 /**
