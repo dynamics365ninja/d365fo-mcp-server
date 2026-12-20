@@ -1586,6 +1586,15 @@ function checkForeignJoinSyntax(code: string): ValidationViolation[] {
  * worth catching at write time. PreProcess variants are exempt from RPT001
  * (their contract can travel via the controller).
  */
+/**
+ * The contract and dataset attributes, in either spelling. X++ lets an attribute drop
+ * its "Attribute" suffix, and 31 of the 591 shipped DP classes do
+ * (`[SRSReportDataSet(tableStr(BankPaymentByDateTmp))]` in BankPaymentByDateDP).
+ * Matched on masked text, so a name in a comment does not count as the attribute.
+ */
+const SRS_PARAMETER_ATTRIBUTE = /\bSRSReportParameter(?:Attribute)?\s*\(/i;
+const SRS_DATASET_ATTRIBUTE = /\bSRSReportDataSet(?:Attribute)?\s*\(/i;
+
 function checkReportDpShape(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
   const extendsMatch = masked.match(/\bextends\s+(SRSReportDataProvider(?:Base|PreProcess(?:TempDB)?))\b/i);
@@ -1601,7 +1610,7 @@ function checkReportDpShape(code: string): ValidationViolation[] {
   if (!isPreProcess
       && !isAbstract
       && /\bparmDataContract\s*\(/i.test(masked)
-      && !/SRSReportParameterAttribute/i.test(code)) {
+      && !SRS_PARAMETER_ATTRIBUTE.test(masked)) {
     violations.push({
       rule: 'RPT001',
       severity: 'error',
@@ -1614,7 +1623,7 @@ function checkReportDpShape(code: string): ValidationViolation[] {
     });
   }
 
-  if (/\bprocessReport\s*\(/i.test(masked) && !/SRSReportDataSetAttribute/i.test(code)) {
+  if (/\bprocessReport\s*\(/i.test(masked) && !SRS_DATASET_ATTRIBUTE.test(masked)) {
     violations.push({
       rule: 'RPT002',
       severity: 'warning',
