@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`add-delete-action` that changes the type of an existing entry keeps its Table, Relation
+  and Tags.** The rewrite built the entry from the call's arguments alone, so an entry with a
+  `<Relation>` or `<Tags>` lost them, and its `<Table>` fell back to the entry name when
+  `deleteActionTable` was not sent. Values the call does not send now come from the entry. A
+  call that changes nothing (same type, or removing an entry that is not there) now reports
+  `skipped`, so the reply does not count it as a change. Removing the last entry writes
+  `<DeleteActions />` instead of an empty open and close tag.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
