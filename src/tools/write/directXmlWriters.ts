@@ -3136,6 +3136,26 @@ export const directXmlAddEntryPoint = serializedOnFile(async (
             `nothing written (idempotent). File: ${filePath}`,
         };
       }
+      case 'different-target': {
+        const e = outcome.existing;
+        return {
+          success: false,
+          message:
+            `Entry point '${e.name}' is already on the privilege for ${e.objectName} (${e.objectType}), not for ` +
+            `${outcome.given.objectName} (${outcome.given.objectType}) — nothing was written. Give the new entry ` +
+            `point its own entryPointName, or remove the existing one first with remove-entry-point.`,
+        };
+      }
+      case 'grant-updated': {
+        const e = outcome.existing;
+        await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+        return {
+          success: true,
+          message:
+            `✅ Entry point '${e.name}' (${e.objectName}, ${e.objectType}) was already on the privilege; its grant ` +
+            `changed from ${outcome.from} to ${outcome.to}. File: ${filePath}`,
+        };
+      }
     }
 
     await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
@@ -3201,6 +3221,16 @@ export const directXmlAddDataEntityPermission = serializedOnFile(async (
           message:
             `ℹ️ Data entity permission for '${entityName}' is already on the privilege — ` +
             `nothing written (idempotent). File: ${filePath}`,
+        };
+      }
+      case 'grant-updated': {
+        const { entityName } = outcome.existing;
+        await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+        return {
+          success: true,
+          message:
+            `✅ Data entity permission for '${entityName}' was already on the privilege; its grant changed ` +
+            `from ${outcome.from} to ${outcome.to}. File: ${filePath}`,
         };
       }
     }

@@ -69,6 +69,29 @@ function buildGrantXml(al: AccessLevel, entryPointType?: string): string {
   return ops.map(op => `${i}<${op}>Allow</${op}>`).join('\n');
 }
 
+/** The rights of a <Grant> and their values ("Read" → "Allow"), from a permission block. */
+function grantOf(block: string): Map<string, string> {
+  const body = /<Grant>([\s\S]*?)<\/Grant>/.exec(block)?.[1] ?? '';
+  return new Map([...body.matchAll(/<(\w+)>\s*(\w+)\s*<\/\1>/g)].map(m => [m[1], m[2]] as [string, string]));
+}
+
+/** The rights a grant allows, sorted and joined for a message ("Read", "Correct+Create+…"). */
+function describeGrant(grant: Map<string, string>): string {
+  const allowed = [...grant].filter(([, v]) => v === 'Allow').map(([k]) => k).sort();
+  return allowed.length ? allowed.join('+') : '(nothing)';
+}
+
+/** Same rights with the same values, in any order. */
+function sameGrant(a: Map<string, string>, b: Map<string, string>): boolean {
+  return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+}
+
+/** `block` with its <Grant> (either spelling) replaced by `grantXml`, kept at the <Grant>'s indent. */
+function replaceGrant(block: string, grantXml: string): string {
+  return block.replace(/([\t ]*)(?:<Grant>[\s\S]*?<\/Grant>|<Grant\s*\/>)/, (_m, indent: string) =>
+    `${indent}<Grant>\n${grantXml}\n${indent}</Grant>`);
+}
+
 export function buildAxSecurityPrivilegeXml(name: string, properties?: Record<string, any>): string {
   return addEntryPoints(name, buildPrivilegeXml(name, properties), properties);
 }
@@ -92,7 +115,9 @@ function addEntryPoints(privilege: string, xml: string, properties?: Record<stri
     if (r.kind === 'added') { xml = r.xml; continue; }
     if (r.kind === 'bad-object-type') return refuse(`objectType "${r.given}" of entry point '${objectName}' is not one of ${SECURITY_ENTRY_POINT_TYPES.join(', ')}`);
     if (r.kind === 'bad-access-level') return refuse(`accessLevel "${r.given}" of entry point '${objectName}' is not one of ${ACCESS_LEVELS.join(', ')}`);
-    if (r.kind === 'already-present') return refuse(`two entry points are called '${r.existing.name}'; give one of them its own name`);
+    if (r.kind === 'already-present' || r.kind === 'grant-updated' || r.kind === 'different-target') {
+      return refuse(`two entry points are called '${r.existing.name}'; give one of them its own name`);
+    }
     return refuse(`entry point '${objectName}' could not be placed`);
   }
   return xml;
@@ -284,8 +309,10 @@ export function removeSecurityEntryPoint(
 
 export type AddDataEntityPermissionResult =
   | { kind: 'added'; xml: string; added: { entityName: string } }
-  /** An AxSecurityDataEntityPermission for that entity name is already there — idempotent no-op. */
+  /** An AxSecurityDataEntityPermission for that entity name is already there, with this grant — idempotent no-op. */
   | { kind: 'already-present'; existing: { entityName: string } }
+  /** It was there with a different grant, and accessLevel was given: the grant is replaced. */
+  | { kind: 'grant-updated'; xml: string; existing: { entityName: string }; from: string; to: string }
   /** No <DataEntityPermissions> collection to insert into. */
   | { kind: 'no-collection' }
   /** accessLevel is outside view | read | maintain — refused, never degraded to Read. */
@@ -349,19 +376,37 @@ export function addDataEntityPermission(
 
   const entityName = String(spec.entityName).trim();
 
-  const existing = scanDataEntityPermissions(xml).find(
-    p => p.entityName.toLowerCase() === entityName.toLowerCase(),
-  );
-  if (existing) return { kind: 'already-present', existing: { entityName: existing.entityName } };
-
   // Closed enum, like create's accessLevel: 'full'/'edit' must not degrade silently to Read.
   const rawAccess = String(spec.accessLevel ?? 'view').trim().toLowerCase();
   if (!(ACCESS_LEVELS as readonly string[]).includes(rawAccess)) {
     return { kind: 'bad-access-level', given: String(spec.accessLevel) };
   }
   const al = rawAccess as AccessLevel;
-
   const grantXml = buildGrantXml(al);
+
+  const existing = scanDataEntityPermissions(xml).find(
+    p => p.entityName.toLowerCase() === entityName.toLowerCase(),
+  );
+  if (existing) {
+    // A different accessLevel on an entity that is already granted was answered
+    // "already present" and left the old grant: asking for maintain on a Read
+    // permission reported success and changed nothing. Without accessLevel the
+    // call names no grant, so the entry stays as it is.
+    const block = xml.slice(existing.from, existing.to);
+    const had = grantOf(block);
+    const wanted = grantOf(`<Grant>${grantXml}</Grant>`);
+    if (spec.accessLevel === undefined || sameGrant(had, wanted)) {
+      return { kind: 'already-present', existing: { entityName: existing.entityName } };
+    }
+    return {
+      kind: 'grant-updated',
+      xml: xml.slice(0, existing.from) + replaceGrant(block, grantXml) + xml.slice(existing.to),
+      existing: { entityName: existing.entityName },
+      from: describeGrant(had),
+      to: describeGrant(wanted),
+    };
+  }
+
   // Grant BEFORE Name — the data-entity permission shape, opposite of entry-point.
   const block =
     `\t\t<AxSecurityDataEntityPermission>\n` +
@@ -398,8 +443,12 @@ export function addDataEntityPermission(
 
 export type AddEntryPointResult =
   | { kind: 'added'; xml: string; added: SecurityEntryPointRef }
-  /** An entry point with that <Name> is already there — idempotent no-op. */
+  /** An entry point with that <Name> is already there, for this object and with this grant — idempotent no-op. */
   | { kind: 'already-present'; existing: SecurityEntryPointRef }
+  /** It was there for this object with a different grant, and accessLevel was given: the grant is replaced. */
+  | { kind: 'grant-updated'; xml: string; existing: SecurityEntryPointRef; from: string; to: string }
+  /** An entry point with that <Name> points at another object or type — refused, nothing written. */
+  | { kind: 'different-target'; existing: SecurityEntryPointRef; given: { objectName: string; objectType: string } }
   /** objectType outside the closed EntryPointType enum. */
   | { kind: 'bad-object-type'; given: string }
   /** accessLevel outside view | read | maintain — refused, never degraded to Read. */
@@ -456,9 +505,24 @@ export function addSecurityEntryPoint(
 
   const existing = scanEntryPoints(xml).find(e => e.name.toLowerCase() === name.toLowerCase());
   if (existing) {
+    const ref = { name: existing.name, objectName: existing.objectName, objectType: existing.objectType };
+    // The name was the whole test, so an entry point for another object, or one with
+    // another grant, was answered "already present" and the call changed nothing.
+    if (existing.objectName.toLowerCase() !== objectName.toLowerCase()
+      || existing.objectType.toLowerCase() !== matchedType.toLowerCase()) {
+      return { kind: 'different-target', existing: ref, given: { objectName, objectType: matchedType } };
+    }
+    const block = xml.slice(existing.from, existing.to);
+    const grantXml = buildGrantXml(al, matchedType);
+    const had = grantOf(block);
+    const wanted = grantOf(`<Grant>${grantXml}</Grant>`);
+    if (spec.accessLevel === undefined || sameGrant(had, wanted)) return { kind: 'already-present', existing: ref };
     return {
-      kind: 'already-present',
-      existing: { name: existing.name, objectName: existing.objectName, objectType: existing.objectType },
+      kind: 'grant-updated',
+      xml: xml.slice(0, existing.from) + replaceGrant(block, grantXml) + xml.slice(existing.to),
+      existing: ref,
+      from: describeGrant(had),
+      to: describeGrant(wanted),
     };
   }
 
