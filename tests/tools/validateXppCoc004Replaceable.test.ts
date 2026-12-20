@@ -5,8 +5,9 @@
  *   compiler doesn't enforce calls to next for methods with the attribute,
  *   Replaceable." Shipped: PurchCalcTax_PurchReq_GTE_Extension.calcTax wraps the
  *   Replaceable PurchCalcTax_PurchReq.calcTax and returns before next on one branch;
- * - a form data source, control or data field wrapper is not held to SYS10028:
- *   GUPRetailPeriodicDiscountFormRuleHeaderDS_Extension.write calls next in an if.
+ * - a form wrapper, or one on a form data source, control or data field, is not held
+ *   to SYS10028: GUPRetailPeriodicDiscountFormRuleHeaderDS_Extension.write calls next
+ *   in an if, MCRReturnRecap_GlobalUnifiedPricing_Extension returns before next.
  */
 import { describe, expect, it } from 'vitest';
 import { runRules, validateXppTool } from '../../src/tools/analysis/validateXpp.js';
@@ -121,6 +122,24 @@ internal final class ContosoRentDiscountFormRuleHeaderDS_Extension
     expect(hits).toHaveLength(1);
     expect(hits[0].severity).toBe('warning');
     expect(hits[0].fix).toContain('form data source');
+  });
+
+  it('reports an early return in a form wrapper as a warning (shipped shape)', () => {
+    const code = `[ExtensionOf(formStr(ContosoRentRecap))]
+final class ContosoRentRecap_Extension
+{
+    public ContosoRentTotals getTotals()
+    {
+        if (ContosoRentFeature::isEnabled())
+        {
+            return new ContosoRentTotals(rentTable);
+        }
+        return next getTotals();
+    }
+}`;
+    const hits = runRules(code, 'xpp').filter(v => v.rule === 'COC004');
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every(h => h.severity === 'warning')).toBe(true);
   });
 
   it('keeps the error for a class wrapper', () => {

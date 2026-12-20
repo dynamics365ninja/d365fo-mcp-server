@@ -941,12 +941,13 @@ export interface RuleContext {
 }
 
 /**
- * The ExtensionOf targets whose wrappers the compiler does not hold to SYS10028: the
- * form-nested concepts. Shipped form extensions call `next` conditionally and
- * compile (GUPRetailPeriodicDiscountFormRuleHeaderDS_Extension.write), so for them
+ * The ExtensionOf targets whose wrappers the compiler does not hold to SYS10028: a
+ * form and its nested concepts. Shipped form extensions call `next` conditionally or
+ * after a return and compile (GUPRetailPeriodicDiscountFormRuleHeaderDS_Extension.write,
+ * MCRReturnRecap_GlobalUnifiedPricing_Extension.getSalesOrderTotals), so for them
  * COC004 is advice. Microsoft still asks for an unconditional `next` there.
  */
-const COC_FORM_NESTED_TARGET = /^form(?:datasource|control|datafield)str$/i;
+const COC_FORM_TARGET = /^form(?:|datasource|control|datafield)str$/i;
 
 function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
@@ -955,7 +956,7 @@ function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationV
   const target = /\[\s*ExtensionOf\s*\(\s*(\w+)\s*\(\s*(\w+)/i.exec(maskStringsAndComments(code));
   const targetKind = target?.[1] ?? '';
   const targetName = target?.[2] ?? '';
-  const formNested = COC_FORM_NESTED_TARGET.test(targetKind);
+  const formTarget = COC_FORM_TARGET.test(targetKind);
   const classOrTable = /^(?:classstr|tablestr)$/i.test(targetKind);
 
   const lines = code.split('\n');
@@ -988,9 +989,9 @@ function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationV
       method = null;
       return;
     }
-    const severity: 'error' | 'warning' = formNested ? 'warning' : 'error';
-    const formNote = formNested
-      ? ' The compiler does not hold form data source, control and data field wrappers to this ' +
+    const severity: 'error' | 'warning' = formTarget ? 'warning' : 'error';
+    const formNote = formTarget
+      ? ' The compiler does not hold form, form data source, control and data field wrappers to this ' +
         '(shipped form extensions skip next), but skipping it skips the kernel method and every ' +
         'other wrapper, and Microsoft asks for an unconditional next there too.'
       : '';
