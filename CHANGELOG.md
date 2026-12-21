@@ -28,6 +28,17 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`add-field` on a data entity also adds the field to the entity's staging table.** When the
+  entity has data management enabled and its staging table is in the same model, the new field
+  (mapped or unmapped) gets a staging field with the type of the table field it maps to, or the
+  type it declares, resolved the same way the staging table create resolves its fields. Before,
+  only the entity got the field, and DMF import and export of that column failed until someone
+  added it to the staging table by hand. A type is never guessed: when it cannot be resolved, or
+  the staging table is somewhere else, nothing is written and the reply says what to add.
+  `autoCorrect=false` keeps the call to the entity. A key field gets a reminder to add it to
+  `StagingIdx` and the `DataEntity` relation.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

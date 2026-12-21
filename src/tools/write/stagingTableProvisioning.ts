@@ -28,12 +28,13 @@
  */
 
 import * as fs from 'fs/promises';
+import path from 'path';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { XppServerContext } from '../../types/context.js';
 import type { CreateOutcome } from './createD365File.js';
 import { stagingTableNote } from '../xml/dataEntityXml.js';
 import {
-  buildStagingTableXml, readEntityForStaging, DMF_STAGING_FIELDS,
+  buildStagingTableXml, readEntityForStaging, stagingFieldXml, DMF_STAGING_FIELDS,
   type StagingEntityField, type StagingEntityInfo, type StagingTableField,
 } from '../xml/dataEntityStagingTableXml.js';
 import { resolveEdtBaseType } from '../smart/generateSmartTable.js';
@@ -42,6 +43,8 @@ import { axTableFieldElement, normalizeFieldBaseType } from '../../utils/axField
 import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
 import { findD365FileViaIndex } from '../../utils/objectFileLookup.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
+import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
+import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 
 type CreateContext = Partial<Pick<XppServerContext, 'symbolIndex' | 'bridge'>>;
 type CreateResult = { content: Array<{ type: string; text: string }>; isError?: boolean };
@@ -218,6 +221,29 @@ function resolveUnmappedField(f: StagingEntityField, db: DbLike | undefined): St
   return { reason: 'it is a computed field with no type on the entity' };
 }
 
+/** Reads a data source table's XML through the symbol index, once per table. */
+function tableXmlLoader(db: DbLike | undefined, symbolIndex: unknown): (table: string) => Promise<string | undefined> {
+  const cache = new Map<string, Promise<string | undefined>>();
+  return (table: string) => {
+    const key = table.toLowerCase();
+    let pending = cache.get(key);
+    if (!pending) {
+      pending = (async () => {
+        if (!db || !symbolIndex) return undefined;
+        try {
+          const canonical = lookupSymbolsNocase(db, table, { types: ['table'], limit: 1 })[0]?.name;
+          const file = canonical ? await findD365FileViaIndex(symbolIndex as any, 'table', canonical) : null;
+          return file ? await fs.readFile(file.filePath, 'utf-8') : undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+      cache.set(key, pending);
+    }
+    return pending;
+  };
+}
+
 const textOf = (r: CreateResult | undefined): string => (r?.content ?? []).map(c => c.text ?? '').join('\n');
 
 /**
@@ -264,25 +290,7 @@ export async function provisionStagingTable(
       `Name it in properties.dataManagementStagingTable, or create it yourself.`);
   }
 
-  const tableXmlCache = new Map<string, Promise<string | undefined>>();
-  const loadTableXml = (table: string): Promise<string | undefined> => {
-    const key = table.toLowerCase();
-    let pending = tableXmlCache.get(key);
-    if (!pending) {
-      pending = (async () => {
-        if (!db || !context?.symbolIndex) return undefined;
-        try {
-          const canonical = lookupSymbolsNocase(db, table, { types: ['table'], limit: 1 })[0]?.name;
-          const file = canonical ? await findD365FileViaIndex(context.symbolIndex as any, 'table', canonical) : null;
-          return file ? await fs.readFile(file.filePath, 'utf-8') : undefined;
-        } catch {
-          return undefined;
-        }
-      })();
-      tableXmlCache.set(key, pending);
-    }
-    return pending;
-  };
+  const loadTableXml = tableXmlLoader(db, context?.symbolIndex);
 
   const resolved = await resolveStagingFields(entity, db, loadTableXml);
   const fields = resolved.flatMap(r => ('field' in r.resolution ? [r.resolution.field] : []));
@@ -355,5 +363,90 @@ export async function provisionStagingTable(
       ? `\n⚠️ ${missingKeys.join(', ')} ${plural(missingKeys.length, 'is an entity key field', 'are entity key fields')}: after adding ` +
         `${plural(missingKeys.length, 'it', 'them')}, also add ${plural(missingKeys.length, 'it', 'them')} to the index StagingIdx and to the DataEntity relation.`
       : '')
+  );
+}
+
+/**
+ * add-field on a data entity: give the staging table the same field.
+ *
+ * Visual Studio regenerates nothing when a field is added to an entity, and DMF
+ * then fails the import or export of that column because the staging table has
+ * no field to stage it in. So after the entity field is written, the field is
+ * resolved the way the staging table create resolves every field (the table
+ * field it maps to, or the type an unmapped field declares) and appended to the
+ * staging table's <Fields>.
+ *
+ * Only the staging table in the entity's own model folder is changed (the
+ * AxTable beside its AxDataEntityView folder): that is where the create put it,
+ * and a staging table somewhere else is not this entity's to edit. Nothing is
+ * written, and the reply says what to do, when the entity has no data
+ * management, the table is not there, it already has the field, the field is
+ * private or its type cannot be resolved. A type is never guessed.
+ */
+export async function addEntityFieldToStaging(
+  entityPath: string,
+  fieldName: string,
+  symbolIndex: unknown,
+): Promise<string> {
+  let entity: StagingEntityInfo | undefined;
+  try {
+    entity = readEntityForStaging(await fs.readFile(entityPath, 'utf-8'));
+  } catch {
+    return '';
+  }
+  if (!entity?.dataManagementEnabled || !entity.stagingTable) return '';
+  const field = entity.fields.find(f => f.name.toLowerCase() === fieldName.toLowerCase());
+  if (!field || field.isPrivate) return '';
+  const staging = entity.stagingTable;
+  const byHand = (why: string): string =>
+    `\n⚠️ Staging table ${staging} was not given the field ${field.name}: ${why} Add it with add-field on ${staging} ` +
+    `(same name and EDT or enum as the entity field), or DMF import and export of that column fail.`;
+
+  if (DMF_STAGING_FIELDS.some(n => n.toLowerCase() === field.name.toLowerCase())) {
+    return byHand('the name is taken by a DMF field of the staging table.');
+  }
+  const stagingPath = path.join(path.dirname(path.dirname(entityPath)), 'AxTable', `${staging}.xml`);
+  let tableXml: string;
+  try {
+    tableXml = (await fs.readFile(stagingPath, 'utf-8')).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  } catch {
+    return byHand(`it is not in the entity's model (${stagingPath}).`);
+  }
+  const escaped = field.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(`<AxTableField\\b[^>]*>\\s*<Name>${escaped}</Name>`, 'i').test(tableXml)) {
+    return `\nℹ️ Staging table ${staging} already has the field ${field.name}: left as is.`;
+  }
+
+  let db: DbLike | undefined;
+  try {
+    db = (symbolIndex as { getReadDb?: () => unknown } | undefined)?.getReadDb?.() as DbLike | undefined;
+  } catch {
+    db = undefined;
+  }
+  const [resolved] = await resolveStagingFields({ ...entity, fields: [field] }, db, tableXmlLoader(db, symbolIndex));
+  if (!resolved || 'reason' in resolved.resolution) {
+    return byHand(`its type could not be resolved (${resolved && 'reason' in resolved.resolution ? resolved.resolution.reason : 'unknown'}).`);
+  }
+
+  const block = stagingFieldXml(resolved.resolution.field);
+  let updated: string | undefined;
+  if (/\n\t<Fields\s*\/>/.test(tableXml)) {
+    updated = tableXml.replace(/\n\t<Fields\s*\/>/, `\n\t<Fields>\n${block}\t</Fields>`);
+  } else {
+    const close = tableXml.search(/\n\t<\/Fields>/);
+    if (close >= 0) updated = `${tableXml.slice(0, close + 1)}${block}${tableXml.slice(close + 1)}`;
+  }
+  if (!updated) return byHand(`its <Fields> could not be found in ${stagingPath}.`);
+  try {
+    await writeFileAtomic(stagingPath, normalizeD365Xml(updated));
+  } catch (e) {
+    return byHand(`the write failed (${e instanceof Error ? e.message : String(e)}).`);
+  }
+  const isKey = entity.keyFields.some(k => k.toLowerCase() === field.name.toLowerCase());
+  return (
+    `\n✅ Staging table ${staging} got the field ${field.name} too (${resolved.resolution.field.fieldType}` +
+    `${resolved.resolution.field.extendedDataType ? `, EDT ${resolved.resolution.field.extendedDataType}` : ''}` +
+    `${resolved.resolution.field.enumType ? `, enum ${resolved.resolution.field.enumType}` : ''}).\n📁 ${stagingPath}` +
+    (isKey ? `\n⚠️ ${field.name} is an entity key field: also add it to the index StagingIdx and the DataEntity relation of ${staging}.` : '')
   );
 }

@@ -12,15 +12,27 @@ import { directXmlAddDataEntityExtensionField, directXmlAddViewField, viaXmlFall
 import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, groupPromptRefusal, isUnmappedEntityField, modifyExtensionFieldOp, modifyFieldOp } from '../../dataEntityOps.js';
 import { renderOpSpec } from '../../../specs/d365foFileOpSpecs.js';
 import { tagsOnlyResult } from '../../tagsApply.js';
-import { noteAutoCorrection, type ModifyBridgeResult, type ModifyOperation } from '../operation.js';
+import { noteAutoCorrection, type ModifyBridgeResult, type ModifyOpContext, type ModifyOperation } from '../operation.js';
+import { addEntityFieldToStaging } from '../../stagingTableProvisioning.js';
 import { TABLE_OP_SPECS } from './specs.js';
 import { addViewComputedField, applyAddFieldGroupPrompt } from './fieldExtras.js';
 import { baseFieldGroupPromptRefusal } from '../../../xml/tableFieldPropertyEdit.js';
 
+/**
+ * A data entity field also goes onto the entity's staging table (stagingTableProvisioning.ts),
+ * unless the entity write failed or autoCorrect=false keeps the call to the entity alone. A field
+ * that was already on the entity still gets its staging field when the staging table lacks it.
+ */
+async function stagingNote(ctx: ModifyOpContext, result: ModifyBridgeResult | null): Promise<string | undefined> {
+  if (!result?.success || !ctx.args.fieldName || !ctx.autoCorrect) return undefined;
+  return (await addEntityFieldToStaging(ctx.actualFilePath, ctx.args.fieldName, ctx.symbolIndex)) || undefined;
+}
+
 export const addField: ModifyOperation = {
   name: 'add-field',
   spec: TABLE_OP_SPECS['add-field'],
-  async run({ objectType, objectName, actualFilePath, args, bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName }) {
+  async run(ctx) {
+    const { objectType, objectName, actualFilePath, args, bridge, symbolIndex, autoCorrect, autoCorrectNotes, preprefixFieldName } = ctx;
     let bridgeResult: ModifyBridgeResult | null = null;
     // GroupPrompt is an AxTableField property: refused up front anywhere else, so nothing is half-written.
     const groupPrompt = typeof (args as any).fieldGroupPrompt === 'string' ? ((args as any).fieldGroupPrompt as string).trim() : '';
@@ -37,7 +49,10 @@ export const addField: ModifyOperation = {
     // so none of the fieldType/fieldBaseType resolution below applies. It goes
     // through the same bridge op with the mapped-field binding attached; the bridge
     // routes on that binding, not on the object name.
-    if ((objectType === 'data-entity' || objectType === 'data-entity-extension') && args.fieldName && isUnmappedEntityField(args as any)) { bridgeResult = await entityAddUnmappedField(actualFilePath, args as any, symbolIndex); return { bridgeResult }; } // unmapped field
+    if ((objectType === 'data-entity' || objectType === 'data-entity-extension') && args.fieldName && isUnmappedEntityField(args as any)) {
+      bridgeResult = await entityAddUnmappedField(actualFilePath, args as any, symbolIndex);
+      return { bridgeResult, note: objectType === 'data-entity' ? await stagingNote(ctx, bridgeResult) : undefined };
+    } // unmapped field
     if (objectType === 'data-entity-extension' && args.fieldName) {
       const dataField = (args as any).dataField as string | undefined;
       const dataSource = (args as any).dataSource as string | undefined;
@@ -94,7 +109,7 @@ export const addField: ModifyOperation = {
       const bindingError = entityAddFieldBindingError(args as any);
       if (bindingError) return { content: [{ type: 'text', text: bindingError }], isError: true };
       bridgeResult = await entityAddField(actualFilePath, args as any);
-      return { bridgeResult };
+      return { bridgeResult, note: await stagingNote(ctx, bridgeResult) };
     }
     // A view field is an AxViewFieldBound: a field of one of the view's data
     // sources, with no EDT of its own. Views used to fall through to the table
