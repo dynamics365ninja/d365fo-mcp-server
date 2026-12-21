@@ -28,7 +28,6 @@
  */
 
 import * as fs from 'fs/promises';
-import path from 'path';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { XppServerContext } from '../../types/context.js';
 import type { CreateOutcome } from './createD365File.js';
@@ -405,7 +404,11 @@ export async function addEntityFieldToStaging(
   if (DMF_STAGING_FIELDS.some(n => n.toLowerCase() === field.name.toLowerCase())) {
     return byHand('the name is taken by a DMF field of the staging table.');
   }
-  const stagingPath = path.join(path.dirname(path.dirname(entityPath)), 'AxTable', `${staging}.xml`);
+  // The model folder is two levels up. Split on either separator: a Windows path is also
+  // handled where the platform separator is '/'.
+  const sep = entityPath.includes('\\') ? '\\' : '/';
+  const modelFolder = entityPath.replace(/[\\/][^\\/]+[\\/][^\\/]+$/, '');
+  const stagingPath = `${modelFolder}${sep}AxTable${sep}${staging}.xml`;
   let tableXml: string;
   try {
     tableXml = (await fs.readFile(stagingPath, 'utf-8')).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
