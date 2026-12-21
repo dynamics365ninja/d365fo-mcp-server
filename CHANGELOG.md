@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **Label where-used works without the cross-reference database, for the custom models.**
+  `find_references` on a label id (`@SYS123`, `@ContosoExt:Name`) used to stop with "requires
+  the cross-reference database" when there was no DYNAMICSXREFDB and no xref SQLite export.
+  It now reads the files the index holds for the custom models (up to 25,000), finds the id as
+  a whole token in metadata and X++ code, and lists the objects by AOT type with the property
+  or code line that uses it. The answer says it is partial: standard models are not searched.
+  `scope="standard"` keeps the old answer. With the xref database nothing changes.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
