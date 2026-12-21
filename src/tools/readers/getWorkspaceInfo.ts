@@ -59,6 +59,30 @@ export async function getWorkspaceInfoTool(
     return reviewWorkspaceChangesTool({ directoryPath: args.directoryPath }, context);
   }
 
+  // deepLink — the URL of a menu item or class runner on the dev environment. Built, never
+  // fetched, and answered instead of the configuration like `changes`.
+  if (args.deepLink !== undefined) {
+    const { deepLinkAnswer } = await import('./deepLink.js');
+    const xpp = await configManager.getActiveXppConfig().catch(() => null);
+    const answer = await deepLinkAnswer(args.deepLink, {
+      defaultCompany: xpp?.defaultCompany,
+      hasSymbol: context?.symbolIndex?.getSymbolByName
+        ? (name, type) => !!context.symbolIndex.getSymbolByName(name, type)
+        : undefined,
+      environmentRoot: async () => {
+        const { normalizeEnvironmentRoot } = await import('./deepLink.js');
+        const cloud = normalizeEnvironmentRoot(xpp?.cloudInstanceUrl);
+        if (cloud) return { url: cloud, source: `CloudInstanceURL of XPP config ${xpp!.fullFilename}` };
+        const { localAosUrl } = await import('../sdlc/aosWebConfig.js');
+        const local = await localAosUrl([
+          await configManager.getMicrosoftPackagesPath(), await configManager.getPackagePath(),
+        ]);
+        return local ? { url: local.url, source: local.source } : null;
+      },
+    });
+    return { content: [{ type: 'text', text: answer.text }], ...(answer.isError ? { isError: true } : {}) };
+  }
+
   // A rejected projectName/projectPath is REPORTED, not returned on its own.
   // This is the first call of every session and the argument is now something the
   // caller is encouraged to pass from context, so a miss is expected traffic — and

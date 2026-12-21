@@ -28,6 +28,17 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`get_workspace_info(deepLink=...)` returns the URL that opens a menu item or runs a class
+  on the development environment.** Pass a menu item name, `"action:<Name>"`,
+  `"output:<Name>"` or `"class:<Name>"` (SysClassRunner), optionally ending in `"@<company>"`.
+  A bare name is looked up in the index to pick the display, action or output form, and a
+  name that only a class has gets the class runner. The environment root is the UDE's
+  `CloudInstanceURL` from the XPP config, or on a VM `Infrastructure.HostUrl` from the AOS
+  web.config, and the company defaults to the XPP config's `DefaultCompany`. The URL is built
+  only: the environment is not called and no browser is opened. Before, agents wrote `?mi=`
+  by hand and dropped the `action:` prefix or the `cls=` of the class runner.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
