@@ -28,6 +28,21 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`analyze_code(mode="integration", modelName=...)` inventories what a model exposes and
+  checks that it can work.** Read from the model's files on disk: its data entities with OData
+  (`/data/<PublicCollectionName>`), DMF (the staging table), the entity key and the category,
+  its custom services with their operations and service groups, and its business event
+  classes. Per entity it names what fails: a public entity without `PublicEntityName` or
+  `PublicCollectionName`, two public entities of the model with one OData name, a
+  DMF-enabled entity without a staging table, a staging table without the `DefinitionGroup`
+  and `ExecutionId` fields DMF writes, a key field that is not a field of the entity, a
+  `PrimaryKey` that names no key. A service in no service group of the model and a business
+  event without its `[BusinessEvents(...)]` attribute are warned about, and so is an entity
+  without a key. System fields (`DataAreaId`, `RecId`, ...) count as entity fields. Over the
+  shipped Foundation model (3,266 entities) it reports two errors, both a `PrimaryKey` that
+  names no key, and warnings only where a file really has no key.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
