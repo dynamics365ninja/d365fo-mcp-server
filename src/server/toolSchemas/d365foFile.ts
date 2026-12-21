@@ -109,8 +109,8 @@ export const d365foFileTool = {
             'report-design', 'rename-object',
           ],
           description:
-            '[modify] REQUIRED unless using operations[]. add-method also UPDATES in place; ' +
-            'replace-code: surgical oldCode→newCode.'
+            '[modify] REQUIRED unless operations[]. add-method also UPDATES in place; ' +
+            'replace-code: oldCode→newCode.'
         },
         operations: {
           type: 'array',
@@ -119,7 +119,7 @@ export const d365foFileTool = {
             '[modify|create] PREFERRED for 2+ edits to the SAME object — ONE call. ' +
             'On create they run against the just-created object, under the name it actually got. ' +
             'Entries are {operation, …op-spec params}; objectType/objectName/modelName stay top-level. ' +
-            'Applied in order up to the first failure, results per operation.',
+            'Applied in order, stopped at the first failure, per-operation results back.',
           items: { type: 'object', additionalProperties: true },
         },
         params: {
