@@ -28,6 +28,17 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`get_object_info` reads workflow objects, tiles, KPIs, service groups, business events and
+  query, view and menu-item extensions.** New `objectType` values `workflow` (a workflow category,
+  type, approval, task or automated task, found by name), `tile`, `kpi`, `service-group`,
+  `business-event`, `query-extension`, `view-extension` and `menu-item-extension`. Until now
+  these needed `{"include":"xml"}` or a shell read of the file. The answer lists the object's
+  properties and child lists with label texts resolved, and for an extension only what it adds
+  or changes. `business-event` reads the class's `[BusinessEvents]` attribute (contract, name,
+  description, module) and the contract's `[DataMember]` payload. The XML comes from the index
+  or, when the index has no row, the package folders, so no re-index is needed.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
