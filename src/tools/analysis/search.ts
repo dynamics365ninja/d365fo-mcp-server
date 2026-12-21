@@ -18,6 +18,7 @@ import {
   formatSuggestions
 } from '../../utils/suggestionEngine.js';
 import { tryBridgeSearch } from '../../bridge/bridgeAdapter.js';
+import { SIMPLE_OBJECT_KINDS } from '../../metadata/simpleObjectKinds.js';
 import { indexedPathIsMissing, renderStaleSearchRowsNote } from '../../utils/indexedXmlLookup.js';
 import { lookupSymbolsNocase } from '../../utils/symbolLookup.js';
 import { rankCustomFirst, isExactNameMatch } from '../../utils/exactMatchRanking.js';
@@ -147,6 +148,7 @@ const SearchArgsSchema = z.object({
     'menu-item-display', 'menu-item-action', 'menu-item-output',
     'table-extension', 'class-extension', 'form-extension',
     'enum-extension', 'edt-extension', 'data-entity-extension', 'menu-extension',
+    ...SIMPLE_OBJECT_KINDS.map(k => k.type), 'business-event',
     'all',
   ]).optional().default('all').describe('Filter by object type (all=no filter, use specific type to narrow results)'),
   // 20, not 50: the PUBLISHED schema has always said `default: 20`, so a caller
@@ -250,10 +252,63 @@ export function metaKey(name: string, type: string): string {
   return `${String(name).toLowerCase()}::${type}`;
 }
 
+/**
+ * Types only the index answers. The bridge's search has no menu-extension; it has no type
+ * for the SIMPLE_OBJECT_KINDS either, and an unmapped type runs its query unfiltered.
+ */
+const INDEX_ONLY_SEARCH_TYPES = new Set<string>(['menu-extension', ...SIMPLE_OBJECT_KINDS.map(k => k.type)]);
+
+/** The class every business event contract derives from. */
+const BUSINESS_EVENT_BASE = 'BusinessEventsBase';
+
+/**
+ * Business events are classes: the subclasses of BusinessEventsBase, at any depth. Read
+ * through the extends_class index, one level at a time (an exact, indexed match per level),
+ * then filtered on the query.
+ */
+export function findBusinessEvents(
+  symbolIndex: { getReadDb(): { prepare(sql: string): { all(...p: unknown[]): unknown[] } } },
+  query: string,
+  limit: number,
+): Array<{ name: string; model: string; extendsClass: string; description?: string }> {
+  const db = symbolIndex.getReadDb();
+  const rows: Array<{ name: string; model: string; extendsClass: string; description?: string }> = [];
+  const seen = new Set<string>([BUSINESS_EVENT_BASE.toLowerCase()]);
+  let level = [BUSINESS_EVENT_BASE];
+  for (let depth = 0; depth < 8 && level.length > 0; depth++) {
+    const found = db.prepare(
+      `SELECT name, model, extends_class AS extendsClass, description FROM symbols INDEXED BY idx_extends_class
+       WHERE extends_class IS NOT NULL AND extends_class IN (${level.map(() => '?').join(', ')})
+         AND type = 'class' AND parent_name IS NULL`,
+    ).all(...level) as Array<{ name: string; model: string; extendsClass: string; description?: string }>;
+    level = [];
+    for (const r of found) {
+      if (seen.has(r.name.toLowerCase())) continue;
+      seen.add(r.name.toLowerCase());
+      level.push(r.name);
+      rows.push({ name: r.name, model: r.model, extendsClass: r.extendsClass, description: r.description ?? undefined });
+    }
+  }
+  const words = query.toLowerCase().split(/\s+/).filter(w => w && w !== '*');
+  return rows
+    .filter(r => words.every(w => r.name.toLowerCase().includes(w)))
+    .sort((a, b) => Number(isCustomModel(b.model)) - Number(isCustomModel(a.model)) || a.name.localeCompare(b.name))
+    .slice(0, limit);
+}
+
 export async function searchTool(request: CallToolRequest, context: XppServerContext) {
   try {
     const args = SearchArgsSchema.parse(request.params.arguments);
     const { symbolIndex } = context;
+    if (args.type === 'business-event') {
+      const hits = findBusinessEvents(symbolIndex as any, args.query, args.limit);
+      const text = hits.length === 0
+        ? `No business event (subclass of ${BUSINESS_EVENT_BASE}) matches "${args.query}".`
+        : `Found ${hits.length} business event(s) (classes deriving from ${BUSINESS_EVENT_BASE}):\n\n` +
+          hits.map(h => `- ${h.name} (class) in ${h.model}, extends ${h.extendsClass}` +
+            `${h.description ? ` — ${h.description}` : ''}`).join('\n');
+      return { content: [{ type: 'text', text }] };
+    }
     if (args.includeWorkspace && args.workspacePath) {
       return await performHybridSearch(args, context);
     }
@@ -293,7 +348,7 @@ export async function searchTool(request: CallToolRequest, context: XppServerCon
     if (searchTypes) {
       // menu-extension: the bridge's search has no such type, so only the index answers it —
       // and never the untyped bridge confirmation below, which would drop the filter.
-      const bridgeResult = args.type === 'menu-extension' ? null : await tryBridgeSearch(
+      const bridgeResult = INDEX_ONLY_SEARCH_TYPES.has(args.type) ? null : await tryBridgeSearch(
         context.bridge, args.query, args.type, args.limit, await bridgeOptsFor(),
       );
       if (bridgeResult) {

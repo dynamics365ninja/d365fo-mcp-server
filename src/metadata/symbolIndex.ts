@@ -11,6 +11,7 @@ import { gzipSync } from 'node:zlib';
 import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
+import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { isStandardModel } from '../utils/modelClassifier.js';
 import { labelIdSpellings, parseLabelReference } from '../utils/labelReference.js';
 import { normalizeLabelText } from '../utils/labelText.js';
@@ -214,6 +215,7 @@ export const STORED_SOURCE_TYPES: ReadonlySet<string> = new Set([
   'security-privilege', 'security-duty', 'security-role', 'security-policy',
   'menu-item-display', 'menu-item-action', 'menu-item-output',
   'service', 'service-group', 'configuration-key', 'license-code',
+  ...SIMPLE_OBJECT_KINDS.map(k => k.type),
 ]);
 
 /** The little of a database handle this read needs, so a CLI can pass its own. */
@@ -2749,6 +2751,12 @@ export class XppSymbolIndex {
         const macrosPath = path.join(modelPath, 'macros');
         if (fs.existsSync(macrosPath)) this.indexMacros(macrosPath, model);
 
+        // Tiles, KPIs, resources, form parts, composite entities, workflow kinds.
+        for (const kind of SIMPLE_OBJECT_KINDS) {
+          const kindPath = path.join(modelPath, kind.outDir);
+          if (fs.existsSync(kindPath)) this.indexSimpleObjects(kindPath, model, kind.type);
+        }
+
         // Flush buffered property_stats observations (batch write — much faster than
         // per-field upserts scattered across the transaction)
         this.flushPropertyStats();
@@ -3798,6 +3806,28 @@ export class XppSymbolIndex {
         );
       } catch (error) {
         log.warn(`Skipped security-policy ${file}: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+  }
+
+  /** One row per extracted object of a SIMPLE_OBJECT_KINDS kind, with its label and signature. */
+  private indexSimpleObjects(dirPath: string, model: string, type: string): void {
+    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
+    for (const file of files) {
+      try {
+        const data = JSON.parse(fs.readFileSync(path.join(dirPath, file), 'utf-8'));
+        const name = data.name || path.basename(file, '.json');
+        this.addSymbol({
+          name,
+          type: type as XppSymbol['type'],
+          filePath: data.sourcePath || path.join(dirPath, file),
+          model,
+          description: data.label || undefined,
+          signature: data.signature || undefined,
+        });
+        this.writeObjectSource(type, name, model, data.raw);
+      } catch (error) {
+        log.warn(`Skipped ${type} ${file}: ${error instanceof Error ? error.message : error}`);
       }
     }
   }
