@@ -1206,6 +1206,12 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'autoDeploy? (Yes publishes at /api/services), description?, services["MyService"] or [{name?,service?}]\n' +
     '  ⚠ CROSS-REFS (services[].service) are written VERBATIM — only objectName is prefixed. Pass the ' +
     'FINAL name or the group resolves to nothing; verbatim also lets it reference an unprefixed MS service.',
+  'composite-data-entity':
+    'AxCompositeDataEntityView (one header entity with lines embedded, for DMF). rootDataEntity (REQUIRED: the entity ' +
+    'name, or {dataEntity, name?}), embedded[{dataEntity, relation (REQUIRED: the relation of that entity to the one ' +
+    'it is embedded in), name? (default the entity), embedded?[] (nested)}], label, configurationKey?, ' +
+    'developerDocumentation?, formRef?, entityCategory? (Parameter|Reference|Master|Document|Transaction), isReadOnly?, ' +
+    'tags?. Entity and relation names are written VERBATIM and checked at build.',
   'workflow-category': 'label, helpText?, module? (the ModuleAxapta value the category groups under, e.g. ' +
     'PurchaseOrder, Customer, Ledger)',
   'workflow-type':

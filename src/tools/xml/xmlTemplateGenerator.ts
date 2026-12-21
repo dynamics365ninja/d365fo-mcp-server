@@ -76,6 +76,7 @@ import { buildAxDataEntityXml, assertDataEntityIsFunctional } from './dataEntity
 import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
 import { buildWorkflowXml } from './workflowXml.js';
+import { buildAxCompositeDataEntityXml } from './compositeDataEntityXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
 import { buildAxMapXml } from './mapXml.js';
 import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
@@ -1262,6 +1263,8 @@ ${defaultParamGroupXml}
         return XmlTemplateGenerator.generateAxAggregateMeasurementXml(objectName, properties);
       case 'license-code':
         return XmlTemplateGenerator.generateAxLicenseCodeXml(objectName, properties);
+      case 'composite-data-entity':
+        return buildAxCompositeDataEntityXml(objectName, properties);
       case 'workflow-category':
       case 'workflow-type':
       case 'workflow-approval':

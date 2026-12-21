@@ -31,6 +31,7 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   map: 'AxMap',
   'data-entity': 'AxDataEntityView',
   'data-entity-extension': 'AxDataEntityViewExtension',
+  'composite-data-entity': 'AxCompositeDataEntityView',
   report: 'AxReport',
   'menu-item-display': 'AxMenuItemDisplay',
   'menu-item-action': 'AxMenuItemAction',

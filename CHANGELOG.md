@@ -28,6 +28,16 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="create")` creates composite data entities.** New
+  `objectType="composite-data-entity"` (`AxCompositeDataEntityView`, "Composite Data Entities"
+  in the project): one root entity and the entities embedded under it, the shape a header and
+  lines import or export uses in data management. Until now that was hand-written XML.
+  `properties.rootDataEntity` (required) and `embedded[{dataEntity, relation, name?,
+  embedded?}]`, plus label, configuration key, developer documentation, form, entity category
+  and read-only. The shape follows the 66 shipped composite entities. Entity and relation names
+  are written as given and checked at build.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
