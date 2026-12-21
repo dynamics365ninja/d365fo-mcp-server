@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'child_process';
+import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
 import util from 'util';
 import path from 'path';
 import { access, writeFile, readFile, unlink, appendFile, readdir, rm, stat } from 'fs/promises';
@@ -1759,7 +1760,7 @@ async function renderFinishedBuildResult(
   context?: any,
   /** Keeps the client informed during a post-build deployment, which takes minutes. */
   onProgress?: ProgressReporter,
-): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> {
+): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean; structuredContent?: Record<string, unknown> }> {
   const succeeded  = finalState.status === 'succeeded';
   const workflow = finalState.restartWorkflow;
   const runtimeWarning = !!workflow && workflow.result?.status !== 'ready';
@@ -1888,6 +1889,20 @@ async function renderFinishedBuildResult(
         (warningDelta ? describeWarningDelta(warningDelta) : '') +
         `${logContent || '(no output)'}` + xrefSection + bpSection + syncSection + runtimeSection,
     }],
+    structuredContent: {
+      status: succeeded ? 'succeeded' : 'failed',
+      model: targetModel,
+      mode: buildMode,
+      ...(typeof duration === 'number' ? { durationSec: duration } : {}),
+      errors: parsed.filter(d => d.severity === 'error').length,
+      // On a green build: the warnings the model's baseline did not know, when it has one.
+      ...(succeeded
+        ? (warningDelta?.hadBaseline ? { warnings: warningDelta.newWarnings.length } : {})
+        : { warnings: parsed.filter(d => d.severity === 'warning').length }),
+      diagnostics: (succeeded ? warningDelta?.newWarnings ?? [] : parsed)
+        .slice(0, STRUCTURED_LIST_CAP)
+        .map(d => ({ ...d })),
+    },
     // A failed sync is an error even though the compile passed: the caller asked
     // for "build and sync", and half of that did not happen.
     ...((!succeeded || sync.failed || deployment.failed || runtimeWarning || patternsBlock) ? { isError: true } : {}),
@@ -2659,7 +2674,7 @@ function renderWaitTimeoutGuidance(elapsedSec: number, timeoutMs: number, state?
 
 // Serialize admission only, not the compiler or wait window. This closes the
 // force/start race with reserving a restart, including across MCP processes.
-type BuildToolResult = { content: Array<{ type: string; text: string }>; isError?: boolean };
+type BuildToolResult = { content: Array<{ type: string; text: string }>; isError?: boolean; structuredContent?: Record<string, unknown> };
 
 export const buildProjectTool = async (params: any, context: any, reportProgress?: ProgressReporter): Promise<BuildToolResult> => {
   // One increasing progress value for the whole call: the compile wait, post-build steps and a

@@ -9,6 +9,7 @@ import { lookupSymbolsNocase, lookupSymbolNocase, type DbLike } from '../../util
 import { compileModelLabels } from '../write/compileLabels.js';
 import { buildFreshness, type BuildFreshnessStatus } from '../../utils/buildMarker.js';
 import { validateMoniker, BP_MONIKER_CATALOG } from '../../knowledge/bpMonikers/index.js';
+import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
 import { pipelineParitySections } from './bpPipelineParity.js';
 import { formDataSourcesAllLocal } from '../xml/formDataSourceDomain.js';
 import {
@@ -568,6 +569,32 @@ export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>):
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * run_bp_check's structuredContent: the counts and the findings (the new ones when a baseline
+ * exists). Bounded like every structured list.
+ */
+function structuredBp(
+  model: string,
+  checked: number,
+  notChecked: number,
+  delta: KeyedDelta<ParsedBpFinding> | undefined,
+  findings: ParsedBpFinding[],
+): Record<string, unknown> {
+  return {
+    model,
+    checked,
+    notChecked,
+    ...(delta ? { newFindings: delta.fresh.length, knownFindings: delta.knownCount } : {}),
+    findings: findings.slice(0, STRUCTURED_LIST_CAP).map(f => ({
+      ...(f.moniker ? { moniker: f.moniker } : {}),
+      path: f.path ?? f.target,
+      ...(f.severity ? { severity: f.severity } : {}),
+      ...(f.elementType ? { elementType: f.elementType } : {}),
+      ...(f.message ? { message: f.message } : {}),
+    })),
+  };
 }
 
 function renderFindingLines(findings: ParsedBpFinding[]): string {
@@ -1158,7 +1185,9 @@ export const runBpCheckTool = async (params: any, context: any) => {
               ? `\n\n${describeBpDelta(view.delta, showKnown ? knownBpFindings(perTarget.flat(), view.freshKeys) : undefined)}`
               : `\n\n${combined || '(no output)'}` + renderFindingsSection(combined)) +
             parity.notes[0]
-        }]
+        }],
+        structuredContent: structuredBp(modelName, 1, 0, view?.delta,
+          view ? view.delta.fresh : parseBpFindings(combined)),
       };
     }
 
@@ -1220,6 +1249,8 @@ export const runBpCheckTool = async (params: any, context: any) => {
             : '') +
           `\n\n${groups.join('\n\n')}`
       }],
+      structuredContent: structuredBp(modelName, runTargets.length - notRunCount, notRunCount, view?.delta,
+        view ? view.delta.fresh : perTarget.flat()),
       ...(notRunCount > 0 ? { isError: true } : {}),
     };
   } catch (error: any) {

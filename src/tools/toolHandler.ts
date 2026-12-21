@@ -24,6 +24,7 @@ import {
   MUTATING_TOOLS, currentWriteEpoch, bumpWriteEpoch,
 } from '../utils/callDedup.js';
 import { capToolResponse } from './responseCaps.js';
+import { withStructuredContent } from '../utils/structuredOutput.js';
 import { refusePathAsName } from '../utils/nameArguments.js';
 
 /**
@@ -407,7 +408,8 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
     // identical call coalesced onto it and hung forever, for the life of the process.
     let capped: any = result;
     try {
-      capped = capToolResponse(toolName, result);
+      // structuredContent first: a tool with an outputSchema must carry it on every result.
+      capped = capToolResponse(toolName, withStructuredContent(toolName, result));
 
       // Appended after the cap so truncation can never eat the line saying the answer is
       // not authoritative. Skipped when the tool named the failure itself, and for a bridge
@@ -462,7 +464,7 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
       // The tool itself already succeeded; only the post-processing failed. Return
       // the uncapped result rather than converting a good answer into an error.
       console.error(`[toolHandler] ⚠️ ${toolName}: response post-processing failed: ${err}`);
-      capped = result;
+      capped = withStructuredContent(toolName, result);
     } finally {
       // Invalidate every cached read, whatever the outcome: a write that threw
       // may still have changed the disk, and serving a pre-write body afterwards

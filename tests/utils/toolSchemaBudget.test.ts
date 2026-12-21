@@ -271,7 +271,13 @@ const CHARS_PER_TOKEN = 4;
 //
 // Thirteen parameter descriptions lost what their type, their enum or the tool's own text already
 // says: 45_095 -> 44_726, and the ceiling follows it down.
-const TOTAL_BUDGET = 44_800;
+//
+// Raised DELIBERATELY, by 1,300 chars: build_d365fo_project, run_bp_check and find_references
+// publish an outputSchema (src/utils/structuredOutput.ts), so a client can read the verdict,
+// the counts and the findings as data instead of scraping the text. 44_726 -> 46_056. The
+// schemas list only the fields a caller acts on; the tools return a few more, which JSON
+// Schema allows, and listing those would cost every session for fields nobody branches on.
+const TOTAL_BUDGET = 46_100;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
 // install does: measured 324 chars for the tool (its schema, description and

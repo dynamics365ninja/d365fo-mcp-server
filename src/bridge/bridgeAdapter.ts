@@ -21,6 +21,7 @@
  * the truthiness check.
  */
 
+import { STRUCTURED_LIST_CAP } from '../utils/structuredOutput.js';
 import type { BridgeClient } from './bridgeClient.js';
 import { recordBridgeFailure } from './bridgeFailure.js';
 import { markRefreshStarted } from './debouncedRefresh.js';
@@ -73,6 +74,8 @@ import { XREF_SQLITE_COUNT_CAP } from '../xref/sqliteXrefProvider.js';
 export interface ToolResult {
   content: Array<{ type: 'text'; text: string }>;
   isError?: boolean;
+  /** MCP structured output, for the tools that publish an outputSchema (src/utils/structuredOutput.ts). */
+  structuredContent?: Record<string, unknown>;
 }
 
 // TABLE
@@ -812,7 +815,20 @@ export async function tryBridgeReferences(
       out += `> ⚠️ Showing ${limit} of the ${refs.count} rows returned. Raise \`limit\` to see more.\n`;
     }
 
-    return { status: 'ok', result: { content: [{ type: 'text', text: out }] } };
+    const shown = [...metadataRows.slice(0, metadataShare), ...codeRows.slice(0, codeShare)];
+    return { status: 'ok', result: {
+      content: [{ type: 'text', text: out }],
+      structuredContent: {
+        source: 'xref',
+        references: shown.slice(0, STRUCTURED_LIST_CAP).map(r => ({
+          caller: referenceCaller(r),
+          path: r.sourcePath,
+          ...(r.line > 0 ? { line: r.line } : {}),
+          ...(r.sourceModule ? { model: r.sourceModule } : {}),
+          ...(r.referenceType ? { referenceType: r.referenceType } : {}),
+        })),
+      },
+    } };
   }
 }
 
