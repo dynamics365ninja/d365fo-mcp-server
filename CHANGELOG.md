@@ -28,6 +28,17 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`get_object_info(objectType="model")` reads which module references a custom model really
+  uses.** Until now the model answer listed the descriptor's references and said that nothing
+  read the source. It now scans the model's object files for the types they name (EDTs, table
+  fields, extension subjects, types in X++ code), looks each one up in the symbol index and
+  reports three lists: missing references (a type from a package the descriptor does not
+  reference, with an example object), unused references (no type from that package or from what
+  it references is named) and the used ones. References count transitively, the way the
+  compiler resolves them. Microsoft models are not scanned. Without a symbol index the section
+  says so instead of guessing.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

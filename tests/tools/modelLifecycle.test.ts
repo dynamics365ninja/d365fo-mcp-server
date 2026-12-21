@@ -468,6 +468,28 @@ describe('get_object_info(objectType="model")', () => {
     expect(ext).toContain('- ContosoCore\n');
   });
 
+  it('reads unused and missing references from the code, with the index naming each type\'s model', async () => {
+    const dir = path.join(state.root, 'ContosoExt', 'ContosoExt', 'AxClass');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'ContosoRentHelper.xml'),
+      '<AxClass><Name>ContosoRentHelper</Name><SourceCode><Declaration><![CDATA[class ContosoRentHelper\n{\n}]]></Declaration>' +
+      '<Methods><Method><Name>run</Name><Source><![CDATA[public void run() { ContosoTwinTable t; Global::info(""); }]]></Source></Method></Methods>' +
+      '</SourceCode></AxClass>');
+    await seedModel(state.root, 'ContosoTwin', 'ContosoTwin', [], MODEL_ID_MIN + 5);
+    const declared: Record<string, string> = { ContosoTwinTable: 'ContosoTwin', Global: 'ApplicationPlatform' };
+    const db = { prepare: () => ({ all: (...params: string[]) => params.filter(n => declared[n]).map(n => ({ name: n, model: declared[n] })) }) };
+    const out = text(await modelInfoTool(
+      { method: 'tools/call', params: { name: 'get_model_info', arguments: { modelName: 'ContosoExt' } } } as any,
+      { symbolIndex: { getReadDb: () => db } } as any));
+    expect(out).toContain('## Reference usage (read from the code)');
+    expect(out).toContain('- ❌ ContosoTwin: 1 type(s), e.g. ContosoTwinTable (in ContosoRentHelper)');
+    // ContosoCore counts as used: it brings in ApplicationPlatform, where Global lives.
+    expect(out).toContain('ContosoCore (through what it references)');
+    expect(out).toContain('- ⚠️ Missing');
+    // Without an index it says what it cannot do instead of guessing.
+    expect(text(await info('ContosoExt'))).toContain('there is none');
+  });
+
   it('lists the custom models and the problems among them', async () => {
     await seedModel(state.root, 'ContosoTwin', 'ContosoTwin', [], MODEL_ID_MIN + 3);
     const out = text(await info('*'));
