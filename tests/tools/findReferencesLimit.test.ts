@@ -78,9 +78,14 @@ describe('find_references — limit is validated', () => {
     }
   });
 
-  it('lists every returned row when limit is larger', async () => {
+  it('lists the returned rows that fit in the reply when limit is larger', async () => {
+    // All 500 rows would pass find_references' reply cap; the reply lists what
+    // fits and says so rather than asking for a larger limit.
     const { text } = await run({ targetName: 'ContosoTable', targetType: 'table', limit: 5000 });
-    expect(rowLines(text)).toBe(500);
+    expect(rowLines(text)).toBeGreaterThan(50);
+    expect(text).toContain(`(showing ${rowLines(text)})`);
+    expect(text).toContain(`${rowLines(text)} of the 500 rows returned fit in this reply`);
+    expect(text).not.toContain('Raise `limit`');
   });
 });
 

@@ -22,6 +22,7 @@ import {
 } from '../../xref/xrefSource.js';
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
+import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
@@ -477,29 +478,49 @@ export async function findReferencesTool(
 ) {
   const refused = refuseUnknownArguments(request.params.arguments);
   if (refused) return refused;
-  const result: any = await findReferencesCore(request, context, mode);
+  const placements = await menuPlacementsText(request, context);
+  // The xref reply is sized to the reply cap, less room for the placements, so
+  // the cap cuts neither.
+  const cap = getCapForTool('find_references');
+  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - (placements?.text.length ?? 0);
+  const result: any = await findReferencesCore(request, context, mode, budget);
+  if (!placements) return result;
+  const first = result?.content?.[0];
+  if (first?.type === 'text' && !(result.isError && placements.count === 0)) {
+    first.text = `${first.text}${placements.text}`;
+  }
+  return result;
+}
+
+/**
+ * The menu placements a menu-item lookup appends, read before the lookup so the
+ * xref reply can be sized around them. Null when none are appended.
+ */
+async function menuPlacementsText(
+  request: CallToolRequest,
+  context: XppServerContext,
+): Promise<{ text: string; count: number } | null> {
   const parsed = FindReferencesArgsSchema.safeParse(request.params.arguments);
   // Menu placements are declarative metadata: not part of a code-only answer.
-  if (!parsed.success || parsed.data.targetType !== 'menu-item' || parsed.data.referencedFrom === 'code') return result;
+  if (!parsed.success || parsed.data.targetType !== 'menu-item' || parsed.data.referencedFrom === 'code') return null;
   const target = (parsed.data.targetName ?? parsed.data.name)!.trim();
-  if (!target || target.startsWith('/')) return result;
+  if (!target || target.startsWith('/')) return null;
   try {
     const found = await findMenuItemPlacements(target, context.symbolIndex);
-    const first = result?.content?.[0];
-    if (first?.type === 'text' && !(result.isError && found.placements.length === 0)) {
-      // A placement is a reference the xref DB did not count: do not leave "0" standing alone.
-      const note = '\n> ℹ️ The cross-reference database does not record where a menu holds an item; the ' +
-        'placements below are read from the AxMenu / AxMenuExtension files.\n';
-      first.text = `${first.text}${note}\n${renderPlacements(target, found).join('\n')}\n`;
-    }
-  } catch { /* the placement scan is an addition, never the reason a where-used fails */ }
-  return result;
+    // A placement is a reference the xref DB did not count: do not leave "0" standing alone.
+    const note = '\n> ℹ️ The cross-reference database does not record where a menu holds an item; the ' +
+      'placements below are read from the AxMenu / AxMenuExtension files.\n';
+    return { text: `${note}\n${renderPlacements(target, found).join('\n')}\n`, count: found.placements.length };
+  } catch {
+    return null; /* the placement scan is an addition, never the reason a where-used fails */
+  }
 }
 
 async function findReferencesCore(
   request: CallToolRequest,
   context: XppServerContext,
   mode: ServerMode,
+  budget = Number.POSITIVE_INFINITY,
 ) {
   try {
     const args = FindReferencesArgsSchema.parse(request.params.arguments);
@@ -670,7 +691,7 @@ async function findReferencesCore(
     }
 
     // Try C# bridge first (DYNAMICSXREFDB — live cross-references)
-    const bridgeOutcome = await tryBridgeReferences(xref, bridgeTargets, limit, targetName, 'default', referencedFrom);
+    const bridgeOutcome = await tryBridgeReferences(xref, bridgeTargets, limit, targetName, 'default', referencedFrom, budget);
     if (bridgeOutcome.status === 'ok') return bridgeOutcome.result;
 
     // For a member-scoped lookup, the bridge is authoritative only on a clean 'empty'.
