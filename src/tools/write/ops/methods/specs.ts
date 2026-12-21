@@ -17,8 +17,8 @@ export const METHOD_OP_SPECS = {
       'Adds OR updates in place when the method name exists (position preserved). methodName is derived ' +
       'from the source signature when omitted. sourceCode may carry several methods at once. ' +
       'Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" adds that override; ' +
-      'one that exists already (LineDs.init, LineDs.ItemId.modified, OkButton.clicked) has its source replaced in ' +
-      'place. A new field method needs the field among the data source\'s fields.',
+      'one that exists already (LineDs.init, OkButton.clicked) has its source replaced in place. ' +
+      'A new field method needs a field the data source lists.',
   },
   'remove-method': {
     required: ['methodName'],
@@ -32,7 +32,7 @@ export const METHOD_OP_SPECS = {
     optional: ['methodName'],
     note:
       'Surgical oldCode→newCode replacement — NOT sourceCode/methodCode. Preferred for rewriting a known ' +
-      'method. Form overrides: methodName="ControlName.methodName", "DataSource.method" or "DataSource.Field.method".',
+      'method. Form overrides: methodName="Control.method", "DataSource.method" or "DataSource.Field.method".',
   },
   'add-display-method': {
     required: ['methodName', 'sourceCode'],
