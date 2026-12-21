@@ -271,6 +271,11 @@ const CHARS_PER_TOKEN = 4;
 //
 // Thirteen parameter descriptions lost what their type, their enum or the tool's own text already
 // says: 45_095 -> 44_726, and the ceiling follows it down.
+//
+// d365fo_file's objectType enum gained resource (+11), the create path for AxResource and its
+// content file. Paid for in the same schema: createBackup's "[modify] Back up first." keeps only
+// "[modify]", which its name already completes. Measured payload after: 44_774 (was 44_778). The
+// ceiling holds.
 const TOTAL_BUDGET = 44_800;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

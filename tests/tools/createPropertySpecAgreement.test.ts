@@ -16,6 +16,7 @@ const NOT_OFFERED: Record<string, string[]> = {
   'menu-item-action': ['targetObject', 'targetType'],
   'menu-item-output': ['targetObject', 'targetType'],
   tile: ['tileType'],
+  resource: ['__modelStore'],
 };
 
 const TYPES = [
@@ -23,6 +24,7 @@ const TYPES = [
   'form-extension', 'data-entity-extension', 'enum-extension', 'menu-item-display', 'menu-item-action', 'menu-item-output', 'menu',
   'security-privilege', 'security-duty', 'security-role', 'security-policy', 'business-event', 'tile', 'kpi', 'service', 'service-group',
   'macro', 'configuration-key', 'aggregate-measurement', 'license-code', 'workflow-category', 'workflow-type', 'workflow-approval',
+  'resource',
 ];
 
 function keysRead(objectType: string): string[] {

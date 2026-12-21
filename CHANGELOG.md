@@ -28,6 +28,18 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="create")` creates resources together with their file.** New
+  `objectType="resource"` writes an AxResource descriptor and its content file in
+  `AxResource\ResourceContent\<type>\<fileName>` beside it, where every shipped resource keeps its
+  file and the build looks for it. Until now there was no writer for either, so agents hand-wrote
+  the descriptor and had no tool to put the file in place. Pass exactly one of `file` (an absolute
+  path to copy in) or `content` (its text, with `fileName`). `typeOfResource` defaults from the
+  extension (png → Images, js → Scripts, css → Styles, htm → Html, xml → XmlDoc, txt → Text, pbix →
+  PowerBIReport, anything else Data). The content is written first, so a refusal (missing source,
+  existing content without `overwrite=true`) leaves nothing behind. `action="delete"` on a resource
+  now removes its content file too. Contract: `get_knowledge(kind="op-spec", topic="resource")`.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

@@ -17,6 +17,8 @@ import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
+import { findIgnoredResourceProperties, RESOURCE_MODEL_STORE_KEY } from '../xml/resourceXml.js';
+import { writeResourceContent } from './resourceContent.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { foldJsonTableSource } from '../xml/createListSpecs.js';
 import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
@@ -320,7 +322,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-      'workflow-category', 'workflow-type', 'workflow-approval',
+      'workflow-category', 'workflow-type', 'workflow-approval', 'resource',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -795,10 +797,12 @@ function tileCreateNotes(objectType: string, properties: unknown, tileName: stri
   );
 }
 
-/** Note for a workflow category/type/approval create: the `properties` keys it did not read. */
+/** Note for a workflow category/type/approval or resource create: the `properties` keys it did not read. */
 function workflowCreateNotes(objectType: string, properties: unknown): string {
-  if (!isWorkflowObjectType(objectType)) return '';
-  const ignored = findIgnoredWorkflowProperties(objectType, properties as Record<string, any> | undefined);
+  if (!isWorkflowObjectType(objectType) && objectType !== 'resource') return '';
+  const ignored = objectType === 'resource'
+    ? findIgnoredResourceProperties(properties as Record<string, any> | undefined)
+    : findIgnoredWorkflowProperties(objectType, properties as Record<string, any> | undefined);
   return ignored.length
     ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the ${objectType} generator does not read: ` +
       `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="${objectType}").`
@@ -2198,6 +2202,10 @@ async function runCreate(
     if (!args.xmlContent && effectiveProperties) {
       effectiveProperties = await withFieldBaseTypes(args.objectType, effectiveProperties, context);
     }
+    // A resource descriptor names its content file by a path that starts at the package folder.
+    if (args.objectType === 'resource' && !args.xmlContent) {
+      effectiveProperties = { ...effectiveProperties, [RESOURCE_MODEL_STORE_KEY]: `${target.packageName}\\${target.modelName}` };
+    }
 
     // Generate (or use provided) XML content
     let xmlContent = args.xmlContent
@@ -2442,6 +2450,15 @@ async function runCreate(
         }],
         isError: true,
       };
+    }
+
+    // A resource is its descriptor AND its content file. The content goes first: when it cannot
+    // be written, no descriptor is left pointing at a file that is not there.
+    let resourceNote = '';
+    if (args.objectType === 'resource' && !args.xmlContent) {
+      const content = await writeResourceContent(diskPath, finalObjectName, effectiveProperties, !!args.overwrite);
+      if (!content.ok) return { content: [{ type: 'text', text: content.message }], isError: true };
+      resourceNote = `\n${content.message}`;
     }
 
     // Write file matching D365FO convention: no BOM, CRLF, no trailing newline
@@ -2691,6 +2708,7 @@ async function runCreate(
             dataEntityCreateNotes(args.objectType, args.properties) +
             (args.xmlContent ? '' : tileCreateNotes(args.objectType, args.properties, finalObjectName)) +
             (args.xmlContent ? '' : workflowCreateNotes(args.objectType, args.properties)) +
+            resourceNote +
             stagingNote +
             (menuItemKindOf(args.objectType) ? await menuItemFormRefHint(diskPath) : '') +
             projectMessage +

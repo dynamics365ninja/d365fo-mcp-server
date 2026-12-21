@@ -383,6 +383,7 @@ export class ProjectFileManager {
       'workflow-category': 'Workflow Categories',
       'workflow-type': 'Workflow Types',
       'workflow-approval': 'Workflow Approvals',
+      resource: 'Resources',
     };
     return folderMap[objectType] || 'Classes';
   }

@@ -48,7 +48,7 @@ export const d365foFileTool = {
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'resource',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -129,7 +129,7 @@ export const d365foFileTool = {
             '[modify|project] Operation-specific parameters as ONE nested object, per the op-spec lookup above. ' +
             'A missing/wrong one returns the COMPLETE spec.',
         },
-        createBackup: { type: 'boolean', description: '[modify] Back up first.', default: false },
+        createBackup: { type: 'boolean', description: '[modify]', default: false },
         filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED: the file to roll back.' },
       },
       required: ['action'],
