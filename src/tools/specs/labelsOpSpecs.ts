@@ -79,6 +79,15 @@ export const LABELS_OVERRIDE_PARAMS: Record<string, string> = {
     '[list] Only labels with no non-empty translation in this language, e.g. "fi" (exact code, case-insensitive). ' +
     'Judged from the .label.txt files on disk, so a language left out of LABEL_LANGUAGES is not "missing". ' +
     'Labels whose translation merely equals en-US are NOT detected.',
+  externalize:
+    '[create] Move the hard-coded strings of ONE object into labels: the absolute path of its AOT XML file, or ' +
+    'its name with objectType. Finds label properties holding raw text (Label, HelpText, Caption, Text, ' +
+    'Description, DeveloperDocumentation, ToolTip) and double-quoted texts passed to info/warning/error/' +
+    'checkFailed. DRY RUN unless dryRun=false: lists per text the label it would reuse (same text in the model) ' +
+    'or create, and writes nothing. dryRun=false creates the labels in labelFileId (default: the model\'s own ' +
+    'label file) and writes the references into the file. Custom models only.',
+  objectType:
+    '[create externalize] Object type when externalize is a name, e.g. "table", "form", "class".',
   offset:
     '[list] Labels to skip (default 0). The answer names the next offset; repeat the same filters with it.',
   exact:

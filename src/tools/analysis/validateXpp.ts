@@ -1088,7 +1088,8 @@ function checkHardcodedStrings(code: string): ValidationViolation[] {
         line: i + 1,
         excerpt: m[0].trim(),
         fix: 'Replace the hardcoded string with a label reference: info("@ModelName:LabelId"). ' +
-          'Call labels(action="search") to find an existing label, or labels(action="create") if none exists. ' +
+          'Call labels(action="search") to find an existing label, or labels(action="create") if none exists; ' +
+          'labels(action="create", params={externalize:"<object XML path>"}) does every one of a stored object (dry run first). ' +
           'Hardcoded strings fail BPErrorLabelIsText.',
       });
     }
