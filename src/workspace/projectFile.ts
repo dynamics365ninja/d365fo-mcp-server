@@ -378,6 +378,8 @@ export class ProjectFileManager {
       'configuration-key': 'Configuration Keys',
       'security-policy': 'Security Policies',
       'aggregate-measurement': 'Aggregate Measurements',
+      'aggregate-dimension': 'Aggregate Dimensions',
+      'aggregate-data-entity': 'Aggregate Data Entities',
       'license-code': 'License Codes',
       'ignore-diagnostic-list': 'Ignore Diagnostic Lists',
       'workflow-category': 'Workflow Categories',

@@ -17,6 +17,7 @@ import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
+import { findIgnoredAggregateProperties, isAggregateObjectType } from '../xml/aggregateXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { foldJsonTableSource } from '../xml/createListSpecs.js';
 import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
@@ -319,7 +320,7 @@ const CreateD365FileArgsSchema = z.object({
       'security-duty-extension', 'security-role-extension',
       'business-event', 'tile', 'kpi', 'map',
       'service', 'service-group',
-      'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
+      'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'aggregate-dimension', 'aggregate-data-entity', 'license-code',
       'workflow-category', 'workflow-type', 'workflow-approval',
     ])
     .describe('Type of D365FO object to create'),
@@ -795,10 +796,13 @@ function tileCreateNotes(objectType: string, properties: unknown, tileName: stri
   );
 }
 
-/** Note for a workflow category/type/approval create: the `properties` keys it did not read. */
+/** Note for a workflow category/type/approval or aggregate create: the `properties` keys it did not read. */
 function workflowCreateNotes(objectType: string, properties: unknown): string {
-  if (!isWorkflowObjectType(objectType)) return '';
-  const ignored = findIgnoredWorkflowProperties(objectType, properties as Record<string, any> | undefined);
+  const props = properties as Record<string, any> | undefined;
+  let ignored: string[];
+  if (isWorkflowObjectType(objectType)) ignored = findIgnoredWorkflowProperties(objectType, props);
+  else if (isAggregateObjectType(objectType)) ignored = findIgnoredAggregateProperties(objectType, props);
+  else return '';
   return ignored.length
     ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the ${objectType} generator does not read: ` +
       `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="${objectType}").`

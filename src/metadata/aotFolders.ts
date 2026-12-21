@@ -54,6 +54,8 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   'configuration-key': 'AxConfigurationKey',
   'license-code': 'AxLicenseCode',
   'aggregate-measurement': 'AxAggregateMeasurement',
+  'aggregate-dimension': 'AxAggregateDimension',
+  'aggregate-data-entity': 'AxAggregateDataEntity',
   'ignore-diagnostic-list': 'AxIgnoreDiagnosticList',
   'workflow-category': 'AxWorkflowCategory',
   // Visual Studio calls it "Workflow Type"; the AOT folder and root element are AxWorkflowTemplate.

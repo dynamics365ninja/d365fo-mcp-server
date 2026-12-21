@@ -271,6 +271,10 @@ const CHARS_PER_TOKEN = 4;
 //
 // Thirteen parameter descriptions lost what their type, their enum or the tool's own text already
 // says: 45_095 -> 44_726, and the ceiling follows it down.
+//
+// d365fo_file's objectType enum gained aggregate-dimension and aggregate-data-entity (+46). Paid
+// for in the same schema: addToProject no longer says "keep the default" (the default says it)
+// and projectPath is shorter. Measured payload after: 44_791. The ceiling holds.
 const TOTAL_BUDGET = 44_800;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

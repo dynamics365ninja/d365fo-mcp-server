@@ -47,7 +47,7 @@ export const d365foFileTool = {
             'ignore-diagnostic-list', 'model-descriptor',
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
-            'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
+            'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'aggregate-dimension', 'aggregate-data-entity', 'license-code',
             'workflow-category', 'workflow-type', 'workflow-approval',
           ],
           description:
@@ -71,10 +71,10 @@ export const d365foFileTool = {
           additionalProperties: true,
           description: '[create] Per-objectType properties (op-spec).'
         },
-        addToProject: { type: 'boolean', description: 'Add to the ACTIVE .rnrproj — keep the default.', default: true },
+        addToProject: { type: 'boolean', description: 'Add to the active .rnrproj.', default: true },
         projectPath: {
           type: 'string',
-          description: 'Path to .rnrproj; auto-detected if omitted.',
+          description: '.rnrproj path, auto-detected.',
         },
         xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
         overwrite: { type: 'boolean', description: 'Allow overwriting.', default: false },
