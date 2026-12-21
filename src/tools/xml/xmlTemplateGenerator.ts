@@ -1265,6 +1265,8 @@ ${defaultParamGroupXml}
       case 'workflow-category':
       case 'workflow-type':
       case 'workflow-approval':
+      case 'workflow-task':
+      case 'workflow-automated-task':
         return buildWorkflowXml(objectType, objectName, properties);
       default:
         throw new Error(`Unsupported object type: ${objectType}`);

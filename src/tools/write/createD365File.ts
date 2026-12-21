@@ -320,7 +320,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-      'workflow-category', 'workflow-type', 'workflow-approval',
+      'workflow-category', 'workflow-type', 'workflow-approval', 'workflow-task', 'workflow-automated-task',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z

@@ -48,7 +48,7 @@ export const d365foFileTool = {
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'workflow-task', 'workflow-automated-task',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -117,9 +117,9 @@ export const d365foFileTool = {
           maxItems: 20,
           description:
             '[modify|create] PREFERRED for 2+ edits to the SAME object — ONE call. ' +
-            'On create they run against the just-created object, under the name it actually got. ' +
+            'On create they run on the new object (its final name). ' +
             'Entries are {operation, …op-spec params}; objectType/objectName/modelName stay top-level. ' +
-            'Applied in order, stopped at the first failure, per-operation results back.',
+            'Applied in order up to the first failure, a result per operation.',
           items: { type: 'object', additionalProperties: true },
         },
         params: {

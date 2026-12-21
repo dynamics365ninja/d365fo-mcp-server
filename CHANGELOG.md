@@ -28,6 +28,17 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="create")` creates workflow tasks and automated tasks.** New
+  `objectType="workflow-task"` (`AxWorkflowTask`) and `"workflow-automated-task"`
+  (`AxWorkflowAutomatedTask`), next to the category, type and approval. A workflow type could
+  already reference a task in `supportedElements`, but the task itself had to be hand-written.
+  Shapes follow the 50 tasks and 29 automated tasks shipped in PackagesLocalDirectory. A task
+  takes `document` and `outcomes[{name, actionMenuItem, type?, eventHandler?}]`, with at least
+  one Complete outcome (every shipped task has one), and `type` one of Complete, Return or
+  RequestChange. An automated task takes `document` and `executionEventHandler`. Missing ones
+  are refused and nothing is written. Parameters are in `get_knowledge(kind="op-spec")`.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
