@@ -25,6 +25,10 @@ import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlaceme
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
+// No maximum: a larger limit lists more where more rows exist (several declaring
+// types, the index fallback), and refusing it would break calls that worked.
+const LIMIT_RANGE = 'must be a whole number, 1 or more';
+
 export const FindReferencesArgsSchema = z.object({
   // "name" is accepted as an alias for "targetName"
   targetName: z.string().optional().describe('Name of the target. For a precise, type-scoped method where-used, qualify it as "Owner.method" (e.g. "SalesTable.initFromSalesQuotationTable") or pass an AOT path ("/Tables/SalesTable/Methods/initFromSalesQuotationTable"). A bare method name matches that name on every type. For a label, pass the label id ("@WAX2194" or "@LabelFile:LabelId").'),
@@ -32,7 +36,10 @@ export const FindReferencesArgsSchema = z.object({
   targetType: z.enum(['method', 'class', 'table', 'field', 'enum', 'edt', 'form', 'query', 'view', 'data-entity', 'map', 'report', 'menu-item', 'index', 'field-group', 'label', 'all']).optional().describe('Type of the target to search for. For an enum value pass "Enum::Value" (or "Enum.Value") with targetType "enum"; for a table index or field group, "Table.Name" with targetType "index" or "field-group"; for a form data source method, "Form.DataSource.method".'),
   ownerName: z.string().optional().describe('Declaring table/class/form that owns the method, when targetName is just the bare method name. Used to scope the where-used to a single type (matches Visual Studio xref).'),
   scope: z.enum(['all', 'workspace', 'standard', 'custom']).optional().default('all').describe('Search scope'),
-  limit: z.number().optional().default(50).describe('Maximum results to return'),
+  // A negative limit removed the cap (SQLite reads LIMIT -1 as "no limit") and a
+  // fractional one failed in SQLite, which the FTS fallback reported as no rows.
+  limit: z.number().int(LIMIT_RANGE).min(1, LIMIT_RANGE).optional().default(50)
+    .describe('Maximum results to return (1 or more)'),
   // Default OFF: code-context snippets roughly quadruple the token cost of this tool.
   includeContext: z.boolean().optional().default(false).describe('Include code context around reference (opt-in to reduce token usage)'),
 }).refine(a => a.targetName || a.name, { message: "must have required property 'targetName'" });
@@ -882,11 +889,15 @@ async function findReferencesCore(
 
     return finalResult;
   } catch (error) {
+    // A schema issue is the caller's to fix: name the argument, not zod's JSON.
+    const message = error instanceof z.ZodError
+      ? error.issues.map(i => `${i.path.length ? `\`${i.path.join('.')}\` ` : ''}${i.message}`).join('; ')
+      : error instanceof Error ? error.message : 'Unknown error';
     return {
       content: [
         {
           type: 'text',
-          text: `Error finding references: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          text: `Error finding references: ${message}`,
         },
       ],
       isError: true,

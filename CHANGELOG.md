@@ -34,6 +34,16 @@ those are called out explicitly below.
   first rows again as if it had worked, and a misspelt `limt` fell back to the default. The
   call now fails with `isError` before anything is looked up, names every unknown argument
   and lists the tool's parameters. Calls with only known arguments are unchanged.
+- **`find_references` takes `limit` as a whole number, 1 or more, and counts the rows it
+  lists.** Any number was accepted. A negative `limit` removed the cap: with the xref
+  database, `limit: -10` listed 990 references, and on the index fallback SQLite read it as
+  "no limit". A fractional one made SQLite fail, which the fallback reported as no X++
+  references, and `0` listed nothing (on the fallback: "no references"). Such a call now
+  fails with `isError` before anything is looked up, and the message names `limit` and the
+  rule instead of dumping the schema error. There is no maximum, as before. The Total line
+  said "(showing 1000)", the rows the bridge returned, above a list of 5. It now gives the
+  number of rows listed, and the footer says how many of the returned rows are listed and
+  how far `limit` can usefully go.
 
 ## [1.28.0] — 2026-12-17
 
