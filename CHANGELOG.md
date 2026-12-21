@@ -28,6 +28,14 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`run_bp_check` prints a `fix:` line under the findings of the 24 monikers it reports most
+  often.** The finding said what the rule checks but not what to do, so an agent looked the
+  moniker up before it could act. The line names the tool call where there is one (for
+  example `labels(action="create")` for BPErrorUnknownLabel, `modify-property` with the right
+  `objectType` for the eight OperationalDomain and SubscriberAccessLevel pipeline rules). It
+  appears once per moniker, on its first finding. Monikers without an entry print as before.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
