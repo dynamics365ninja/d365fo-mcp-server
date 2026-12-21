@@ -275,7 +275,11 @@ const CHARS_PER_TOKEN = 4;
 // Raised DELIBERATELY by 200 for get_workspace_info's `base` and the AOT summary of `changes`
 // (+178): the change set of a branch per object and element (fields, methods, controls), which
 // replaced reading a whole-branch `git diff` of AOT XML.
-const TOTAL_BUDGET = 45_000;
+//
+// Raised DELIBERATELY by 300 for analyze_code mode="impact" (+226): a change set's DB sync
+// level, its users, what still names a removed field or method, and its unprivileged entry
+// points in one read, before a deploy rather than after a failed one.
+const TOTAL_BUDGET = 45_300;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
 // install does: measured 324 chars for the tool (its schema, description and

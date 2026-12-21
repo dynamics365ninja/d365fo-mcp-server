@@ -29,6 +29,16 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+- **`analyze_code(mode="impact")` says what a change set does beyond its own files.** For
+  every object changed since `changedSince` (a git ref, default HEAD): the DB sync level read
+  from the element diff (none for a code-only change, additive for a new table, field, index
+  or enum value, destructive for a removed one or a dropped or renamed table), the other
+  object files of the repository that name it, and for an added or changed menu item,
+  service operation or public data entity whether a privilege, duty and role grant it.
+  A removed field, method or enum value that another file still names together with its
+  owner is listed as a break. The overall sync level and the entry points no role grants
+  close the answer. Read from the git work tree and the index only. "Used by" is a
+  whole-identifier match in the repository's own files, so it covers custom code only.
 - **`get_workspace_info(changes=true)` opens with the change set in AOT terms, and `base`
   compares a branch with where it left another ref.** Per model, a table of the changed
   objects (added, modified, deleted, renamed) and, for each modified one, the named elements
