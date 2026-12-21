@@ -30,6 +30,7 @@ import { renameLabelTool } from './write/renameLabel.js';
 import { deleteLabelTool } from './write/deleteLabel.js';
 import { deleteLabelFileTool } from './write/deleteLabelFile.js';
 import { listLabelsTool } from './analysis/listLabels.js';
+import { exportLabelsTool, importLabelsTool } from './analysis/labelExchange.js';
 
 export type LabelsTool = (request: CallToolRequest, context: XppServerContext) => Promise<any>;
 
@@ -161,6 +162,19 @@ export async function labelsTool(request: CallToolRequest, context: XppServerCon
       content: [{ type: 'text', text: `❌ labels: unsupported action "${action}". Valid actions: ${LABEL_ACTIONS.join(', ')}.` }],
       isError: true,
     };
+  }
+
+  // Export (list + export) and import (update + importFile) of a label file, XLIFF or CSV (op-spec).
+  const exchangeArgs = rest as Record<string, unknown>;
+  const exchange = action === 'list' && exchangeArgs.export !== undefined ? exportLabelsTool
+    : action === 'update' && exchangeArgs.importFile !== undefined ? importLabelsTool
+    : undefined;
+  if (exchange) {
+    const timer = createPhaseTimer();
+    const result = await timer.time(`${action} handler`, () => exchange(
+      { method: 'tools/call', params: { name: 'labels', arguments: rest } }, context));
+    const phases = timer.render();
+    return phases ? appendPhaseLine(result, phases) : result;
   }
 
   // Force overwrite for update so it can't be triggered accidentally via action="create".

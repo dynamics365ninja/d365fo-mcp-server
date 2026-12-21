@@ -79,6 +79,24 @@ export const LABELS_OVERRIDE_PARAMS: Record<string, string> = {
     '[list] Only labels with no non-empty translation in this language, e.g. "fi" (exact code, case-insensitive). ' +
     'Judged from the .label.txt files on disk, so a language left out of LABEL_LANGUAGES is not "missing". ' +
     'Labels whose translation merely equals en-US are NOT detected.',
+  export:
+    '[list] "xliff" | "csv": export the label file (model + labelFileId) instead of listing it. XLIFF 1.2 holds ' +
+    'one source (sourceLanguage, default en-US) and one targetLanguage; CSV holds labelId, comment and one column ' +
+    'per language (languages[] picks them). idPrefix / missingLanguage narrow the labels. Written to outputPath ' +
+    '(absolute) or returned inline when short.',
+  targetLanguage:
+    '[list export=xliff | update importFile] Target language of the XLIFF (import: overrides the file\'s target-language).',
+  sourceLanguage:
+    '[list export=xliff] Source language, default en-US.',
+  outputPath:
+    '[list export] Absolute path of the file to write. Without it the export is returned inline (refused when long).',
+  importFile:
+    '[update] Absolute path of a .xlf/.xliff or .csv file (format=csv for another extension) to import into the label ' +
+    'file (model + labelFileId). Only labels the file already has change; an empty text never clears one; a language ' +
+    'without a .label.txt is skipped. Written through the normal update, one call per language. dryRun=true lists ' +
+    'the changes and writes nothing. CSV: a labelId column, an optional comment column, one column per language.',
+  format:
+    '[update importFile] "csv" when the file has no .csv extension; anything else is read as XLIFF.',
   offset:
     '[list] Labels to skip (default 0). The answer names the next offset; repeat the same filters with it.',
   exact:

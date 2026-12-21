@@ -28,6 +28,17 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **Labels can be exported for translation and imported back, as XLIFF or CSV.**
+  `labels(action="list", model, labelFileId, params={export:"xliff", targetLanguage:"de",
+  outputPath})` writes an XLIFF 1.2 file (source en-US, one target language, comments as
+  notes, untranslated units marked `needs-translation`). `export:"csv"` writes labelId,
+  comment and one column per language. `idPrefix` and `missingLanguage` narrow the labels.
+  `labels(action="update", model, labelFileId, params={importFile})` reads the translated file
+  back: only labels the file already has change, an empty text never clears one, and each
+  language is written through the normal label update. `dryRun=true` lists the changes and
+  writes nothing. Before, the round trip meant one `update` call per label.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
