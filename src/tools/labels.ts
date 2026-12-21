@@ -30,6 +30,7 @@ import { renameLabelTool } from './write/renameLabel.js';
 import { deleteLabelTool } from './write/deleteLabel.js';
 import { deleteLabelFileTool } from './write/deleteLabelFile.js';
 import { listLabelsTool } from './analysis/listLabels.js';
+import { auditLabelsTool } from './analysis/auditLabels.js';
 
 export type LabelsTool = (request: CallToolRequest, context: XppServerContext) => Promise<any>;
 
@@ -161,6 +162,15 @@ export async function labelsTool(request: CallToolRequest, context: XppServerCon
       content: [{ type: 'text', text: `❌ labels: unsupported action "${action}". Valid actions: ${LABEL_ACTIONS.join(', ')}.` }],
       isError: true,
     };
+  }
+
+  // An audit is a read over every label file of a model: list with audit=true (op-spec).
+  if (action === 'list' && ((rest as Record<string, unknown>).audit === true || (rest as Record<string, unknown>).audit === 'true')) {
+    const timer = createPhaseTimer();
+    const result = await timer.time('audit handler', () => auditLabelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: rest } }, context));
+    const phases = timer.render();
+    return phases ? appendPhaseLine(result, phases) : result;
   }
 
   // Force overwrite for update so it can't be triggered accidentally via action="create".

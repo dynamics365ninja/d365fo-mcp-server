@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`labels(action="list")` audits the label files of a model with `params.audit=true`.** Pass
+  `model` (and `labelFileId` to audit one file). Per label file, read from disk in every
+  language: translations missing per language, texts left equal to en-US in another language,
+  empty en-US texts, one en-US text under several ids, and labels no file of the custom models
+  refers to; across the custom models, references to a label id the file does not define.
+  `maxResults` caps the ids shown per finding (default 10), `references=false` skips the two
+  reference checks. Read-only. Before, an audit meant one `list` call per file and language.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
