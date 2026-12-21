@@ -273,10 +273,9 @@ const CHARS_PER_TOKEN = 4;
 // says: 45_095 -> 44_726, and the ceiling follows it down.
 //
 // d365fo_file's objectType enum gained cue and cue-group (+18), the create path for AxPartCue
-// and AxPartCueGroup. Paid for in the same schema: projectPath no longer says "if omitted" after
-// "auto-detected", and filePath's "[undo] REQUIRED" no longer restates "the file to roll back",
-// which the undo bullet of the description says. Measured payload after: 44_762 (was 44_778).
-// The ceiling holds.
+// and AxPartCueGroup. Paid for in the same schema: modelName drops "(source models)", which
+// "NEVER from search results" already covers, and xmlContent says "(overwrite=true to replace)".
+// Measured payload after: 44_771 (was 44_778). The ceiling holds.
 const TOTAL_BUDGET = 44_800;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

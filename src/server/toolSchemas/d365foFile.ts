@@ -60,7 +60,7 @@ export const d365foFileTool = {
         },
         modelName: {
           type: 'string',
-          description: 'Target model — auto-detected. NEVER from search results (source models).'
+          description: 'Target model — auto-detected. NEVER from search results.'
         },
         sourceCode: {
           type: 'string',
@@ -74,9 +74,9 @@ export const d365foFileTool = {
         addToProject: { type: 'boolean', description: 'Add to the ACTIVE .rnrproj — keep the default.', default: true },
         projectPath: {
           type: 'string',
-          description: 'Path to .rnrproj; auto-detected.',
+          description: 'Path to .rnrproj; auto-detected if omitted.',
         },
-        xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
+        xmlContent: { type: 'string', description: 'Complete XML written verbatim (overwrite=true to replace).' },
         overwrite: { type: 'boolean', description: 'Allow overwriting.', default: false },
         groundingToken: {
           type: 'string',
@@ -130,7 +130,7 @@ export const d365foFileTool = {
             'A missing/wrong one returns the COMPLETE spec.',
         },
         createBackup: { type: 'boolean', description: '[modify] Back up first.', default: false },
-        filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED.' },
+        filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED: the file to roll back.' },
       },
       required: ['action'],
     },
