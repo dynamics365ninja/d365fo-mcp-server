@@ -28,6 +28,7 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   query: 'AxQuery',
   'query-extension': 'AxQuerySimpleExtension',
   view: 'AxView',
+  'view-extension': 'AxViewExtension',
   map: 'AxMap',
   'data-entity': 'AxDataEntityView',
   'data-entity-extension': 'AxDataEntityViewExtension',

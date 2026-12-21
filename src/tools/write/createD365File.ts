@@ -16,6 +16,7 @@ import { describesFormDesign, formSourceMethods, unappliedFormProperties, withFo
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
+import { findIgnoredViewExtensionProperties } from '../xml/viewExtensionXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { foldJsonTableSource } from '../xml/createListSpecs.js';
@@ -312,6 +313,7 @@ const CreateD365FileArgsSchema = z.object({
       'class', 'class-extension', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
       'edt', 'edt-extension',
       'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension', 'query-extension',
+      'view-extension',
       'menu-item-display', 'menu-item-action', 'menu-item-output',
       'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
       'menu', 'menu-extension',
@@ -795,10 +797,13 @@ function tileCreateNotes(objectType: string, properties: unknown, tileName: stri
   );
 }
 
-/** Note for a workflow category/type/approval create: the `properties` keys it did not read. */
+/** Note for a workflow category/type/approval or view-extension create: the `properties` keys it did not read. */
 function workflowCreateNotes(objectType: string, properties: unknown): string {
-  if (!isWorkflowObjectType(objectType)) return '';
-  const ignored = findIgnoredWorkflowProperties(objectType, properties as Record<string, any> | undefined);
+  const props = properties as Record<string, any> | undefined;
+  let ignored: string[];
+  if (isWorkflowObjectType(objectType)) ignored = findIgnoredWorkflowProperties(objectType, props);
+  else if (objectType === 'view-extension') ignored = findIgnoredViewExtensionProperties(props);
+  else return '';
   return ignored.length
     ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the ${objectType} generator does not read: ` +
       `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="${objectType}").`

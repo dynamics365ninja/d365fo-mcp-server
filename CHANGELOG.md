@@ -28,6 +28,16 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="create")` creates view extensions.** New `objectType="view-extension"`,
+  named `"<BaseView>.<Suffix>"`, written into `AxViewExtension` ("View Extensions" in the
+  project). Until now the server indexed and read view extensions but could not write one, so
+  a field on a standard view meant hand-written XML. The document has the layout of the 17
+  shipped view extensions (Name, then eight collections). `properties.fields` adds bound fields
+  on data sources of the base view: `{name, dataSource, dataField?, label?, aggregation?}`, with
+  aggregation one of Sum, Avg, Count, Max or Min. create does not read the base view, so a data
+  source it lacks fails at build.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

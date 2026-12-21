@@ -271,6 +271,10 @@ const CHARS_PER_TOKEN = 4;
 //
 // Thirteen parameter descriptions lost what their type, their enum or the tool's own text already
 // says: 45_095 -> 44_726, and the ceiling follows it down.
+//
+// d365fo_file's objectType enum gained view-extension (+17). Paid for in the same schema:
+// filePath says "no index lookup (objects just created)" in fewer words. Measured payload
+// after: 44_777. The ceiling holds.
 const TOTAL_BUDGET = 44_800;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
