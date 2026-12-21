@@ -77,6 +77,7 @@ import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
 import { buildWorkflowXml } from './workflowXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
+import { buildAxPartCueGroupXml, buildAxPartCueXml } from './partCueXml.js';
 import { buildAxMapXml } from './mapXml.js';
 import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
 import { buildAxDataEntityViewExtensionXml } from './dataEntityViewExtensionXml.js';
@@ -1266,6 +1267,10 @@ ${defaultParamGroupXml}
       case 'workflow-type':
       case 'workflow-approval':
         return buildWorkflowXml(objectType, objectName, properties);
+      case 'cue':
+        return buildAxPartCueXml(objectName, properties);
+      case 'cue-group':
+        return buildAxPartCueGroupXml(objectName, properties);
       default:
         throw new Error(`Unsupported object type: ${objectType}`);
     }

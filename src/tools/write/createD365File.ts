@@ -17,6 +17,7 @@ import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
+import { findIgnoredCueGroupProperties, findIgnoredCueProperties } from '../xml/partCueXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { foldJsonTableSource } from '../xml/createListSpecs.js';
 import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
@@ -320,7 +321,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-      'workflow-category', 'workflow-type', 'workflow-approval',
+      'workflow-category', 'workflow-type', 'workflow-approval', 'cue', 'cue-group',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -803,6 +804,23 @@ function workflowCreateNotes(objectType: string, properties: unknown): string {
     ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the ${objectType} generator does not read: ` +
       `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="${objectType}").`
     : '';
+}
+
+/** Notes for a cue or cue-group create: the `properties` keys it did not read, and a missing label. */
+function cueCreateNotes(objectType: string, properties: unknown, name: string): string {
+  if (objectType !== 'cue' && objectType !== 'cue-group') return '';
+  const props = properties as Record<string, any> | undefined;
+  const ignored = objectType === 'cue' ? findIgnoredCueProperties(props) : findIgnoredCueGroupProperties(props);
+  return (
+    (ignored.length
+      ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the ${objectType} generator does not read: ` +
+        `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="${objectType}").`
+      : '') +
+    (props?.label
+      ? ''
+      : `\n⚠️ ${name} has no <Label>. A ${objectType === 'cue' ? 'cue' : 'cue group'} is user-facing: delete it ` +
+        `(d365fo_file action="delete") and create it again with properties.label = a label id.`)
+  );
 }
 
 /**
@@ -2691,6 +2709,7 @@ async function runCreate(
             dataEntityCreateNotes(args.objectType, args.properties) +
             (args.xmlContent ? '' : tileCreateNotes(args.objectType, args.properties, finalObjectName)) +
             (args.xmlContent ? '' : workflowCreateNotes(args.objectType, args.properties)) +
+            (args.xmlContent ? '' : cueCreateNotes(args.objectType, args.properties, finalObjectName)) +
             stagingNote +
             (menuItemKindOf(args.objectType) ? await menuItemFormRefHint(diskPath) : '') +
             projectMessage +

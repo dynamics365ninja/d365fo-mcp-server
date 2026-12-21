@@ -48,7 +48,7 @@ export const d365foFileTool = {
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'cue', 'cue-group',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -74,7 +74,7 @@ export const d365foFileTool = {
         addToProject: { type: 'boolean', description: 'Add to the ACTIVE .rnrproj — keep the default.', default: true },
         projectPath: {
           type: 'string',
-          description: 'Path to .rnrproj; auto-detected if omitted.',
+          description: 'Path to .rnrproj; auto-detected.',
         },
         xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
         overwrite: { type: 'boolean', description: 'Allow overwriting.', default: false },
@@ -130,7 +130,7 @@ export const d365foFileTool = {
             'A missing/wrong one returns the COMPLETE spec.',
         },
         createBackup: { type: 'boolean', description: '[modify] Back up first.', default: false },
-        filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED: the file to roll back.' },
+        filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED.' },
       },
       required: ['action'],
     },
