@@ -28,6 +28,13 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`find_references` refuses an argument it does not take instead of ignoring it.** Unknown
+  arguments were dropped silently, so `offset: 50` (the tool has no paging) returned the same
+  first rows again as if it had worked, and a misspelt `limt` fell back to the default. The
+  call now fails with `isError` before anything is looked up, names every unknown argument
+  and lists the tool's parameters. Calls with only known arguments are unchanged.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

@@ -23,6 +23,7 @@ import {
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
+import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
 export const FindReferencesArgsSchema = z.object({
   // "name" is accepted as an alias for "targetName"
@@ -434,6 +435,26 @@ interface Reference {
 }
 
 /**
+ * An argument the tool does not take, refused with the ones it publishes.
+ *
+ * FindReferencesArgsSchema is a plain z.object(), which strips unknown keys:
+ * `offset` (there is no paging) returned the first rows again as if it had
+ * worked, and a misspelt `limt` was dropped the same way. Accepted are the
+ * keys the arguments schema parses (also its unpublished aliases); the reply
+ * lists the published ones.
+ */
+function refuseUnknownArguments(args: unknown) {
+  if (!args || typeof args !== 'object') return null;
+  const accepted = Object.keys(FindReferencesArgsSchema.shape);
+  const unknown = Object.keys(args).filter(k => !accepted.includes(k));
+  if (unknown.length === 0) return null;
+  const names = unknown.map(k => `\`${k}\``).join(', ');
+  const published = Object.keys(findReferencesToolSchema.inputSchema.properties).join(', ');
+  const text = `find_references does not take ${names}: nothing was looked up. Its parameters: ${published}.`;
+  return { content: [{ type: 'text', text }], isError: true };
+}
+
+/**
  * A menu item's where-used from the xref DB leaves out the menus that hold it (a
  * menu extension's element names the item in <MenuItemName>, and where-used came
  * back 0 although one did), so a menu-item lookup also reports its placements,
@@ -444,6 +465,8 @@ export async function findReferencesTool(
   context: XppServerContext,
   mode: ServerMode = SERVER_MODE,
 ) {
+  const refused = refuseUnknownArguments(request.params.arguments);
+  if (refused) return refused;
   const result: any = await findReferencesCore(request, context, mode);
   const parsed = FindReferencesArgsSchema.safeParse(request.params.arguments);
   if (!parsed.success || parsed.data.targetType !== 'menu-item') return result;
