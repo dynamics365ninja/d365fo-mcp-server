@@ -28,6 +28,14 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="create")` creates form parts.** New `objectType="form-part"` writes an
+  AxFormPart, the object that lets a form be shown as a FactBox or preview part of another form
+  through a FormPart menu item. Until now there was no writer for it, so agents hand-wrote the
+  XML. It takes `properties.form` (required, refused without it) and `caption`, writes the shape
+  of the shipped files (Name, Caption, Form, no Tags) and lists any other key as not written.
+  Contract: `get_knowledge(kind="op-spec", topic="form-part")`.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

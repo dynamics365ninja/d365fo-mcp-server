@@ -17,6 +17,7 @@ import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
+import { findIgnoredFormPartProperties } from '../xml/formPartXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { foldJsonTableSource } from '../xml/createListSpecs.js';
 import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
@@ -320,7 +321,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-      'workflow-category', 'workflow-type', 'workflow-approval',
+      'workflow-category', 'workflow-type', 'workflow-approval', 'form-part',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -795,10 +796,18 @@ function tileCreateNotes(objectType: string, properties: unknown, tileName: stri
   );
 }
 
-/** Note for a workflow category/type/approval create: the `properties` keys it did not read. */
+/** The `properties` keys the generator of a small UI object type does not read, by objectType. */
+const IGNORED_PROPERTY_FINDERS: Record<string, (p?: Record<string, any>) => string[]> = {
+  'form-part': findIgnoredFormPartProperties,
+};
+
+/** Note for a workflow category/type/approval or form-part create: the `properties` keys it did not read. */
 function workflowCreateNotes(objectType: string, properties: unknown): string {
-  if (!isWorkflowObjectType(objectType)) return '';
-  const ignored = findIgnoredWorkflowProperties(objectType, properties as Record<string, any> | undefined);
+  const finder = isWorkflowObjectType(objectType)
+    ? (p?: Record<string, any>) => findIgnoredWorkflowProperties(objectType, p)
+    : IGNORED_PROPERTY_FINDERS[objectType];
+  if (!finder) return '';
+  const ignored = finder(properties as Record<string, any> | undefined);
   return ignored.length
     ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the ${objectType} generator does not read: ` +
       `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="${objectType}").`
