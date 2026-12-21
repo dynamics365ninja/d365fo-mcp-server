@@ -42,7 +42,7 @@ export const SECURITY_OP_SPECS = {
   },
   'add-data-entity-permission': {
     required: ['dataEntityName'],
-    optional: ['accessLevel'],
+    optional: ['accessLevel', 'entityMethods'],
     note:
       'objectType="security-privilege". Adds one <AxSecurityDataEntityPermission> block to ' +
       '<DataEntityPermissions>. create takes only ONE data entity (properties.dataEntity), so this is ' +
@@ -50,7 +50,9 @@ export const SECURITY_OP_SPECS = {
       'i.e. hand-authored XML. ' +
       'accessLevel is "view"/"read" (Read only) or "maintain" (Correct+Create+Delete+Read+Update); ' +
       'anything else is refused. Defaults to "view", so pass "maintain" explicitly for a maintain privilege. ' +
-      'Idempotent on the entity name (case-insensitive).',
+      'entityMethods grants Invoke on methods of the entity (OData actions). On an entity already granted it adds ' +
+      'only the methods not listed yet, so it is also how a privilege gets a method on an entity it has. ' +
+      'Idempotent on the entity name and the method names (case-insensitive).',
   },
   'add-duty': {
     required: ['dutyName'],

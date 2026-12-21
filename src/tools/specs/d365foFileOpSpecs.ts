@@ -559,6 +559,14 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to ' +
       '(e.g. "ContosoVendReceiptLineV2Entity"). Matched case-insensitively for idempotency.',
   },
+  entityMethods: {
+    type: 'string[]',
+    description:
+      'add-data-entity-permission: methods of the data entity (OData actions) the privilege may invoke. Each ' +
+      'becomes an <AxSecurityDataEntityMethodPermission> with the full grant every shipped one carries ' +
+      '(Invoke with Correct+Create+Delete+Read+Update). On an entity the privilege already grants, only the ' +
+      'methods it does not list yet are added, and its own grant is left as it is.',
+  },
   // service operations
   operationName: {
     type: 'string',
@@ -1113,7 +1121,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   'security-privilege':
     'label, targetObject, objectType (MenuItemDisplay|MenuItemAction|MenuItemOutput|ServiceOperation), ' +
     'accessLevel (view|read = Read only, maintain = Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation — nothing else is accepted; "full"/"edit" ' +
-    'used to degrade silently to Read-only), dataEntity (grants perms), entryPoints?[{objectName,objectType?,name?,accessLevel?}] for more than one',
+    'used to degrade silently to Read-only), dataEntity (grants perms), entityMethods?[] (methods of dataEntity it may invoke), entryPoints?[{objectName,objectType?,name?,accessLevel?}] for more than one',
   'security-policy':
     'label, primaryTable, query (the policy query), contextType?, roleName?, enabled? (default true), constrainedTable? ' +
     '(default true: the primary table itself), constrainedTables[{name,tableRelation? (default the name),constrained? (default true; false: ' +

@@ -627,7 +627,7 @@ describe('addDataEntityPermission', () => {
     expect(r.xml).toContain('<Read>Allow</Read>');
     expect(r.xml).not.toContain('<Create>Allow</Create>');
     expect(r.xml).not.toContain('<Delete>Allow</Delete>');
-    expect(r.added).toEqual({ entityName: 'MyEntity' });
+    expect(r.added).toEqual({ entityName: 'MyEntity', methods: [] });
   });
 
   it('writes a maintain grant ALPHABETICALLY, like every other grant', () => {
