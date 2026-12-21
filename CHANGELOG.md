@@ -28,6 +28,18 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="modify", operation="move-object")` moves an object into another custom
+  model.** New operation with parameter `targetModel`. It is a dry run unless `dryRun:false`. It
+  moves the file into the target model's Ax* folder, removes the entry from the source model's
+  projects and adds one to the target model's project when it has exactly one. Before anything
+  is written it reads the files on disk: the types and label files the object uses from custom
+  packages the target does not reference, and code in other custom models that uses the object
+  and cannot see the target package (it says when adding that reference would close a cycle).
+  Any problem refuses the move. Refused for Microsoft models on either side and for models the
+  workspace does not develop. Types from Microsoft packages are not read, so build both packages
+  afterwards. Not allowed inside `operations[]`, like rename-object.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

@@ -106,7 +106,7 @@ export const d365foFileTool = {
             'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
             'modify-property',
             'add-query-range', 'remove-query-range', 'add-query-field',
-            'report-design', 'rename-object',
+            'report-design', 'rename-object', 'move-object',
           ],
           description:
             '[modify] REQUIRED unless using operations[]. add-method also UPDATES in place; ' +
