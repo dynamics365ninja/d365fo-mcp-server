@@ -25,8 +25,9 @@ export const findReferencesTool = {
         },
         limit: {
           type: 'number',
-          description: 'Maximum number of references to return',
-          default: 50
+          description: 'Max references to return',
+          default: 50,
+          minimum: 1
         },
       },
       required: ['targetName'],

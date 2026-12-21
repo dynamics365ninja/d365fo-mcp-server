@@ -681,6 +681,9 @@ export async function tryBridgeReferences(
   // reference targets a distinct path, so there are no cross-candidate dupes.
   const targets = Array.isArray(target) ? target : [target];
   const label = displayName ?? targets[0];
+  // find_references validates `limit` (a whole number, 1 or more); this keeps a negative or
+  // fractional one from turning the row shares below into slice(0, -n).
+  limit = Math.max(1, Math.floor(limit));
 
   // Query each candidate independently: a failing one — a thrown RPC error or an
   // in-band SQL error from the C# bridge (resolves with `error` set, count 0) —
@@ -738,7 +741,19 @@ export async function tryBridgeReferences(
     const plus = totalCapped ? '+' : '';
     const who = isSqliteXref(bridge) ? 'The xref SQLite file' : 'The bridge';
     let out = `# References to \`${label}\`\n\n`;
-    out += `**Total:** ${total}${capped || totalCapped ? '+' : ''} reference(s) found${sampled ? ` (showing ${refs.count})` : ''}\n`;
+    // Code and metadata each get a share of `limit`, so neither can crowd the
+    // other out of the list — rows come back code first, and a response trimmed
+    // to its first rows used to show code only.
+    const metadataRows = refs.references.filter(r => isMetadataSource(r.sourcePath));
+    const codeRows = refs.references.filter(r => !isMetadataSource(r.sourcePath));
+    let codeShare = Math.min(codeRows.length, Math.ceil(limit / 2));
+    const metadataShare = Math.min(metadataRows.length, limit - codeShare);
+    codeShare = Math.min(codeRows.length, limit - metadataShare);
+    // "showing" counts the rows listed below, not the rows the bridge returned:
+    // "(showing 1000)" above a list of 5 read as three different row counts.
+    const listed = codeShare + metadataShare;
+    const more = capped || totalCapped;
+    out += `**Total:** ${total}${more ? '+' : ''} reference(s) found${listed < total || more ? ` (showing ${listed})` : ''}\n`;
     out += `_Source: ${xrefSourceLabel(bridge)} — X++ code and declarative metadata references_\n\n`;
     if (sampled && totalCapped) {
       out += `> ℹ️ ${who} returns up to ${XREF_ROW_CAP} rows per lookup for code and for metadata and counts up to ` +
@@ -782,15 +797,7 @@ export async function tryBridgeReferences(
     }
 
     // Detailed references
-    // Code and metadata each get a share of `limit`, so neither can crowd the
-    // other out of the list — rows come back code first, and a response trimmed
-    // to its first rows used to show code only.
     out += `## 📍 References\n\n`;
-    const metadataRows = refs.references.filter(r => isMetadataSource(r.sourcePath));
-    const codeRows = refs.references.filter(r => !isMetadataSource(r.sourcePath));
-    let codeShare = Math.min(codeRows.length, Math.ceil(limit / 2));
-    const metadataShare = Math.min(metadataRows.length, limit - codeShare);
-    codeShare = Math.min(codeRows.length, limit - metadataShare);
     const renderRow = (r: BridgeReferenceInfo) => {
       const module = r.sourceModule ? ` [${r.sourceModule}]` : '';
       const loc = r.line > 0 ? `:${r.line}` : '';
@@ -808,8 +815,8 @@ export async function tryBridgeReferences(
       out += `\n`;
     }
 
-    if (refs.count > limit) {
-      out += `> ⚠️ Showing ${limit} of the ${refs.count} rows returned. Raise \`limit\` to see more.\n`;
+    if (listed < refs.count) {
+      out += `> ⚠️ ${listed} of the ${refs.count} rows returned are listed. Raise \`limit\` (up to ${refs.count} here) to list more.\n`;
     }
 
     return { status: 'ok', result: { content: [{ type: 'text', text: out }] } };
