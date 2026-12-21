@@ -265,7 +265,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-field-modification',
     'add-data-source',
     'modify-property',
-    'add-control', 'remove-control', 'rename-control',
+    'add-control', 'remove-control', 'rename-control', 'add-part',
     'add-entry-point', 'remove-entry-point', 'add-data-entity-permission', 'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
     'add-service-operation', 'remove-service-operation',
     'remove-diagnostic-suppression', 'add-diagnostic-suppression',
@@ -385,6 +385,13 @@ export const ModifyD365FileArgsSchema = z.object({
     'controlName (required), controlType, controlDataSource, controlDataField, controlLabel, controlPattern, ' +
     'controlPatternVersion and its own controlChildren — e.g. a TabPage holding a Group holding the bound field.'
   ),
+  // add-part (dataSource, previousSibling and positionType are shared with other operations)
+  partName: z.string().optional().describe('add-part: REQUIRED — the <Name> of the part reference.'),
+  menuItemName: z.string().optional().describe('add-part: the display menu item that opens the part. Defaults to partName.'),
+  dataSourceRelation: z.string().optional().describe('add-part: the relation the part follows, e.g. "CustTable.DirPartyTable_FK".'),
+  isLinked: z.union([z.string(), z.boolean()]).optional().describe('add-part: Yes | No | Auto (default Auto).'),
+  runMode: z.string().optional().describe('add-part: Remote | Local (default Local).'),
+  partLocation: z.string().optional().describe('add-part: Auto | PreviewPane (default Auto).'),
   newControlName: z.string().optional().describe(
     'rename-control: the new name of the control. controlName is the current one.'
   ),
@@ -688,7 +695,8 @@ export const ModifyD365FileArgsSchema = z.object({
     'Source table field name for add-field on a data-entity-extension (e.g. "MyField"). Required alongside dataSource.'
   ),
   dataSource: z.string().optional().describe(
-    'Source data-source/table name on the entity for add-field on a data-entity-extension (e.g. "MyTable"). Required alongside dataField.'
+    'Source data-source/table name on the entity for add-field on a data-entity-extension (e.g. "MyTable"). Required alongside dataField. ' +
+    'add-part: the form data source the part follows.'
   ),
 
   // For modify-property

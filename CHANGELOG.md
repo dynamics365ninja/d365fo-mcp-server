@@ -28,6 +28,17 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="modify", operation="add-part")` adds a FactBox, info part or form part
+  to a form or a form extension.** Nothing wrote `<Parts>` before, so a part on a form meant
+  hand-written XML. Pass `partName` and, when it differs, `menuItemName` (the display menu item
+  that opens the part, defaults to `partName`), plus `dataSource`, `dataSourceRelation`,
+  `isLinked`, `runMode` and `partLocation` as needed. Place it with `previousSibling` or
+  `positionType` Begin/End (default End). On a form extension the part is written as
+  `<AxFormExtensionPartReference>` after a part of the base form. The XML is the shape the
+  platform serializer writes, defaults left out. On a form, a data source or previous part that
+  is not there is refused with the names that are. The same part again writes nothing.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

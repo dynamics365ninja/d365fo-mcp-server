@@ -96,7 +96,7 @@ export const d365foFileTool = {
             'add-delete-action', 'remove-delete-action',
             'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
             'add-field-modification',
-            'add-data-source', 'add-control', 'remove-control', 'rename-control',
+            'add-data-source', 'add-control', 'remove-control', 'rename-control', 'add-part',
             'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
             'add-service-operation', 'remove-service-operation',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
@@ -119,7 +119,7 @@ export const d365foFileTool = {
             '[modify|create] PREFERRED for 2+ edits to the SAME object — ONE call. ' +
             'On create they run against the just-created object, under the name it actually got. ' +
             'Entries are {operation, …op-spec params}; objectType/objectName/modelName stay top-level. ' +
-            'Applied in order, stopped at the first failure, per-operation results back.',
+            'Applied in order up to the first failure, results per operation.',
           items: { type: 'object', additionalProperties: true },
         },
         params: {
