@@ -12,7 +12,7 @@ export const findReferencesTool = {
       properties: {
         targetName: {
           type: 'string',
-          description: 'Target name. Methods: see the scoping rule in the description above. Labels: the id exactly as written — "@WAX2194" or "@LabelFile:LabelId".'
+          description: 'Target name. Labels: the id exactly as written — "@WAX2194" or "@LabelFile:LabelId".'
         },
         targetType: {
           type: 'string',
@@ -21,13 +21,18 @@ export const findReferencesTool = {
         },
         ownerName: {
           type: 'string',
-          description: 'Declaring table/class/form that owns the method, when targetName is the bare method name. Scopes the where-used to that single type.'
+          description: 'Declaring table/class/form of a bare method name in targetName.'
         },
         limit: {
           type: 'number',
           description: 'Max references to return',
           default: 50,
           minimum: 1
+        },
+        referencedFrom: {
+          type: 'string',
+          enum: ['all', 'code', 'metadata'],
+          description: 'Only X++ code or only declarative metadata references'
         },
       },
       required: ['targetName'],

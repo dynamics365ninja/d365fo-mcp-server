@@ -674,6 +674,7 @@ export async function tryBridgeReferences(
   limit = 50,
   displayName?: string,
   formatAs: 'default' | 'label' = 'default',
+  from: ReferencedFrom = 'all',
 ): Promise<BridgeReferencesOutcome> {
   if (!bridge?.isReady || !bridge.xrefAvailable) return { status: 'unavailable' };
   // Accept several candidate paths (e.g. one per container type when an owner
@@ -727,15 +728,31 @@ export async function tryBridgeReferences(
   // properties rather than X++ code — so they get a dedicated formatter that
   // groups by source object type and surfaces the referencing property.
   if (formatAs === 'label') {
-    return { status: 'ok', result: formatLabelReferences(merged, label, limit, xrefSourceLabel(bridge)) };
+    const kept = from === 'all' ? merged : merged.filter(r => isMetadataSource(r.sourcePath) === (from === 'metadata'));
+    if (kept.length === 0) {
+      const other = merged.length;
+      return { status: 'ok', result: { content: [{ type: 'text', text:
+        `# References to label \`${label}\`\n\n**Total:** 0 reference(s) found\n` +
+        `_Source: ${xrefSourceLabel(bridge)}_\n\n` +
+        `${other} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).\n` }] } };
+    }
+    const note = from === 'all' ? undefined
+      : `${merged.length - kept.length} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).`;
+    return { status: 'ok', result: formatLabelReferences(kept, label, limit, xrefSourceLabel(bridge), note) };
   }
 
   {
-    const refs = { count: merged.length, references: merged };
     const returnedMetadata = merged.filter(r => isMetadataSource(r.sourcePath)).length;
-    const total = exact ? exactTotal : refs.count;
-    const metadataTotal = exact ? exactMetadata : returnedMetadata;
-    const sampled = exact && refs.count < exactTotal;
+    const allTotal = exact ? exactTotal : merged.length;
+    const allMetadata = exact ? exactMetadata : returnedMetadata;
+    // referencedFrom: code and metadata are returned and counted separately, so
+    // either side alone keeps an exact total and gets the whole of `limit`.
+    const kept = from === 'all' ? merged : merged.filter(r => isMetadataSource(r.sourcePath) === (from === 'metadata'));
+    const refs = { count: kept.length, references: kept };
+    const total = from === 'all' ? allTotal : from === 'code' ? allTotal - allMetadata : allMetadata;
+    const metadataTotal = from === 'code' ? 0 : allMetadata;
+    const leftOut = from === 'code' ? allMetadata : from === 'metadata' ? allTotal - allMetadata : 0;
+    const sampled = exact && refs.count < total;
 
     // Lower-bound marks for the SQLite cap only; a bridge's output stays as it was.
     const plus = totalCapped ? '+' : '';
@@ -754,7 +771,10 @@ export async function tryBridgeReferences(
     const listed = codeShare + metadataShare;
     const more = capped || totalCapped;
     out += `**Total:** ${total}${more ? '+' : ''} reference(s) found${listed < total || more ? ` (showing ${listed})` : ''}\n`;
-    out += `_Source: ${xrefSourceLabel(bridge)} — X++ code and declarative metadata references_\n\n`;
+    out += `_Source: ${xrefSourceLabel(bridge)} — ${from === 'code' ? 'X++ code references' : from === 'metadata' ? 'declarative metadata references' : 'X++ code and declarative metadata references'}_\n\n`;
+    if (from !== 'all') {
+      out += `> ${leftOut}${plus} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).\n\n`;
+    }
     if (sampled && totalCapped) {
       out += `> ℹ️ ${who} returns up to ${XREF_ROW_CAP} rows per lookup for code and for metadata and counts up to ` +
         `${isSqliteXref(bridge) ? bridge.countCap : XREF_SQLITE_COUNT_CAP} references each: more exist than counted, ` +
@@ -783,7 +803,9 @@ export async function tryBridgeReferences(
     for (const [type, count] of byType) {
       out += `- **${type}**: ${count} reference(s)\n`;
     }
-    out += `- From X++ code: ${total - metadataTotal}${plus} · from declarative metadata: ${metadataTotal}${plus}\n`;
+    if (from === 'all') {
+      out += `- From X++ code: ${total - metadataTotal}${plus} · from declarative metadata: ${metadataTotal}${plus}\n`;
+    }
     out += `\n`;
 
     // Top callers
@@ -822,6 +844,9 @@ export async function tryBridgeReferences(
     return { status: 'ok', result: { content: [{ type: 'text', text: out }] } };
   }
 }
+
+/** Which references find_references keeps: all, X++ code only, or declarative metadata only. */
+export type ReferencedFrom = 'all' | 'code' | 'metadata';
 
 /** Rows the C# bridge returns per candidate path at most (its SELECT TOP 500). */
 const XREF_ROW_CAP = 500;
@@ -939,7 +964,9 @@ function parseLabelSource(sourcePath: string): ParsedLabelSource {
  * explicit — a label is typically referenced far more from metadata (form
  * captions, field/EDT labels, menu-item captions, …) than from X++ code.
  */
-function formatLabelReferences(references: BridgeReferenceInfo[], label: string, limit: number, source: string): ToolResult {
+function formatLabelReferences(
+  references: BridgeReferenceInfo[], label: string, limit: number, source: string, filterNote?: string,
+): ToolResult {
   type LabelRefRow = ParsedLabelSource & { module?: string; line: number };
   const parsed: LabelRefRow[] = references.map(r => ({
     ...parseLabelSource(r.sourcePath),
@@ -949,7 +976,9 @@ function formatLabelReferences(references: BridgeReferenceInfo[], label: string,
 
   let out = `# References to label \`${label}\`\n\n`;
   out += `**Total:** ${references.length} reference(s) found\n`;
-  out += `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;
+  out += filterNote
+    ? `_Source: ${source}_\n\n> ${filterNote}\n\n`
+    : `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;
 
   // Summary: count by source object type (most-referenced first). This counts
   // ALL references, whereas the detail section below is capped at `limit` — so

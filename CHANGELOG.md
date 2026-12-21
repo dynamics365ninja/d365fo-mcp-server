@@ -28,6 +28,19 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`find_references` can list only the references from X++ code, or only those from
+  declarative metadata.** New `referencedFrom` (`all`, the default, `code` or `metadata`). On
+  a heavily used table most of a where-used reply was metadata (form data sources,
+  relations, EDT and entity mappings), and a caller asking which code uses it had to read
+  past all of it. With the xref database the filter is exact: code and metadata are counted
+  apart, the Total is the kept side's total, the whole `limit` goes to that side, and a line
+  says how many references from the other side were left out. Without the xref database,
+  `metadata` says it cannot be answered instead of reporting zero, and `code` leaves out the
+  form data sources and menu placements, which are metadata. To fit the tool-schema budget,
+  the `ownerName` and `targetName` descriptions are shorter. The scoping rule they repeated
+  stays in the tool description.
+
 ### Fixed
 - **`find_references` refuses an argument it does not take instead of ignoring it.** Unknown
   arguments were dropped silently, so `offset: 50` (the tool has no paging) returned the same
