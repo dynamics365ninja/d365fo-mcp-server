@@ -271,7 +271,11 @@ const CHARS_PER_TOKEN = 4;
 //
 // Thirteen parameter descriptions lost what their type, their enum or the tool's own text already
 // says: 45_095 -> 44_726, and the ceiling follows it down.
-const TOTAL_BUDGET = 44_800;
+//
+// Raised DELIBERATELY by 300 for run_systest_class's `changedSince` and `listOnly` (+224): the
+// tests of a change set, picked from the repository, instead of the agent guessing which test
+// classes cover the objects it changed. `className` is no longer required (+-2).
+const TOTAL_BUDGET = 45_100;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
 // install does: measured 324 chars for the tool (its schema, description and

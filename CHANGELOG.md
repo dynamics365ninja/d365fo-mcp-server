@@ -28,6 +28,19 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`run_systest_class(changedSince="<ref>")` picks and runs the test classes of a change
+  set.** A test class is picked when it changed since the ref, or when its code (declaration
+  and methods, comments and strings left out) names an object that changed: the table it
+  fills, the class it calls, the base test class it extends. An extension counts as the
+  object it extends, so a change to `CustTable.ContosoExt` picks the tests that use
+  `CustTable`. Candidates are the AxClass files of the git work tree, nothing else is read.
+  The answer opens with the picked classes and why, then runs them as one `className` list.
+  `listOnly=true` lists them and runs nothing. Classes of several models are listed with one
+  call per model and not run, since one run covers one model. Only direct mentions count: a
+  test of a class that uses a changed table is not found through that class. `className` is
+  no longer required, and a call with neither now says so instead of running `/test:`.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
