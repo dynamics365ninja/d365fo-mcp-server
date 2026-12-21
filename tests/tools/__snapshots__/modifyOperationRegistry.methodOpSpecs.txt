@@ -7,13 +7,13 @@ Parameter spec for operation 'add-method' — pass these NESTED inside `params` 
   optional methodParameters (string): e.g. "str _param1, int _param2"
   optional tags (string | string[]): Tag label (any text: ticket key, project, feature) written as <Tags> on the element an add-* adds or modify-field / modify-enum-value edits. "A, B" or ["A","B"]. Omitted: D365FO_DEFAULT_TAG applies to an add, never over an existing tag; "" = none (on a modify: removes). Object: modify-property propertyPath="Tags".
   optional tagsMode (string (replace | add | remove)): With an explicit tags: replace (default), add to, or remove from the existing tags.
-Note: Adds OR updates in place when the method name exists (position preserved). methodName is derived from the source signature when omitted. sourceCode may carry several methods at once. Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" adds that override; one that exists already (LineDs.init, OkButton.clicked) has its source replaced in place.
+Note: Adds OR updates in place when the method name exists (position preserved). methodName is derived from the source signature when omitted. sourceCode may carry several methods at once. Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" adds that override; one that exists already (LineDs.init, LineDs.ItemId.modified, OkButton.clicked) has its source replaced in place. A new field method needs the field among the data source's fields.
 mutationOneOf: null
 
 ## remove-method
 Parameter spec for operation 'remove-method' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="remove-method").
   REQUIRED methodName (string): Method name. add-method/add-display-method: derived from the source signature when omitted; remove-method: required. replace-code: optional scope — for form control overrides use "ControlName.methodName" (e.g. "PostButton.clicked"). add-service-operation: the method of the service class to call, operationName when omitted.
-Note: Forms: methodName="DataSource.method" or "Control.method" removes that data source or control method (the last override of a control also removes its holder; a data source keeps an empty <Methods />). A data source FIELD method ("DS.Field.method") is refused: change it with replace-code.
+Note: Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" removes that method (the last override of a control or of a field also removes its holder; a data source keeps an empty <Methods />).
 mutationOneOf: null
 
 ## replace-code
@@ -21,7 +21,7 @@ Parameter spec for operation 'replace-code' — pass these NESTED inside `params
   REQUIRED oldCode (string): Exact existing X++ snippet to find (whitespace-trimmed match); methodName scopes the search to that method's Source block.
   REQUIRED newCode (string): Replacement for the first occurrence of oldCode; pass "" to delete the snippet.
   optional methodName (string): Method name. add-method/add-display-method: derived from the source signature when omitted; remove-method: required. replace-code: optional scope — for form control overrides use "ControlName.methodName" (e.g. "PostButton.clicked"). add-service-operation: the method of the service class to call, operationName when omitted.
-Note: Surgical oldCode→newCode replacement — NOT sourceCode/methodCode. Preferred for rewriting a known method. Form control overrides: methodName="ControlName.methodName".
+Note: Surgical oldCode→newCode replacement — NOT sourceCode/methodCode. Preferred for rewriting a known method. Form overrides: methodName="ControlName.methodName", "DataSource.method" or "DataSource.Field.method".
 mutationOneOf: null
 
 ## add-display-method

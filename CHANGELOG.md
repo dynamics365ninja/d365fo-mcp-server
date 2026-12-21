@@ -28,6 +28,16 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="modify")` now reaches the methods of a form data source field
+  (`methodName="ContosoRentHeader.RentDate.modified"`).** `remove-method` refused these names,
+  `add-method` on one that exists sent it to the bridge (which adds a second copy instead of
+  updating it), and `replace-code` scoped to one found nothing, because the scope split the name
+  at the first dot. Now an existing field method is updated in place and removed on the XML (its
+  `<Field>` holder goes with its last method), `replace-code` edits only that method, and a new
+  one is written to the XML when no bridge is running, after checking that the data source exists
+  and lists the field. With a bridge, a new field method still goes through the bridge.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

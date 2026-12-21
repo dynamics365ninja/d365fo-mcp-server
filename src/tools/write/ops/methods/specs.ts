@@ -17,22 +17,22 @@ export const METHOD_OP_SPECS = {
       'Adds OR updates in place when the method name exists (position preserved). methodName is derived ' +
       'from the source signature when omitted. sourceCode may carry several methods at once. ' +
       'Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" adds that override; ' +
-      'one that exists already (LineDs.init, OkButton.clicked) has its source replaced in place.',
+      'one that exists already (LineDs.init, LineDs.ItemId.modified, OkButton.clicked) has its source replaced in ' +
+      'place. A new field method needs the field among the data source\'s fields.',
   },
   'remove-method': {
     required: ['methodName'],
     optional: [],
     note:
-      'Forms: methodName="DataSource.method" or "Control.method" removes that data source or control method ' +
-      '(the last override of a control also removes its holder; a data source keeps an empty <Methods />). ' +
-      'A data source FIELD method ("DS.Field.method") is refused: change it with replace-code.',
+      'Forms: methodName="DataSource.method", "DataSource.Field.method" or "Control.method" removes that method ' +
+      '(the last override of a control or of a field also removes its holder; a data source keeps an empty <Methods />).',
   },
   'replace-code': {
     required: ['oldCode', 'newCode'],
     optional: ['methodName'],
     note:
       'Surgical oldCode→newCode replacement — NOT sourceCode/methodCode. Preferred for rewriting a known ' +
-      'method. Form control overrides: methodName="ControlName.methodName".',
+      'method. Form overrides: methodName="ControlName.methodName", "DataSource.method" or "DataSource.Field.method".',
   },
   'add-display-method': {
     required: ['methodName', 'sourceCode'],
