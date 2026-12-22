@@ -29,6 +29,81 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+
+- **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
+  punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
+  the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
+  "post", and `Discount OR surcharge` every label with either word. `posting profile?` and
+  `Note: posting` raised an FTS5 syntax error and fell to the slower LIKE scan. Every word is
+  now quoted, so it is matched as text.
+
+- **`d365fo_file(action="undo")` undoes a created file after it was staged with `git add`.** Undo
+  counted any file in the git index as tracked and ran `git checkout HEAD -- <path>`, which fails
+  for a file HEAD does not have ("did not match any file(s) known to git"). Undo now asks whether
+  the file is in HEAD (`git cat-file -e HEAD:<path>`). A staged file that is not in HEAD is
+  handled like an untracked one: it is deleted only when this session created it, and its index
+  entry is removed with `git rm --cached`.
+
+- **`search` finds a word with letters outside ASCII.** The query cleaner kept only what `\w`
+  matches, which is ASCII, so `Přístup` became the words `P` and `stup`: the first was dropped
+  and the second searched as a prefix, which found words starting with "stup" and never the
+  description that holds "Přístup". The Czech stop words (`ukaž`, `třídy`) never matched for
+  the same reason. Letters of every script are now kept. No re-index needed.
+
+- **`update_symbol_index` takes the AOT folder from the file's own folder.** It took the first
+  folder in the whole path whose name starts with `Ax`, so a folder above the model named like
+  one (`C:\Users\axel\…`, `D:\AxDev\…`, or a model called `AxContosoTools`) won: the file was
+  indexed with a type made from that folder's name (`dev`) and the folder above it as its
+  model, and a model descriptor under such a folder was indexed as an object. The AOT folder is
+  now the file's parent (`AxLabelFile` for a label text file), and model re-index lists only
+  the XML files directly in an AOT folder. Run `update_symbol_index` on a file indexed under
+  the wrong model to correct it.
+
+- **Undo of a created object no longer removes a project entry the create did not add.** The
+  created-artifact ledger recorded the configured project for every create, so undo took the
+  object's `<Content Include>` out of a project that already listed it before the create. On the
+  bridge paths a create that registered in a project found in the solution recorded no project,
+  so undo left that entry behind. All three create paths now record the project only when
+  `addToProject` reported that it added the entry, and record the project it really used.
+
+- **Undoing two new objects of one type no longer leaves an empty project folder entry.** When a
+  create added a `<Folder Include>` (for example `Data Entities\`) and a second create put
+  another object in it, the undo of the first object read and dropped the "this session added
+  the folder" record even though the folder was still in use. The undo of the second object
+  then kept the empty folder entry. The record is now read only once no object uses the folder.
+
+- **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
+  already cleaned.** When the active project and the model's project list named the same
+  `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
+  `k:/projects/a.rnrproj`), the membership lookup read it twice and listed it as an owner twice.
+  Delete removed the entry from the first and then reported "the entry did not match on
+  removal" for the second. Project paths are now compared case-insensitively with `/` and `\`
+  treated alike, so each project is read once.
+
+- **Project writes treat `/` and `\` alike in `.rnrproj` Include and Folder entries.** MSBuild
+  reads both as a path separator, but every Include comparison used the text as written. A
+  project edited by hand or generated outside Visual Studio with `AxClass/Name` or
+  `Folder Include="Classes/"` got a second `AxClass\Name` entry and a second `Classes\` folder
+  on the next create, delete and undo did not find the entry to remove, and project removal did
+  not count it as membership. Includes are now compared with `/` folded to `\`.
+
+- **A model's `.rnrproj` is found in the solution whatever the case of its file name.** The
+  solution scan that picks the project to register a new object in (when `projectPath` is not
+  set) matched the model name and the `.rnrproj` extension case-sensitively, so
+  `contosoext.rnrproj` or `ContosoExt.RNRPROJ` was not found for model `ContosoExt` and the
+  create reported that no project exists. The match is now case-insensitive, as Windows file
+  names are.
+
+- **`validate_code` no longer reports SEL001 for `today()` in a comment or a string.** The rule
+  matched the raw text, so a trailing comment that named the old call, as in "ToDate = today()",
+  was reported as a deprecated call. It now matches code only, like the other select rules.
+
+- **`validate_code` accepts the short names of the report attributes.** RPT001 and RPT002
+  looked only for `SRSReportParameterAttribute` and `SRSReportDataSetAttribute`, so a data
+  provider that wrote `[SRSReportParameter(...)]` or `[SRSReportDataSet(...)]`, which X++
+  allows and shipped code uses, was reported as missing its contract or its dataset getter.
+  Both spellings now count, and a name that appears only in a comment no longer does.
+
 - **`validate_code` reports a table without a TableGroup or a Label as a warning, not an
   error.** XML003 and XML002 made the result an error, but such a table compiles and deploys:
   the platform reads a missing TableGroup as Miscellaneous, and shipped tables leave it out.
@@ -4966,7 +5041,6 @@ several entries below take effect only then, and each of those says so.
   channel in stdio mode), and a failed build is reported by name rather than
   as "metadata path not accessible".
 
-
 ---
 
 ## [1.17.1] — 2026-09-04
@@ -5001,7 +5075,6 @@ several entries below take effect only then, and each of those says so.
   not authored and the one noted-but-unfixed defect moved to `docs/BACKLOG.md`
   rather than disappearing with it. This is the second plan file to go the same
   way; the v3 one was deleted 2026-09-01.
-
 
 ### Added
 - **`report-design` — the first write path an AxReport has ever had.**
@@ -5228,7 +5301,6 @@ several entries below take effect only then, and each of those says so.
   Windows had dropped the two Linux `@biomejs` optional-dependency entries from
   the lockfile, which broke `npm ci` on the Linux CI runners; they are restored.
   (PR #1007)
-
 
 ---
 
