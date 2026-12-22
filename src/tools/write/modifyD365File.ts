@@ -573,6 +573,7 @@ export const ModifyD365FileArgsSchema = z.object({
   dutyName: z.string().optional().describe('add-duty / remove-duty: REQUIRED — the duty to reference, by AOT name.'),
   privilegeName: z.string().optional().describe('add-privilege / remove-privilege: REQUIRED — the privilege to reference, by AOT name.'),
   dataEntityName: z.string().optional().describe('add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to.'),
+  entityMethods: z.union([z.array(z.string()), z.string()]).optional().describe('add-data-entity-permission: methods of the data entity the privilege may invoke.'),
   operationName: z.string().optional().describe('add-service-operation / remove-service-operation: REQUIRED — the service operation name to add or remove.'),
 
   // For remove-diagnostic-suppression (ignore-diagnostic-list).
@@ -2283,7 +2284,7 @@ async function runModify(
 
     // The offline rule set on the same text. The object's <Declaration> supplies
     // the class header a method snippet lacks; without it, fewer rules apply.
-    const xppRuleNote = writtenXpp ? validateWrittenXpp(writtenXpp, afterContent, operation === 'replace-code' ? args.oldCode : undefined) : '';
+    const xppRuleNote = writtenXpp ? validateWrittenXpp(writtenXpp, afterContent, operation === 'replace-code' ? args.oldCode : undefined, context.symbolIndex) : '';
 
     const changedLinesNote = replaceCodeBefore !== null && afterContent !== null
       ? renderChangedLines(replaceCodeBefore, afterContent)
