@@ -204,10 +204,15 @@ function matchAll(
 
 // Rule implementations
 
-/** SEL001 — today() is deprecated; use DateTimeUtil::getToday(...). */
+/**
+ * SEL001 — today() is deprecated; use DateTimeUtil::getToday(...).
+ *
+ * Matched on the masked text: a comment that names the old call ("ToDate = today()"
+ * in RetailKitConfigurator) or a string holding it is not a call.
+ */
 function checkTodayDeprecated(code: string): ValidationViolation[] {
   return matchAll(
-    code,
+    maskStringsAndComments(code),
     /\btoday\s*\(\s*\)/gi,
     'SEL001',
     // xppc compiles today() — this is a best-practice finding (BPUpgradeCodeToday),
@@ -1592,6 +1597,15 @@ function checkForeignJoinSyntax(code: string): ValidationViolation[] {
  * worth catching at write time. PreProcess variants are exempt from RPT001
  * (their contract can travel via the controller).
  */
+/**
+ * The contract and dataset attributes, in either spelling. X++ lets an attribute drop
+ * its "Attribute" suffix, and 31 of the 591 shipped DP classes do
+ * (`[SRSReportDataSet(tableStr(BankPaymentByDateTmp))]` in BankPaymentByDateDP).
+ * Matched on masked text, so a name in a comment does not count as the attribute.
+ */
+const SRS_PARAMETER_ATTRIBUTE = /\bSRSReportParameter(?:Attribute)?\s*\(/i;
+const SRS_DATASET_ATTRIBUTE = /\bSRSReportDataSet(?:Attribute)?\s*\(/i;
+
 function checkReportDpShape(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
   const extendsMatch = masked.match(/\bextends\s+(SRSReportDataProvider(?:Base|PreProcess(?:TempDB)?))\b/i);
@@ -1607,7 +1621,7 @@ function checkReportDpShape(code: string): ValidationViolation[] {
   if (!isPreProcess
       && !isAbstract
       && /\bparmDataContract\s*\(/i.test(masked)
-      && !/SRSReportParameterAttribute/i.test(code)) {
+      && !SRS_PARAMETER_ATTRIBUTE.test(masked)) {
     violations.push({
       rule: 'RPT001',
       severity: 'error',
@@ -1620,7 +1634,7 @@ function checkReportDpShape(code: string): ValidationViolation[] {
     });
   }
 
-  if (/\bprocessReport\s*\(/i.test(masked) && !/SRSReportDataSetAttribute/i.test(code)) {
+  if (/\bprocessReport\s*\(/i.test(masked) && !SRS_DATASET_ATTRIBUTE.test(masked)) {
     violations.push({
       rule: 'RPT002',
       severity: 'warning',
@@ -1734,7 +1748,9 @@ function checkTableProperties(code: string, stats?: PropertyStatsProvider): Vali
   if (label.applies && !/<Label>[^<]+<\/Label>/i.test(header)) {
     violations.push({
       rule: 'XML002',
-      severity: 'error',
+      // A table without a label compiles and deploys. Best practice asks for one,
+      // which makes this a warning, not a reason to refuse the write.
+      severity: 'warning',
       excerpt: '<AxTable> — missing <Label>',
       fix: `Add <Label>@YourModel:TableLabel</Label> to the table header (create the label first via labels). Evidence: ${label.evidence}.`,
     });
@@ -1756,9 +1772,11 @@ function checkTableProperties(code: string, stats?: PropertyStatsProvider): Vali
     }
     violations.push({
       rule: 'XML003',
-      severity: 'error',
+      // A missing TableGroup is legal: the platform reads it as Miscellaneous, and
+      // shipped tables leave it out (ASOHOrderClassTable). Setting it is advice.
+      severity: 'warning',
       excerpt: '<AxTable> — missing <TableGroup>',
-      fix: `Add <TableGroup> to the table header. Most common standard values: ${suggestion}. Evidence: ${tableGroup.evidence}.`,
+      fix: `Set <TableGroup> in the table header, or leave it out for Miscellaneous. Most common standard values: ${suggestion}. Evidence: ${tableGroup.evidence}.`,
     });
   }
 
