@@ -16,6 +16,10 @@ export const SYMBOL_TYPES = [
   'menu-item-display', 'menu-item-action', 'menu-item-output',
   'table-extension', 'class-extension', 'form-extension',
   'enum-extension', 'edt-extension', 'data-entity-extension', 'menu-extension',
+  // SIMPLE_OBJECT_KINDS (src/metadata/simpleObjectKinds.ts), and business events (classes).
+  'tile', 'kpi', 'resource', 'form-part', 'composite-entity',
+  'workflow-category', 'workflow-type', 'workflow-approval', 'workflow-task', 'workflow-automated-task',
+  'business-event',
   'all',
 ] as const;
 

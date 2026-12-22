@@ -23,6 +23,8 @@ import { detectObjectTypeInDb, isNotFoundResultText } from '../../utils/metadata
 import { completionTool } from './completion.js';
 import { getMethodTool } from './getMethod.js';
 import { readObjectXml } from './objectXml.js';
+import { reindexIfChangedOnRead } from '../sdlc/reindexOnRead.js';
+import { prependNote } from './diskFallback.js';
 import { COMPACT_METHODS_HINT } from '../../utils/methodBodyHint.js';
 
 /** Ceiling on one plural call — inherited from the retired batch_get_info. */
@@ -259,7 +261,17 @@ async function answerForActualType(
 }
 
 /** Resolve one object through its registered reader, with the shared not-found guidance. */
+/**
+ * readObjectUnchecked, after re-indexing the object's file when it changed on disk since
+ * it was indexed (opt-in: REINDEX_ON_READ, see reindexOnRead.ts). The reply then says so.
+ */
 async function readObject(ref: ObjectRef, context: XppServerContext, allowTypeCorrection = true) {
+  const note = await reindexIfChangedOnRead(ref.objectType, ref.name, context);
+  const result = await readObjectUnchecked(ref, context, allowTypeCorrection);
+  return note ? prependNote(result, note) : result;
+}
+
+async function readObjectUnchecked(ref: ObjectRef, context: XppServerContext, allowTypeCorrection = true) {
   const { objectType, name } = ref;
   // `compact` means the same thing for every type that has a verbose form —
   // see applyCompactTranslation.

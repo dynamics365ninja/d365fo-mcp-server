@@ -9,6 +9,7 @@ import { lookupSymbolsNocase, lookupSymbolNocase, type DbLike } from '../../util
 import { compileModelLabels } from '../write/compileLabels.js';
 import { buildFreshness, type BuildFreshnessStatus } from '../../utils/buildMarker.js';
 import { validateMoniker, BP_MONIKER_CATALOG } from '../../knowledge/bpMonikers/index.js';
+import { bpFixFor } from '../../knowledge/bpMonikers/fixes.js';
 import { pipelineParitySections } from './bpPipelineParity.js';
 import { formDataSourcesAllLocal } from '../xml/formDataSourceDomain.js';
 import {
@@ -570,24 +571,35 @@ export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>):
   });
 }
 
+/**
+ * The findings, one bullet each. A moniker in BP_MONIKER_FIXES gets a `fix:` line on its first
+ * finding only: fifty findings of one rule need the fix once, not fifty times.
+ */
 function renderFindingLines(findings: ParsedBpFinding[]): string {
+  const fixed = new Set<string>();
+  const fixLine = (f: ParsedBpFinding): string => {
+    const fix = bpFixFor(f.moniker, f.path);
+    if (!fix || fixed.has(f.moniker!.toLowerCase())) return '';
+    fixed.add(f.moniker!.toLowerCase());
+    return `\n      fix: ${fix}`;
+  };
   const lines = findings.map(f => {
     if (f.moniker === null) return `  • ${f.target} (${f.possibleRules ? `one of ${f.possibleRules.join(', ')}` : 'rule not named on this line'})${f.message ? `: ${f.message}` : ''}`;
     const flag = f.knownMoniker ? '' : ' ⚠️ not in the extracted moniker catalog — verify the spelling';
     const desc = f.description ? ` — ${f.description}` : '';
     // A bare count is not a location: say so, rather than let "(1)" read like one.
     if (f.tallyOnly) {
-      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s), no element path next to the rule in the output${flag}`;
+      return `  • ${f.moniker}${desc}: ${f.target} occurrence(s), no element path next to the rule in the output${flag}${fixLine(f)}`;
     }
     const head = `  • ${f.moniker}${desc} (${f.target})${flag}`;
-    if (!f.path) return head;
+    if (!f.path) return head + fixLine(f);
     // The path is printed on its own line and labelled, because it is the value
     // add-diagnostic-suppression takes VERBATIM as diagnosticPath. Leaving it
     // inline among the prose is what sent agents back to the raw log to copy it
     // out by eye.
     const where = [f.severity, f.elementType, f.position].filter(Boolean).join(' ');
     return `${head}\n      path: ${f.path}${where ? `\n      ${where}` : ''}` +
-      (f.message ? `\n      ${f.message}` : '');
+      (f.message ? `\n      ${f.message}` : '') + fixLine(f);
   });
   return lines.join('\n');
 }

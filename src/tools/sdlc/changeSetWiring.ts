@@ -137,7 +137,7 @@ async function readModelLabels(modelDir: string): Promise<Map<string, Set<string
   return byFile;
 }
 
-type Verdict = { ok: boolean; warn?: boolean; text: string };
+export type Verdict = { ok: boolean; warn?: boolean; text: string };
 
 export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: string; isError?: boolean }> {
   const { ref, modelName } = input;
@@ -154,23 +154,7 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
   const modelDir = changed.length > 0 ? path.dirname(path.dirname(changed[0].file)) : '';
 
   // Entry points per changed object. An object with none gets '–' in the security column.
-  const entryPoints = new Map<string, EntryPoints>();
-  for (const c of changed) {
-    const folder = c.axFolder.toLowerCase();
-    if (MENU_ITEM_FOLDERS.has(folder)) entryPoints.set(c.file, { menuItems: [c.name] });
-    // `<Item>.<Suffix>`: the privileges of the item it extends grant it.
-    else if (MENU_ITEM_EXTENSION_FOLDERS.has(folder)) entryPoints.set(c.file, { menuItems: [c.name.split('.')[0]] });
-    else if (folder === 'axservice' || folder === 'axdataentityview') {
-      let xml = '';
-      try { xml = await fs.readFile(c.file, 'utf-8'); } catch { /* deleted after the diff */ }
-      if (folder === 'axservice') {
-        const ops = referencedNames(xml, 'AxServiceOperation');
-        if (ops.length > 0) entryPoints.set(c.file, { menuItems: [], operations: ops.map(o => `${c.name}.${o}`) });
-      } else if (/<IsPublic>Yes<\/IsPublic>/i.test(xml)) {
-        entryPoints.set(c.file, { menuItems: [], entity: c.name });
-      }
-    }
-  }
+  const entryPoints = await entryPointsOf(changed);
   const security = entryPoints.size > 0 ? await securityVerdicts([...entryPoints.values()], modelDir, input.db) : undefined;
   const modelLabels = modelDir ? await readModelLabels(modelDir) : new Map<string, Set<string>>();
   const projectsKnown = !!input.activeProjectPath || input.siblingProjectPaths.length > 0;
@@ -251,7 +235,33 @@ export async function checkChangeSetWiring(input: WiringInput): Promise<{ text: 
   return { text: lines.join('\n') };
 }
 
-interface EntryPoints {
+/**
+ * The entry points of changed objects, keyed by file: a menu item (or the item a menu item
+ * extension extends), each operation of a service, a public data entity. Objects with none
+ * are left out.
+ */
+export async function entryPointsOf(changed: Array<{ axFolder: string; name: string; file: string }>): Promise<Map<string, EntryPoints>> {
+  const entryPoints = new Map<string, EntryPoints>();
+  for (const c of changed) {
+    const folder = c.axFolder.toLowerCase();
+    if (MENU_ITEM_FOLDERS.has(folder)) entryPoints.set(c.file, { menuItems: [c.name] });
+    // `<Item>.<Suffix>`: the privileges of the item it extends grant it.
+    else if (MENU_ITEM_EXTENSION_FOLDERS.has(folder)) entryPoints.set(c.file, { menuItems: [c.name.split('.')[0]] });
+    else if (folder === 'axservice' || folder === 'axdataentityview') {
+      let xml = '';
+      try { xml = await fs.readFile(c.file, 'utf-8'); } catch { /* deleted after the diff */ }
+      if (folder === 'axservice') {
+        const ops = referencedNames(xml, 'AxServiceOperation');
+        if (ops.length > 0) entryPoints.set(c.file, { menuItems: [], operations: ops.map(o => `${c.name}.${o}`) });
+      } else if (/<IsPublic>Yes<\/IsPublic>/i.test(xml)) {
+        entryPoints.set(c.file, { menuItems: [], entity: c.name });
+      }
+    }
+  }
+  return entryPoints;
+}
+
+export interface EntryPoints {
   /** Menu items, followed through the disk and the index. */
   menuItems: string[];
   /** `<Service>.<operation>`, each granted on its own (disk only). */
@@ -261,7 +271,7 @@ interface EntryPoints {
 }
 
 /** The security cell of an object's entry points: a full chain, or where it stops. */
-async function securityVerdicts(all: EntryPoints[], modelDir: string, db: any): Promise<(ep: EntryPoints) => Verdict> {
+export async function securityVerdicts(all: EntryPoints[], modelDir: string, db: any): Promise<(ep: EntryPoints) => Verdict> {
   const disk = await readDiskSecurity(modelDir);
   const menuItems = [...new Set(all.flatMap(e => e.menuItems))];
   const privilegesOf = (e: EntryPoints) => [
