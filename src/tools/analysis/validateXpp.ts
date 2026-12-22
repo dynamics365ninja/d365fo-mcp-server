@@ -1745,7 +1745,8 @@ function checkReportDpShape(code: string): ValidationViolation[] {
     });
   }
 
-  if (/\bprocessReport\s*\(/i.test(masked) && !SRS_DATASET_ATTRIBUTE.test(masked)) {
+  // Same exemption for the dataset getters: the concrete subclasses declare them.
+  if (!isAbstract && /\bprocessReport\s*\(/i.test(masked) && !SRS_DATASET_ATTRIBUTE.test(masked)) {
     violations.push({
       rule: 'RPT002',
       severity: 'warning',

@@ -392,6 +392,12 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **RPT002 no longer warns on an abstract report data-provider base.** An abstract DP base
+  keeps the shared `processReport()` work and leaves the `[SRSReportDataSetAttribute]`
+  getters to its concrete subclasses (shipped: `CustVendAdvanceInvoiceDP`), so the warning
+  that no getter exists was wrong there. RPT001 already exempted abstract bases. Concrete
+  DPs without a getter are still reported.
+
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
