@@ -274,3 +274,99 @@ describe('create writes the workflow object into its folder', () => {
     expect([...files.keys()].filter(p => p.endsWith('.xml'))).toEqual([]);
   });
 });
+
+describe('workflow tasks and automated tasks', () => {
+  it.each([
+    ['workflow-task', 'AxWorkflowTask', 'Workflow Tasks'],
+    ['workflow-automated-task', 'AxWorkflowAutomatedTask', 'Workflow Automated Tasks'],
+  ])('%s lives in %s, "%s" in the project, and documents its properties', (objectType, folder, display) => {
+    expect(aotFolderFor(objectType)).toBe(folder);
+    expect((new ProjectFileManager() as any).getFolderName(objectType)).toBe(display);
+    expect(renderCreatePropertySpec(objectType)).toContain('REQUIRED');
+  });
+
+  const TASK = {
+    canceledEventHandler: 'ContosoRentalTaskEventHandler', configurationKey: 'LogisticsBasic',
+    delegateMenuItem: 'ContosoRentalDelegate', document: 'ContosoRentalDocument', documentMenuItem: 'ContosoRental',
+    documentPreviewFieldGroup: 'AutoReport', helpText: '@ContosoExt:H', label: '@ContosoExt:L',
+    resubmitMenuItem: 'ContosoRentalResubmit', startedEventHandler: 'ContosoRentalTaskEventHandler',
+    workItemsCreatedEventHandler: 'ContosoRentalTaskEventHandler', outcomeEventHandler: 'ContosoRentalTaskEventHandler',
+    outcomes: [
+      { name: 'Complete', actionMenuItem: 'ContosoRentalTaskComplete' },
+      { name: 'Reject', actionMenuItem: 'ContosoRentalTaskReject', type: 'return' },
+      { name: 'RequestChange', actionMenuItem: 'ContosoRentalTaskRequestChange', type: 'RequestChange', eventHandler: 'ContosoOtherHandler' },
+    ],
+  };
+
+  it('task: scalars alphabetically, then the outcomes in the shipped shape (AdvancedLedgerEntryHeaderTask)', () => {
+    const xml = gen('workflow-task', 'ContosoRentalTask', TASK);
+    expect(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>\n<AxWorkflowTask xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">\n')).toBe(true);
+    expect(rootChildren(xml)).toEqual([
+      'Name', 'CanceledEventHandler', 'ConfigurationKey', 'DelegateMenuItem', 'Document', 'DocumentMenuItem',
+      'DocumentPreviewFieldGroup', 'HelpText', 'Label', 'ResubmitMenuItem', 'StartedEventHandler',
+      'WorkItemsCreatedEventHandler', 'WorkflowOutcomes',
+    ]);
+    expect(xml).toContain(
+      '\t<WorkflowOutcomes>\n' +
+      '\t\t<AxWorkflowOutcome xmlns="">\n\t\t\t<Name>Complete</Name>\n' +
+      '\t\t\t<ActionMenuItem>ContosoRentalTaskComplete</ActionMenuItem>\n' +
+      '\t\t\t<EventHandler>ContosoRentalTaskEventHandler</EventHandler>\n\t\t</AxWorkflowOutcome>\n' +
+      '\t\t<AxWorkflowOutcome xmlns="">\n\t\t\t<Name>Reject</Name>\n' +
+      '\t\t\t<ActionMenuItem>ContosoRentalTaskReject</ActionMenuItem>\n' +
+      '\t\t\t<EventHandler>ContosoRentalTaskEventHandler</EventHandler>\n\t\t\t<Type>Return</Type>\n\t\t</AxWorkflowOutcome>\n' +
+      '\t\t<AxWorkflowOutcome xmlns="">\n\t\t\t<Name>RequestChange</Name>\n' +
+      '\t\t\t<ActionMenuItem>ContosoRentalTaskRequestChange</ActionMenuItem>\n' +
+      '\t\t\t<EventHandler>ContosoOtherHandler</EventHandler>\n\t\t\t<Type>RequestChange</Type>\n\t\t</AxWorkflowOutcome>\n' +
+      '\t</WorkflowOutcomes>\n</AxWorkflowTask>\n',
+    );
+  });
+
+  it('task: refuses a missing document, no Complete outcome, an outcome without a menu item, a duplicate and a bad type', () => {
+    const t = (props: Record<string, unknown>) => () => gen('workflow-task', 'ContosoRentalTask', props);
+    const complete = { name: 'Complete', actionMenuItem: 'M' };
+    expect(t({ outcomes: [complete] })).toThrow(/requires properties\.document/);
+    expect(t({ document: 'D' })).toThrow(/at least one Complete outcome/);
+    expect(t({ document: 'D', outcomes: [{ name: 'Reject', actionMenuItem: 'M', type: 'Return' }] })).toThrow(/at least one Complete outcome/);
+    expect(t({ document: 'D', outcomes: [{ name: 'Complete' }] })).toThrow(/needs actionMenuItem/);
+    expect(t({ document: 'D', outcomes: [complete, complete] })).toThrow(/two outcomes are called/);
+    expect(t({ document: 'D', outcomes: [complete, { name: 'X', actionMenuItem: 'M', type: 'Deny' }] })).toThrow(/not a valid value/);
+  });
+
+  it('automated task: Name, then the scalars alphabetically (SysUserRequestInactivateUserAutomatedTask)', () => {
+    const xml = gen('workflow-automated-task', 'ContosoRentalAutoTask', {
+      configurationKey: 'LogisticsBasic', document: 'ContosoRentalDocument', executionEventHandler: 'ContosoRentalAutoTask',
+      helpText: '@ContosoExt:H', label: '@ContosoExt:L', canceledEventHandler: 'ContosoRentalAutoTask',
+    });
+    expect(xml).toBe(
+      '<?xml version="1.0" encoding="utf-8"?>\n' +
+      '<AxWorkflowAutomatedTask xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">\n' +
+      '\t<Name>ContosoRentalAutoTask</Name>\n' +
+      '\t<CanceledEventHandler>ContosoRentalAutoTask</CanceledEventHandler>\n' +
+      '\t<ConfigurationKey>LogisticsBasic</ConfigurationKey>\n' +
+      '\t<Document>ContosoRentalDocument</Document>\n' +
+      '\t<ExecutionEventHandler>ContosoRentalAutoTask</ExecutionEventHandler>\n' +
+      '\t<HelpText>@ContosoExt:H</HelpText>\n' +
+      '\t<Label>@ContosoExt:L</Label>\n' +
+      '</AxWorkflowAutomatedTask>\n',
+    );
+  });
+
+  it('automated task: refuses one without its execution event handler', () => {
+    expect(() => gen('workflow-automated-task', 'ContosoRentalAutoTask', { document: 'D' })).toThrow(/requires properties\.executionEventHandler/);
+  });
+
+  it('create writes both into their folders and lists unread keys', async () => {
+    const task = await createInContoso('workflow-task', 'ContosoRentalTask', {
+      document: 'ContosoRentalDocument', outcomes: [{ name: 'Complete', actionMenuItem: 'ContosoRentalTaskComplete' }], colour: 'Red',
+    });
+    expect(task.isError, task.content[0].text as string).toBeFalsy();
+    expect(task.content[0].text as string).toMatch(/NOT written[^\n]*colour/);
+    const auto = await createInContoso('workflow-automated-task', 'ContosoRentalAutoTask', {
+      document: 'ContosoRentalDocument', executionEventHandler: 'ContosoRentalAutoTask',
+    });
+    expect(auto.isError, auto.content[0].text as string).toBeFalsy();
+    const paths = [...files.keys()];
+    expect(paths.some(p => /[\\/]AxWorkflowTask[\\/]ContosoRentalTask\.xml$/.test(p)), paths.join(', ')).toBe(true);
+    expect(paths.some(p => /[\\/]AxWorkflowAutomatedTask[\\/]ContosoRentalAutoTask\.xml$/.test(p)), paths.join(', ')).toBe(true);
+  });
+});

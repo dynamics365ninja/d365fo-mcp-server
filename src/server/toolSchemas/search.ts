@@ -19,9 +19,9 @@ export const searchTool = {
           type: 'string',
           enum: ['all', 'extensions'],
           default: 'all',
-          description: '[single] Whole index, or only custom/ISV models. Ignored when `queries[]` is provided.',
+          description: '[single] Whole index, or only custom/ISV models. Ignored with `queries[]`.',
         },
-        query: { type: 'string', description: '[single|extensions] Search query (class name, method name, table name, etc.). REQUIRED unless using batch `queries[]`.' },
+        query: { type: 'string', description: '[single|extensions] Search query (object or member name). REQUIRED unless `queries[]`.' },
         type: {
           type: 'string',
           enum: ['class', 'table', 'field', 'method', 'enum', 'edt', 'form', 'query', 'view', 'map', 'report',
@@ -33,9 +33,9 @@ export const searchTool = {
           description: '[single] Filter by object type ("all" = no filter).',
           default: 'all'
         },
-        types: { type: 'array', items: { type: 'string' }, description: 'Several types.' },
+        types: { type: 'array', items: { type: 'string' }, description: 'Several types; also tile, kpi, resource, form-part, composite-entity, business-event, workflow-type|-category|-approval|-task|-automated-task.' },
         prefix: { type: 'string', description: '[extensions] Object name prefix (e.g., ISV_, Contoso).' },
-        limit: { type: 'number', description: '[single|extensions] Maximum results to return', default: 20 },
+        limit: { type: 'number', description: '[single|extensions] Max results', default: 20 },
         verbose: {
           type: 'boolean',
           default: false,
@@ -43,7 +43,7 @@ export const searchTool = {
         },
         queries: {
           type: 'array',
-          description: '[batch] Array of search queries to execute in parallel (max 10). When provided, runs in batch mode and `scope`/`query` are ignored.',
+          description: '[batch] Up to 10 searches run in parallel; `scope`/`query` are then ignored.',
           minItems: 1,
           maxItems: 10,
           items: {
@@ -60,7 +60,7 @@ export const searchTool = {
               limit: {
                 type: 'number',
                 default: 10,
-                description: 'Maximum results to return for this query',
+                description: 'Max results for this query',
               },
             },
             required: ['query'],

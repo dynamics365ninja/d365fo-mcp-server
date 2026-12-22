@@ -39,16 +39,16 @@ export const d365foFileTool = {
           enum: [
             'class', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report', 'edt',
             'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-            'data-entity-extension', 'query-extension', 'menu-item-display-extension',
+            'data-entity-extension', 'query-extension', 'view-extension', 'menu-item-display-extension',
             'menu-item-action-extension', 'menu-item-output-extension', 'menu-extension',
             'menu-item-display', 'menu-item-action', 'menu-item-output', 'menu',
             'security-privilege', 'security-duty', 'security-role',
             'security-duty-extension', 'security-role-extension',
             'ignore-diagnostic-list', 'model-descriptor',
-            'business-event', 'tile', 'kpi', 'map',
+            'business-event', 'tile', 'kpi', 'map', 'composite-data-entity',
             'service', 'service-group',
-            'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'aggregate-dimension', 'aggregate-data-entity', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval',
+            'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task', 'aggregate-dimension', 'aggregate-data-entity',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -60,7 +60,7 @@ export const d365foFileTool = {
         },
         modelName: {
           type: 'string',
-          description: 'Target model — auto-detected. NEVER from search results (source models).'
+          description: 'Target model — auto-detected. NEVER from search results.'
         },
         sourceCode: {
           type: 'string',
@@ -76,8 +76,8 @@ export const d365foFileTool = {
           type: 'string',
           description: '.rnrproj path, auto-detected.',
         },
-        xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
-        overwrite: { type: 'boolean', description: 'Allow overwriting.', default: false },
+        xmlContent: { type: 'string', description: 'Complete XML written verbatim (overwrite=true to replace).' },
+        overwrite: { type: 'boolean', default: false },
         groundingToken: {
           type: 'string',
           description: 'From prepare(change/create). Required for *-extension when GROUNDING_ENFORCE=true; object-bound.',
@@ -96,7 +96,7 @@ export const d365foFileTool = {
             'add-delete-action', 'remove-delete-action',
             'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
             'add-field-modification',
-            'add-data-source', 'add-control', 'remove-control', 'rename-control',
+            'add-data-source', 'add-control', 'remove-control', 'rename-control', 'add-part',
             'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
             'add-service-operation', 'remove-service-operation',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
@@ -106,31 +106,31 @@ export const d365foFileTool = {
             'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
             'modify-property',
             'add-query-range', 'remove-query-range', 'add-query-field',
-            'report-design', 'rename-object',
+            'report-design', 'rename-object', 'move-object',
           ],
           description:
-            '[modify] REQUIRED unless using operations[]. add-method also UPDATES in place; ' +
-            'replace-code: surgical oldCode→newCode.'
+            '[modify] REQUIRED unless operations[]. add-method also UPDATES in place; ' +
+            'replace-code: oldCode→newCode.'
         },
         operations: {
           type: 'array',
           maxItems: 20,
           description:
             '[modify|create] PREFERRED for 2+ edits to the SAME object — ONE call. ' +
-            'On create they run against the just-created object, under the name it actually got. ' +
+            'On create they run on the new object (its final name). ' +
             'Entries are {operation, …op-spec params}; objectType/objectName/modelName stay top-level. ' +
-            'Applied in order, stopped at the first failure, per-operation results back.',
+            'Applied in order up to the first failure, a result per operation.',
           items: { type: 'object', additionalProperties: true },
         },
         params: {
           type: 'object',
           additionalProperties: true,
           description:
-            '[modify|project] Operation-specific parameters as ONE nested object, per the op-spec lookup above. ' +
+            '[modify|project] The operation\'s parameters as ONE object, per its op-spec. ' +
             'A missing/wrong one returns the COMPLETE spec.',
         },
-        createBackup: { type: 'boolean', description: '[modify] Back up first.', default: false },
-        filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED: the file to roll back.' },
+        createBackup: { type: 'boolean', description: '[modify]', default: false },
+        filePath: { type: 'string', description: '[modify|delete] Absolute XML path, no index lookup (objects just created). [undo] REQUIRED: the file to roll back.' },
       },
       required: ['action'],
     },
