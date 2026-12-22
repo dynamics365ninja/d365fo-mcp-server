@@ -223,6 +223,13 @@ those are called out explicitly below.
   test of a class that uses a changed table is not found through that class. `className` is
   no longer required, and a call with neither now says so instead of running `/test:`.
 
+- **`run_bp_check` prints a `fix:` line under the findings of the 24 monikers it reports most
+  often.** The finding said what the rule checks but not what to do, so an agent looked the
+  moniker up before it could act. The line names the tool call where there is one (for
+  example `labels(action="create")` for BPErrorUnknownLabel, `modify-property` with the right
+  `objectType` for the eight OperationalDomain and SubscriberAccessLevel pipeline rules). It
+  appears once per moniker, on its first finding. Monikers without an entry print as before.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
