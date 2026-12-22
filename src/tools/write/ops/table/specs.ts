@@ -70,7 +70,7 @@ export const TABLE_OP_SPECS = {
       'field of the source field\'s type and EDT (fieldType overrides the EDT), in one write with its ' +
       'static method: sourceCode when given, else an existing method of that name, else a generated ' +
       'SysComputedColumn::returnField over the field it was mapped to. A key field is refused. ' +
-      'fieldType (an EDT name) works on an ENUM field too — it re-types the field to that EDT; fieldLabel ' +
+      'ON A TABLE / TABLE-EXTENSION FIELD: fieldType (an EDT name) works on an ENUM field too — it re-types the field to that EDT; fieldLabel ' +
       'takes a label id or raw text. fieldAllowEdit=false writes <AllowEdit>No</AllowEdit> and ' +
       'fieldAllowEditOnCreate=false writes <AllowEditOnCreate>No</AllowEditOnCreate> (staging key ' +
       'fields, BPErrorTablePrimaryKeyEditable); fieldIgnoreEdtRelation=true writes ' +
@@ -81,11 +81,11 @@ export const TABLE_OP_SPECS = {
       '<GroupPrompt>, the caption inside a field group, like fieldLabel (label id or raw text); an existing value is ' +
       'replaced, an empty string removes it. Only on a field the object defines itself: a table extension cannot ' +
       'change the GroupPrompt of a BASE-table field (refused). ' +
-      'DATA-ENTITY-EXTENSION: sets fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit and fieldAllowEditOnCreate on a mapped ' +
-      'field that is already in the extension, by editing the file in place (an existing element is replaced, ' +
+      'DATA-ENTITY and DATA-ENTITY-EXTENSION: sets (an empty string clears) fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit and fieldAllowEditOnCreate on a mapped ' +
+      'field that is already in the entity / extension, by editing the file in place (an existing element is replaced, ' +
       'a missing one inserted in serializer order; everything else, BOM and line endings included, is left ' +
       'as it was). fieldType, fieldEnumType, fieldStringSize, fieldIgnoreEdtRelation and a new binding ' +
-      '(dataField/dataSource) are not supported there and are refused.',
+      '(dataField/dataSource) are not supported there and are refused (on an entity: remove-field + add-field).',
   },
   'rename-field': {
     required: ['fieldName', 'fieldNewName'],

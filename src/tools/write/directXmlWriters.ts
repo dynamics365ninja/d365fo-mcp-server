@@ -2290,10 +2290,10 @@ const ENTITY_FIELD_PROP_ORDER: readonly string[] =
   ENTITY_FIELD_ELEMENT_ORDER.slice(1, ENTITY_FIELD_ELEMENT_ORDER.indexOf('Tags') + 1);
 
 /**
- * modify-field on a data-entity-extension: sets Label / HelpText / Mandatory / AllowEdit of a
+ * modify-field on a data-entity or data-entity-extension: sets (or, with an empty value, clears) Label / HelpText / Mandatory / AllowEdit of a
  * mapped field already in the file. An existing element is replaced in place; a missing one is
- * inserted in serializer order. Nothing else in the file is touched. Returns null when the
- * file is not a data-entity extension.
+ * inserted in serializer order. Nothing else in the file is touched. Also handles AllowEditOnCreate.
+ * Returns null when the file is neither a data entity nor a data-entity extension.
  */
 export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   filePath: string,
@@ -2303,13 +2303,15 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   let raw: string;
   try { raw = await fs.readFile(filePath, 'utf-8'); } catch { return null; }
   const content = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-  if (!/<AxDataEntityViewExtension\b/.test(content)) return null;
+  const isExtension = /<AxDataEntityViewExtension\b/.test(content);
+  if (!isExtension && !/<AxDataEntityView[\s>]/.test(content)) return null;
+  const owner = isExtension ? 'the extension' : 'the entity';
   const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const fieldRe = new RegExp(
     `<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxDataEntityViewField>`, 'i');
   const found = fieldRe.exec(content);
   if (!found) {
-    return { success: false, message: `❌ modify-field: the extension has no field '${fieldName}' — nothing was written.` };
+    return { success: false, message: `❌ modify-field: ${owner} has no field '${fieldName}' — nothing was written.` };
   }
   let el = found[0];
   const indent = /\n([ \t]*)<Name>/.exec(el)?.[1] ?? '\t\t\t';
@@ -2317,11 +2319,9 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
     // An element may be empty (<Label />) or carry attributes; replace it whole, never add a second.
     const elementOf = (tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?(?:/>|>[^<]*</${tag}>)`);
     const existing = elementOf(prop);
-    if (value === '') {
-      // Empty value means "remove the element". If absent, the state is already correct — skip.
-      if (existing.test(el)) el = el.replace(new RegExp(`\n[ \\t]*` + existing.source), '');
-      continue;
-    }
+    // An empty value clears the property: the element is removed (an empty <Label/> would read as "no label"
+    // too, but leaves noise and differs from what the designer writes).
+    if (value === '') { el = el.replace(new RegExp(`(?:\\n[ \\t]*)?${existing.source}`), ''); continue; }
     const text = `<${prop}>${escapeXml(value)}</${prop}>`;
     if (existing.test(el)) { el = el.replace(existing, () => text); continue; }
     // Insert after the last element that precedes it in serializer order (else after <Name>).
@@ -2339,7 +2339,7 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   await writeKeepingFormat(filePath, raw, updated);
   return {
     success: true,
-    message: `✅ Field '${fieldName}' updated on the extension (${Object.keys(props).join(', ')}); everything else in the file is untouched.`,
+    message: `✅ Field '${fieldName}' updated on ${owner} (${Object.keys(props).join(', ')}); everything else in the file is untouched.`,
   };
 });
 

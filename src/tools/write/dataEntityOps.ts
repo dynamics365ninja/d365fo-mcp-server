@@ -167,24 +167,28 @@ export async function entityAddField(filePath: string, args: Args): Promise<OpRe
 }
 
 /**
- * modify-field on a data-entity-extension: Label / HelpText / Mandatory / AllowEdit of a mapped
- * field already in the file, edited in place. Anything else is refused by name. Returns null when
- * the file is not an extension (the caller then falls through to the bridge).
+ * modify-field on a data-entity or data-entity-extension: Label / HelpText / Mandatory / AllowEdit /
+ * AllowEditOnCreate of a mapped field already in the file, edited in place (the bridge's ModifyField
+ * only looks up tables). An empty fieldLabel / fieldHelpText removes the element. Anything else is
+ * refused by name. Returns null when the file is neither (the caller then falls through to the bridge).
  */
-export async function modifyExtensionFieldOp(filePath: string, args: Args): Promise<OpResult> {
+export async function modifyEntityFieldOp(filePath: string, args: Args, kind: 'data-entity' | 'data-entity-extension' = 'data-entity-extension'): Promise<OpResult> {
   const unsupported = ['fieldType', 'fieldEnumType', 'fieldStringSize', 'fieldIgnoreEdtRelation', 'fieldGroupPrompt', 'dataField', 'dataSource']
     .filter(k => args[k] !== undefined && args[k] !== '');
   if (unsupported.length) {
     return {
       success: false,
       message:
-        `❌ modify-field on a data-entity-extension supports fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit and fieldAllowEditOnCreate only; ` +
-        `${unsupported.join(', ')} not supported — nothing was written.`,
+        `❌ modify-field on a ${kind} supports fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit and fieldAllowEditOnCreate only; ` +
+        `${unsupported.join(', ')} not supported — nothing was written.` +
+        (kind === 'data-entity' ? ' To change the binding or type of a mapped field, remove-field and add-field it again.' : ''),
     };
   }
   const props: Record<string, string> = {};
-  if (args.fieldLabel !== undefined && args.fieldLabel !== null) props.Label = String(args.fieldLabel);
-  if (args.fieldHelpText !== undefined && args.fieldHelpText !== null) props.HelpText = String(args.fieldHelpText);
+  // Blank (empty or whitespace-only) text clears the property.
+  const text = (v: unknown) => (String(v).trim() === '' ? '' : String(v));
+  if (args.fieldLabel !== undefined && args.fieldLabel !== null) props.Label = text(args.fieldLabel);
+  if (args.fieldHelpText !== undefined && args.fieldHelpText !== null) props.HelpText = text(args.fieldHelpText);
   if (args.fieldMandatory !== undefined) props.Mandatory = args.fieldMandatory ? 'Yes' : 'No';
   if (args.fieldAllowEdit !== undefined) props.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
   if (args.fieldAllowEditOnCreate !== undefined) props.AllowEditOnCreate = args.fieldAllowEditOnCreate ? 'Yes' : 'No';
