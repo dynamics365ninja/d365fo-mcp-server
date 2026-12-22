@@ -268,6 +268,18 @@ those are called out explicitly below.
   shipped Foundation model (3,266 entities) it reports no error, and warnings only where a
   file really has no key or its `PrimaryKey` names none.
 
+- **`get_object_info(objectType="model")` reads which module references a custom model really
+  uses.** Until now the model answer listed the descriptor's references and said that nothing
+  read the source. It now scans the model's object files for the types they name (EDTs, table
+  fields, extension subjects, types in X++ code), looks each one up in the symbol index and
+  reports three lists: missing references (a type from a package the descriptor does not
+  reference, with an example object), unused references (no type from that package is named,
+  and every package the code uses stays reachable without them, so the list can go as a
+  whole) and the used ones. Names in `identifierStr(...)` and the member argument of
+  `fieldStr`, `methodStr` and the like are not taken for types. References count
+  transitively, the way the compiler resolves them. Microsoft models are not scanned.
+  Without a symbol index the section says so instead of guessing.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
