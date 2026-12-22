@@ -22,7 +22,7 @@ import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js'
 import { getAutoDetectedCustomModels, getCustomModels, isCustomModel } from '../../utils/modelClassifier.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
-import { indexOneFile, isAotFolder } from './updateSymbolIndex.js';
+import { aotFolderIndex, indexOneFile, isAotFolder } from './updateSymbolIndex.js';
 
 /** Build output and VCS folders — the same ones the staleness scan skips. */
 const SKIPPED_DIRS = new Set(['bin', '.git', 'xppmetadata']);
@@ -44,7 +44,7 @@ export async function resolveModelFolder(
   for (const fp of context.symbolIndex.getModelFilePaths?.(model) ?? []) {
     if (!path.isAbsolute(fp)) continue;
     const parts = fp.split(/[\\/]/);
-    const aotIdx = parts.findIndex(p => isAotFolder(p));
+    const aotIdx = aotFolderIndex(parts);
     if (aotIdx >= 2 && parts[aotIdx - 1].toLowerCase() === model.toLowerCase()) {
       const folder = parts.slice(0, aotIdx).join(path.sep);
       if (fs.existsSync(folder)) return folder;
@@ -71,7 +71,11 @@ export async function resolveModelFolder(
   return null;
 }
 
-/** Every file update_symbol_index can index: XML in an Ax* folder, and label text files. */
+/**
+ * Every file update_symbol_index can index: XML directly in an Ax* folder, and label
+ * text files. XML deeper down (a resource's content, say) is no AOT object, and
+ * update_symbol_index would skip it.
+ */
 export function listModelFiles(folder: string): string[] {
   const files: string[] = [];
   const walk = (dir: string, inAotFolder: boolean): void => {
@@ -81,7 +85,7 @@ export function listModelFiles(folder: string): string[] {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (SKIPPED_DIRS.has(entry.name.toLowerCase())) continue;
-        walk(full, inAotFolder || isAotFolder(entry.name));
+        walk(full, isAotFolder(entry.name));
       } else if (entry.name.toLowerCase().endsWith('.label.txt')
         || (inAotFolder && entry.name.toLowerCase().endsWith('.xml'))) {
         files.push(full);

@@ -48,7 +48,7 @@ export const d365foFileTool = {
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval', 'resource',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -60,7 +60,7 @@ export const d365foFileTool = {
         },
         modelName: {
           type: 'string',
-          description: 'Target model — auto-detected. NEVER from search results (source models).'
+          description: 'Target model — auto-detected. NEVER from search results.'
         },
         sourceCode: {
           type: 'string',
@@ -76,8 +76,8 @@ export const d365foFileTool = {
           type: 'string',
           description: 'Path to .rnrproj; auto-detected if omitted.',
         },
-        xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
-        overwrite: { type: 'boolean', description: 'Allow overwriting.', default: false },
+        xmlContent: { type: 'string', description: 'Complete XML written verbatim (overwrite=true to replace).' },
+        overwrite: { type: 'boolean', default: false },
         groundingToken: {
           type: 'string',
           description: 'From prepare(change/create). Required for *-extension when GROUNDING_ENFORCE=true; object-bound.',
@@ -96,7 +96,7 @@ export const d365foFileTool = {
             'add-delete-action', 'remove-delete-action',
             'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
             'add-field-modification',
-            'add-data-source', 'add-control', 'remove-control', 'rename-control',
+            'add-data-source', 'add-control', 'remove-control', 'rename-control', 'add-part',
             'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
             'add-service-operation', 'remove-service-operation',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
@@ -106,11 +106,11 @@ export const d365foFileTool = {
             'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
             'modify-property',
             'add-query-range', 'remove-query-range', 'add-query-field',
-            'report-design', 'rename-object',
+            'report-design', 'rename-object', 'move-object',
           ],
           description:
-            '[modify] REQUIRED unless using operations[]. add-method also UPDATES in place; ' +
-            'replace-code: surgical oldCode→newCode.'
+            '[modify] REQUIRED unless operations[]. add-method also UPDATES in place; ' +
+            'replace-code: oldCode→newCode.'
         },
         operations: {
           type: 'array',

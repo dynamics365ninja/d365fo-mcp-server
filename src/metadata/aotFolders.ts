@@ -59,6 +59,9 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   // Visual Studio calls it "Workflow Type"; the AOT folder and root element are AxWorkflowTemplate.
   'workflow-type': 'AxWorkflowTemplate',
   'workflow-approval': 'AxWorkflowApproval',
+  'form-part': 'AxFormPart',
+  cue: 'AxPartCue',
+  'cue-group': 'AxPartCueGroup',
   resource: 'AxResource',
 };
 

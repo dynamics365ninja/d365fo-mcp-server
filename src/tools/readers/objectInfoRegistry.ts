@@ -32,6 +32,10 @@ import { getIgnoreDiagnosticListInfoTool } from './ignoreDiagnosticListInfo.js';
 import { getMacroInfoTool } from './macroInfo.js';
 import { menuExtensionInfoTool, menuInfoTool } from './menuInfo.js';
 import { modelInfoTool } from './modelInfo.js';
+import {
+  workflowInfoTool, tileInfoTool, kpiInfoTool, serviceGroupInfoTool, businessEventInfoTool,
+  queryExtensionInfoTool, viewExtensionInfoTool, menuItemExtensionInfoTool,
+} from './aotObjectInfo.js';
 import { tableExtensionInfoTool, formExtensionInfoTool, enumExtensionInfoTool, edtExtensionInfoTool, dataEntityExtensionInfoTool, classExtensionInfoTool } from './tableExtensionInfo.js';
 
 export type InfoTool = (request: CallToolRequest, context: XppServerContext) => Promise<any>;
@@ -105,6 +109,18 @@ export const READER_DISPATCH: Record<string, ReaderDispatch> = {
   'class-extension':         { tool: classExtensionInfoTool,       toolName: 'get_class_extension_info',         buildArgs: byBaseName('baseName') },
   // Not byBaseName: a full extension name shows that one extension, a base name all of them.
   'menu-extension':          { tool: menuExtensionInfoTool,        toolName: 'get_menu_extension_info',         buildArgs: byName('name') },
+  // Read from the XML (index, stored copy or package folders): see aotObjectInfo.ts.
+  // A full extension name shows that one extension, a base name all of them.
+  'query-extension':         { tool: queryExtensionInfoTool,       toolName: 'get_query_extension_info',        buildArgs: byName('name') },
+  'view-extension':          { tool: viewExtensionInfoTool,        toolName: 'get_view_extension_info',         buildArgs: byName('name') },
+  'menu-item-extension':     { tool: menuItemExtensionInfoTool,    toolName: 'get_menu_item_extension_info',    buildArgs: byName('name') },
+  // Category, type (AxWorkflowTemplate), approval, task or automated task: found by name.
+  'workflow':           { tool: workflowInfoTool,         toolName: 'get_workflow_info',          buildArgs: byName('name') },
+  'tile':               { tool: tileInfoTool,             toolName: 'get_tile_info',              buildArgs: byName('name') },
+  'kpi':                { tool: kpiInfoTool,              toolName: 'get_kpi_info',               buildArgs: byName('name') },
+  'service-group':      { tool: serviceGroupInfoTool,     toolName: 'get_service_group_info',     buildArgs: byName('name') },
+  // A class with [BusinessEvents] / extending BusinessEventsBase, and its contract's payload.
+  'business-event':     { tool: businessEventInfoTool,    toolName: 'get_business_event_info',    buildArgs: byName('name') },
 };
 
 /** Homogeneous "object by name → structure" types exposed by get_object_info. */

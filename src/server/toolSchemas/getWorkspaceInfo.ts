@@ -27,7 +27,15 @@ export const getWorkspaceInfoTool = {
         changes: {
           type: 'boolean',
           default: false,
-          description: 'Return the uncommitted X++ changes (`git diff HEAD`) plus per-file rollback hints INSTEAD of the configuration. Review-only — not a way to verify a write.',
+          description: 'Return the uncommitted X++ changes (per object: elements added/removed/changed, then `git diff HEAD` and rollback hints) INSTEAD of the configuration. Review-only — not a way to verify a write.',
+        },
+        base: {
+          type: 'string',
+          description: 'With changes: compare the working tree with the merge base of this ref (e.g. "origin/main"), per object, no raw diff.',
+        },
+        deepLink: {
+          type: 'string',
+          description: 'Menu item or "class:<Name>", optional "@USMF": its URL on the dev environment INSTEAD of the configuration. Built, not opened.',
         },
         diagnostics: {
           type: 'boolean',

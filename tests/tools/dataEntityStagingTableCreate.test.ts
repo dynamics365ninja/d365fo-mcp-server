@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleCreateD365File } from '../../src/tools/write/createD365File';
 import { lookupCreatedArtifact } from '../../src/workspace/createdArtifactLedger';
+import { addField } from '../../src/tools/write/ops/table/fields';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 
 // Keys are Windows paths. Separators are folded so that a path the code joined
@@ -121,6 +122,7 @@ const CUSTGROUP_XML =
   tableField('String', 'Name', '\t\t\t<ExtendedDataType>Description</ExtendedDataType>\n') +
   tableField('Enum', 'PriceIncludeSalesTax', '\t\t\t<Label>@RET5093</Label>\n\t\t\t<EnumType>NoYes</EnumType>\n') +
   tableField('String', 'PaymTermId', '\t\t\t<ExtendedDataType>PaymTermId</ExtendedDataType>\n') +
+  tableField('String', 'TaxGroupId', '\t\t\t<ExtendedDataType>TaxGroup</ExtendedDataType>\n') +
   '\t</Fields>\n</AxTable>\n';
 
 interface Symbol { name: string; type: string; model: string; file_path: string }
@@ -357,5 +359,85 @@ describe('data entity create with dataManagementEnabled', () => {
     expect(files.has(STAGING_PATH)).toBe(false);
     expect(text(result)).toMatch(/does NOT create that table/);
     expect(text(result)).toContain('It was not created for you: autoCorrect=false keeps this create to the entity.');
+  });
+});
+
+describe('add-field on a data entity with a staging table', () => {
+  /** The entity and its staging table, as the create writes them. */
+  async function created() {
+    custGroupOnDisk();
+    const ctx = context();
+    await handleCreateD365File(req(entityArgs()), ctx);
+    expect(files.has(STAGING_PATH)).toBe(true);
+    return ctx;
+  }
+  const run = (ctx: any, args: Record<string, unknown>, autoCorrect = true) => addField.run({
+    operation: 'add-field', objectType: 'data-entity', objectName: ENTITY, modelName: 'ContosoExt',
+    actualFilePath: ENTITY_PATH, args: { operation: 'add-field', ...args } as any, bridge: {} as any,
+    symbolIndex: ctx.symbolIndex, autoCorrect, autoCorrectNotes: [], preprefixFieldName: undefined, outcome: undefined,
+  });
+  const note = (r: any) => String(r.note ?? '');
+
+  it('adds the mapped field to the staging table with the table field\'s type', async () => {
+    const ctx = await created();
+    const r = await run(ctx, { fieldName: 'SalesTaxGroupId', dataField: 'TaxGroupId', dataSource: 'CustGroup' });
+    expect((r as any).bridgeResult?.success).toBe(true);
+    expect(files.get(ENTITY_PATH)).toContain('<Name>SalesTaxGroupId</Name>');
+    expect(stagingFields().at(-1)).toBe('SalesTaxGroupId:AxTableFieldString');
+    expect(stagingXml()).toMatch(/<Name>SalesTaxGroupId<\/Name>\n\t\t\t<ExtendedDataType>TaxGroup<\/ExtendedDataType>\n\t\t\t<IsSystemGenerated>Yes<\/IsSystemGenerated>/);
+    expect(stagingXml()).toMatch(/<\/AxTableField>\n\t<\/Fields>\n\t<FullTextIndexes/);
+    expect(note(r)).toContain(`Staging table ${STAGING} got the field SalesTaxGroupId too (AxTableFieldString, EDT TaxGroup)`);
+  });
+
+  it('adds an unmapped field with the type it declares', async () => {
+    const ctx = await created();
+    index.symbols.push({ name: 'Notes', type: 'edt', model: 'ApplicationFoundation', file_path: '' });
+    index.edts.set('Notes', {});
+    const r = await run(ctx, { fieldName: 'ContentBase64', fieldType: 'Notes', fieldBaseType: 'String', unmapped: true });
+    expect((r as any).bridgeResult?.success).toBe(true);
+    expect(stagingFields().at(-1)).toBe('ContentBase64:AxTableFieldString');
+    expect(note(r)).toContain('got the field ContentBase64 too');
+  });
+
+  it('leaves a staging table that already has the field alone', async () => {
+    const ctx = await created();
+    await run(ctx, { fieldName: 'SalesTaxGroupId', dataField: 'TaxGroupId', dataSource: 'CustGroup' });
+    const before = stagingXml();
+    const r = await run(ctx, { fieldName: 'SalesTaxGroupId', dataField: 'TaxGroupId', dataSource: 'CustGroup' });
+    expect(stagingXml()).toBe(before);
+    expect(note(r)).not.toContain('got the field');
+  });
+
+  it('autoCorrect=false keeps the call to the entity', async () => {
+    const ctx = await created();
+    const before = stagingXml();
+    const r = await run(ctx, { fieldName: 'SalesTaxGroupId', dataField: 'TaxGroupId', dataSource: 'CustGroup' }, false);
+    expect(files.get(ENTITY_PATH)).toContain('<Name>SalesTaxGroupId</Name>');
+    expect(stagingXml()).toBe(before);
+    expect(note(r)).toBe('');
+  });
+
+  it('says what to do when the staging table is not in the entity\'s model', async () => {
+    const ctx = await created();
+    files.delete(STAGING_PATH);
+    const r = await run(ctx, { fieldName: 'SalesTaxGroupId', dataField: 'TaxGroupId', dataSource: 'CustGroup' });
+    expect(note(r)).toContain(`Staging table ${STAGING} was not given the field SalesTaxGroupId: it is not in the entity's model`);
+    expect(files.has(STAGING_PATH)).toBe(false);
+  });
+
+  it('writes nothing when the type cannot be resolved', async () => {
+    const ctx = await created();
+    const before = stagingXml();
+    const r = await run(ctx, { fieldName: 'Mystery', dataField: 'NoSuchField', dataSource: 'CustGroup' });
+    expect(stagingXml()).toBe(before);
+    expect(note(r)).toContain('its type could not be resolved');
+  });
+
+  it('does nothing for an entity without data management', async () => {
+    custGroupOnDisk();
+    const ctx = context();
+    await handleCreateD365File(req(entityArgs({ dataManagementEnabled: false })), ctx);
+    const r = await run(ctx, { fieldName: 'SalesTaxGroupId', dataField: 'TaxGroupId', dataSource: 'CustGroup' });
+    expect(note(r)).toBe('');
   });
 });

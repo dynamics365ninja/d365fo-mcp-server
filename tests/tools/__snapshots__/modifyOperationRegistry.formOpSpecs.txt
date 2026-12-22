@@ -53,17 +53,19 @@ add-menu-item-to-menu
 add-submenu
 move-control
 wrap-controls
+add-part
 modify-property
 rename-object
+move-object
 
 ## op-spec index
 Op-spec lookup — get_knowledge(kind="op-spec", topic="<one of these>"):
 
 d365fo_file(action="modify") operations:
-  add-method, remove-method, replace-code, add-field, modify-field, rename-field, remove-field, replace-all-fields, add-display-method, add-table-method, add-index, modify-index, remove-index, add-full-text-index, remove-full-text-index, add-table-mapping, remove-table-mapping, add-relation, remove-relation, add-delete-action, remove-delete-action, add-field-group, remove-field-group, remove-field-from-field-group, add-field-to-field-group, add-field-modification, add-data-source, report-design, add-query-range, add-query-field, remove-query-range, add-control, rename-control, remove-control, add-entry-point, remove-entry-point, add-data-entity-permission, add-duty, remove-duty, add-privilege, remove-privilege, add-service-operation, remove-service-operation, remove-diagnostic-suppression, add-diagnostic-suppression, add-module-reference, remove-module-reference, add-enum-value, modify-enum-value, remove-enum-value, add-menu-item-to-menu, add-submenu, move-control, wrap-controls, modify-property, rename-object
+  add-method, remove-method, replace-code, add-field, modify-field, rename-field, remove-field, replace-all-fields, add-display-method, add-table-method, add-index, modify-index, remove-index, add-full-text-index, remove-full-text-index, add-table-mapping, remove-table-mapping, add-relation, remove-relation, add-delete-action, remove-delete-action, add-field-group, remove-field-group, remove-field-from-field-group, add-field-to-field-group, add-field-modification, add-data-source, report-design, add-query-range, add-query-field, remove-query-range, add-control, rename-control, remove-control, add-entry-point, remove-entry-point, add-data-entity-permission, add-duty, remove-duty, add-privilege, remove-privilege, add-service-operation, remove-service-operation, remove-diagnostic-suppression, add-diagnostic-suppression, add-module-reference, remove-module-reference, add-enum-value, modify-enum-value, remove-enum-value, add-menu-item-to-menu, add-submenu, move-control, wrap-controls, add-part, modify-property, rename-object, move-object
 
 d365fo_file(action="create") objectTypes (the `properties` contract):
-  class, table, enum, form, query, view, data-entity, report, edt, table-extension, class-extension, form-extension, enum-extension, edt-extension, data-entity-extension, query-extension, menu-item-display-extension, menu-item-action-extension, menu-item-output-extension, menu-extension, menu-item-display, menu-item-action, menu-item-output, menu, security-privilege, security-duty, security-role, security-duty-extension, security-role-extension, ignore-diagnostic-list, model-descriptor, business-event, tile, kpi, map, service, service-group, macro, configuration-key, security-policy, aggregate-measurement, license-code, workflow-category, workflow-type, workflow-approval, resource
+  class, table, enum, form, query, view, data-entity, report, edt, table-extension, class-extension, form-extension, enum-extension, edt-extension, data-entity-extension, query-extension, menu-item-display-extension, menu-item-action-extension, menu-item-output-extension, menu-extension, menu-item-display, menu-item-action, menu-item-output, menu, security-privilege, security-duty, security-role, security-duty-extension, security-role-extension, ignore-diagnostic-list, model-descriptor, business-event, tile, kpi, map, service, service-group, macro, configuration-key, security-policy, aggregate-measurement, license-code, workflow-category, workflow-type, workflow-approval, form-part, cue, cue-group, resource
 
 generate_object modes:
   pattern, scaffold, scaffold:table, scaffold:form, scaffold:report, find-methods, relation-xpp, fields, table-relation
@@ -83,7 +85,7 @@ build / verify / run_bp_check resolution overrides (topic="sdlc-overrides", pass
   packagePath, packageName, projectPath, targetFilter, targetElementType
 
 labels write plumbing and exact search (topic="labels", nested in `params`):
-  packageName, packagePath, projectPath, solutionPath, addToProject, createIfMissing, createLabelFileIfMissing, sortLabels, languages, defaultComment, description, force, searchPaths, updateIndex, allowExtensionLabelFile, idPrefix, comment, missingLanguage, offset, exact, maxMatches, texts
+  packageName, packagePath, projectPath, solutionPath, addToProject, createIfMissing, createLabelFileIfMissing, sortLabels, languages, defaultComment, description, force, searchPaths, updateIndex, allowExtensionLabelFile, idPrefix, comment, missingLanguage, audit, references, export, targetLanguage, sourceLanguage, outputPath, importFile, format, externalize, objectType, offset, exact, maxMatches, texts
 
 ## add-control
 Parameter spec for operation 'add-control' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-control").
@@ -135,4 +137,18 @@ Parameter spec for operation 'wrap-controls' — pass these NESTED inside `param
   optional containerCaption (string): Caption label id of the new container (e.g. "@MyModel:General").
   optional containerStyle (string): Style of the new container (e.g. "FastTabs" on a Tab).
 Note: objectType="form". Puts existing controls (controlNames, all children of ONE parent) into a NEW container where the first of them was, in their current order. containerType Group (default), TabPage or Tab (a Tab holds TabPages only). containerPattern (e.g. FieldsFieldGroups, ToolbarList) gets containerPatternVersion, default the newest the pattern catalogue knows. containerCaption (label id), containerStyle (e.g. FastTabs on a Tab). Written in shipped element order (Pattern before <Controls>, Caption and Style after it); a property the type never carries (Caption on a Tab) is refused. FastTabs: wrap each group in a TabPage, then the pages in a Tab with containerStyle=FastTabs.
+mutationOneOf: null
+
+## add-part
+Parameter spec for operation 'add-part' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-part").
+  REQUIRED partName (string): add-part: REQUIRED — the <Name> of the part reference on the form (usually the menu item name).
+  optional menuItemName (string): add-part: the DISPLAY menu item that opens the part (FactBox, info part, form part). Defaults to partName.
+  optional dataSource (string): add-field on a data-entity(-extension) or a view: the data source the field reads from — a data source NAME of the entity or view, not necessarily its table (e.g. "MyTable"). Required. add-part: the form data source the part follows (optional).
+  optional dataSourceRelation (string): add-part: the relation the part follows from dataSource, e.g. "CustTable.DirPartyTable_FK" or "SelfLink".
+  optional isLinked (string): add-part: Yes | No | Auto (default Auto, not written).
+  optional runMode (string): add-part: Remote | Local (default Local, not written).
+  optional partLocation (string): add-part: Auto | PreviewPane (default Auto, not written).
+  optional previousSibling (string) (alias: after): Name of the sibling control to position after. Implies positionType=AfterItem when that is omitted.
+  optional positionType (string): AfterItem (needs previousSibling) | Begin | End. Omit to append at the end of the parent. These are the values D365FO form-extension metadata actually carries; anything else is refused.
+Note: objectType="form" or "form-extension". Adds a part (FactBox, info part or form part) to the form's <Parts>, the list the designer shows under Parts. partName is the <Name>; menuItemName is the DISPLAY menu item that opens the part and defaults to partName (a part is opened through a menu item, never named directly). dataSource: the form data source the part follows, dataSourceRelation: the relation to use when there is more than one (e.g. "CustTable.DirPartyTable_FK"). isLinked Yes/No/Auto, runMode Remote/Local, partLocation Auto/PreviewPane: values equal to the default (Auto, Local, Auto) are not written. Placement: previousSibling (a part already listed) or positionType Begin/End, default End. On a form-extension the part is written as <AxFormExtensionPartReference> with PositionType and PreviousSibling, which name a part of the BASE form. On a form, a data source the form does not have, or a previousSibling that is not a part of it, is refused. Idempotent on partName with the same menu item; the same name with another menu item is refused.
 mutationOneOf: null
