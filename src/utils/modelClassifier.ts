@@ -88,7 +88,7 @@ export function getExtensionPrefix(): string {
  *
  * Returns empty string when not configured.
  */
-function getConfiguredModelName(): string {
+export function getConfiguredModelName(): string {
   return process.env.D365FO_MODEL_NAME?.trim() || '';
 }
 

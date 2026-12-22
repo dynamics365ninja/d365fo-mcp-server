@@ -1093,6 +1093,35 @@ namespace D365MetadataBridge.Services
         // ============================================================
 
         /// <summary>
+        /// The modules (packages) the cross-reference database holds references for. The
+        /// MCP server compares them with the configured custom models once and warns when
+        /// a custom model is missing: the newest XPP config can point at another
+        /// environment's database, and its answers then leave that model out silently.
+        /// </summary>
+        public object ListModules()
+        {
+            var modules = new List<string>();
+            try
+            {
+                using (var conn = new SqlConnection(_connectionString))
+                {
+                    conn.Open();
+                    using (var cmd = new SqlCommand("SELECT [Module] FROM [Modules] ORDER BY [Module]", conn))
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                            if (!reader.IsDBNull(0)) modules.Add(reader.GetString(0));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                throw QueryFailed("listModules", "Modules", ex);
+            }
+            return new { count = modules.Count, modules, _source = "C# bridge (DYNAMICSXREFDB)" };
+        }
+
+        /// <summary>
         /// Discover the actual schema of the DYNAMICSXREFDB for debugging.
         /// </summary>
         public object GetSchemaInfo()

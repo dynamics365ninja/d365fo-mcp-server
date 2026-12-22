@@ -30,6 +30,21 @@ those are called out explicitly below.
 
 ### Added
 
+- **The server says when the cross-reference database does not cover your custom models.**
+  With no `xppConfigName` the bridge takes the newest XPP config on the machine, and with
+  several environments on one machine that can be another environment's database. Its
+  answers then left the custom models out without a word (one where-used returned 16
+  extensions where the code had 21). The server now reads the database's `[Modules]` once
+  (new bridge call `listXrefModules`, and the same list from an xref SQLite export), caches
+  it, and compares it with the custom models (`CUSTOM_MODELS`, auto-detected ones and
+  `D365FO_MODEL_NAME`, matched by model or package name). A missing model is logged at
+  startup and shown in `get_workspace_info` (diagnostics always, compact output when one is
+  missing). `doctor` reports it for an xref SQLite file. Every `find_references` and
+  `extension_info` (`coc`, `events`) answer from that database carries a warning naming the
+  missing models, and `find_references` adds the symbol index's matches in exactly those
+  models, read from the full method source. No reindex needed. Restart to load the new
+  bridge.
+
 - **A data entity's joined data source can select just the columns you name.**
   `add-data-source` on a `data-entity` now takes `dynamicFields=false`, which leaves
   `DynamicFields` out (= No) instead of always writing `Yes`, so the joined table no longer

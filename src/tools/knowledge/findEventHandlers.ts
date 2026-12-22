@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeEventHandlers } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
+import { getXrefCoverage, withCoverageWarning } from '../../xref/xrefCoverage.js';
 import { subscribesToFtsMatch } from '../../utils/symbolLookup.js';
 
 const FindEventHandlersArgsSchema = z.object({
@@ -86,7 +87,9 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       args.eventName,
       args.handlerType,
     );
-    if (bridgeResult) return bridgeResult;
+    if (bridgeResult) {
+      return withCoverageWarning(bridgeResult, await getXrefCoverage(xrefSource(context), context.symbolIndex.getReadDb()));
+    }
 
     // Fallback: SQLite index
     const rdb = context.symbolIndex.getReadDb();

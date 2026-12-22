@@ -10,6 +10,7 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { scanFsExtensions } from '../../utils/fsExtensionScanner.js';
 import { tryBridgeCocExtensions } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
+import { getXrefCoverage, withCoverageWarning } from '../../xref/xrefCoverage.js';
 import { canonicalSymbolName, subscribesToFtsMatch } from '../../utils/symbolLookup.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE, isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 
@@ -46,7 +47,7 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
     const bridgeResult = await tryBridgeCocExtensions(
       xrefSource(context), className, methodName, names => binaryIsvClassNames(rdb, names),
     );
-    if (bridgeResult) return bridgeResult;
+    if (bridgeResult) return withCoverageWarning(bridgeResult, await getXrefCoverage(xrefSource(context), rdb));
 
     let output = `CoC Extensions of: ${className}\n`;
     if (methodName) output += `Filtering by method: ${methodName}\n`;

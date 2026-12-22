@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { buildObjectTypeMismatchMessage, detectObjectTypeInDb } from '../../utils/metadataResolver.js';
 import { tryBridgeReferences } from '../../bridge/bridgeAdapter.js';
+import { coverageWarning, getXrefCoverage, type XrefCoverage } from '../../xref/xrefCoverage.js';
 import { xrefAvailability, type BridgeReadinessSource } from '../../bridge/bridgeReadiness.js';
 import { xrefSetupAdvice } from '../../config/xrefSetup.js';
 import { SERVER_MODE, type ServerMode } from '../../server/serverMode.js';
@@ -704,7 +705,10 @@ async function findReferencesCore(
 
     // Try C# bridge first (DYNAMICSXREFDB — live cross-references)
     const bridgeOutcome = await tryBridgeReferences(xref, bridgeTargets, limit, targetName, 'default', referencedFrom, budget);
-    if (bridgeOutcome.status === 'ok') return bridgeOutcome.result;
+    if (bridgeOutcome.status === 'ok') {
+      return withCoverageGap(bridgeOutcome.result, await getXrefCoverage(xref, symbolIndex.getReadDb()),
+        symbolIndex.getReadDb(), memberName, limit);
+    }
 
     // For a member-scoped lookup, the bridge is authoritative only on a clean 'empty'.
     // On 'error'/'unavailable' fall through to the FTS heuristic instead of reporting
@@ -978,6 +982,58 @@ async function findReferencesCore(
       ],
       isError: true,
     };
+  }
+}
+
+/**
+ * A cross-reference answer from a database that holds nothing for some custom models
+ * (xrefCoverage.ts) gets a warning and the symbol index's matches in exactly those
+ * models. Custom models are small, so their method bodies are read in full (`source`),
+ * not just the ten-line preview.
+ */
+export function withCoverageGap<T extends { content: Array<{ type: string; text?: string }> }>(
+  result: T,
+  coverage: XrefCoverage | null,
+  rdb: any,
+  name: string,
+  limit: number,
+): T {
+  if (!coverage || coverage.missing.length === 0 || !result.content?.[0]?.text) return result;
+  let extra = `\n${coverageWarning(coverage)}`;
+  const hits = indexMatchesInModels(rdb, name, coverage.missing, limit);
+  if (hits.rows.length > 0) {
+    extra += `\n## From the symbol index: ${coverage.missing.join(', ')}\n\n` +
+      `_Name match in the full method source of the models the cross-reference database leaves out. ` +
+      `Heuristic: not scoped to a declaring type._\n\n`;
+    for (const r of hits.rows) extra += `- ${r.parent_name}.${r.name} [${r.model}]\n`;
+    if (hits.total > hits.rows.length) extra += `- … ${hits.total - hits.rows.length} more\n`;
+  } else {
+    extra += `\nThe symbol index has no method in ${coverage.missing.join(', ')} that mentions \`${name}\`.\n`;
+  }
+  const [first, ...rest] = result.content;
+  return { ...result, content: [{ ...first, text: `${first.text}${extra}` }, ...rest] };
+}
+
+/** Methods in `models` whose full source names `name` as a whole word. */
+function indexMatchesInModels(
+  rdb: any,
+  name: string,
+  models: string[],
+  limit: number,
+): { rows: Array<{ name: string; parent_name: string; model: string }>; total: number } {
+  if (!name || models.length === 0) return { rows: [], total: 0 };
+  try {
+    const rows = rdb.prepare(
+      `SELECT name, parent_name, model, source, source_snippet FROM symbols
+        WHERE type = 'method' AND model IN (${models.map(() => '?').join(', ')})
+          AND COALESCE(source, source_snippet) LIKE ? ESCAPE '\\'
+        ORDER BY model, parent_name, name`,
+    ).all(...models, `%${name.replace(/[%_\\]/g, c => `\\${c}`)}%`) as any[];
+    const word = new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i');
+    const matched = rows.filter(r => word.test(bodyOf(r)));
+    return { rows: matched.slice(0, limit), total: matched.length };
+  } catch {
+    return { rows: [], total: 0 };
   }
 }
 

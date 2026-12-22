@@ -57,9 +57,9 @@ describe('cross-reference query failures', () => {
     const throws = source.match(/throw QueryFailed\(/g) ?? [];
     expect(
       throws.length,
-      'all four query methods (findReferences, findExtensionClasses, findEventSubscribers, ' +
-        'findApiUsageCallers) must surface a failure as an error',
-    ).toBe(4);
+      'all five query methods (findReferences, findExtensionClasses, findEventSubscribers, ' +
+        'findApiUsageCallers, listModules) must surface a failure as an error',
+    ).toBe(5);
   });
 });
 
