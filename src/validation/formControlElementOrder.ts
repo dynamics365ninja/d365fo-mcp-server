@@ -333,8 +333,6 @@ export function autoFixControlElementOrder(xml: string): {
     }
     if (!needsReorder) return;
 
-    // Extract name from the current XML (not the original) in case a sibling
-    // was fixed first; we just need an identifier for the message.
     const nameNode = node.children.find(c => c.name === 'Name');
     const controlName = nameNode
       ? xml.slice(nameNode.openEnd, nameNode.closeStart).trim()
@@ -414,24 +412,38 @@ export function findMissingJoinSourceWarnings(xml: string): string[] {
     const dsBlock = block.split('</AxFormDataSource>')[0];
     const nameMatch = /<Name>([^<]+)<\/Name>/.exec(dsBlock);
     const dsName = nameMatch?.[1] ?? '(unknown)';
-    // Check if this datasource has DataSourceLinks
+    // Only child datasources (those with DataSourceLinks) need JoinSource wiring.
     if (!dsBlock.includes('<DataSourceLinks>')) continue;
-    // Check each DataSourceLink
     const linksBlock = /<DataSourceLinks>([\s\S]*?)<\/DataSourceLinks>/.exec(dsBlock)?.[1] ?? '';
-    for (const link of linksBlock.split('<AxFormDataSourceLink>').slice(1)) {
-      if (!link.includes('<JoinSource>') || !link.match(/<JoinSource>\s*<\/JoinSource>/)) continue;
-      // JoinSource tag present but empty → warn (a missing tag is handled below)
+
+    // 1. Top-level <JoinSource> on the datasource drives the SQL outer join so the
+    //    child grid is filtered to the selected parent record.  Missing it means
+    //    every child row appears regardless of which parent is selected.
+    const topLevelJoinSource = /<JoinSource>([^<]+)<\/JoinSource>/.exec(
+      dsBlock.replace(/<DataSourceLinks>[\s\S]*?<\/DataSourceLinks>/, ''),
+    );
+    if (!topLevelJoinSource) {
       warnings.push(
-        `⚠️ Datasource '${dsName}' has a DataSourceLink but its <JoinSource> is empty. ` +
-        `Set JoinSource to the parent datasource name so D365FO can auto-populate the FK field on new child records.`
+        `⚠️ Datasource '${dsName}' has DataSourceLinks but is missing a top-level <JoinSource>. ` +
+        `Add <JoinSource>ParentDatasourceName</JoinSource> directly on the datasource so the child grid is filtered to the selected parent record.`
       );
     }
-    // Also check if DataSourceLinks exist but no JoinSource at all
-    if (!linksBlock.includes('<JoinSource>')) {
-      warnings.push(
-        `⚠️ Datasource '${dsName}' has DataSourceLinks but no <JoinSource>. ` +
-        `Add <JoinSource>ParentDatasourceName</JoinSource> inside <AxFormDataSourceLink> so D365FO can auto-populate the FK field on new child records.`
-      );
+
+    // 2. <JoinSource> inside each <AxFormDataSourceLink> wires FK auto-population
+    //    for new child records.  An empty or absent tag compiles cleanly but new
+    //    rows get "Field '...' must be filled in" at runtime.
+    for (const link of linksBlock.split('<AxFormDataSourceLink>').slice(1)) {
+      if (!link.includes('<JoinSource>')) {
+        warnings.push(
+          `⚠️ Datasource '${dsName}' has a DataSourceLink with no <JoinSource>. ` +
+          `Add <JoinSource>ParentDatasourceName</JoinSource> inside <AxFormDataSourceLink> so D365FO can auto-populate the FK field on new child records.`
+        );
+      } else if (link.match(/<JoinSource>\s*<\/JoinSource>/)) {
+        warnings.push(
+          `⚠️ Datasource '${dsName}' has a DataSourceLink but its <JoinSource> is empty. ` +
+          `Set JoinSource to the parent datasource name so D365FO can auto-populate the FK field on new child records.`
+        );
+      }
     }
   }
   return warnings;

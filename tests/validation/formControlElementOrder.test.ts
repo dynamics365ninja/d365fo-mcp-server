@@ -22,6 +22,7 @@ import {
   formatElementOrderViolations,
   gateOnControlElementOrder,
   autoFixControlElementOrder,
+  findMissingJoinSourceWarnings,
 } from '../../src/validation/formControlElementOrder';
 import {
   FORM_CONTROL_ELEMENT_ORDER,
@@ -390,6 +391,51 @@ describe('autoFixControlElementOrder', () => {
     const result = autoFixControlElementOrder(malformed);
     expect(result.changed).toBe(false);
     expect(result.xml).toBe(malformed);
+  });
+});
+
+// ─── findMissingJoinSourceWarnings ───────────────────────────────────────────
+
+describe('findMissingJoinSourceWarnings', () => {
+  const ds = (name: string, inner: string) =>
+    `<AxFormDataSource xmlns="">\n  <Name>${name}</Name>\n${inner}</AxFormDataSource>`;
+
+  const link = (joinSource: string) =>
+    `  <DataSourceLinks>\n    <AxFormDataSourceLink>\n` +
+    (joinSource ? `      <JoinSource>${joinSource}</JoinSource>\n` : '') +
+    `      <LinkType>Delayed</LinkType>\n      <Table>HeaderTable</Table>\n` +
+    `    </AxFormDataSourceLink>\n  </DataSourceLinks>\n`;
+
+  it('returns no warnings for a correctly wired child datasource', () => {
+    const xml = ds('Lines', `  <JoinSource>Header</JoinSource>\n${link('Header')}`);
+    expect(findMissingJoinSourceWarnings(xml)).toHaveLength(0);
+  });
+
+  it('warns when top-level JoinSource is missing', () => {
+    const xml = ds('Lines', link('Header'));
+    const warnings = findMissingJoinSourceWarnings(xml);
+    expect(warnings.some(w => w.includes('missing a top-level <JoinSource>'))).toBe(true);
+  });
+
+  it('warns when DataSourceLink JoinSource is missing', () => {
+    const xml = ds('Lines', `  <JoinSource>Header</JoinSource>\n${link('')}`);
+    const warnings = findMissingJoinSourceWarnings(xml);
+    expect(warnings.some(w => w.includes('DataSourceLink with no <JoinSource>'))).toBe(true);
+  });
+
+  it('warns when DataSourceLink JoinSource is empty', () => {
+    const emptyLink =
+      `  <DataSourceLinks>\n    <AxFormDataSourceLink>\n` +
+      `      <JoinSource></JoinSource>\n      <LinkType>Delayed</LinkType>\n` +
+      `      <Table>HeaderTable</Table>\n    </AxFormDataSourceLink>\n  </DataSourceLinks>\n`;
+    const xml = ds('Lines', `  <JoinSource>Header</JoinSource>\n${emptyLink}`);
+    const warnings = findMissingJoinSourceWarnings(xml);
+    expect(warnings.some(w => w.includes('<JoinSource> is empty'))).toBe(true);
+  });
+
+  it('returns no warnings for a primary datasource with no DataSourceLinks', () => {
+    const xml = ds('Header', '');
+    expect(findMissingJoinSourceWarnings(xml)).toHaveLength(0);
   });
 });
 
