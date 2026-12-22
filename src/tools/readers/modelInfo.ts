@@ -22,6 +22,9 @@ import {
   scanDescriptors, findModel, packageMates, dependentsOfPackage, findReferenceCycles,
   unresolvedReferences, describeLayer, formatVersion, isMicrosoftModel, type ModelEntry, type ModelInventory,
 } from '../../metadata/modelInventory.js';
+import {
+  REFERENCE_TYPES, namesUsedByModel, referenceUsage, renderReferenceUsage,
+} from '../../metadata/modelReferenceUsage.js';
 
 const ArgsSchema = z.object({
   modelName: z.string(),
@@ -110,7 +113,7 @@ function renderList(inventory: ModelInventory, anchor: string | null, includeSta
   return lines.join('\n');
 }
 
-async function renderOne(inventory: ModelInventory, model: ModelEntry, anchor: string | null, projects: string[]): Promise<string> {
+async function renderOne(inventory: ModelInventory, model: ModelEntry, anchor: string | null, projects: string[], db?: any): Promise<string> {
   const mates = packageMates(inventory, model);
   const dependents = dependentsOfPackage(inventory, model.packageName);
   const missing = new Set(unresolvedReferences(inventory, model.moduleReferences).map(r => r.toLowerCase()));
@@ -153,12 +156,56 @@ async function renderOne(inventory: ModelInventory, model: ModelEntry, anchor: s
     '',
     projects.length ? projects.map(p => `- \`${p}\``).join('\n') : '*(none detected)*',
     '',
-    'Unused references and missing ones for the code actually written are a compile question — ' +
-    'build_d365fo_project reports the latter; nothing here reads the source.',
+    ...await referenceUsageSection(inventory, model, db),
   ].join('\n');
 }
 
-export async function modelInfoTool(request: CallToolRequest, _context: XppServerContext) {
+/** Which packages a name is declared in, from the symbol index. */
+function declaringModelsFrom(db: any): (names: string[]) => Map<string, string[]> {
+  return names => {
+    const out = new Map<string, string[]>();
+    const types = REFERENCE_TYPES.map(() => '?').join(',');
+    for (let i = 0; i < names.length; i += 500) {
+      const batch = names.slice(i, i + 500);
+      const rows = db.prepare(
+        `SELECT name, model FROM symbols WHERE name IN (${batch.map(() => '?').join(',')}) AND type IN (${types}) AND parent_name IS NULL`,
+      ).all(...batch, ...REFERENCE_TYPES) as Array<{ name: string; model: string }>;
+      for (const r of rows) out.set(r.name, [...new Set([...(out.get(r.name) ?? []), r.model])]);
+    }
+    return out;
+  };
+}
+
+/**
+ * The model's references against what its code uses. Custom models only (a Microsoft model's
+ * descriptor is not the user's to change), and only with a symbol index to say which package
+ * declares a type.
+ */
+async function referenceUsageSection(inventory: ModelInventory, model: ModelEntry, db: any): Promise<string[]> {
+  if (isMicrosoft(model)) return [];
+  if (!db) {
+    return ['Unused and missing references are read from the code with the symbol index, and there is none: ' +
+      'build_d365fo_project reports a missing one as a compile error.'];
+  }
+  try {
+    const { names, files, truncated } = await namesUsedByModel(model.modelFolder);
+    const referencesOf = (pkg: string) => [...new Set(inventory.models
+      .filter(m => sameName(m.packageName, pkg)).flatMap(m => m.moduleReferences))];
+    const usage = referenceUsage({
+      packageName: model.packageName,
+      references: model.moduleReferences,
+      referencesOf,
+      packageOfModel: name => inventory.models.find(m => sameName(m.name, name))?.packageName,
+      used: names,
+      declaringModels: declaringModelsFrom(db),
+    });
+    return renderReferenceUsage(usage, model.moduleReferences, files, truncated);
+  } catch (e) {
+    return [`Reference usage could not be read: ${e instanceof Error ? e.message : String(e)}`];
+  }
+}
+
+export async function modelInfoTool(request: CallToolRequest, context: XppServerContext) {
   try {
     const args = ArgsSchema.parse(request.params.arguments);
     const { inventory, anchor, projectsOf } = await inventoryOf(args.packagePath);
@@ -184,7 +231,9 @@ export async function modelInfoTool(request: CallToolRequest, _context: XppServe
         isError: true,
       };
     }
-    return { content: [{ type: 'text', text: await renderOne(inventory, model, anchor, projectsOf(model.name)) }] };
+    let db: any;
+    try { db = (context as any)?.symbolIndex?.getReadDb?.(); } catch { /* no index */ }
+    return { content: [{ type: 'text', text: await renderOne(inventory, model, anchor, projectsOf(model.name), db) }] };
   } catch (error) {
     return {
       content: [{ type: 'text', text: `Error reading model: ${error instanceof Error ? error.message : String(error)}` }],

@@ -582,9 +582,69 @@ async function runSysTestOnUde(
   };
 }
 
+/**
+ * run_systest_class(changedSince="<ref>"): pick the test classes of the change set since the
+ * ref (sysTestSelection.ts), say which and why, then run them as one className list — or
+ * only list them with listOnly. Classes of several models are listed with one call per model,
+ * since one run covers one model.
+ */
+async function runChangedSince(params: any, context: any): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> {
+  const ref = String(params.changedSince).trim();
+  const answer = (text: string, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) });
+  if (params.className) {
+    return answer('❌ Pass className or changedSince, not both: changedSince picks the classes itself. No test ran.', true);
+  }
+  if (params.testMethod) {
+    return answer('❌ testMethod picks one method of one class, and changedSince picks classes. No test ran.', true);
+  }
+  const configManager = getConfigManager();
+  await configManager.ensureLoaded();
+  let projectDir: string | null = null;
+  try {
+    const projectPath = await configManager.getProjectPath();
+    if (projectPath) projectDir = path.dirname(projectPath);
+  } catch { /* project detection is best-effort */ }
+  const { selectTestClassesSince, renderSelection } = await import('./sysTestSelection.js');
+  const sel = await selectTestClassesSince(ref, [
+    configManager.getWorkspacePath(), projectDir, process.env.D365FO_WORKSPACE_PATH,
+    await configManager.getCustomPackagesPath().catch(() => null),
+  ]);
+  if ('error' in sel) return answer(`❌ Cannot pick tests for the changes since "${ref}": ${sel.error} No test ran.`, true);
+  const summary = renderSelection(sel);
+  if (sel.selected.length === 0) {
+    return answer(`${summary}\n\n${sel.changed.length === 0
+      ? 'No AOT object changed, so no test ran.'
+      : 'No test class is changed or names a changed object, so no test ran. Write or extend a test for the change.'}`);
+  }
+  const models = [...new Set(sel.selected.map(s => s.model))];
+  const callFor = (model: string) =>
+    `run_systest_class(className="${sel.selected.filter(s => s.model === model).map(s => s.className).join(',')}", modelName="${model}")`;
+  if (params.listOnly === true || params.listOnly === 'true') {
+    return answer(`${summary}\n\nListed only, no test ran. To run them:\n${models.map(m => `  ${callFor(m)}`).join('\n')}`);
+  }
+  if (models.length > 1) {
+    return answer(`${summary}\n\nThe classes are in ${models.length} models, and one run covers one model, so no test ran. ` +
+      `Run each model's classes:\n${models.map(m => `  ${callFor(m)}`).join('\n')}`);
+  }
+  const result = await sysTestRunnerTool({
+    ...params, changedSince: undefined, listOnly: undefined,
+    className: sel.selected.map(s => s.className).join(','),
+    modelName: params.modelName || models[0],
+  }, context);
+  if (result.content[0]?.type === 'text') result.content[0].text = `${summary}\n\n${result.content[0].text}`;
+  return result;
+}
+
 export const sysTestRunnerTool = async (
   params: any, context: any,
 ): Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }> => {
+  if (typeof params?.changedSince === 'string' && params.changedSince.trim()) return runChangedSince(params, context);
+  if (!String(params?.className ?? '').trim()) {
+    return {
+      content: [{ type: 'text', text: '❌ Pass className (the test class to run) or changedSince (a git ref, to run the tests of a change set). No test ran.' }],
+      isError: true,
+    };
+  }
   const { className, testMethod } = params;
   // Hoisted out of the try: the failure diagnosis in the catch reads the
   // runner's own .config out of this directory, and a diagnosis that cannot
