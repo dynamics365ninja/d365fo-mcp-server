@@ -242,6 +242,18 @@ those are called out explicitly below.
   close the answer. Read from the git work tree and the index only. "Used by" is a
   whole-identifier match in the repository's own files, so it covers custom code only.
 
+- **`validate_code` checks stored objects: `objects: [...]` instead of `code`.** An entry is an
+  AOT name (read from its file through the symbol index, or from the copy the index stored),
+  the path of an AOT file (`<Model>/Ax<Kind>/<Name>.xml`, absolute or relative to the
+  workspace; other files are not read) or `"git:<ref>"`, which checks every
+  AOT file that differs from the ref, the same diff `run_bp_check` and
+  `verify_d365fo_project` use. Each object is checked with the codeType its root element
+  implies (table, form and report XML get their own rules, a class is checked as X++ from its
+  declaration and method bodies). The answer has one section per object and one line per
+  clean object. One call checks at most 50 objects and says how many it left out. Before, a
+  stored object had to be read and pasted into `code` first. `code` is no longer required in
+  the schema, the handler still asks for one of the two.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

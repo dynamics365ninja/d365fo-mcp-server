@@ -288,6 +288,9 @@ const CHARS_PER_TOKEN = 4;
 // Raised DELIBERATELY by 300 for analyze_code mode="impact" (+226): a change set's DB sync
 // level, its users, what still names a removed field or method, and its unprivileged entry
 // points in one read, before a deploy rather than after a failed one.
+// validate_code `objects` (stored objects by AOT name, file path or "git:<ref>") is paid for inside
+// validate_code's own schema: its description lost the rule list the syntax bullet repeated, and
+// code/context lost words their names say. Measured payload after: 44_796. The ceiling holds.
 const TOTAL_BUDGET = 45_300;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
