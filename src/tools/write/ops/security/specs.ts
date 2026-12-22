@@ -24,7 +24,8 @@ export const SECURITY_OP_SPECS = {
       'entryPointName defaults to entryPointObjectName (they are equal in 910 of the 1036 shipped ' +
       'entry points). accessLevel is "view"/"read" (Read) or "maintain" (Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation); ' +
       'it defaults to "view", so pass "maintain" explicitly for a maintain privilege. ' +
-      'Idempotent on the entry point <Name>.',
+      'An entry point with that <Name> already there for the same object is left as it is, or its grant ' +
+      'is changed when accessLevel is sent and differs; one for another object or type is refused.',
   },
   'remove-entry-point': {
     required: [],
@@ -50,7 +51,8 @@ export const SECURITY_OP_SPECS = {
       'i.e. hand-authored XML. ' +
       'accessLevel is "view"/"read" (Read only) or "maintain" (Correct+Create+Delete+Read+Update); ' +
       'anything else is refused. Defaults to "view", so pass "maintain" explicitly for a maintain privilege. ' +
-      'Idempotent on the entity name (case-insensitive).',
+      'Idempotent on the entity name (case-insensitive): an entity already there is left as it is, or its ' +
+      'grant is changed when accessLevel is sent and differs.',
   },
   'add-duty': {
     required: ['dutyName'],

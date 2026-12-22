@@ -221,6 +221,17 @@ those are called out explicitly below.
   and a new `dataField`/`dataSource` binding are refused by name, and the refusal points to
   remove-field + add-field. `computedFieldMethod` is unchanged. No bridge rebuild needed.
 
+- **`add-entry-point` and `add-data-entity-permission` change or refuse a different grant
+  instead of reporting "already present".** Both answered "already present, nothing written"
+  for any entry with the same name, so asking for `accessLevel="maintain"` on a Read
+  permission reported success and left Read, and an entry point for another object under the
+  same `entryPointName` was taken for the existing one. Now a different `accessLevel` on the
+  same entry replaces its `<Grant>` (the reply names the old and new rights), an entry point of
+  that name for another object or type is refused with nothing written, and a call without
+  `accessLevel` still leaves an existing entry as it is. Only the entry's own `<Grant>` is
+  changed, never one of a form data source or field nested in it, and an entry without a
+  `<Grant>` of its own gets one.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
