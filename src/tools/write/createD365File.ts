@@ -2455,10 +2455,14 @@ async function runCreate(
     // A resource is its descriptor AND its content file. The content goes first: when it cannot
     // be written, no descriptor is left pointing at a file that is not there.
     let resourceNote = '';
+    let resourceContentCreated: string | undefined;
     if (args.objectType === 'resource' && !args.xmlContent) {
       const content = await writeResourceContent(diskPath, finalObjectName, effectiveProperties, !!args.overwrite);
-      if (!content.ok) return { content: [{ type: 'text', text: content.message }], isError: true };
+      // Label auto-resolve ran before this refusal: say which labels it already created.
+      if (!content.ok) return { content: [{ type: 'text', text: content.message + labelAutoNote }], isError: true };
       resourceNote = `\n${content.message}`;
+      // Undo removes the content file with the descriptor, but only one this create put there.
+      if (content.created) resourceContentCreated = content.contentPath;
     }
 
     // Write file matching D365FO convention: no BOM, CRLF, no trailing newline
@@ -2632,6 +2636,7 @@ async function runCreate(
         objectType: args.objectType,
         objectName: finalObjectName,
         projectPath: args.addToProject ? projectPathToUse : undefined,
+        ...(resourceContentCreated ? { companionFile: resourceContentCreated } : {}),
       });
     }
 

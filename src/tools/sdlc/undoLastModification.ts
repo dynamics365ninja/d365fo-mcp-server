@@ -205,7 +205,7 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
     // the session removes and only VS reports. A model directory under source
     // control takes this path, not the ledger one below.
     const projectNote = await removeFromProjectAndForget(absolutePath);
-    const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(createdEntry);
+    const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(createdEntry) + await companionFileNote(createdEntry);
     await cleanupIndexAfterUndo(context, absolutePath, 'deleted');
     return {
       content: [{ type: 'text', text: 'Successfully undid file creation (deleted untracked file): ' + absolutePath + projectNote + metaNote + '\nStale index entries cleaned up.' }],
@@ -295,12 +295,28 @@ async function undoViaLedger(
 
   fs.unlinkSync(absolutePath);
   const projectNote = await removeFromProjectAndForget(absolutePath);
-  const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(entry);
+  const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(entry) + await companionFileNote(entry);
   await cleanupIndexAfterUndo(context, absolutePath, 'deleted');
 
   return {
     content: [{ type: 'text', text: 'Successfully undid file creation (deleted session-created file outside git): ' + absolutePath + projectNote + metaNote + '\nStale index entries cleaned up.' }],
   };
+}
+
+/**
+ * A resource this session created has its content file beside the descriptor
+ * (AxResource\ResourceContent\<Type>\<FileName>). Removed only when the create
+ * recorded writing it where no file was (companionFile).
+ */
+async function companionFileNote(entry: CreatedArtifact | undefined): Promise<string> {
+  if (!entry?.companionFile) return '';
+  try {
+    await fsp.unlink(entry.companionFile);
+    return '\nAlso removed its content file: ' + entry.companionFile;
+  } catch (e: any) {
+    if (e?.code === 'ENOENT') return '';
+    return '\n⚠️ Could not remove its content file ' + entry.companionFile + ': ' + (e?.message ?? e);
+  }
 }
 
 /**

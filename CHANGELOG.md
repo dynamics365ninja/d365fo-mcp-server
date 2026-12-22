@@ -38,7 +38,9 @@ those are called out explicitly below.
   extension (png → Images, js → Scripts, css → Styles, htm → Html, xml → XmlDoc, txt → Text, pbix →
   PowerBIReport, anything else Data). The content is written first, so a refusal (missing source,
   existing content without `overwrite=true`) leaves nothing behind. `action="delete"` on a resource
-  now removes its content file too. Contract: `get_knowledge(kind="op-spec", topic="resource")`.
+  now removes its content file too, and so does `undo_last_modification` of the create (only a
+  content file the create wrote, not one it replaced). Contract:
+  `get_knowledge(kind="op-spec", topic="resource")`.
 
 ## [1.28.0] — 2026-12-17
 

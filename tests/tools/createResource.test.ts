@@ -18,6 +18,7 @@ import { renderCreatePropertySpec } from '../../src/tools/specs/d365foFileOpSpec
 import { aotFolderFor } from '../../src/metadata/aotFolders';
 import { ProjectFileManager } from '../../src/workspace/projectFile';
 import { d365foFileTool } from '../../src/server/toolSchemas/d365foFile';
+import { lookupCreatedArtifact, _clearCreatedArtifactLedger } from '../../src/workspace/createdArtifactLedger';
 
 const { files } = vi.hoisted(() => ({ files: new Map<string, string>() }));
 
@@ -212,5 +213,31 @@ describe('resource create through d365fo_file writes the descriptor and its cont
     expect(r.content[0].text as string).toContain('exists already');
     expect(files.get(contentPath('Scripts', 'ContosoRentalScript.js')!)).toBe('a');
     expect([...files.keys()].some(p => /ContosoRentalScript2\.xml$/.test(p))).toBe(false);
+  });
+
+  // Undo of a create deletes the descriptor; the content file has to go with it, or it is left
+  // in ResourceContent and the next create of the same fileName is refused as existing.
+  it('records the content file it wrote, so undo can remove it with the descriptor', async () => {
+    _clearCreatedArtifactLedger();
+    const r = await createInContoso('resource', 'ContosoRentalScript', { content: 'a', fileName: 'ContosoRentalScript.js' });
+    expect(r.isError, r.content[0].text as string).toBeFalsy();
+    const descriptor = [...files.keys()].find(p => /[\\/]AxResource[\\/]ContosoRentalScript\.xml$/.test(p))!;
+    expect(lookupCreatedArtifact(descriptor)?.companionFile).toBe(contentPath('Scripts', 'ContosoRentalScript.js'));
+  });
+
+  it('does not record a content file that was there before (overwrite)', async () => {
+    _clearCreatedArtifactLedger();
+    const target = 'K:\\PackagesLocalDirectory\\Contoso\\Contoso\\AxResource\\ResourceContent\\Scripts\\ContosoRentalScript.js';
+    files.set(target, 'old');
+    const r = await handleCreateD365File(req({
+      objectType: 'resource', objectName: 'ContosoRentalScript', modelName: 'Contoso', packageName: 'Contoso',
+      packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, overwrite: true,
+      properties: { content: 'new', fileName: 'ContosoRentalScript.js' },
+    }), undefined as any);
+    expect(r.isError, r.content[0].text as string).toBeFalsy();
+    expect(files.get(target)).toBe('new');
+    const descriptor = [...files.keys()].find(p => /[\\/]AxResource[\\/]ContosoRentalScript\.xml$/.test(p))!;
+    expect(lookupCreatedArtifact(descriptor)).toBeDefined();
+    expect(lookupCreatedArtifact(descriptor)?.companionFile).toBeUndefined();
   });
 });

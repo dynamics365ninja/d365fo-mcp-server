@@ -8,7 +8,10 @@ import * as fs from 'fs/promises';
 import { pathModuleFor, resolveResource, resourceContentPath } from '../xml/resourceXml.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 
-export type ResourceContentResult = { ok: true; message: string; contentPath: string } | { ok: false; message: string };
+/** `created`: no file was at contentPath before, so an undo of the create may remove it. */
+export type ResourceContentResult =
+  | { ok: true; message: string; contentPath: string; created: boolean }
+  | { ok: false; message: string };
 
 const exists = (p: string) => fs.access(p).then(() => true, () => false);
 
@@ -29,7 +32,8 @@ export async function writeResourceContent(
   if (source.kind === 'file' && source.path.replace(/\\/g, '/').toLowerCase() === target.replace(/\\/g, '/').toLowerCase()) {
     return { ok: false, message: `❌ resource '${name}': properties.file is already the content file ${target}. Nothing was written.` };
   }
-  if (!overwrite && (await exists(target))) {
+  const existedBefore = await exists(target);
+  if (!overwrite && existedBefore) {
     return {
       ok: false,
       message:
@@ -37,12 +41,13 @@ export async function writeResourceContent(
         `or another fileName. Nothing was written.`,
     };
   }
+  // Checked before the folder is made, so a refusal leaves no empty ResourceContent folder behind.
+  if (source.kind === 'file' && !(await exists(source.path))) {
+    return { ok: false, message: `❌ resource '${name}': properties.file ${source.path} does not exist. Nothing was written.` };
+  }
   try {
     await fs.mkdir(pathModuleFor(target).dirname(target), { recursive: true });
     if (source.kind === 'file') {
-      if (!(await exists(source.path))) {
-        return { ok: false, message: `❌ resource '${name}': properties.file ${source.path} does not exist. Nothing was written.` };
-      }
       await fs.copyFile(source.path, target);
     } else {
       await writeFileAtomic(target, source.text);
@@ -56,6 +61,7 @@ export async function writeResourceContent(
   return {
     ok: true,
     contentPath: target,
+    created: !existedBefore,
     message:
       `📎 Content file (${type}): ${target} — ${source.kind === 'file' ? `copied from ${source.path}` : 'written from properties.content'}. ` +
       `Add it to source control with the descriptor.`,
