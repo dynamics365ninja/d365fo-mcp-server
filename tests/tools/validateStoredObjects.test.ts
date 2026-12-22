@@ -84,6 +84,16 @@ describe('validate_code on stored objects', () => {
     expect(notes[0]).toContain('Nope.xml: no readable file there');
   });
 
+  // validate_code is published in read-only (remote) mode: a path entry must not turn it into a
+  // reader of any file the server can open.
+  it('reads only AOT files from a path', async () => {
+    const outside = nodePath.join(ws.repo, 'secrets.xml');
+    fs.writeFileSync(outside, '<Settings><Password>x</Password></Settings>');
+    const { targets, notes } = await resolveStoredTargets([outside, '../outside/notes.txt'], { gitCandidates: [], baseDir: ws.repo });
+    expect(targets).toHaveLength(0);
+    expect(notes.every(n => n.includes('not an AOT file'))).toBe(true);
+  });
+
   it('names an AOT name it cannot find, without an index', async () => {
     const { targets, notes } = await resolveStoredTargets(['ContosoRentMissing'], { gitCandidates: [] });
     expect(targets).toHaveLength(0);

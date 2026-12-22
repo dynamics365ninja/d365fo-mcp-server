@@ -130,6 +130,9 @@ export async function resolveStoredTargets(
 
     if (isPathLike(entry)) {
       const file = path.isAbsolute(entry) ? entry : path.resolve(opts.baseDir ?? process.cwd(), entry);
+      // Only AOT files are read. Any other path would make validate_code a reader of every file
+      // the server can open, and it is published in read-only (remote) mode too.
+      if (!isAotFile(file)) { notes.push(`${entry}: not an AOT file (<Model>/Ax<Kind>/<Name>.xml), not read.`); continue; }
       const xml = fs.existsSync(file) ? await readXmlFile(file) : null;
       if (xml === null) { notes.push(`${entry}: no readable file there.`); continue; }
       add(targetFor(`${path.basename(file, '.xml')} (${entry})`, xml), file);

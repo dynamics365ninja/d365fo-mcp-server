@@ -31,7 +31,8 @@ those are called out explicitly below.
 ### Added
 - **`validate_code` checks stored objects: `objects: [...]` instead of `code`.** An entry is an
   AOT name (read from its file through the symbol index, or from the copy the index stored),
-  a file path (absolute, or relative to the workspace) or `"git:<ref>"`, which checks every
+  the path of an AOT file (`<Model>/Ax<Kind>/<Name>.xml`, absolute or relative to the
+  workspace; other files are not read) or `"git:<ref>"`, which checks every
   AOT file that differs from the ref, the same diff `run_bp_check` and
   `verify_d365fo_project` use. Each object is checked with the codeType its root element
   implies (table, form and report XML get their own rules, a class is checked as X++ from its
