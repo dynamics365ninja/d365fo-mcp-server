@@ -9,7 +9,7 @@
 import { bridgeAddField, bridgeAddFieldModification, bridgeModifyField, bridgeRemoveField, bridgeRenameField, bridgeReplaceAllFields } from '../../../../bridge/index.js';
 import { bridgeEdtBaseType, heuristicEdtBaseType, resolveEdtBaseType } from '../../../smart/generateSmartTable.js';
 import { directXmlAddDataEntityExtensionField, directXmlAddViewField, viaXmlFallback, withRemovedFieldCleanup } from '../../directXmlWriters.js';
-import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, groupPromptRefusal, isUnmappedEntityField, modifyExtensionFieldOp, modifyFieldOp } from '../../dataEntityOps.js';
+import { entityAddField, entityAddFieldBindingError, entityAddUnmappedField, entityRemoveField, groupPromptRefusal, isUnmappedEntityField, modifyEntityFieldOp, modifyFieldOp } from '../../dataEntityOps.js';
 import { renderOpSpec } from '../../../specs/d365foFileOpSpecs.js';
 import { tagsOnlyResult } from '../../tagsApply.js';
 import { noteAutoCorrection, type ModifyBridgeResult, type ModifyOperation } from '../operation.js';
@@ -320,11 +320,11 @@ export const modifyField: ModifyOperation = {
   spec: TABLE_OP_SPECS['modify-field'],
   async run({ operation, objectType, objectName, actualFilePath, args, bridge, symbolIndex }) {
     let bridgeResult: ModifyBridgeResult | null = null;
-    if (objectType === 'data-entity-extension' && args.fieldName && !(args as any).computedFieldMethod) {
+    if ((objectType === 'data-entity-extension' || objectType === 'data-entity') && args.fieldName && !(args as any).computedFieldMethod) {
       const a = args as any;
       const tagsOnly = await tagsOnlyResult(actualFilePath, operation, a);
       if (tagsOnly) return { bridgeResult: tagsOnly };
-      const r = await modifyExtensionFieldOp(actualFilePath, a);
+      const r = await modifyEntityFieldOp(actualFilePath, a, objectType);
       if (r) return { bridgeResult: viaXmlFallback(r) };
     }
     if (args.fieldName) bridgeResult = (await tagsOnlyResult(actualFilePath, operation, args as any)) ?? await modifyFieldOp(bridge, objectName, actualFilePath, args as any, symbolIndex);

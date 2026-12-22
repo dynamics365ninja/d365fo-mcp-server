@@ -63,4 +63,23 @@ describe('modify-field on a data-entity-extension keeps serializer order', () =>
     await directXmlSetEntityExtensionFieldProps(file, 'ContosoRentDate', { AllowEdit: 'No' });
     expect(order(await fs.readFile(file, 'utf-8'))).toEqual(['Name', 'AllowEdit', 'AllowEditOnCreate', 'Label', 'DataField', 'DataSource']);
   });
+
+  it('Label="" removes the <Label> element and leaves the rest intact', async () => {
+    const xml = extension(['<AllowEditOnCreate>Yes</AllowEditOnCreate>', '<HelpText>@ContosoExt:Help</HelpText>', '<Label>@ContosoExt:Date</Label>']);
+    await fs.writeFile(file, xml);
+    const r = await directXmlSetEntityExtensionFieldProps(file, 'ContosoRentDate', { Label: '' });
+    expect(r?.success).toBe(true);
+    const result = await fs.readFile(file, 'utf-8');
+    expect(result).not.toContain('<Label>');
+    expect(result).toContain('<HelpText>@ContosoExt:Help</HelpText>');
+    expect(order(result)).toEqual(['Name', 'AllowEditOnCreate', 'HelpText', 'DataField', 'DataSource']);
+  });
+
+  it('Label="" is a no-op when the element is already absent', async () => {
+    const xml = extension(['<AllowEditOnCreate>Yes</AllowEditOnCreate>']);
+    await fs.writeFile(file, xml);
+    const r = await directXmlSetEntityExtensionFieldProps(file, 'ContosoRentDate', { Label: '' });
+    expect(r?.success).toBe(true);
+    expect(await fs.readFile(file, 'utf-8')).toBe(xml);
+  });
 });
