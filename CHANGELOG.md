@@ -169,6 +169,17 @@ those are called out explicitly below.
   only: the environment is not called and no browser is opened. Before, agents wrote `?mi=`
   by hand and dropped the `action:` prefix or the `cls=` of the class runner.
 
+- **`get_workspace_info(changes=true)` opens with the change set in AOT terms, and `base`
+  compares a branch with where it left another ref.** Per model, a table of the changed
+  objects (added, modified, deleted, renamed) and, for each modified one, the named elements
+  that differ: `+field Amount, -index RentIdx, ~method validateWrite, properties`. Both sides
+  are read whole (the base from git, the head from the working tree, untracked files
+  included), so an element moved inside the file or a reformatted file is not reported as a
+  change. Without `base` the uncommitted `git diff HEAD` and its rollback hints still follow
+  the summary. With `base="origin/main"` the comparison is the merge base of that ref and
+  HEAD, and the raw diff is left out because on a branch it is too long to read. Label files
+  and projects are counted, not diffed.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

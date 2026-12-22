@@ -278,6 +278,9 @@ const CHARS_PER_TOKEN = 4;
 // Raised DELIBERATELY by 200 for get_workspace_info's `deepLink` (+176): the URL that opens a
 // menu item or runs a class on the dev environment. Agents spelled `?mi=` by hand and got the
 // `action:` prefix and SysClassRunner wrong; one string parameter is the whole contract.
+// Raised DELIBERATELY by 200 for get_workspace_info's `base` and the AOT summary of `changes`
+// (+178): the change set of a branch per object and element (fields, methods, controls), which
+// replaced reading a whole-branch `git diff` of AOT XML.
 const TOTAL_BUDGET = 45_000;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
