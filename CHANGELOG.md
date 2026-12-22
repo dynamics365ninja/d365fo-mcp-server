@@ -37,6 +37,13 @@ those are called out explicitly below.
   `Note: posting` raised an FTS5 syntax error and fell to the slower LIKE scan. Every word is
   now quoted, so it is matched as text.
 
+- **`d365fo_file(action="undo")` undoes a created file after it was staged with `git add`.** Undo
+  counted any file in the git index as tracked and ran `git checkout HEAD -- <path>`, which fails
+  for a file HEAD does not have ("did not match any file(s) known to git"). Undo now asks whether
+  the file is in HEAD (`git cat-file -e HEAD:<path>`). A staged file that is not in HEAD is
+  handled like an untracked one: it is deleted only when this session created it, and its index
+  entry is removed with `git rm --cached`.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
