@@ -298,6 +298,19 @@ those are called out explicitly below.
   label is flagged, and any other key is listed as not written. Contracts:
   `get_knowledge(kind="op-spec", topic="cue")` and `topic="cue-group"`.
 
+- **`d365fo_file(action="create")` creates resources together with their file.** New
+  `objectType="resource"` writes an AxResource descriptor and its content file in
+  `AxResource\ResourceContent\<type>\<fileName>` beside it, where every shipped resource keeps its
+  file and the build looks for it. Until now there was no writer for either, so agents hand-wrote
+  the descriptor and had no tool to put the file in place. Pass exactly one of `file` (an absolute
+  path to copy in) or `content` (its text, with `fileName`). `typeOfResource` defaults from the
+  extension (png → Images, js → Scripts, css → Styles, htm → Html, xml → XmlDoc, txt → Text, pbix →
+  PowerBIReport, anything else Data). The content is written first, so a refusal (missing source,
+  existing content without `overwrite=true`) leaves nothing behind. `action="delete"` on a resource
+  now removes its content file too, and so does `undo_last_modification` of the create (only a
+  content file the create wrote, not one it replaced). Contract:
+  `get_knowledge(kind="op-spec", topic="resource")`.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

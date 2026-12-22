@@ -391,6 +391,7 @@ export class ProjectFileManager {
       'form-part': 'Form Parts',
       cue: 'Part Cues',
       'cue-group': 'Part Cue Groups',
+      resource: 'Resources',
     };
     return folderMap[objectType] || 'Classes';
   }

@@ -68,6 +68,23 @@ describe('undo_last_modification — non-git ledger fallback', () => {
     expect(lookupCreatedArtifact(filePath)).toBeUndefined();
   });
 
+  it('removes the content file a resource create wrote, with the descriptor', async () => {
+    const filePath = path.join(tmpDir, 'ContosoRentalScript.xml');
+    const contentDir = path.join(tmpDir, 'ResourceContent', 'Scripts');
+    const contentFile = path.join(contentDir, 'ContosoRentalScript.js');
+    fs.writeFileSync(filePath, '<AxResource><Name>ContosoRentalScript</Name></AxResource>', 'utf-8');
+    fs.mkdirSync(contentDir, { recursive: true });
+    fs.writeFileSync(contentFile, 'var rental = 1;', 'utf-8');
+    recordCreatedArtifact({ filePath, objectType: 'resource', objectName: 'ContosoRentalScript', companionFile: contentFile });
+
+    const result = await undoLastModificationTool({ filePath }, {} as any);
+
+    expect(result.isError).toBeFalsy();
+    expect(fs.existsSync(filePath)).toBe(false);
+    expect(fs.existsSync(contentFile)).toBe(false);
+    expect(result.content[0].text).toContain('Also removed its content file');
+  });
+
   it('refuses to delete a file that was NOT recorded (safety — arbitrary files are never touched)', async () => {
     const filePath = path.join(tmpDir, 'PreexistingUnrelated.xml');
     fs.writeFileSync(filePath, '<AxClass/>', 'utf-8');

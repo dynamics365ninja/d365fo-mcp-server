@@ -19,6 +19,8 @@ import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/work
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { findIgnoredFormPartProperties } from '../xml/formPartXml.js';
 import { findIgnoredCueGroupProperties, findIgnoredCueProperties } from '../xml/partCueXml.js';
+import { findIgnoredResourceProperties, RESOURCE_MODEL_STORE_KEY } from '../xml/resourceXml.js';
+import { writeResourceContent } from './resourceContent.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { foldJsonTableSource } from '../xml/createListSpecs.js';
 import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
@@ -322,7 +324,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-      'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group',
+      'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -800,6 +802,7 @@ function tileCreateNotes(objectType: string, properties: unknown, tileName: stri
 /** The `properties` keys the generator of a small UI object type does not read, by objectType. */
 const IGNORED_PROPERTY_FINDERS: Record<string, (p?: Record<string, any>) => string[]> = {
   'form-part': findIgnoredFormPartProperties,
+  resource: findIgnoredResourceProperties,
 };
 
 /** Note for a workflow category/type/approval or form-part create: the `properties` keys it did not read. */
@@ -2231,6 +2234,10 @@ async function runCreate(
     if (!args.xmlContent && effectiveProperties) {
       effectiveProperties = await withFieldBaseTypes(args.objectType, effectiveProperties, context);
     }
+    // A resource descriptor names its content file by a path that starts at the package folder.
+    if (args.objectType === 'resource' && !args.xmlContent) {
+      effectiveProperties = { ...effectiveProperties, [RESOURCE_MODEL_STORE_KEY]: `${target.packageName}\\${target.modelName}` };
+    }
 
     // Generate (or use provided) XML content
     let xmlContent = args.xmlContent
@@ -2477,6 +2484,19 @@ async function runCreate(
       };
     }
 
+    // A resource is its descriptor AND its content file. The content goes first: when it cannot
+    // be written, no descriptor is left pointing at a file that is not there.
+    let resourceNote = '';
+    let resourceContentCreated: string | undefined;
+    if (args.objectType === 'resource' && !args.xmlContent) {
+      const content = await writeResourceContent(diskPath, finalObjectName, effectiveProperties, !!args.overwrite);
+      // Label auto-resolve ran before this refusal: say which labels it already created.
+      if (!content.ok) return { content: [{ type: 'text', text: content.message + labelAutoNote }], isError: true };
+      resourceNote = `\n${content.message}`;
+      // Undo removes the content file with the descriptor, but only one this create put there.
+      if (content.created) resourceContentCreated = content.contentPath;
+    }
+
     // Write file matching D365FO convention: no BOM, CRLF, no trailing newline
     try {
       await timer.time('xml write', () => writeFileAtomic(diskPath, normalizeD365Xml(xmlContent)));
@@ -2651,6 +2671,7 @@ async function runCreate(
         objectType: args.objectType,
         objectName: finalObjectName,
         projectPath: addedToProject,
+        ...(resourceContentCreated ? { companionFile: resourceContentCreated } : {}),
       });
     }
 
@@ -2728,6 +2749,7 @@ async function runCreate(
             (args.xmlContent ? '' : tileCreateNotes(args.objectType, args.properties, finalObjectName)) +
             (args.xmlContent ? '' : workflowCreateNotes(args.objectType, args.properties)) +
             (args.xmlContent ? '' : cueCreateNotes(args.objectType, args.properties, finalObjectName)) +
+            resourceNote +
             stagingNote +
             (menuItemKindOf(args.objectType) ? await menuItemFormRefHint(diskPath) : '') +
             projectMessage +

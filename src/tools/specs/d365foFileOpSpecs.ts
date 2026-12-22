@@ -1277,6 +1277,14 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'cue)}] in display order (ElementPosition spread as the designer does). No Tags (AxPartCueGroup has none). ' +
     'Any other key is listed in the reply as NOT written.\n' +
     '  ⚠ CROSS-REFS (cues[].cue) are written VERBATIM — pass the FINAL names.',
+  resource:
+    'AxResource: a file shipped with the model (image, script, style sheet, HTML, XML, Power BI report, data). ' +
+    'EXACTLY ONE of file (absolute path of the file to copy in) or content (its text, with fileName). fileName? ' +
+    '(default the file\'s name), typeOfResource? (Images|Audio|Video|Data|PublishCSS|OnlineHelpCSS|ToolbarCSS|XmlDoc|' +
+    'Html|Scripts|Styles|Text|Certificate|PowerBIReport|PCFControl; default from the extension, else Data), label?, ' +
+    'helpText?. The content file is written to AxResource\\ResourceContent\\<type>\\<fileName> beside the ' +
+    'descriptor, BEFORE it, and an existing one is replaced only with overwrite=true. Any other key is listed in the ' +
+    'reply as NOT written.',
   'workflow-category': 'label, helpText?, module? (the ModuleAxapta value the category groups under, e.g. ' +
     'PurchaseOrder, Customer, Ledger)',
   'workflow-type':
