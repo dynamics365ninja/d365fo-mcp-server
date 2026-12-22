@@ -2010,7 +2010,7 @@ async function runCreate(
                     text: `✅ Created ${args.objectType} '${finalObjectName}'${crossModelNotice}${renameNote}${targetNote}\n` +
                       `📁 ${smartResult.filePath}${projectMsg}` +
                       `${bpSummary}${honestyReport}${createTagsNote}${rawLabelWarning}${labelAutoNote}${verifyNote}${indexNote}${bpNote}` +
-                      validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName)),
+                      validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex),
                   },
                 ],
               };
@@ -2125,7 +2125,7 @@ async function runCreate(
           );
           const bpNote = await timer.time('inline BP check',
             () => runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context));
-          const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName));
+          const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex);
           // The scalar properties the caller passed, against the file. A table has
           // its own reconcile above, so createIntentFor returns nothing for one.
           const readBackNote = await timer.time('read-back comparison',
@@ -2644,7 +2644,7 @@ async function runCreate(
     // Offline X++ rules on the source as written. A create hands over the whole
     // class, so the class-scoped rules (COC004, COC005) apply here — the cheap
     // moment to catch what xppbp does not and only a build would.
-    const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName));
+    const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex);
     // The scalar properties the caller passed, against the file (see the bridge
     // path). Keys the data-entity note below already names are left to that note.
     const readBackNote = await timer.time('read-back comparison', () =>

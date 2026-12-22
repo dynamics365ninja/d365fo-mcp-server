@@ -114,6 +114,16 @@ those are called out explicitly below.
   another table that follows a foreign key to a different record, which `this.orig()` cannot
   replace. It now reports a find only when `X` is the table the class extends.
 
+- **`validate_code` COC004 accepts a wrapper of a `[Replaceable]` method and warns on form
+  wrappers.** The compiler does not enforce an unconditional `next` when the wrapped method is
+  `[Replaceable]`, and does not hold wrappers on a form or its data sources, controls and data
+  fields to SYS10028, yet COC004 reported both as errors, also on shipped code that compiles.
+  With the symbol index available it now looks up the wrapped method on the class or table and
+  its ancestors and stays silent when it is Replaceable. Without the index it keeps the error and
+  says that a Replaceable base method is the exception. A form wrapper gets a warning. The
+  note that `d365fo_file` create and modify append after writing X++ asks the index the same
+  way, so writing such a wrapper no longer reports an error that "will fail the build".
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

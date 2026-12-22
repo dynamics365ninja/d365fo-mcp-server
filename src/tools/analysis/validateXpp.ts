@@ -113,6 +113,7 @@ import { checkCollectionChangedWhileEnumerating } from './collectionMutationRule
 import { checkDeleteFromJoin, checkInsertRecordsetLiteral, checkSelectExpressionJoin } from './setBasedCompileRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
+import { replaceableLookup } from './replaceableLookup.js';
 import {
   COMPILER_VERSION,
   acceptsArgumentCount,
@@ -939,9 +940,35 @@ function checkBuiltinArity(code: string): ValidationViolation[] {
  */
 const COC_CONDITIONAL_BLOCK = /\b(if|else|while|for|do|switch|case|default|catch)\b/;
 
-function checkCocNextUnconditional(code: string): ValidationViolation[] {
+/**
+ * Answers whether a method of a class or table is [Replaceable]: true or false when
+ * the index knows the type, undefined when it cannot tell.
+ */
+export type ReplaceableLookup = (owner: string, method: string) => boolean | undefined;
+
+/** What a rule may use beyond the source: lookups backed by the symbol index. */
+export interface RuleContext {
+  isReplaceable?: ReplaceableLookup;
+}
+
+/**
+ * The ExtensionOf targets whose wrappers the compiler does not hold to SYS10028: a
+ * form and its nested concepts. Shipped form extensions call `next` conditionally or
+ * after a return and compile (GUPRetailPeriodicDiscountFormRuleHeaderDS_Extension.write,
+ * MCRReturnRecap_GlobalUnifiedPricing_Extension.getSalesOrderTotals), so for them
+ * COC004 is advice. Microsoft still asks for an unconditional `next` there.
+ */
+const COC_FORM_TARGET = /^form(?:|datasource|control|datafield)str$/i;
+
+function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   if (!/\[ExtensionOf\s*\(/i.test(code)) return violations;
+
+  const target = /\[\s*ExtensionOf\s*\(\s*(\w+)\s*\(\s*(\w+)/i.exec(maskStringsAndComments(code));
+  const targetKind = target?.[1] ?? '';
+  const targetName = target?.[2] ?? '';
+  const formTarget = COC_FORM_TARGET.test(targetKind);
+  const classOrTable = /^(?:classstr|tablestr)$/i.test(targetKind);
 
   const lines = code.split('\n');
   const masked = maskStringsAndComments(code).split('\n');
@@ -963,18 +990,40 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
     if (!method) return;
     const { name, nexts, earlyReturn } = method;
 
+    // The compiler does not enforce `next` on a [Replaceable] base method: the
+    // wrapper may skip it. 39 shipped wrappers rely on that
+    // (PurchCalcTax_PurchReq_GTE_Extension.calcTax). Only the index can tell.
+    const replaceable = classOrTable && targetName
+      ? ctx?.isReplaceable?.(targetName, name)
+      : undefined;
+    if (replaceable === true) {
+      method = null;
+      return;
+    }
+    const severity: 'error' | 'warning' = formTarget ? 'warning' : 'error';
+    const formNote = formTarget
+      ? ' The compiler does not hold form, form data source, control and data field wrappers to this ' +
+        '(shipped form extensions skip next), but skipping it skips the kernel method and every ' +
+        'other wrapper, and Microsoft asks for an unconditional next there too.'
+      : '';
+    const replaceableNote = classOrTable && replaceable === undefined
+      ? ` This does not apply when the base method is [Replaceable]: check it with ` +
+        `get_object_info("${targetName}"), or run validate_code with the symbol index available.`
+      : '';
+
     for (const n of nexts) {
       if (n.conditional) {
         violations.push({
           rule: 'COC004',
-          severity: 'error',
+          severity,
           line: n.line,
           excerpt: n.excerpt,
           fix:
             `"next ${name}" is inside a conditional block. The compiler rejects this with ` +
             'SYS10028 "Call to \'next\' should be done only once and unconditionally". ' +
             `Call it as the first statement instead — "ret = next ${name}();" — then apply the ` +
-            'business rule afterwards and use "ret = checkFailed(\'@Model:Label\')" to fail the write.',
+            'business rule afterwards and use "ret = checkFailed(\'@Model:Label\')" to fail the write.' +
+            formNote + replaceableNote,
         });
       }
     }
@@ -982,24 +1031,25 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
     if (nexts.length > 1) {
       violations.push({
         rule: 'COC004',
-        severity: 'error',
+        severity,
         line: nexts[1].line,
         excerpt: nexts[1].excerpt,
         fix:
           `"next ${name}" is called ${nexts.length} times in one CoC method; SYS10028 allows exactly one. ` +
-          'Store the single result in a local and reuse it.',
+          'Store the single result in a local and reuse it.' + formNote,
       });
     }
 
     if (earlyReturn !== null && nexts.length > 0 && earlyReturn < nexts[0].line) {
       violations.push({
         rule: 'COC004',
-        severity: 'error',
+        severity,
         line: earlyReturn,
         excerpt: lines[earlyReturn - 1].trim(),
         fix:
           `This "return" can skip "next ${name}" below it, so the call is not unconditional (SYS10028). ` +
-          `Call "next ${name}" first, then let the rule decide the return value.`,
+          `Call "next ${name}" first, then let the rule decide the return value.` +
+          formNote + replaceableNote,
       });
     }
 
@@ -3436,7 +3486,7 @@ function checkDelegateShape(code: string): ValidationViolation[] {
   return violations;
 }
 
-const XPP_RULES = [
+const XPP_RULES: Array<(code: string, ctx?: RuleContext) => ValidationViolation[]> = [
   checkTodayDeprecated,
   checkNextAfterFirstOnly,
   checkWhileSelectWithoutFieldCondition,
@@ -3746,15 +3796,35 @@ const XML_PROPERTY_RULES = [
   checkFieldEdt,
 ];
 
+/**
+ * The index-backed lookups the rules may use for this code. COC004 asks whether a
+ * wrapped method is [Replaceable]; only code that extends something gets the lookup,
+ * so ordinary validation never touches the database. Shared by validate_code and the
+ * note a d365fo_file write appends, so both judge the same wrapper the same way.
+ */
+export function ruleContextFor(
+  code: string,
+  symbolIndex?: { getReadDb?: () => DbLike },
+): RuleContext | undefined {
+  if (!/\[\s*ExtensionOf\s*\(/i.test(code)) return undefined;
+  try {
+    const db = symbolIndex?.getReadDb?.();
+    return db ? { isReplaceable: replaceableLookup(db) } : undefined;
+  } catch {
+    return undefined; // index unavailable: COC004 says it cannot tell
+  }
+}
+
 export function runRules(
   code: string,
   codeType: 'xpp' | 'xml-table' | 'xml-form' | 'xml-any' | 'xml-report',
   stats?: PropertyStatsProvider,
+  ctx?: RuleContext,
 ): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   if (codeType === 'xpp') {
     for (const rule of XPP_RULES) {
-      violations.push(...rule(code));
+      violations.push(...rule(code, ctx));
     }
   } else if (codeType === 'xml-report') {
     // AxReport XML embeds RDL in CDATA — running the X++ keyword rules over it
@@ -3769,7 +3839,10 @@ export function runRules(
       violations.push(...rule(code));
     }
   } else if (codeType === 'xml-table') {
-    for (const rule of [...XPP_RULES, ...XML_RULES]) {
+    for (const rule of XPP_RULES) {
+      violations.push(...rule(code, ctx));
+    }
+    for (const rule of XML_RULES) {
       violations.push(...rule(code));
     }
     for (const rule of XML_PROPERTY_RULES) {
@@ -3805,7 +3878,10 @@ export async function validateXppTool(
   const stats = typeof serverContext?.symbolIndex?.getPropertyPresenceRatio === 'function'
     ? serverContext.symbolIndex
     : undefined;
-  let violations = runRules(code, codeType, stats);
+  const ctx = codeType === 'xpp' || codeType === 'xml-table'
+    ? ruleContextFor(code, serverContext?.symbolIndex)
+    : undefined;
+  let violations = runRules(code, codeType, stats, ctx);
   // BP002 in a test class the source alone does not reveal (a method of a class that
   // reaches SysTestCase through a base such as a module's own test case).
   if (codeType === 'xpp' && violations.some(v => v.rule === 'BP002')) {
