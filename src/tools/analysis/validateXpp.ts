@@ -38,6 +38,9 @@
  *   XML007  Table-level property that does not exist in the AxTable model
  *   XML011  Staging table whose alternate key allows one row per execution (#1285)
  *   ENT001  Entity child data source with UseRelations=Yes and no Relations (#1285)
+ *   ENT002  Data entity without a class <Declaration>
+ *   XML012  Entity whose staging table has no alternate key holding the entity key
+ *           (reads the staging table from disk, so it runs in the tool handler)
  *
  * Added from compiler diagnostics (see src/knowledge/compilerFacts.ts):
  *   FN002   a call to a predefined function this platform version does not have
@@ -96,6 +99,7 @@
  *   XML005  AxTable missing <ClusteredIndex> (only when standard usage ≥ threshold)
  */
 
+import fs from 'node:fs';
 import { z } from 'zod';
 import { findControlElementOrderViolations } from '../../validation/formControlElementOrder.js';
 import {
@@ -104,7 +108,14 @@ import {
   axTableElementRank,
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
-import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import {
+  checkEntityChildRelations,
+  checkEntityDeclaration,
+  checkStagingAlternateKey,
+  checkStagingKeyCoversEntityKey,
+  entityStagingTableName,
+} from './entityXmlRules.js';
+import { findTableXmlPath, resetTableXmlIndexCache } from '../../utils/fieldControlTypes.js';
 import { checkDateArithmetic } from './typeOperandRules.js';
 import { checkVarAndConstDeclarations } from './declarationRules.js';
 import { checkOperators } from './operatorRules.js';
@@ -3820,6 +3831,7 @@ const XML_RULES = [
   checkTableExtensionMethods,
   checkDataGroupDeclared,
   checkEntityChildRelations,
+  checkEntityDeclaration,
   checkStagingAlternateKey,
 ];
 
@@ -3902,9 +3914,44 @@ export function runRules(
 
 // Tool handler
 
+/**
+ * XML012 needs a second document, the entity's staging table. It is read from the
+ * packages roots on disk (a staging table generated moments ago is there before it is
+ * indexed); a table that cannot be found is no finding, never a guess.
+ */
+function checkEntityStagingKey(
+  code: string,
+  readTableXml: ((table: string) => string | undefined) | undefined,
+): ValidationViolation[] {
+  const staging = entityStagingTableName(code);
+  if (!staging) return [];
+  let xml: string | undefined;
+  try {
+    if (readTableXml) {
+      xml = readTableXml(staging);
+    } else {
+      // The AxTable listing is cached per root: a staging table generated after the
+      // first lookup is not in it, so a miss re-reads the listing once before giving up.
+      let file = findTableXmlPath(staging);
+      if (!file) {
+        resetTableXmlIndexCache();
+        file = findTableXmlPath(staging);
+      }
+      xml = file ? fs.readFileSync(file, 'utf8') : undefined;
+    }
+  } catch {
+    return [];
+  }
+  return xml ? checkStagingKeyCoversEntityKey(code, xml) : [];
+}
+
 export async function validateXppTool(
   request: any,
-  serverContext?: { symbolIndex?: PropertyStatsProvider & { getReadDb?: () => DbLike } },
+  serverContext?: {
+    symbolIndex?: PropertyStatsProvider & { getReadDb?: () => DbLike };
+    /** Test seam for XML012: the XML of a table by name. Defaults to the packages roots. */
+    readTableXml?: (table: string) => string | undefined;
+  },
 ): Promise<any> {
   const raw = request?.params?.arguments ?? request;
   const parsed = validateXppArgsSchema.safeParse(raw);
@@ -3923,6 +3970,7 @@ export async function validateXppTool(
     ? ruleContextFor(code, serverContext?.symbolIndex)
     : undefined;
   let violations = runRules(code, codeType, stats, ctx);
+  if (codeType !== 'xpp') violations.push(...checkEntityStagingKey(code, serverContext?.readTableXml));
   // BP002 in a test class the source alone does not reveal (a method of a class that
   // reaches SysTestCase through a base such as a module's own test case).
   if (codeType === 'xpp' && violations.some(v => v.rule === 'BP002')) {

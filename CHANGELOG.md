@@ -71,6 +71,17 @@ those are called out explicitly below.
   the `ownerName` and `targetName` descriptions are shorter. The scoping rule they repeated
   stays in the tool description.
 
+- **`validate_code` flags a data entity without a class declaration (ENT002, error) and a DMF
+  staging table whose alternate key leaves out the entity key (XML012, warning).** ENT002 fires
+  on an `AxDataEntityView` with no `<SourceCode><Declaration>` or an empty one, and its fix
+  gives the `public class <Entity> extends common` line to add. None of the 5,995 shipped
+  entities lacks one. XML012 runs on entity XML (`codeType="xml-any"`): it reads the staging
+  table the entity names from the packages roots and warns when no alternate key there holds
+  every entity key field (DataAreaId, RecId and Partition left aside, parameters entities
+  exempt). Two different records then collide in staging with "The record already exists".
+  On shipped metadata it fires on 37 of 4,743 entities with a staging table. A staging table
+  that is not on disk is no finding.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
