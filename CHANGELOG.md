@@ -124,6 +124,13 @@ those are called out explicitly below.
   note that `d365fo_file` create and modify append after writing X++ asks the index the same
   way, so writing such a wrapper no longer reports an error that "will fail the build".
 
+- **`validate_code` COC001 and COC004 check a CoC wrapper whose method header spans lines.**
+  Both needed the whole parameter list on the declaration line, so a wrapper written one
+  parameter per line, the usual layout for a long list, was never checked: a default value
+  copied into it, or a conditional `next`, went unreported. Both now read the header up to
+  the method body. COC004 also reads a dotted (.NET) return type and matches `next` in any
+  case, as X++ does.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
