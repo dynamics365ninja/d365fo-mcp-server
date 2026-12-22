@@ -83,6 +83,26 @@ describe('upsertTableFieldProperty', () => {
     expect(upsertTableFieldProperty(TABLE, 'Nope', 'AllowEdit', 'No').ok).toBe(false);
     expect(upsertTableFieldProperty(TABLE, 'AssetId', 'Mandatory2', 'No').ok).toBe(false);
   });
+  it('Label: an empty value removes the existing <Label> element', () => {
+    // AssetId already has <Label>@X:L</Label>
+    const r = upsertTableFieldProperty(TABLE, 'AssetId', 'Label', '');
+    expect(r.ok).toBe(true);
+    expect(r.message).toContain('removed');
+    expect(r.xml).not.toContain('<Label>');
+    // Other field has no Label — removing one that is absent is a no-op
+    const r2 = upsertTableFieldProperty(TABLE, 'Other', 'Label', '');
+    expect(r2.ok).toBe(true);
+    expect(r2.message).toContain('nothing to remove');
+  });
+  it('Label: a non-empty value sets or replaces the <Label> element', () => {
+    const r = upsertTableFieldProperty(TABLE, 'Other', 'Label', '@X:NewLabel');
+    expect(r.ok).toBe(true);
+    expect(r.xml).toContain('<Label>@X:NewLabel</Label>');
+    // Replacing an existing label
+    const r2 = upsertTableFieldProperty(TABLE, 'AssetId', 'Label', '@X:Replaced');
+    expect(r2.xml).toContain('<Label>@X:Replaced</Label>');
+    expect(r2.xml!.match(/<Label>/g)).toHaveLength(1);
+  });
   it('fieldPropertiesFromSpecs reads allowEdit / ignoreEdtRelation from create fields[]', () => {
     expect(fieldPropertiesFromSpecs([
       { name: 'A', allowEdit: false, ignoreEdtRelation: true },

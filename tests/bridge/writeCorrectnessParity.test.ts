@@ -60,6 +60,21 @@ describe('#13 rename-field repoints every reference on the object', () => {
     expect(helper).not.toContain('RelatedField = newName');
   });
 
+  it('moves the related side too in a self relation', () => {
+    // A relation whose RelatedTable is the table itself names this table's field on
+    // both sides. Only Field moved, so RelatedField pointed at a field that no longer
+    // exists and the table stopped compiling.
+    const relations = methodBody(source, 'private static int RepointRelationFields(');
+    expect(relations).toMatch(/string\.Equals\(rel\.RelatedTable, selfTableName, StringComparison\.OrdinalIgnoreCase\)/);
+    expect(relations).toContain('RepointSelfRelatedFields(rel.Constraints, oldName, newName)');
+    const self = methodBody(source, 'private static int RepointSelfRelatedFields(');
+    expect(self).toContain('cf.RelatedField = newName');
+    expect(self).toContain('crx.RelatedField = newName');
+    // Both RenameField branches say which table counts as "self".
+    expect(body).toContain('RepointRelationFields(axTable.Relations, oldName, newName, axTable.Name)');
+    expect(body).toContain("RepointRelationFields(axExt.Relations, oldName, newName, axExt.Name.Split('.')[0])");
+  });
+
   it('moves only MapFieldTo in a Map connection', () => {
     const helper = methodBody(source, 'private static int RepointMappingFields(');
     // MapField names the field on the MAP; only MapFieldTo names one on this table.

@@ -14,7 +14,9 @@ export const runSystestClassTool = {
         modelName: { type: 'string', description: 'The model containing the test class. Auto-detected if omitted.' },
         packagePath: { type: 'string', description: 'PackagesLocalDirectory root path. Auto-detected if omitted.' },
         testMethod: { type: 'string', description: 'Optional: run only this specific test method within the class (e.g. "testValidation").' },
+        changedSince: { type: 'string', description: 'Git ref instead of className: runs the test classes changed since it or naming a changed object.' },
+        listOnly: { type: 'boolean', description: 'With changedSince: list them, run nothing.' },
       },
-      required: ['className'],
+      required: [],
     },
   };

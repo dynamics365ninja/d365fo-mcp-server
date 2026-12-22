@@ -28,6 +28,8 @@ import { lookupSymbolNocase, type DbLike } from '../../utils/symbolLookup.js';
 import { isKernelEnum } from '../../knowledge/kernelEnums.js';
 import { isKernelEdt } from '../../knowledge/kernelEdts.js';
 import { type XmlNode, parseNodes, firstChild, textValueOf } from '../../utils/xmlNodeTree.js';
+import { getConfigManager } from '../../utils/configManager.js';
+import { resolveStoredTargets } from './validateStored.js';
 
 function err(text: string) {
   return { content: [{ type: 'text' as const, text }], isError: true };
@@ -360,7 +362,11 @@ export async function validateCodeTool(request: CallToolRequest, context: XppSer
   const a = (request.params.arguments ?? {}) as Record<string, any>;
   const mode = (a.mode as string | undefined) ?? 'syntax';
 
-  if (!a.code) return err('validate_code requires `code` (the X++/XML text to check).');
+  if (!a.code && a.objects !== undefined && a.objects !== null) return validateStoredObjects(request, context);
+  if (!a.code) {
+    return err('validate_code requires `code` (the X++/XML text to check), or `objects` (stored objects ' +
+      'by AOT name, file path or "git:<ref>").');
+  }
 
   switch (mode) {
     case 'both': {
@@ -440,6 +446,61 @@ async function runReferenceCheck(request: CallToolRequest, context: XppServerCon
   return {
     content: [{ type: 'text' as const, text: lines.join('\n') }],
     isError: errors.length > 0,
+  };
+}
+
+/**
+ * objects: [...] instead of code — each stored object is read and checked as if its text had
+ * been pasted, with the codeType its root element implies (validateStored.ts). One answer,
+ * a section per object; a clean object is one line.
+ */
+async function validateStoredObjects(request: CallToolRequest, context: XppServerContext) {
+  const a = (request.params.arguments ?? {}) as Record<string, any>;
+  const entries: string[] = (Array.isArray(a.objects) ? a.objects : [a.objects])
+    .map((e: unknown) => (typeof e === 'string' ? e : (e as any)?.objectName))
+    .filter((e: unknown): e is string => typeof e === 'string' && e.trim().length > 0);
+  if (entries.length === 0) return err('validate_code: `objects` is empty. Name AOT objects, file paths or "git:<ref>".');
+
+  const workspace = getConfigManager().getWorkspacePath();
+  let db: unknown;
+  try { db = context.symbolIndex?.getReadDb?.(); } catch { db = undefined; }
+  const { targets, notes, error } = await resolveStoredTargets(entries, {
+    db,
+    gitCandidates: [workspace, process.env.D365FO_WORKSPACE_PATH, process.cwd()],
+    baseDir: workspace ?? undefined,
+  });
+  if (error) return err(`❌ validate_code: ${error}`);
+  if (targets.length === 0) {
+    return { content: [{ type: 'text' as const, text: `⚠️ validate_code: nothing was checked.\n${notes.map(n => `- ${n}`).join('\n')}` }] };
+  }
+
+  const sections: string[] = [];
+  let failed = 0;
+  let clean = 0;
+  for (const t of targets) {
+    const res = await validateCodeTool({
+      ...request,
+      params: { ...request.params, arguments: { mode: a.mode ?? 'syntax', code: t.code, codeType: t.codeType, context: t.label } },
+    } as CallToolRequest, context) as { isError?: boolean };
+    const text = resultText(res);
+    if (res.isError) failed++;
+    // Clean = every check said ✅: no ❌/⚠ verdict and no 🔴/🟡 finding anywhere in the answer.
+    if (!res.isError && !/[❌⚠🔴🟡]/u.test(text)) {
+      clean++;
+      sections.push(`✅ ${t.label} (${t.codeType}): no findings`);
+    } else {
+      sections.push(`── ${t.label} (${t.codeType}) ──\n${text}`);
+    }
+  }
+  const head = `${failed > 0 ? '❌' : clean === targets.length ? '✅' : '⚠️'} validate_code on ${targets.length} stored object(s): ` +
+    `${failed} with errors, ${targets.length - failed - clean} with warnings, ${clean} clean.` +
+    (targets.some(t => t.codeType === 'xpp') ? ' Line numbers of a class count in its X++ (declaration, then methods), not in the XML file.' : '');
+  return {
+    content: [{
+      type: 'text' as const,
+      text: [head, ...(notes.length > 0 ? [notes.map(n => `- ${n}`).join('\n')] : []), ...sections].join('\n\n'),
+    }],
+    ...(failed > 0 ? { isError: true } : {}),
   };
 }
 

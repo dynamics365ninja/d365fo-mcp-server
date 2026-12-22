@@ -705,6 +705,34 @@ export const SETTINGS: Setting[] = [
     default: true,
   },
   {
+    path: 'index.reindexOnRead',
+    env: 'REINDEX_ON_READ',
+    section: 'index',
+    tier: 'advanced',
+    type: 'boolean',
+    label: 'Re-index a changed file when it is read',
+    description:
+      'Before get_object_info reads an object of a custom model, compare its file with the one the index read and ' +
+      're-index that file when it changed on disk (edited in Visual Studio, pulled with git, written by a script). ' +
+      'Costs one index lookup and one file stat per read. Off = a read answers from the index until the file is ' +
+      're-indexed.',
+    default: false,
+  },
+  {
+    path: 'index.watchCustomModels',
+    env: 'WATCH_CUSTOM_MODELS',
+    section: 'index',
+    tier: 'advanced',
+    type: 'boolean',
+    label: 'Watch custom model folders',
+    description:
+      'Watch the folders of the custom models of the workspace while the server runs and re-index a changed file ' +
+      'two seconds after it is written, so search and find_references see it too. More than 300 files at once (a ' +
+      'branch switch) are left to update_symbol_index(model). Off = changes are picked up at the next start or by ' +
+      'update_symbol_index.',
+    default: false,
+  },
+  {
     path: 'index.labelLanguages',
     env: 'LABEL_LANGUAGES',
     section: 'index',
