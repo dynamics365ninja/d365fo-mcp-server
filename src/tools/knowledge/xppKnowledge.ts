@@ -6248,6 +6248,118 @@ ttscommit;`,
       { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-12', note: 'str2Guid with misplaced dashes, empty-buffer and List<real> probes' },
     ],
   },
+
+  // ── Form XML element order ───────────────────────────────────────────────
+  {
+    id: 'form-element-order',
+    title: 'AxForm XML: element order within controls',
+    keywords: [
+      'form', 'axform', 'form xml', 'element order', 'metadata deserializer',
+      'axformgroupcontrol', 'axformgridcontrol', 'axformactionpanecontrol',
+      'axformtabcontrol', 'axformbuttongroup', 'axformcommandbutton',
+      'controls', 'datasource', 'caption', 'style', 'type', 'heightmode',
+      'allowedit', 'columnsmode', 'formcontrolextension', 'simplelistdetails',
+    ],
+    summary:
+      'AOT metadata XML is ORDER-SENSITIVE inside form controls. The metadata deserializer ' +
+      'silently DROPS any child element that arrives out of the canonical sequence — the ' +
+      'file keeps the text, the platform never sees it, and there is no error. The correct ' +
+      'order per control type is mined from 309 668 shipped controls; d365fo_file auto-fixes ' +
+      'order before writing, so callers writing via the tool are protected. Callers handing ' +
+      'raw xmlContent must follow the canonical order.',
+    rules: [
+      'The metadata deserializer drops an out-of-order element silently — the file appears correct but the platform ignores the property or the child control. Use d365fo_file(action="create") which auto-fixes order before writing',
+      'AxFormGroupControl canonical highlights: <Name> → <AutoDeclaration> → <HeightMode> → <Type> → <FormControlExtension> → <Controls> → then <Caption>, <ColumnsMode>, <DataGroup>, <DataSource>, <Style> AFTER </Controls>',
+      'AxFormGridControl: <AllowEdit> BEFORE <Type>; pattern is <Name> → <AllowEdit> → <AutoDeclaration> → … → <Type> → <FormControlExtension> → <Controls> → then <Caption>, <DataSource>, <Style> after </Controls>',
+      'AxFormActionPaneControl: <FormControlExtension> and <Controls> come first; <Caption>, <ColumnsMode>, <DataSource>, <Style> all come AFTER </Controls>',
+      'AxFormTabControl (strip ActionPane inside a TabPage): <Style>Strip</Style> belongs AFTER </Controls>, not before <FormControlExtension>',
+      'AxFormButtonGroupControl: <DataSource> goes on the BUTTON GROUP, not on individual AxFormCommandButtonControl children — the platform ignores DataSource on a CommandButton',
+      '<Command>DeleteRecord</Command> is the correct value for a delete button; <Command>Delete</Command> compiles silently but does nothing at runtime',
+      'The full canonical order per control type is mined from 309 668 shipped controls and enforced by d365fo_file — no need to memorise it; d365fo_file auto-fixes order on every form write',
+    ],
+    related: ['form-patterns', 'form-parent-child'],
+    sources: [
+      { kind: 'code', path: 'src/validation/formControlElementOrder.ts' },
+      { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-21', note: 'verified against InventPosting (shipped) for ButtonGroup/DataSource; DeleteRecord vs Delete confirmed in-field on the same platform version' },
+    ],
+  },
+
+  // ── Form parent-child (header/lines) wiring ──────────────────────────────
+  {
+    id: 'form-parent-child',
+    title: 'AxForm: parent-child (header/lines) datasource wiring',
+    keywords: [
+      'form', 'axform', 'joinsource', 'datasourcelinks', 'axformdatasourcelink',
+      'parent child', 'header lines', 'fk', 'foreign key', 'linktype', 'delayed',
+      'table relation', 'simplelistdetails', 'child datasource', 'join',
+      'must be filled in', 'field must be filled',
+    ],
+    summary:
+      'A D365FO form with a parent table and a child table (e.g. header/lines) requires ' +
+      'three things to work correctly together. Missing any one of them produces a form ' +
+      'that compiles and passes BP check but fails at runtime: new child records get ' +
+      '"Field \'...\' must be filled in" because the FK value is not auto-inherited.',
+    rules: [
+      'THREE things are required for a parent-child form: (1) a table relation on the CHILD TABLE pointing to the parent table, (2) JoinSource on the child form datasource, (3) DataSourceLink in the child datasource referencing the relation. All three must be present — none is sufficient alone',
+      'Table relation: add a Normal relation on the child table (or its extension) with a constraint mapping the child FK field to the parent PK field. Without this, JoinSource has no field mapping to use',
+      'JoinSource: set <JoinSource>ParentDatasourceName</JoinSource> inside <AxFormDataSource> on the child datasource. Names the parent datasource, not the parent table',
+      'DataSourceLink: add <AxFormDataSourceLink><JoinSource>ParentDatasourceName</JoinSource><LinkType>Delayed</LinkType><Table>ParentTableName</Table></AxFormDataSourceLink> inside <DataSourceLinks> on the child datasource. This wires automatic FK inheritance for new child records',
+      'Missing JoinSource: the form compiles cleanly but new child rows show "Field must be filled in" because D365FO cannot locate the parent record to copy the FK from',
+      'Missing DataSourceLink: the join still works for reads (JoinSource alone sets up the SQL join) but new record FK auto-population is broken',
+      'Missing table relation: JoinSource alone does not know which fields to join on — the form opens but the child grid may show all records or none',
+      'SimpleListDetails with two datasources: use the main (header) table as the primary datasource. The list panel grid binds to it, and the DetailsHeader / DetailsTabs also show its fields. The child (lines) datasource is a second datasource with JoinSource + DataSourceLink',
+    ],
+    examples: [
+      {
+        label: 'Child datasource with correct JoinSource and DataSourceLink',
+        code: `<AxFormDataSource xmlns="">
+  <Name>MyLinesTable</Name>
+  <Table>MyLinesTable</Table>
+  <DataSourceLinks>
+    <AxFormDataSourceLink>
+      <JoinSource>MyHeaderTable</JoinSource>
+      <LinkType>Delayed</LinkType>
+      <Table>MyHeaderTable</Table>
+    </AxFormDataSourceLink>
+  </DataSourceLinks>
+  <JoinSource>MyHeaderTable</JoinSource>
+</AxFormDataSource>`,
+      },
+    ],
+    related: ['form-element-order', 'form-patterns'],
+    sources: [
+      { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-22', note: 'verified in-field: JoinSource alone does not auto-populate FK on new child records; DataSourceLink is also required' },
+    ],
+  },
+
+  // ── SimpleListDetails sub-pattern notes ──────────────────────────────────
+  {
+    id: 'simplelistdetails-authoring',
+    title: 'SimpleListDetails form: authoring guide and known gotchas',
+    keywords: [
+      'simplelistdetails', 'simple list details', 'detailsheader', 'details header',
+      'sidepanel', 'navigationlist', 'sub-pattern', 'fieldsfieldgroups',
+      'tabularfields', 'toolbarandfields', 'strip', 'actionpane', 'buttongroup',
+      'new delete', 'deletebuttongroup', 'addbuttongroup',
+    ],
+    summary:
+      'SimpleListDetails (Style="SimpleListDetails") is the standard pattern for entities ' +
+      'of medium complexity. Building it from scratch requires specific XML structure that ' +
+      'differs from the pattern validator\'s structural description in several non-obvious ways.',
+    rules: [
+      'The left navigation panel (SidePanel group) must contain a Grid bound to the main datasource. The Grid\'s DataSource goes AFTER </Controls> per canonical element order',
+      'DetailsHeader group: the sub-pattern for this container is one of FieldsFieldGroups, TabularFields, or ToolbarAndFields — NOT "SimpleListDetails_DetailsHeader", which does NOT exist as a valid platform sub-pattern and breaks the build if applied. Apply the sub-pattern in Visual Studio after creating the form; the MCP tool cannot set it',
+      'Standard (non-strip) top-level ActionPane: do NOT add New or DeleteRecord CommandButtons here — the framework provides them automatically for the main datasource. Adding them triggers BPUpgradeMetadataActionPaneRedundantButton',
+      'Strip ActionPane inside a tab page (for a child datasource): add a ButtonGroup with <Command>New</Command> and <Command>DeleteRecord</Command> buttons, and put <DataSource>ChildDatasourceName</DataSource> on the BUTTON GROUP (not on each button). Style=Strip goes AFTER </Controls>',
+      '<Command>DeleteRecord</Command> is the correct value — <Command>Delete</Command> compiles but does nothing',
+      'Two datasources: apply the parent-child wiring rules (see form-parent-child): table relation + JoinSource + DataSourceLink. Missing any one causes "Field must be filled in" on new child records',
+    ],
+    related: ['form-parent-child', 'form-element-order', 'form-patterns'],
+    sources: [
+      { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-21', note: 'verified in-field: SimpleListDetails_DetailsHeader breaks build; ButtonGroup DataSource confirmed from InventPosting shipped metadata' },
+      { kind: 'code', path: 'src/knowledge/formPatterns/catalog/topLevel/simpleListDetails.ts' },
+    ],
+  },
 ];
 
 // ─── Search Logic ───────────────────────────────────────────────────────────

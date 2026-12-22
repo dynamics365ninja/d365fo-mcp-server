@@ -29,6 +29,7 @@
  * one property being checked.
  */
 import { createXmlTokenScanner } from '../utils/xmlScan.js';
+import { parseNodes, type XmlNode } from '../utils/xmlNodeTree.js';
 import {
   FORM_CONTROL_ELEMENT_ORDER,
   FORM_ELEMENT_ORDER_CONTROLS_SAMPLED,
@@ -262,6 +263,178 @@ export function formatElementOrderViolations(violations: ElementOrderViolation[]
           `the type most likely has no such property, and the platform will ignore it.`,
     )
     .join('\n');
+}
+
+// ─── Auto-fix ────────────────────────────────────────────────────────────────
+
+/**
+ * Extract the line block of an XmlNode from `xml`: from the start of the line
+ * the node's open tag sits on through the newline at the end of its close tag.
+ * Mirrors `lineSpan` in formRestructure.ts.
+ */
+function lineSpanOf(xml: string, node: XmlNode): { from: number; to: number } {
+  const lineStart = xml.lastIndexOf('\n', node.start - 1) + 1;
+  const from = /^[ \t]*$/.test(xml.slice(lineStart, node.start)) ? lineStart : node.start;
+  let to = node.end;
+  while (to < xml.length && (xml[to] === ' ' || xml[to] === '\t')) to++;
+  if (to < xml.length && xml[to] === '\n') to++;
+  return { from, to };
+}
+
+/**
+ * Reorder child elements of every AxFormControl / FormControl in the document
+ * to match the canonical order mined from shipped metadata.
+ *
+ * Uses the offset-preserving tree from xmlNodeTree.ts. Processes controls from
+ * deepest to shallowest so that inner fixes happen first; because reordering
+ * preserves total byte counts within each node, outer offsets stay valid after
+ * inner fixes.
+ *
+ * Returns the fixed XML and the list of controls that were corrected. When the
+ * document cannot be parsed the original XML is returned unchanged.
+ */
+export function autoFixControlElementOrder(xml: string): {
+  xml: string;
+  changed: boolean;
+  details: Array<{ controlType: string; controlName: string }>;
+} {
+  const root = parseNodes(xml);
+  if (!root) return { xml, changed: false, details: [] };
+
+  interface ControlFix {
+    node: XmlNode;
+    itype: string;
+    controlName: string;
+    depth: number;
+  }
+
+  const fixes: ControlFix[] = [];
+
+  function walk(node: XmlNode, depth: number): void {
+    for (const child of node.children) walk(child, depth + 1);
+
+    if (node.name !== 'AxFormControl' && node.name !== 'FormControl') return;
+    const openTag = xml.slice(node.start, node.openEnd);
+    const itypeMatch = /i:type="([^"]+)"/.exec(openTag);
+    if (!itypeMatch) return;
+    const itype = itypeMatch[1];
+    const canonical = FORM_CONTROL_ELEMENT_ORDER[itype];
+    if (!canonical || node.children.length < 2) return;
+
+    const rank = new Map<string, number>();
+    canonical.forEach((el, i) => rank.set(el, i));
+
+    let prev = -1;
+    let needsReorder = false;
+    for (const child of node.children) {
+      const r = rank.get(child.name) ?? Infinity;
+      if (r < prev) { needsReorder = true; break; }
+      prev = r;
+    }
+    if (!needsReorder) return;
+
+    // Extract name from the current XML (not the original) in case a sibling
+    // was fixed first; we just need an identifier for the message.
+    const nameNode = node.children.find(c => c.name === 'Name');
+    const controlName = nameNode
+      ? xml.slice(nameNode.openEnd, nameNode.closeStart).trim()
+      : '(unnamed)';
+    fixes.push({ node, itype, controlName, depth });
+  }
+
+  walk(root, 0);
+  if (fixes.length === 0) return { xml, changed: false, details: [] };
+
+  // Deepest first; within same depth, later offset first so back-to-front
+  // splicing keeps earlier positions valid.
+  fixes.sort((a, b) => b.depth - a.depth || b.node.start - a.node.start);
+
+  let result = xml;
+  const details: Array<{ controlType: string; controlName: string }> = [];
+
+  for (const { node, itype, controlName } of fixes) {
+    if (node.children.length === 0) continue;
+
+    const canonical = FORM_CONTROL_ELEMENT_ORDER[itype];
+    const rank = new Map<string, number>();
+    canonical.forEach((el, i) => rank.set(el, i));
+
+    // Sort children by canonical rank (stable — preserve original relative order
+    // for elements with equal ranks, including unknowns that all get Infinity).
+    const sortedChildren = [...node.children].sort((a, b) => {
+      const ra = rank.get(a.name) ?? Infinity;
+      const rb = rank.get(b.name) ?? Infinity;
+      if (ra !== rb) return ra - rb;
+      return a.start - b.start;
+    });
+
+    if (sortedChildren.every((c, i) => c === node.children[i])) continue;
+
+    // The original children span from the first line block to the last.
+    // We replace that entire span with the sorted blocks.
+    const firstSpan = lineSpanOf(result, node.children[0]);
+    const lastSpan  = lineSpanOf(result, node.children[node.children.length - 1]);
+
+    // Content before the first child (newline after open tag) and after the last
+    // (indent before close tag).
+    const prefix = result.slice(node.openEnd, firstSpan.from);
+    const suffix = result.slice(lastSpan.to, node.closeStart);
+
+    const sortedBlocks = sortedChildren.map(child => {
+      const { from, to } = lineSpanOf(result, child);
+      return result.slice(from, to);
+    });
+
+    result =
+      result.slice(0, node.openEnd) +
+      prefix +
+      sortedBlocks.join('') +
+      suffix +
+      result.slice(node.closeStart);
+
+    details.push({ controlType: itype, controlName });
+  }
+
+  return { xml: result, changed: result !== xml, details };
+}
+
+// ─── Form-datasource JoinSource check ────────────────────────────────────────
+
+/**
+ * Detect form datasources that have a DataSourceLinks entry (child datasource)
+ * but are missing JoinSource inside that link. Missing JoinSource compiles and
+ * passes BP check but causes "Field '...' must be filled in" at runtime when
+ * creating a new child record, because D365FO cannot auto-populate the FK field.
+ *
+ * Returns one warning string per affected datasource.
+ */
+export function findMissingJoinSourceWarnings(xml: string): string[] {
+  const warnings: string[] = [];
+  for (const block of xml.split('<AxFormDataSource xmlns="">').slice(1)) {
+    const dsBlock = block.split('</AxFormDataSource>')[0];
+    const nameMatch = /<Name>([^<]+)<\/Name>/.exec(dsBlock);
+    const dsName = nameMatch?.[1] ?? '(unknown)';
+    // Check if this datasource has DataSourceLinks
+    if (!dsBlock.includes('<DataSourceLinks>')) continue;
+    // Check each DataSourceLink
+    const linksBlock = /<DataSourceLinks>([\s\S]*?)<\/DataSourceLinks>/.exec(dsBlock)?.[1] ?? '';
+    for (const link of linksBlock.split('<AxFormDataSourceLink>').slice(1)) {
+      if (!link.includes('<JoinSource>') || !link.match(/<JoinSource>\s*<\/JoinSource>/)) continue;
+      // JoinSource tag present but empty → warn (a missing tag is handled below)
+      warnings.push(
+        `⚠️ Datasource '${dsName}' has a DataSourceLink but its <JoinSource> is empty. ` +
+        `Set JoinSource to the parent datasource name so D365FO can auto-populate the FK field on new child records.`
+      );
+    }
+    // Also check if DataSourceLinks exist but no JoinSource at all
+    if (!linksBlock.includes('<JoinSource>')) {
+      warnings.push(
+        `⚠️ Datasource '${dsName}' has DataSourceLinks but no <JoinSource>. ` +
+        `Add <JoinSource>ParentDatasourceName</JoinSource> inside <AxFormDataSourceLink> so D365FO can auto-populate the FK field on new child records.`
+      );
+    }
+  }
+  return warnings;
 }
 
 /**

@@ -54,7 +54,7 @@ import {
 } from './objectIdentityGate.js';
 import { enforceGrounding } from '../../utils/provenanceStore.js';
 import { gateOnFormPatternErrors, isFormPatternEnforceEnabled } from '../analysis/validateFormPattern.js';
-import { gateOnControlElementOrder } from '../../validation/formControlElementOrder.js';
+import { gateOnControlElementOrder, autoFixControlElementOrder, findMissingJoinSourceWarnings } from '../../validation/formControlElementOrder.js';
 import { validateFormExtensionControlShape, buildFormExtensionShapeError } from '../../utils/formExtensionShapeValidator.js';
 import { describeBlockingDataMethods, gateFormDataMethods } from './formDataMethodGate.js';
 import { gateOnReferenceErrors } from './resolveReferences.js';
@@ -2369,6 +2369,22 @@ async function runCreate(
     // create. Form EXTENSIONS are gated too — they spell the control element
     // `<FormControl i:type>`, and it is just as droppable.
     if (args.objectType === 'form' || args.objectType === 'form-extension') {
+      // Auto-fix element order first (#979 follow-up): reorder any out-of-sequence
+      // child elements into the canonical order mined from shipped metadata before
+      // the validator even runs, eliminating the round-trip loop that required 7+
+      // iterations to build a form from scratch.
+      const autoFix = autoFixControlElementOrder(xmlContent);
+      if (autoFix.changed) {
+        xmlContent = autoFix.xml;
+        const fixedList = autoFix.details
+          .map(d => `  • ${d.controlType} "${d.controlName}"`)
+          .join('\n');
+        formPatternWarnings +=
+          `\n🔧 Auto-fixed element order in ${autoFix.details.length} control(s) to match the canonical ` +
+          `order required by the metadata deserializer (elements written out-of-order are silently dropped):\n` +
+          `${fixedList}\n`;
+      }
+
       const orderGate = gateOnControlElementOrder(
         xmlContent,
         `d365fo_file(action="create", ${args.objectType} ${finalObjectName})`,
@@ -2379,6 +2395,14 @@ async function runCreate(
       }
       if (orderGate.warningsText) {
         formPatternWarnings += `\n${orderGate.warningsText}\n`;
+      }
+
+      // JoinSource check: warn when a child datasource has DataSourceLinks but
+      // no JoinSource — the form compiles but new child records cannot inherit
+      // the FK value from the parent at runtime.
+      const joinWarnings = findMissingJoinSourceWarnings(xmlContent);
+      if (joinWarnings.length > 0) {
+        formPatternWarnings += `\n${joinWarnings.join('\n')}\n`;
       }
     }
 
