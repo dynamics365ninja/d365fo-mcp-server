@@ -115,7 +115,7 @@ import {
   checkStagingKeyCoversEntityKey,
   entityStagingTableName,
 } from './entityXmlRules.js';
-import { findTableXmlPath } from '../../utils/fieldControlTypes.js';
+import { findTableXmlPath, resetTableXmlIndexCache } from '../../utils/fieldControlTypes.js';
 import { checkDateArithmetic } from './typeOperandRules.js';
 import { checkVarAndConstDeclarations } from './declarationRules.js';
 import { checkOperators } from './operatorRules.js';
@@ -3792,7 +3792,13 @@ function checkEntityStagingKey(
     if (readTableXml) {
       xml = readTableXml(staging);
     } else {
-      const file = findTableXmlPath(staging);
+      // The AxTable listing is cached per root: a staging table generated after the
+      // first lookup is not in it, so a miss re-reads the listing once before giving up.
+      let file = findTableXmlPath(staging);
+      if (!file) {
+        resetTableXmlIndexCache();
+        file = findTableXmlPath(staging);
+      }
       xml = file ? fs.readFileSync(file, 'utf8') : undefined;
     }
   } catch {
