@@ -28,6 +28,18 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`modify-field` now works on a data entity (`objectType="data-entity"`).** It failed with
+  `Bridge error [-32602]: Table or table-extension '<Entity>' not found`, because the bridge's
+  `ModifyField` only looks up tables and table extensions, so the only way to change a mapped
+  field was remove-field + add-field. The server now edits the mapped field in the entity file
+  in place, as it already did for a data-entity-extension: `fieldLabel`, `fieldHelpText`,
+  `fieldMandatory`, `fieldAllowEdit` and `fieldAllowEditOnCreate`. An empty `fieldLabel` or
+  `fieldHelpText` now removes the element (this also applies to data-entity-extensions).
+  `fieldType`, `fieldEnumType`, `fieldStringSize`, `fieldIgnoreEdtRelation`, `fieldGroupPrompt`
+  and a new `dataField`/`dataSource` binding are refused by name, and the refusal points to
+  remove-field + add-field. `computedFieldMethod` is unchanged. No bridge rebuild needed.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
