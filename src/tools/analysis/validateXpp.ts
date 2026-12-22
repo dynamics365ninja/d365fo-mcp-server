@@ -321,53 +321,73 @@ const INTRINSIC_FUNCTIONS = new Set([
   'menuitemoutputstr', 'varstr', 'con2str', 'int2str', 'num2str',
 ]);
 
+/** Aggregates of a select list: a later join's field list can carry them. */
+const SELECT_AGGREGATES = new Set(['sum', 'avg', 'count', 'minof', 'maxof']);
+
+/**
+ * Where a where clause ends: its statement's ';' or body '{', or the next clause of
+ * the select. A where clause comes before `join`, `order by`, `group by` and an index
+ * hint, so the text after one of those is no longer the clause: in
+ * `where a.X == b.Y join sum(Amount) from c` the `sum(` belongs to the join.
+ */
+const WHERE_CLAUSE_END = /[;{]|(?<!\.\s*)\b(?:join|order\s+by|group\s+by|index)\b/i;
+
 function checkFunctionInWhere(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   // Scan masked text so function-like tokens inside strings/comments aren't flagged.
   const lines = maskStringsAndComments(code).split('\n');
   // `inWhere` tracks an open where-clause spanning multiple lines; it must close at
-  // the clause's actual boundary (`;` or `{`), otherwise later unrelated code gets
-  // misattributed to "inside where clause".
+  // the clause's actual boundary, otherwise later unrelated code gets misattributed
+  // to "inside where clause".
   let inWhere = false;
   lines.forEach((rawLine, i) => {
     const line = rawLine.trimStart();
     if (line.startsWith('//') || line.startsWith('*')) return;
 
-    // Scan starts right after `where` if a new clause starts here, otherwise from line start.
-    let scanStart = 0;
-    if (!inWhere) {
-      const whereMatch = /\bwhere\b/i.exec(rawLine);
-      if (!whereMatch) return;
-      inWhere = true;
-      scanStart = whereMatch.index + whereMatch[0].length;
+    let pos = 0;
+    let reported = false;
+    while (pos < rawLine.length) {
+      if (!inWhere) {
+        // The where KEYWORD, not SysDa's `.where(...)` builder method.
+        const whereRe = /(?<!\.\s*)\bwhere\b/gi;
+        whereRe.lastIndex = pos;
+        const whereMatch = whereRe.exec(rawLine);
+        if (!whereMatch) return;
+        inWhere = true;
+        pos = whereMatch.index + whereMatch[0].length;
+      }
+
+      const rest = rawLine.slice(pos);
+      const endMatch = WHERE_CLAUSE_END.exec(rest);
+      const scanSegment = endMatch ? rest.slice(0, endMatch.index) : rest;
+
+      // Find function calls (word followed by '(') that are not intrinsics
+      const callPattern = /(#?)\b([a-zA-Z_]\w*)\s*\(/g;
+      let m: RegExpExecArray | null;
+      while (!reported && (m = callPattern.exec(scanSegment)) !== null) {
+        if (m[1]) continue; // a macro call (#inventDimExistsJoin(...)) is not a function
+        const fnName = m[2].toLowerCase();
+        if (INTRINSIC_FUNCTIONS.has(fnName) || SELECT_AGGREGATES.has(fnName)) continue;
+        // Skip common X++ keywords
+        if (['if', 'while', 'for', 'switch', 'catch', 'str', 'int', 'new', 'where'].includes(fnName)) continue;
+        violations.push({
+          rule: 'SEL005',
+          severity: 'warning',
+          line: i + 1,
+          excerpt: `${m[2]}(...) inside where clause`,
+          fix: `Assign the result of ${m[2]}() to a local variable BEFORE the select statement, ` +
+            'then use the variable in the where clause. ' +
+            'X++ evaluates the call before the query is sent and passes its result as a value, so the ' +
+            'database never applies it per row: a call meant to transform a column does not, and a local ' +
+            'makes the value visible when debugging.',
+        });
+        reported = true; // one violation per line is enough
+      }
+
+      if (!endMatch) return;
+      inWhere = false;
+      pos += endMatch.index + endMatch[0].length;
     }
-
-    // Clause ends at the first `;` or `{` at/after scanStart — don't scan past it.
-    const rest = rawLine.slice(scanStart);
-    const endMatch = /[;{]/.exec(rest);
-    const scanSegment = endMatch ? rest.slice(0, endMatch.index) : rest;
-
-    // Find function calls (word followed by '(') that are not intrinsics
-    const callPattern = /\b([a-zA-Z_]\w*)\s*\(/g;
-    let m: RegExpExecArray | null;
-    while ((m = callPattern.exec(scanSegment)) !== null) {
-      const fnName = m[1].toLowerCase();
-      if (INTRINSIC_FUNCTIONS.has(fnName)) continue;
-      // Skip common X++ keywords
-      if (['if', 'while', 'for', 'switch', 'catch', 'str', 'int', 'new', 'where'].includes(fnName)) continue;
-      violations.push({
-        rule: 'SEL005',
-        severity: 'warning',
-        line: i + 1,
-        excerpt: `${m[1]}(...) inside where clause`,
-        fix: `Assign the result of ${m[1]}() to a local variable BEFORE the select statement, ` +
-          'then use the variable in the where clause. ' +
-          'Function calls in where clauses prevent index usage and may cause unexpected results.',
-      });
-      break; // one violation per line is enough
-    }
-
-    if (endMatch) inWhere = false;
   });
   return violations;
 }
