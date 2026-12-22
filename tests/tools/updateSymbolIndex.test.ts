@@ -705,3 +705,48 @@ describe('update_symbol_index security object re-indexing populates coverage tab
     ]);
   });
 });
+
+// The AOT folder used to be the FIRST Ax* segment of the whole path. A folder above the
+// model named like one (a user "axel", a drive folder "AxDev", a model "AxContosoTools")
+// won: the file got that folder's type and the folder above it as its model.
+describe('update_symbol_index reads the AOT folder from the file\'s parent', () => {
+  let context: XppServerContext;
+
+  beforeEach(() => {
+    context = createContext();
+    vi.clearAllMocks();
+    existsSyncMock.mockReturnValue(true);
+  });
+
+  const indexed = async (filePath: string, name: string) => {
+    const result = await updateSymbolIndexTool({ filePath }, context);
+    expect(result.isError).toBeFalsy();
+    const symbols = (context.symbolIndex.addSymbol as any).mock.calls.map((c: any[]) => c[0]);
+    return symbols.find((s: any) => s.name === name);
+  };
+
+  it.each([
+    ['a user folder named like an AOT folder', 'C:\\Users\\axel\\repos\\ContosoPkg\\ContosoExt\\AxMenu\\ContosoMenu.xml', 'ContosoExt'],
+    ['a root folder named like an AOT folder', 'D:\\AxDev\\ContosoPkg\\ContosoExt\\AxMenu\\ContosoMenu.xml', 'ContosoExt'],
+    ['a model named like an AOT folder', 'K:\\PackagesLocalDirectory\\ContosoPkg\\AxContosoTools\\AxMenu\\ContosoMenu.xml', 'AxContosoTools'],
+  ])('keeps the type and model under %s', async (_label, filePath, model) => {
+    const menu = await indexed(filePath, 'ContosoMenu');
+    expect(menu?.type).toBe('menu');
+    expect(menu?.model).toBe(model);
+  });
+
+  it('does not index a model descriptor under an Ax-named folder as an AOT object', async () => {
+    const result = await updateSymbolIndexTool(
+      { filePath: 'D:\\AxDev\\ContosoPkg\\Descriptor\\ContosoExt.xml' }, context);
+    expect(context.symbolIndex.addSymbol).not.toHaveBeenCalled();
+    expect(result.content[0].text).toMatch(/not an AOT object file/i);
+  });
+
+  it('still finds the model of a label file under an Ax-named folder', async () => {
+    const filePath = 'D:\\AxDev\\ContosoPkg\\ContosoExt\\AxLabelFile\\LabelResources\\en-US\\ContosoExt.en-US.label.txt';
+    readFileSyncMock.mockReturnValue('Hello=Hello\n');
+    await updateSymbolIndexTool({ filePath }, context);
+    const rows = (context.symbolIndex.bulkAddLabels as any).mock.calls[0][0];
+    expect(rows[0]).toMatchObject({ labelId: 'Hello', model: 'ContosoExt' });
+  });
+});

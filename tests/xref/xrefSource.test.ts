@@ -239,7 +239,7 @@ describe('find_references on the SQLite file', () => {
     });
     const outcome = await tryBridgeReferences(provider(), '/Classes/ContosoBusy', 50);
     const out = outcome.status === 'ok' ? outcome.result.content[0].text : '';
-    expect(out).toContain(`**Total:** ${XREF_SQLITE_COUNT_CAP + 5} reference(s) found (showing 500)`);
+    expect(out).toContain(`**Total:** ${XREF_SQLITE_COUNT_CAP + 5} reference(s) found (showing 50)`);
     expect(out).toContain('the totals are exact');
     expect(out).not.toContain('more exist than counted');
   });
@@ -249,7 +249,7 @@ describe('find_references on the SQLite file', () => {
     const outcome = await tryBridgeReferences(provider(), '/Classes/ContosoBusy', 50);
     expect(outcome.status).toBe('ok');
     const out = outcome.status === 'ok' ? outcome.result.content[0].text : '';
-    expect(out).toContain(`**Total:** ${XREF_SQLITE_COUNT_CAP}+ reference(s) found (showing 500)`);
+    expect(out).toContain(`**Total:** ${XREF_SQLITE_COUNT_CAP}+ reference(s) found (showing 50)`);
     expect(out).toContain('more exist than counted');
   });
 

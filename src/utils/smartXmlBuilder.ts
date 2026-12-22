@@ -430,9 +430,12 @@ export class SmartXmlBuilder {
     let xml = `\t\t<AxTableIndex>\n`;
     xml += `\t\t\t<Name>${name}</Name>\n`;
     if (unique) {
-      xml += `\t\t\t<AlternateKey>Yes</AlternateKey>\n`;
+      // Serializer order is AllowDuplicates, then AlternateKey (tableIndexProperties.ts).
+      // The reader drops an element written after one it has passed, so the
+      // AllowDuplicates that used to follow AlternateKey was never read.
       // BP rule: AllowDuplicates must be No for unique indexes.
       xml += `\t\t\t<AllowDuplicates>No</AllowDuplicates>\n`;
+      xml += `\t\t\t<AlternateKey>Yes</AlternateKey>\n`;
     }
     xml += `\t\t\t<Fields>\n`;
     for (const fieldName of fields) {
