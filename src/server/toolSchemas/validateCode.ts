@@ -7,8 +7,8 @@
 export const validateCodeTool = {
     name: 'validate_code',
     description:
-      'Static validator for generated X++/XML (paste the text). Choose a `mode`:\n' +
-      '• syntax → offline best-practice/BP validator (no xppbp.exe). Structured violations {rule, severity, line, excerpt, fix}. Covers select, CoC, BP and table-XML rules mined from standard models.\n' +
+      'Static validator for generated X++/XML: paste it as code, or name stored objects. Choose a `mode`:\n' +
+      '• syntax → offline best-practice/BP validator (no xppbp.exe). Structured violations {rule, severity, line, excerpt, fix}.\n' +
       '• references → semantic reference resolver (index-only): verifies every type, field, method (incl. arity), enum, label and intrinsic (tableStr/fieldStr/…) EXISTS in the indexed codebase. codeType="xml-table" checks XML refs instead: EDT/enum/relation/extends/label.\n' +
       'Call mode="both" AFTER generating, BEFORE writes; fix errors in the same turn. Write tools run references internally when GROUNDING_ENFORCE=true.',
     inputSchema: {
@@ -21,7 +21,12 @@ export const validateCodeTool = {
         },
         code: {
           type: 'string',
-          description: 'X++ source code or XML metadata to validate. Paste the full generated text.',
+          description: 'The full X++ or XML text.',
+        },
+        objects: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Instead of code: AOT names, file paths or "git:<ref>" (changed objects).',
         },
         codeType: {
           type: 'string',
@@ -31,9 +36,9 @@ export const validateCodeTool = {
         },
         context: {
           type: 'string',
-          description: 'Optional: owning class/table name, used in diagnostic messages.',
+          description: 'Owning class or table, for the messages.',
         },
       },
-      required: ['mode', 'code'],
+      required: ['mode'],
     },
   };

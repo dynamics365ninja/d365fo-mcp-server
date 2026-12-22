@@ -1,10 +1,10 @@
 /**
  * Builders for the workflow metadata d365fo_file(action="create") writes:
- * AxWorkflowCategory, AxWorkflowTemplate (Visual Studio calls it "Workflow type")
- * and AxWorkflowApproval.
+ * AxWorkflowCategory, AxWorkflowTemplate (Visual Studio calls it "Workflow type"),
+ * AxWorkflowApproval, AxWorkflowTask and AxWorkflowAutomatedTask.
  *
  * Shapes are taken from the files shipped in PackagesLocalDirectory (40 categories,
- * 127 templates, 119 approvals): the root is in the Metadata.V2 namespace, Name comes
+ * 127 templates, 119 approvals, 50 tasks, 29 automated tasks): the root is in the Metadata.V2 namespace, Name comes
  * first, then the scalar properties alphabetically, then the collections. Nested
  * elements reset the namespace with xmlns="", as every shipped file does. An element
  * out of that order is dropped on deserialization without a word, so the element
@@ -16,7 +16,8 @@
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { assertKnownEnumValue } from '../../utils/axEnumProperties.js';
 
-export type WorkflowObjectType = 'workflow-category' | 'workflow-type' | 'workflow-approval';
+export type WorkflowObjectType =
+  | 'workflow-category' | 'workflow-type' | 'workflow-approval' | 'workflow-task' | 'workflow-automated-task';
 
 interface WorkflowElement {
   /** XML element name. */
@@ -62,6 +63,27 @@ const SCALARS: Record<WorkflowObjectType, readonly WorkflowElement[]> = {
     { element: 'StartedEventHandler', key: 'startedEventHandler' },
     { element: 'WorkItemsCreatedEventHandler', key: 'workItemsCreatedEventHandler' },
   ],
+  'workflow-task': [
+    { element: 'CanceledEventHandler', key: 'canceledEventHandler' },
+    { element: 'ConfigurationKey', key: 'configurationKey' },
+    { element: 'DelegateMenuItem', key: 'delegateMenuItem' },
+    { element: 'Document', key: 'document' },
+    { element: 'DocumentMenuItem', key: 'documentMenuItem' },
+    { element: 'DocumentPreviewFieldGroup', key: 'documentPreviewFieldGroup' },
+    { element: 'HelpText', key: 'helpText' },
+    { element: 'Label', key: 'label' },
+    { element: 'ResubmitMenuItem', key: 'resubmitMenuItem' },
+    { element: 'StartedEventHandler', key: 'startedEventHandler' },
+    { element: 'WorkItemsCreatedEventHandler', key: 'workItemsCreatedEventHandler' },
+  ],
+  'workflow-automated-task': [
+    { element: 'CanceledEventHandler', key: 'canceledEventHandler' },
+    { element: 'ConfigurationKey', key: 'configurationKey' },
+    { element: 'Document', key: 'document' },
+    { element: 'ExecutionEventHandler', key: 'executionEventHandler' },
+    { element: 'HelpText', key: 'helpText' },
+    { element: 'Label', key: 'label' },
+  ],
 };
 
 /** Keys read besides the scalars. `tags` is written after the create (write/tagsApply.ts). */
@@ -69,6 +91,8 @@ const EXTRA_KEYS: Record<WorkflowObjectType, readonly string[]> = {
   'workflow-category': [],
   'workflow-type': ['supportedElements'],
   'workflow-approval': ['approveMenuItem', 'rejectMenuItem', 'requestChangeMenuItem', 'outcomeEventHandler'],
+  'workflow-task': ['outcomes', 'outcomeEventHandler'],
+  'workflow-automated-task': [],
 };
 
 /** Without these the platform rejects the object: the create is refused instead. */
@@ -76,12 +100,17 @@ const REQUIRED: Record<WorkflowObjectType, readonly string[]> = {
   'workflow-category': [],
   'workflow-type': ['category', 'document'],
   'workflow-approval': ['document'],
+  'workflow-task': ['document'],
+  // Every shipped automated task has one: it is the code the task runs.
+  'workflow-automated-task': ['document', 'executionEventHandler'],
 };
 
 const ROOT: Record<WorkflowObjectType, string> = {
   'workflow-category': 'AxWorkflowCategory',
   'workflow-type': 'AxWorkflowTemplate',
   'workflow-approval': 'AxWorkflowApproval',
+  'workflow-task': 'AxWorkflowTask',
+  'workflow-automated-task': 'AxWorkflowAutomatedTask',
 };
 
 export function isWorkflowObjectType(objectType: string): objectType is WorkflowObjectType {
@@ -200,10 +229,80 @@ ${scalars}${outcomeXml('Approve', { enabled: true, menuItem: str('approveMenuIte
 `;
 }
 
+/** The outcome types a task outcome can have. Complete is the default and is not written. */
+const TASK_OUTCOME_TYPES = ['Complete', 'Return', 'RequestChange'] as const;
+
+/**
+ * One <AxWorkflowOutcome> of a task. Unlike an approval's four fixed outcomes, a task
+ * lists its own, each named freely: the element carries xmlns="" itself and its members
+ * are Name, ActionMenuItem, EventHandler, Type (99 shipped outcomes). Type is written
+ * only for Return and RequestChange: an absent Type means Complete.
+ */
+function taskOutcomeXml(taskName: string, raw: unknown, fallbackHandler: string | undefined, seen: Set<string>): { xml: string; type: string } {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const refuse = (why: string): never => {
+    throw new Error(`workflow-task '${taskName}': ${why} — nothing was written.`);
+  };
+  const name = String(o.name ?? '').trim();
+  const menuItem = String(o.actionMenuItem ?? o.menuItem ?? '').trim();
+  if (!/^[A-Za-z_]\w*$/.test(name)) refuse(`every outcomes entry needs a name (an AOT name), got "${name}"`);
+  if (!menuItem) refuse(`outcome '${name}' needs actionMenuItem, the action menu item that completes it`);
+  if (seen.has(name.toLowerCase())) refuse(`two outcomes are called '${name}'`);
+  seen.add(name.toLowerCase());
+  const type = assertKnownEnumValue(`workflow-task '${taskName}': outcomes[${name}].type`, o.type, TASK_OUTCOME_TYPES, 'Complete');
+  const handler = present(o.eventHandler) ? String(o.eventHandler).trim() : fallbackHandler;
+  return {
+    type,
+    xml:
+      `\t\t<AxWorkflowOutcome xmlns="">\n` +
+      `\t\t\t<Name>${name}</Name>\n` +
+      `\t\t\t<ActionMenuItem>${escapeXml(menuItem)}</ActionMenuItem>\n` +
+      (handler ? `\t\t\t<EventHandler>${escapeXml(handler)}</EventHandler>\n` : '') +
+      (type === 'Complete' ? '' : `\t\t\t<Type>${type}</Type>\n`) +
+      `\t\t</AxWorkflowOutcome>\n`,
+  };
+}
+
+/**
+ * Every shipped task has at least one Complete outcome: without one a work item can be
+ * returned or sent back but never finished. So outcomes is required and must hold one.
+ */
+export function buildAxWorkflowTaskXml(name: string, properties?: Record<string, any>): string {
+  const scalars = scalarLines('workflow-task', name, properties);
+  const raw = properties?.outcomes;
+  const entries: unknown[] = raw === undefined || raw === null ? [] : Array.isArray(raw) ? raw : [raw];
+  const fallback = present(properties?.outcomeEventHandler) ? String(properties!.outcomeEventHandler).trim() : undefined;
+  const seen = new Set<string>();
+  const outcomes = entries.map(e => taskOutcomeXml(name, e, fallback, seen));
+  if (!outcomes.some(o => o.type === 'Complete')) {
+    throw new Error(
+      `workflow-task '${name}' needs properties.outcomes with at least one Complete outcome ` +
+      '([{name:"Complete", actionMenuItem:"<action menu item>"}]) — nothing was written.',
+    );
+  }
+  return `<?xml version="1.0" encoding="utf-8"?>
+<AxWorkflowTask xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+\t<Name>${name}</Name>
+${scalars}\t<WorkflowOutcomes>
+${outcomes.map(o => o.xml).join('')}\t</WorkflowOutcomes>
+</AxWorkflowTask>
+`;
+}
+
+export function buildAxWorkflowAutomatedTaskXml(name: string, properties?: Record<string, any>): string {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<AxWorkflowAutomatedTask xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+\t<Name>${name}</Name>
+${scalarLines('workflow-automated-task', name, properties)}</AxWorkflowAutomatedTask>
+`;
+}
+
 export function buildWorkflowXml(objectType: WorkflowObjectType, name: string, properties?: Record<string, any>): string {
   switch (objectType) {
     case 'workflow-category': return buildAxWorkflowCategoryXml(name, properties);
     case 'workflow-type': return buildAxWorkflowTemplateXml(name, properties);
     case 'workflow-approval': return buildAxWorkflowApprovalXml(name, properties);
+    case 'workflow-task': return buildAxWorkflowTaskXml(name, properties);
+    case 'workflow-automated-task': return buildAxWorkflowAutomatedTaskXml(name, properties);
   }
 }

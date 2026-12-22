@@ -13,6 +13,9 @@
  *     </DataControls>
  *   </SourceCode>
  *
+ * A data source FIELD's methods ("LineDs.ItemId.modified") sit one level further down, in the data
+ * source holder's <Fields><Field> (see formFieldMethodXml.ts); they are removed and replaced here too.
+ *
  * The bridge's RemoveMethod looks only at the form class, so "LineDs.init" was never found, and its
  * AddMethod on an owner method that already exists answers "already exists" instead of updating it
  * the way it does for a form-level method. Both are done on the XML here.
@@ -22,6 +25,7 @@
 
 import { type XmlNode, parseNodes, firstChild, textValueOf, lineIndentOf } from './xmlNodeTree.js';
 import { renderSourceMethod } from './formControlMethodXml.js';
+import { fieldMethodParts, locateFieldMethod } from './formFieldMethodXml.js';
 
 export type FormOwnerMethodOutcome =
   /** Not an AxForm, or a name that is not "Owner.method": the caller carries on elsewhere. */
@@ -35,6 +39,8 @@ export type FormOwnerMethodOutcome =
 interface Located {
   holder: XmlNode;
   isControl: boolean;
+  /** A data source field's method: `holder` is the <Field>, `collection` its <Fields>. */
+  isField?: boolean;
   methods: XmlNode;
   method: XmlNode;
   owner: string;
@@ -66,11 +72,22 @@ function locate(xml: string, qualifiedName: string): Located | FormOwnerMethodOu
   const parts = qualifiedName.split('.').map(p => p.trim());
   if (parts.length < 2 || parts.some(p => !p)) return { kind: 'not-applicable' };
   if (parts.length > 2) {
+    if (!fieldMethodParts(qualifiedName)) {
+      return { kind: 'refused', reason: `"${qualifiedName}" is not "DataSource.method", "DataSource.Field.method" or "Control.method".` };
+    }
+    const field = locateFieldMethod(xml, root, qualifiedName);
+    if (!field) {
+      const owners = [...new Set(holders(root).filter(h => !h.isControl).flatMap(h => {
+        const fields = firstChild(h.holder, 'Fields');
+        return (fields?.children ?? [])
+          .filter(c => c.name === 'Field' && firstChild(c, 'Methods') && !firstChild(c, 'Methods')!.selfClosing)
+          .map(c => `${nameOf(xml, h.holder)}.${textValueOf(xml, firstChild(c, 'DataField') ?? c)}`);
+      }))];
+      return { kind: 'not-found', owners };
+    }
     return {
-      kind: 'refused',
-      reason:
-        `"${qualifiedName}" names a method of a data source FIELD; only "DataSource.method" and ` +
-        `"Control.method" are handled here. Change a field method with replace-code.`,
+      holder: field.fieldHolder, isControl: false, isField: true, methods: field.methods, method: field.method,
+      owner: `${field.ds}.${field.field}`, methodName: field.methodName, collection: field.fields,
     };
   }
   const [owner, methodName] = parts;
@@ -104,12 +121,13 @@ function lineStartBefore(xml: string, offset: number): number {
 /**
  * Remove `Owner.method`. The last method of a data source leaves `<Methods />` in its holder; the last
  * override of a control removes the control's whole holder (it exists only to carry overrides), and an
- * emptied <DataControls> collapses to a self-closing element.
+ * emptied <DataControls> collapses to a self-closing element. The last method of a data source field
+ * removes its <Field> holder the same way, and an emptied <Fields> collapses to <Fields />.
  */
 export function removeFormOwnerMethod(xml: string, qualifiedName: string): FormOwnerMethodOutcome {
   const found = locate(xml, qualifiedName);
   if (!isLocated(found)) return found;
-  const { holder, isControl, methods, method, collection, owner, methodName } = found;
+  const { holder, isControl, isField, methods, method, collection, owner, methodName } = found;
 
   const others = methods.children.filter(c => c !== method && c.name === 'Method');
   let from: number;
@@ -119,7 +137,7 @@ export function removeFormOwnerMethod(xml: string, qualifiedName: string): FormO
   if (others.length > 0) {
     from = lineStartBefore(xml, method.start);
     to = method.end;
-  } else if (isControl) {
+  } else if (isControl || isField) {
     holderRemoved = true;
     const remaining = collection.children.filter(c => c !== holder);
     if (remaining.length === 0) {

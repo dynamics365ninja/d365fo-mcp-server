@@ -63,6 +63,7 @@ import {
   removeDiagnosticSuppressionsByPathPrefix, suppressionPathSegmentsForObjectType,
 } from '../../utils/ignoreDiagnosticListXml.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
+import { resourceContentPath } from '../xml/resourceXml.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 
 const DeleteD365FileArgsSchema = z.object({
@@ -282,6 +283,9 @@ export async function handleDeleteD365File(
   }
 
   // ── 5. Delete the file ──────────────────────────────────────────────────────
+  // A resource descriptor names its content file (AxResource\ResourceContent\<Type>\<FileName>);
+  // read it before the descriptor goes, so the content does not outlive it.
+  const resourceContent = await resourceContentOf(filePath);
   try {
     await fs.unlink(filePath);
   } catch (e: any) {
@@ -293,6 +297,16 @@ export async function handleDeleteD365File(
           `retry the delete once the file is not locked (Visual Studio holds open metadata files).`
         : ''),
     );
+  }
+
+  let resourceNote = '';
+  if (resourceContent) {
+    try {
+      await fs.unlink(resourceContent);
+      resourceNote = `\n🧹 Removed its content file: ${resourceContent}`;
+    } catch (e: any) {
+      if (e?.code !== 'ENOENT') resourceNote = `\n⚠️ Could not remove its content file ${resourceContent}: ${e?.message ?? e}`;
+    }
   }
 
   // ── 5b. A skill's SKILL.md and resources ────────────────────────────────────
@@ -333,6 +347,7 @@ export async function handleDeleteD365File(
   // manifests until an incremental build of this server prunes it.
   const removedMeta = await removeCompilerMetadataFor(filePath);
   if (removedMeta) indexNote += `\n🧹 Removed its compiler-metadata copy: ${removedMeta}`;
+  indexNote += resourceNote;
   try {
     await bridgeRefreshProvider(context?.bridge);
   } catch { /* bridge not available — nothing loaded it anyway */ }
@@ -448,4 +463,15 @@ export async function handleDeleteD365File(
           : '.'),
     }],
   };
+}
+
+/** The content file an AxResource descriptor at `filePath` names, or undefined for any other object. */
+async function resourceContentOf(filePath: string): Promise<string | undefined> {
+  if ((filePath.split(/[\\/]/).slice(-2, -1)[0] ?? '').toLowerCase() !== 'axresource') return undefined;
+  const xml = await fs.readFile(filePath, 'utf-8').catch(() => '');
+  const fileName = /<FileName>([^<]+)<\/FileName>/.exec(xml)?.[1]?.trim();
+  if (!fileName || /[\\/]/.test(fileName)) return undefined;
+  const type = /<TypeOfResource>(\w+)<\/TypeOfResource>/.exec(xml)?.[1] ?? 'Images';
+  const name = fileName.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  return resourceContentPath(filePath, type, name);
 }
