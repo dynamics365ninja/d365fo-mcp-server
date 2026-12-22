@@ -261,32 +261,47 @@ function checkCrossCompanyPlacement(code: string): ValidationViolation[] {
 
 /**
  * SEL004 — Nested while select (N+1 anti-pattern).
- * Heuristic: two or more "while select" in the same code block without a join.
+ *
+ * A while select whose statement starts inside the body of another while select runs
+ * one query per outer row. Loops that follow one another are not nested: the rule used
+ * to report any method with two while selects and no join anywhere, which flagged 371
+ * shipped methods that loop over several buffers in turn (AssetRetirementSummaryDP_JP).
+ * The body is located by brace depth on the masked text; a body-less loop ends at its
+ * statement's ';'.
  */
 function checkNestedWhileSelect(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   const masked = maskStringsAndComments(code);
-  const lines = masked.split('\n');
-  const whileSelectLines: number[] = [];
-  lines.forEach((l, i) => {
-    if (/\bwhile\s+select\b/i.test(l) && !l.trimStart().startsWith('//')) {
-      whileSelectLines.push(i + 1);
+  const loops: Array<{ start: number; end: number }> = [];
+  const re = /\bwhile\s+select\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(masked)) !== null) {
+    const open = masked.indexOf('{', m.index);
+    const semi = masked.indexOf(';', m.index);
+    let end: number;
+    if (open !== -1 && (semi === -1 || open < semi)) {
+      const close = closingBracket(masked, open);
+      end = close === -1 ? masked.length : close;
+    } else {
+      end = semi === -1 ? masked.length : semi;
     }
-  });
-  if (whileSelectLines.length >= 2) {
-    // Only flag when there's no nearby "join" keyword (rough heuristic)
-    const hasJoin = /\bjoin\b/i.test(masked);
-    if (!hasJoin) {
-      violations.push({
-        rule: 'SEL004',
-        severity: 'warning',
-        line: whileSelectLines[1],
-        excerpt: `while select at lines ${whileSelectLines.join(', ')}`,
-        fix: 'Replace nested while select with a join in a single while select, or ' +
-          'pre-load the inner data into a Map/temp table. ' +
-          'Nested while select causes N+1 database queries (BPCheckNestedLoopinCode).',
-      });
-    }
+    loops.push({ start: m.index, end });
+  }
+
+  for (const inner of loops) {
+    const outer = loops.find(o => o.start < inner.start && inner.start < o.end);
+    if (!outer) continue;
+    const innerLine = lineNumber(masked, inner.start);
+    const outerLine = lineNumber(masked, outer.start);
+    violations.push({
+      rule: 'SEL004',
+      severity: 'warning',
+      line: innerLine,
+      excerpt: `while select at line ${innerLine} inside the while select at line ${outerLine}`,
+      fix: 'Replace nested while select with a join in a single while select, or ' +
+        'pre-load the inner data into a Map/temp table. ' +
+        'Nested while select causes N+1 database queries (BPCheckNestedLoopinCode).',
+    });
   }
   return violations;
 }
