@@ -112,6 +112,16 @@ those are called out explicitly below.
   workspace does not develop. Types from Microsoft packages are not read, so build both packages
   afterwards. Not allowed inside `operations[]`, like rename-object.
 
+- **`d365fo_file(action="modify", operation="add-part")` adds a FactBox, info part or form part
+  to a form or a form extension.** Nothing wrote `<Parts>` before, so a part on a form meant
+  hand-written XML. Pass `partName` and, when it differs, `menuItemName` (the display menu item
+  that opens the part, defaults to `partName`), plus `dataSource`, `dataSourceRelation`,
+  `isLinked`, `runMode` and `partLocation` as needed. Place it with `previousSibling` or
+  `positionType` Begin/End (default End). On a form extension the part is written as
+  `<AxFormExtensionPartReference>` after a part of the base form. The XML is the shape the
+  platform serializer writes, defaults left out. On a form, a data source or previous part that
+  is not there is refused with the names that are. The same part again writes nothing.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

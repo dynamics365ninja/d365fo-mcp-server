@@ -1661,6 +1661,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   'add-service-operation', 'remove-service-operation',
   // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
   'rename-control',
+  // No C# op writes <Parts> of a form or form extension: served by a direct-XML writer.
+  'add-part',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
   // AxIgnoreDiagnosticList is not an AOT object at all — MetadataWriteService has

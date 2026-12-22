@@ -63,6 +63,7 @@ import {
 } from '../xml/dataEntityViewEdit.js';
 import { addDataEntityRelation, removeDataEntityRelation, type EntityRelationSpec } from '../xml/dataEntityRelationEdit.js';
 import { addServiceOperation, removeServiceOperation } from '../xml/serviceXml.js';
+import { addFormPartReference, type FormPartSpec } from '../xml/formPartReferenceXml.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { methodSourceSpans, occurrencesInSpans } from '../../utils/methodSourceSpans.js';
 import { upsertTableFieldProperty } from '../xml/tableFieldPropertyEdit.js';
@@ -4788,6 +4789,46 @@ export const directXmlRemoveServiceOperation = serializedOnFile(async (
     };
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlRemoveServiceOperation failed: ${err}`);
+    return null;
+  }
+});
+
+/**
+ * add-part on an AxForm or AxFormExtension, written straight to the XML.
+ *
+ * The bridge has no write path for <Parts>. The shape lives in formPartReferenceXml.ts.
+ */
+export const directXmlAddFormPart = serializedOnFile(async (
+  filePath: string,
+  spec: FormPartSpec,
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    const outcome = addFormPartReference(content, spec);
+    switch (outcome.kind) {
+      case 'unsupported':
+        return {
+          success: false,
+          message: `${filePath} is not a form or a form extension. add-part applies to objectType="form" and "form-extension" only.`,
+        };
+      case 'refused':
+        return { success: false, message: `❌ add-part '${spec.partName}': ${outcome.reason} Nothing was written. File: ${filePath}` };
+      case 'already-present':
+        return {
+          success: true,
+          message: `ℹ️ Part '${spec.partName}' (menu item ${outcome.menuItemName}) is already there — nothing written (idempotent). File: ${filePath}`,
+        };
+    }
+    await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+    console.error(`[modify_d365fo_file] ✅ directXmlAddFormPart: added '${spec.partName}' to ${filePath}`);
+    return {
+      success: true,
+      message:
+        `✅ Part '${spec.partName}' (menu item ${outcome.menuItemName}) added ${outcome.placement} in <Parts>. File: ${filePath}`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlAddFormPart failed: ${err}`);
     return null;
   }
 });

@@ -182,7 +182,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'string',
     description:
       'add-field on a data-entity(-extension) or a view: the data source the field reads from — a data ' +
-      'source NAME of the entity or view, not necessarily its table (e.g. "MyTable"). Required.',
+      'source NAME of the entity or view, not necessarily its table (e.g. "MyTable"). Required. ' +
+      'add-part: the form data source the part follows (optional).',
   },
   fields: {
     type: 'array of { name, edt?, type?, mandatory?, label? }',
@@ -567,6 +568,31 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'becomes an <AxSecurityDataEntityMethodPermission> with the full grant every shipped one carries ' +
       '(Invoke with Correct+Create+Delete+Read+Update). On an entity the privilege already grants, only the ' +
       'methods it does not list yet are added; its own grant changes only when a different accessLevel is sent.',
+  },
+  // form parts
+  partName: {
+    type: 'string',
+    description: 'add-part: REQUIRED — the <Name> of the part reference on the form (usually the menu item name).',
+  },
+  menuItemName: {
+    type: 'string',
+    description: 'add-part: the DISPLAY menu item that opens the part (FactBox, info part, form part). Defaults to partName.',
+  },
+  dataSourceRelation: {
+    type: 'string',
+    description: 'add-part: the relation the part follows from dataSource, e.g. "CustTable.DirPartyTable_FK" or "SelfLink".',
+  },
+  isLinked: {
+    type: 'string',
+    description: 'add-part: Yes | No | Auto (default Auto, not written).',
+  },
+  runMode: {
+    type: 'string',
+    description: 'add-part: Remote | Local (default Local, not written).',
+  },
+  partLocation: {
+    type: 'string',
+    description: 'add-part: Auto | PreviewPane (default Auto, not written).',
   },
   // service operations
   operationName: {
@@ -991,6 +1017,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   },
   'move-control': FORM_OP_SPECS['move-control'],
   'wrap-controls': FORM_OP_SPECS['wrap-controls'],
+  'add-part': FORM_OP_SPECS['add-part'],
   'modify-property': {
     required: ['propertyPath', 'propertyValue'],
     optional: ['controlName', 'dataSourceName', 'tagsMode'],

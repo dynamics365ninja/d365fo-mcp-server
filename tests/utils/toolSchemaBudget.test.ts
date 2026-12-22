@@ -271,6 +271,10 @@ const CHARS_PER_TOKEN = 4;
 //
 // Thirteen parameter descriptions lost what their type, their enum or the tool's own text already
 // says: 45_095 -> 44_726, and the ceiling follows it down.
+//
+// d365fo_file's operation enum gained add-part (+11), the writer for a form's <Parts>. Paid for in
+// the same schema: the operation description drops "using" and "surgical", which the text around
+// them already says (-15). The ceiling holds.
 const TOTAL_BUDGET = 44_800;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
