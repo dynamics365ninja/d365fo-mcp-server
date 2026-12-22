@@ -295,6 +295,19 @@ those are called out explicitly below.
   number of rows listed, and the footer says how many of the returned rows are listed and
   how far `limit` can usefully go.
 
+- **`find_references` no longer has its reply cut short under a count of rows it never
+  sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
+  and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`
+  the reply stopped after about 34 rows while the Total line still said "(showing 50)",
+  and the cut notice advised `methodOffset`, `fieldsOffset`, `compact` and `objects[]`,
+  which `find_references` does not take. Its cap is now 12,000 characters, and with the
+  xref database the reply lists as many of the rows `limit` asks for as fit below it,
+  split between code and metadata as before; for a menu item it leaves room for the menu
+  placements, so these are not cut either. The Total line, the headings and the footer
+  count the rows in the reply, and the footer says the rest did not fit and how to reach
+  them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
+  elsewhere names the parameters that ask for less.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
