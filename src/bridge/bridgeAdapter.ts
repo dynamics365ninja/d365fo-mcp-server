@@ -74,7 +74,7 @@ import { XREF_SQLITE_COUNT_CAP } from '../xref/sqliteXrefProvider.js';
 export interface ToolResult {
   content: Array<{ type: 'text'; text: string }>;
   isError?: boolean;
-  /** MCP structured output, for the tools that publish an outputSchema (src/utils/structuredOutput.ts). */
+  /** MCP structured output of build, BP check and find_references (src/utils/structuredOutput.ts). */
   structuredContent?: Record<string, unknown>;
 }
 
@@ -677,6 +677,8 @@ export async function tryBridgeReferences(
   limit = 50,
   displayName?: string,
   formatAs: 'default' | 'label' = 'default',
+  from: ReferencedFrom = 'all',
+  budget = Number.POSITIVE_INFINITY,
 ): Promise<BridgeReferencesOutcome> {
   if (!bridge?.isReady || !bridge.xrefAvailable) return { status: 'unavailable' };
   // Accept several candidate paths (e.g. one per container type when an owner
@@ -684,6 +686,9 @@ export async function tryBridgeReferences(
   // reference targets a distinct path, so there are no cross-candidate dupes.
   const targets = Array.isArray(target) ? target : [target];
   const label = displayName ?? targets[0];
+  // find_references validates `limit` (a whole number, 1 or more); this keeps a negative or
+  // fractional one from turning the row shares below into slice(0, -n).
+  limit = Math.max(1, Math.floor(limit));
 
   // Query each candidate independently: a failing one — a thrown RPC error or an
   // in-band SQL error from the C# bridge (resolves with `error` set, count 0) —
@@ -727,34 +732,47 @@ export async function tryBridgeReferences(
   // properties rather than X++ code — so they get a dedicated formatter that
   // groups by source object type and surfaces the referencing property.
   if (formatAs === 'label') {
-    return { status: 'ok', result: formatLabelReferences(merged, label, limit, xrefSourceLabel(bridge)) };
+    const kept = from === 'all' ? merged : merged.filter(r => isMetadataSource(r.sourcePath) === (from === 'metadata'));
+    if (kept.length === 0) {
+      const other = merged.length;
+      return { status: 'ok', result: { content: [{ type: 'text', text:
+        `# References to label \`${label}\`\n\n**Total:** 0 reference(s) found\n` +
+        `_Source: ${xrefSourceLabel(bridge)}_\n\n` +
+        `${other} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).\n` }] } };
+    }
+    const note = from === 'all' ? undefined
+      : `${merged.length - kept.length} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).`;
+    return { status: 'ok', result: formatLabelReferences(kept, label, limit, xrefSourceLabel(bridge), note) };
   }
 
   {
-    const refs = { count: merged.length, references: merged };
     const returnedMetadata = merged.filter(r => isMetadataSource(r.sourcePath)).length;
-    const total = exact ? exactTotal : refs.count;
-    const metadataTotal = exact ? exactMetadata : returnedMetadata;
-    const sampled = exact && refs.count < exactTotal;
+    const allTotal = exact ? exactTotal : merged.length;
+    const allMetadata = exact ? exactMetadata : returnedMetadata;
+    // referencedFrom: code and metadata are returned and counted separately, so
+    // either side alone keeps an exact total and gets the whole of `limit`.
+    const kept = from === 'all' ? merged : merged.filter(r => isMetadataSource(r.sourcePath) === (from === 'metadata'));
+    const refs = { count: kept.length, references: kept };
+    const total = from === 'all' ? allTotal : from === 'code' ? allTotal - allMetadata : allMetadata;
+    const metadataTotal = from === 'code' ? 0 : allMetadata;
+    const leftOut = from === 'code' ? allMetadata : from === 'metadata' ? allTotal - allMetadata : 0;
+    const sampled = exact && refs.count < total;
 
     // Lower-bound marks for the SQLite cap only; a bridge's output stays as it was.
     const plus = totalCapped ? '+' : '';
     const who = isSqliteXref(bridge) ? 'The xref SQLite file' : 'The bridge';
-    let out = `# References to \`${label}\`\n\n`;
-    out += `**Total:** ${total}${capped || totalCapped ? '+' : ''} reference(s) found${sampled ? ` (showing ${refs.count})` : ''}\n`;
-    out += `_Source: ${xrefSourceLabel(bridge)} — X++ code and declarative metadata references_\n\n`;
-    if (sampled && totalCapped) {
-      out += `> ℹ️ ${who} returns up to ${XREF_ROW_CAP} rows per lookup for code and for metadata and counts up to ` +
-        `${isSqliteXref(bridge) ? bridge.countCap : XREF_SQLITE_COUNT_CAP} references each: more exist than counted, ` +
-        `and the rows below are a sample. ` +
-        `Narrow the target (e.g. \`Owner.member\`) for a complete list.\n\n`;
-    } else if (sampled) {
-      out += `> ℹ️ ${who} returns up to ${XREF_ROW_CAP} rows per lookup for code and for metadata: the totals are exact, ` +
-        `the rows below are a sample. Narrow the target (e.g. \`Owner.member\`) for a complete list.\n\n`;
-    } else if (capped) {
-      out += `> ⚠️ At least one lookup reached the bridge's limit of ${XREF_ROW_CAP} rows, so the real total is higher. ` +
-        `Narrow the target (e.g. \`Owner.member\`) for a complete list.\n\n`;
-    }
+    // Code and metadata each get a share of the rows listed, so neither can crowd
+    // the other out of the list — rows come back code first, and a response
+    // trimmed to its first rows used to show code only.
+    const metadataRows = refs.references.filter(r => isMetadataSource(r.sourcePath));
+    const codeRows = refs.references.filter(r => !isMetadataSource(r.sourcePath));
+    const sharesOf = (n: number): [number, number] => {
+      let code = Math.min(codeRows.length, Math.ceil(n / 2));
+      const metadata = Math.min(metadataRows.length, n - code);
+      code = Math.min(codeRows.length, n - metadata);
+      return [code, metadata];
+    };
+    const more = capped || totalCapped;
 
     // Group by reference type for summary
     const byType = new Map<string, number>();
@@ -765,56 +783,104 @@ export async function tryBridgeReferences(
       const caller = referenceCaller(r);
       topCallers.set(caller, (topCallers.get(caller) || 0) + 1);
     }
-
-    // Summary by type
-    out += `## 📊 Summary by Type${sampled ? ' (in the rows returned)' : ''}\n\n`;
-    for (const [type, count] of byType) {
-      out += `- **${type}**: ${count} reference(s)\n`;
-    }
-    out += `- From X++ code: ${total - metadataTotal}${plus} · from declarative metadata: ${metadataTotal}${plus}\n`;
-    out += `\n`;
-
-    // Top callers
     const sortedCallers = [...topCallers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-    if (sortedCallers.length > 0) {
-      out += `## 🔝 Top Callers\n\n`;
-      for (const [caller, count] of sortedCallers) {
-        out += `- **${caller}** (${count} call(s))\n`;
-      }
-      out += `\n`;
-    }
-
-    // Detailed references
-    // Code and metadata each get a share of `limit`, so neither can crowd the
-    // other out of the list — rows come back code first, and a response trimmed
-    // to its first rows used to show code only.
-    out += `## 📍 References\n\n`;
-    const metadataRows = refs.references.filter(r => isMetadataSource(r.sourcePath));
-    const codeRows = refs.references.filter(r => !isMetadataSource(r.sourcePath));
-    let codeShare = Math.min(codeRows.length, Math.ceil(limit / 2));
-    const metadataShare = Math.min(metadataRows.length, limit - codeShare);
-    codeShare = Math.min(codeRows.length, limit - metadataShare);
     const renderRow = (r: BridgeReferenceInfo) => {
       const module = r.sourceModule ? ` [${r.sourceModule}]` : '';
       const loc = r.line > 0 ? `:${r.line}` : '';
       const refType = r.referenceType ? ` (${r.referenceType})` : '';
       return `- **${referenceCaller(r)}**${loc}${module}${refType}\n`;
     };
-    const groups: Array<[string, BridgeReferenceInfo[], number, number]> = [
-      ['From declarative metadata', metadataRows, metadataShare, metadataTotal],
-      ['From X++ code', codeRows, codeShare, total - metadataTotal],
-    ];
-    for (const [heading, rows, share, groupTotal] of groups) {
-      if (rows.length === 0) continue;
-      out += `### ${heading} (${share < groupTotal ? `${share} of ${groupTotal}${plus}` : share})\n\n`;
-      for (const r of rows.slice(0, share)) out += renderRow(r);
+
+    // The reply for `n` rows. "showing", the headings and the footer count the
+    // rows listed in THIS text: "(showing 1000)" above a list of 5 read as three
+    // row counts, and a reply cut by the response cap promised rows it never sent.
+    const render = (n: number, fitted: boolean): string => {
+      const [codeShare, metadataShare] = sharesOf(n);
+      const listed = codeShare + metadataShare;
+      let out = `# References to \`${label}\`\n\n`;
+      out += `**Total:** ${total}${more ? '+' : ''} reference(s) found${listed < total || more ? ` (showing ${listed})` : ''}\n`;
+      out += `_Source: ${xrefSourceLabel(bridge)} — ${from === 'code' ? 'X++ code references' : from === 'metadata' ? 'declarative metadata references' : 'X++ code and declarative metadata references'}_\n\n`;
+      if (from !== 'all') {
+        out += `> ${leftOut}${plus} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).\n\n`;
+      }
+      if (sampled && totalCapped) {
+        out += `> ℹ️ ${who} returns up to ${XREF_ROW_CAP} rows per lookup for code and for metadata and counts up to ` +
+          `${isSqliteXref(bridge) ? bridge.countCap : XREF_SQLITE_COUNT_CAP} references each: more exist than counted, ` +
+          `and the rows below are a sample. ` +
+          `Narrow the target (e.g. \`Owner.member\`) for a complete list.\n\n`;
+      } else if (sampled) {
+        out += `> ℹ️ ${who} returns up to ${XREF_ROW_CAP} rows per lookup for code and for metadata: the totals are exact, ` +
+          `the rows below are a sample. Narrow the target (e.g. \`Owner.member\`) for a complete list.\n\n`;
+      } else if (capped) {
+        out += `> ⚠️ At least one lookup reached the bridge's limit of ${XREF_ROW_CAP} rows, so the real total is higher. ` +
+          `Narrow the target (e.g. \`Owner.member\`) for a complete list.\n\n`;
+      }
+
+      // Summary by type
+      out += `## 📊 Summary by Type${sampled ? ' (in the rows returned)' : ''}\n\n`;
+      for (const [type, count] of byType) {
+        out += `- **${type}**: ${count} reference(s)\n`;
+      }
+      if (from === 'all') {
+        out += `- From X++ code: ${total - metadataTotal}${plus} · from declarative metadata: ${metadataTotal}${plus}\n`;
+      }
       out += `\n`;
+
+      // Top callers
+      if (sortedCallers.length > 0) {
+        out += `## 🔝 Top Callers\n\n`;
+        for (const [caller, count] of sortedCallers) {
+          out += `- **${caller}** (${count} call(s))\n`;
+        }
+        out += `\n`;
+      }
+
+      // Detailed references
+      out += `## 📍 References\n\n`;
+      const groups: Array<[string, BridgeReferenceInfo[], number, number]> = [
+        ['From declarative metadata', metadataRows, metadataShare, metadataTotal],
+        ['From X++ code', codeRows, codeShare, total - metadataTotal],
+      ];
+      for (const [heading, rows, share, groupTotal] of groups) {
+        if (rows.length === 0) continue;
+        out += `### ${heading} (${share < groupTotal ? `${share} of ${groupTotal}${plus}` : share})\n\n`;
+        for (const r of rows.slice(0, share)) out += renderRow(r);
+        out += `\n`;
+      }
+
+      if (fitted) {
+        out += `> ⚠️ ${listed} of the ${refs.count} rows returned fit in this reply. There is no paging: to see ` +
+          `others, pass \`referencedFrom\` ("code" or "metadata") or narrow the target (\`Owner.member\`). ` +
+          `A lower \`limit\` only shortens this list.\n`;
+      } else if (listed < refs.count) {
+        out += `> ⚠️ ${listed} of the ${refs.count} rows returned are listed. Raise \`limit\` (up to ${refs.count} here) to list more.\n`;
+      }
+      return out;
+    };
+
+    // As many rows as `limit` asks for, unless the reply would pass its budget:
+    // then the most rows that fit, split the same way.
+    const [code0, metadata0] = sharesOf(limit);
+    const wanted = code0 + metadata0;
+    let out = render(wanted, false);
+    let listedRows = wanted;
+    // `budget`: the characters the caller has for this reply (find_references:
+    // its reply cap less what it appends), so the cap never cuts the list. Rows
+    // are left out to stay under it, and counted as left out.
+    if (out.length > budget) {
+      let lo = 0;
+      let hi = wanted - 1;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (render(mid, true).length <= budget) lo = mid;
+        else hi = mid - 1;
+      }
+      out = render(lo, true);
+      listedRows = lo;
     }
 
-    if (refs.count > limit) {
-      out += `> ⚠️ Showing ${limit} of the ${refs.count} rows returned. Raise \`limit\` to see more.\n`;
-    }
-
+    // The rows the text lists, split as render() split them.
+    const [codeShare, metadataShare] = sharesOf(listedRows);
     const shown = [...metadataRows.slice(0, metadataShare), ...codeRows.slice(0, codeShare)];
     return { status: 'ok', result: {
       content: [{ type: 'text', text: out }],
@@ -831,6 +897,9 @@ export async function tryBridgeReferences(
     } };
   }
 }
+
+/** Which references find_references keeps: all, X++ code only, or declarative metadata only. */
+export type ReferencedFrom = 'all' | 'code' | 'metadata';
 
 /** Rows the C# bridge returns per candidate path at most (its SELECT TOP 500). */
 const XREF_ROW_CAP = 500;
@@ -948,7 +1017,9 @@ function parseLabelSource(sourcePath: string): ParsedLabelSource {
  * explicit — a label is typically referenced far more from metadata (form
  * captions, field/EDT labels, menu-item captions, …) than from X++ code.
  */
-function formatLabelReferences(references: BridgeReferenceInfo[], label: string, limit: number, source: string): ToolResult {
+function formatLabelReferences(
+  references: BridgeReferenceInfo[], label: string, limit: number, source: string, filterNote?: string,
+): ToolResult {
   type LabelRefRow = ParsedLabelSource & { module?: string; line: number };
   const parsed: LabelRefRow[] = references.map(r => ({
     ...parseLabelSource(r.sourcePath),
@@ -958,7 +1029,9 @@ function formatLabelReferences(references: BridgeReferenceInfo[], label: string,
 
   let out = `# References to label \`${label}\`\n\n`;
   out += `**Total:** ${references.length} reference(s) found\n`;
-  out += `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;
+  out += filterNote
+    ? `_Source: ${source}_\n\n> ${filterNote}\n\n`
+    : `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;
 
   // Summary: count by source object type (most-referenced first). This counts
   // ALL references, whereas the detail section below is capped at `limit` — so
@@ -1608,6 +1681,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   'add-service-operation', 'remove-service-operation',
   // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
   'rename-control',
+  // No C# op writes <Parts> of a form or form extension: served by a direct-XML writer.
+  'add-part',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
   // AxIgnoreDiagnosticList is not an AOT object at all — MetadataWriteService has
@@ -1634,6 +1709,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   'report-design',
   // Never reaches the bridge: d365foFile.ts hands it to write/renameObject.ts (files, projects, references).
   'rename-object',
+  // Same: write/moveObject.ts moves the file and its project entries.
+  'move-object',
 ]);
 
 /**

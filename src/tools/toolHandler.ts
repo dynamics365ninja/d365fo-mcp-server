@@ -408,7 +408,7 @@ export function registerToolHandler(server: Server, context: XppServerContext): 
     // identical call coalesced onto it and hung forever, for the life of the process.
     let capped: any = result;
     try {
-      // structuredContent first: a tool with an outputSchema must carry it on every result.
+      // structuredContent first: every result of these tools carries ok and summary.
       capped = capToolResponse(toolName, withStructuredContent(toolName, result));
 
       // Appended after the cap so truncation can never eat the line saying the answer is

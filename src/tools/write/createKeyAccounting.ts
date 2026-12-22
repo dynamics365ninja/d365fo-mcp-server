@@ -27,6 +27,8 @@ const CONSUMED_EARLIER: Record<string, readonly string[]> = {
   '*': ['modelname'],
   'class-extension': ['baseclass', 'baseobjecttype'],
   'data-entity': ['sourcecode'],
+  // The SKILL.md text (or its path) goes to its own file; the element holds only the path it was written to.
+  skill: ['instructions', 'instructionsfile'],
 };
 
 const CLASS_HEADER_KEYS = new Set(['extends', 'implements', 'isfinal', 'isabstract']);

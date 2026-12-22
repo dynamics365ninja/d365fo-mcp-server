@@ -272,14 +272,55 @@ const CHARS_PER_TOKEN = 4;
 // Thirteen parameter descriptions lost what their type, their enum or the tool's own text already
 // says: 45_095 -> 44_726, and the ceiling follows it down.
 //
-// Raised DELIBERATELY, by 1,300 chars: build_d365fo_project, run_bp_check and find_references
-// publish an outputSchema (src/utils/structuredOutput.ts), so a client can read the verdict,
-// the counts and the findings as data instead of scraping the text. 44_726 -> 46_056. The
-// schemas list only the fields a caller acts on; the tools return a few more, which JSON
-// Schema allows, and listing those would cost every session for fields nobody branches on.
-// The ceiling leaves 70 chars for validate_code `objects` (PR #1531), which lands at 44_796
-// on its own and adds about that much when both are in.
-const TOTAL_BUDGET = 46_200;
+// d365fo_file's operation enum gained add-part (+11), the writer for a form's <Parts>. Paid for in
+// the same schema: the operation description drops "using" and "surgical", which the text around
+// them already says (-15). The ceiling holds.
+// Raised DELIBERATELY by 200 for get_workspace_info's `deepLink` (+176): the URL that opens a
+// menu item or runs a class on the dev environment. Agents spelled `?mi=` by hand and got the
+// `action:` prefix and SysClassRunner wrong; one string parameter is the whole contract.
+// Raised DELIBERATELY by 200 for get_workspace_info's `base` and the AOT summary of `changes`
+// (+178): the change set of a branch per object and element (fields, methods, controls), which
+// replaced reading a whole-branch `git diff` of AOT XML.
+// Raised DELIBERATELY by 300 for run_systest_class's `changedSince` and `listOnly` (+224): the
+// tests of a change set, picked from the repository, instead of the agent guessing which test
+// classes cover the objects it changed. `className` is no longer required (+-2).
+//
+// Raised DELIBERATELY by 300 for analyze_code mode="impact" (+226): a change set's DB sync
+// level, its users, what still names a removed field or method, and its unprivileged entry
+// points in one read, before a deploy rather than after a failed one.
+// validate_code `objects` (stored objects by AOT name, file path or "git:<ref>") is paid for inside
+// validate_code's own schema: its description lost the rule list the syntax bullet repeated, and
+// code/context lost words their names say. Measured payload after: 44_796. The ceiling holds.
+// Raised DELIBERATELY by 200 for analyze_code mode="integration" (+205): a model's OData and DMF
+// readiness (public names, keys, staging tables) and its services and business events, which
+// otherwise took one get_object_info per entity and a hand comparison of their names.
+// d365fo_file's objectType enum gained form-part (+12), the create path for AxFormPart. Paid for
+// in the same schema: `overwrite` lost its description ("Allow overwriting."), which its name and
+// xmlContent's "+overwrite=true rewrites an object" already say. Measured payload after: 44_755
+// (was 44_778). The ceiling holds.
+// d365fo_file's objectType enum gained cue and cue-group (+18), the create path for AxPartCue
+// and AxPartCueGroup. Paid for in the same schema: modelName drops "(source models)", which
+// "NEVER from search results" already covers, and xmlContent says "(overwrite=true to replace)".
+// Measured payload after: 44_771 (was 44_778). The ceiling holds.
+// d365fo_file's objectType enum gained resource (+11), the create path for AxResource and its
+// content file. Paid for in the same schema: createBackup's "[modify] Back up first." keeps only
+// "[modify]", which its name already completes. Measured payload after: 44_774 (was 44_778). The
+// ceiling holds.
+// d365fo_file's objectType enum gained view-extension (+17). Paid for in the same schema:
+// filePath says "no index lookup (objects just created)" in fewer words. Measured payload
+// after: 44_777. The ceiling holds.
+// d365fo_file's objectType enum gained workflow-task and workflow-automated-task (+42). Paid for
+// in the same schema: operations[] says how a create runs them and what comes back in fewer
+// words. Measured payload after: 44_781. The ceiling holds.
+// d365fo_file's objectType enum gained composite-data-entity (+24). Paid for in the same schema:
+// `params` says "per its op-spec" instead of "per the op-spec lookup above". Measured payload
+// after: 44_779. The ceiling holds.
+// d365fo_file's objectType enum gained aggregate-dimension and aggregate-data-entity (+46). Paid
+// for in the same schema: addToProject no longer says "keep the default" (the default says it)
+// and projectPath is shorter. Measured payload after: 44_791. The ceiling holds.
+// Merged together (2026-12-22 merge train), the five deliberate raises above add up: 44_800 +
+// 200 + 200 + 300 + 300 + 200 = 46_000. Measured payload with every PR of that train: 45_812.
+const TOTAL_BUDGET = 46_000;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
 // install does: measured 324 chars for the tool (its schema, description and
@@ -294,7 +335,7 @@ const TRACE_ENABLED_ALLOWANCE = 400;
 // (action=contract), so the published surface is the action enum, description and annotations.
 // Measured 457 chars with history and view in the action enum.
 const TFVC_ENABLED_ALLOWANCE = 500;
-const LARGEST_TOOL_BUDGET = 5_780;
+const LARGEST_TOOL_BUDGET = 5_800;
 
 async function getTools(): Promise<Array<{ name: string }>> {
   const ctx: any = { symbolIndex: {}, parser: {} };
@@ -399,7 +440,10 @@ describe('tool schema token budget', () => {
     // hand-edited-XML hole under src/Metadata — a model descriptor was the only
     // file the server could read but not write. The parameters stay out of the
     // schema, in the op-spec registry, like every other operation's.
-    for (const [name, cap] of [['d365fo_file', 5_780], ['generate_object', 3_400]] as const) {
+    //
+    // 5,780 -> 5,800 for operation "move-object" (15 chars in the enum, 5,780
+    // measured). Its parameters (targetModel, dryRun) live in the op-spec too.
+    for (const [name, cap] of [['d365fo_file', 5_800], ['generate_object', 3_400]] as const) {
       const tool: any = byName.get(name);
       expect(tool, `${name} is not published`).toBeDefined();
       const chars = JSON.stringify(tool).length;

@@ -53,13 +53,13 @@ describe('find_references header facts', () => {
   });
 });
 
-describe('published output schemas', () => {
-  it('lists an object outputSchema on exactly the three tools', async () => {
+describe('output schemas are not published', () => {
+  it('lists no outputSchema: structuredContent rides on the result at no ListTools cost', async () => {
     vi.stubEnv('MCP_SERVER_MODE', 'full');
     const server: any = createXppMcpServer({ symbolIndex: {}, parser: {} } as any);
     const res = await server._requestHandlers.get('tools/list')({ method: 'tools/list' }, {});
-    const withSchema = res.tools.filter((t: any) => t.outputSchema).map((t: any) => t.name).sort();
-    expect(withSchema).toEqual(Object.keys(OUTPUT_SCHEMAS).filter(n => res.tools.some((t: any) => t.name === n)).sort());
-    for (const t of res.tools.filter((x: any) => x.outputSchema)) expect(t.outputSchema.type).toBe('object');
+    expect(res.tools.filter((t: any) => t.outputSchema).map((t: any) => t.name)).toEqual([]);
+    // The documented shapes still cover exactly the three tools.
+    expect(Object.keys(OUTPUT_SCHEMAS).sort()).toEqual(['build_d365fo_project', 'find_references', 'run_bp_check']);
   });
 });

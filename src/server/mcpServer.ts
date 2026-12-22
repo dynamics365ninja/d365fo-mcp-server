@@ -23,7 +23,6 @@ import { getConfigManager } from '../utils/configManager.js';
 const DEBUG_LOGGING = process.env.DEBUG_LOGGING === 'true';
 import { setLastRoots, recordRootsListChanged } from '../utils/stdioSessionInfo.js';
 import { toolSchemas } from './toolSchemas/index.js';
-import { OUTPUT_SCHEMAS } from '../utils/structuredOutput.js';
 
 export type { XppServerContext };
 export { SERVER_MODE, LOCAL_TOOLS, WRITE_TOOLS, TOOL_PROFILE, CORE_TOOLS } from './serverMode.js';
@@ -204,7 +203,6 @@ export function createXppMcpServer(context: XppServerContext): Server {
     allTools.tools = allTools.tools.map(t => ({
       ...t,
       annotations: TOOL_ANNOTATIONS[t.name],
-      ...(OUTPUT_SCHEMAS[t.name] ? { outputSchema: OUTPUT_SCHEMAS[t.name] } : {}),
     })) as typeof allTools.tools;
 
     // Apply the locality + breadth filters. ALWAYS_TOOLS bypass the LOCAL_TOOLS

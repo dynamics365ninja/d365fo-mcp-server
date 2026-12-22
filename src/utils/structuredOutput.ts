@@ -1,21 +1,22 @@
 /**
- * MCP structured output (`outputSchema` on the tool, `structuredContent` on the result)
- * for the three tools whose answer a client or agent most often acts on by number:
- * build_d365fo_project, run_bp_check and find_references.
+ * MCP structured output (`structuredContent` on the result) for the three tools whose
+ * answer a client or agent most often acts on by number: build_d365fo_project,
+ * run_bp_check and find_references.
  *
  * The text stays the answer an agent reads. The structured part carries the facts a
  * program would otherwise scrape out of that text: did it pass, how many errors, which
  * findings, how many references and whether that count was searched at all.
  *
- * A client that sees an outputSchema rejects a non-error result without
- * structuredContent (the TypeScript SDK client does), so every result of these tools
- * passes through withStructuredContent, which always adds `ok` and `summary`. The tool
- * adds the rest on its main paths. Lists are bounded here: structuredContent is not
- * cut by the response cap that bounds the text.
+ * The schemas below are NOT published as the tools' `outputSchema`: MCP allows
+ * structuredContent without one, and publishing them would add ~1,300 characters to every
+ * session's tool list while the text an agent reads stays the same. They document the
+ * shape, pick the tools withStructuredContent applies to, and are what the tests check
+ * results against. Every result of these tools passes through withStructuredContent, which
+ * always adds `ok` and `summary`; the tool adds the rest on its main paths. Lists are bounded
+ * here: structuredContent is not cut by the response cap that bounds the text.
  *
  * The schemas name the fields a caller acts on. The tools return a few more (mode,
- * durationSec, kind, column, elementType, model, referenceType): JSON Schema allows
- * them, and listing every one would cost each request the characters on every session.
+ * durationSec, kind, column, elementType, model, referenceType).
  */
 
 const STR = { type: 'string' } as const;

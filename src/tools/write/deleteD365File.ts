@@ -46,6 +46,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { getConfigManager, extractModelFromFilePath } from '../../utils/configManager.js';
 import { isStandardModel } from '../../utils/modelClassifier.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
+import { isSkillElementPath, skillContentDir } from '../xml/skillXml.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
 import { ProjectFileManager } from '../../workspace/projectFile.js';
@@ -62,6 +63,7 @@ import {
   removeDiagnosticSuppressionsByPathPrefix, suppressionPathSegmentsForObjectType,
 } from '../../utils/ignoreDiagnosticListXml.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
+import { resourceContentPath } from '../xml/resourceXml.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 
 const DeleteD365FileArgsSchema = z.object({
@@ -281,6 +283,9 @@ export async function handleDeleteD365File(
   }
 
   // ── 5. Delete the file ──────────────────────────────────────────────────────
+  // A resource descriptor names its content file (AxResource\ResourceContent\<Type>\<FileName>);
+  // read it before the descriptor goes, so the content does not outlive it.
+  const resourceContent = await resourceContentOf(filePath);
   try {
     await fs.unlink(filePath);
   } catch (e: any) {
@@ -292,6 +297,32 @@ export async function handleDeleteD365File(
           `retry the delete once the file is not locked (Visual Studio holds open metadata files).`
         : ''),
     );
+  }
+
+  let resourceNote = '';
+  if (resourceContent) {
+    try {
+      await fs.unlink(resourceContent);
+      resourceNote = `\n🧹 Removed its content file: ${resourceContent}`;
+    } catch (e: any) {
+      if (e?.code !== 'ENOENT') resourceNote = `\n⚠️ Could not remove its content file ${resourceContent}: ${e?.message ?? e}`;
+    }
+  }
+
+  // ── 5b. A skill's SKILL.md and resources ────────────────────────────────────
+  // They live in AxSkill\<Name>\ next to the element. Left behind, the folder is
+  // packaged with nothing pointing at it, and a later create of the same name finds it.
+  let skillNote = '';
+  if (objectType === 'skill' && isSkillElementPath(filePath)) {
+    const contentDir = skillContentDir(filePath);
+    try {
+      if (await fs.stat(contentDir).then(st => st.isDirectory(), () => false)) {
+        await fs.rm(contentDir, { recursive: true, force: true });
+        skillNote = `\n🧹 Removed its SKILL.md folder: ${contentDir}`;
+      }
+    } catch (e: any) {
+      skillNote = `\n⚠️ The element is deleted, but its SKILL.md folder was not: ${contentDir} (${e?.message ?? e}).`;
+    }
   }
 
   // ── 6. Forget the object ────────────────────────────────────────────────────
@@ -316,6 +347,7 @@ export async function handleDeleteD365File(
   // manifests until an incremental build of this server prunes it.
   const removedMeta = await removeCompilerMetadataFor(filePath);
   if (removedMeta) indexNote += `\n🧹 Removed its compiler-metadata copy: ${removedMeta}`;
+  indexNote += resourceNote;
   try {
     await bridgeRefreshProvider(context?.bridge);
   } catch { /* bridge not available — nothing loaded it anyway */ }
@@ -417,7 +449,7 @@ export async function handleDeleteD365File(
         `📦 Model: ${owningModel ?? modelForProjects ?? '(unknown)'}` +
         projectNote +
         failureNote +
-        indexNote +
+        indexNote + skillNote +
         suppressionNote +
         // Deliberately short: "run find_references before deleting" was advice the
         // reader can no longer act on, and the undo paragraph restated in prose what
@@ -431,4 +463,15 @@ export async function handleDeleteD365File(
           : '.'),
     }],
   };
+}
+
+/** The content file an AxResource descriptor at `filePath` names, or undefined for any other object. */
+async function resourceContentOf(filePath: string): Promise<string | undefined> {
+  if ((filePath.split(/[\\/]/).slice(-2, -1)[0] ?? '').toLowerCase() !== 'axresource') return undefined;
+  const xml = await fs.readFile(filePath, 'utf-8').catch(() => '');
+  const fileName = /<FileName>([^<]+)<\/FileName>/.exec(xml)?.[1]?.trim();
+  if (!fileName || /[\\/]/.test(fileName)) return undefined;
+  const type = /<TypeOfResource>(\w+)<\/TypeOfResource>/.exec(xml)?.[1] ?? 'Images';
+  const name = fileName.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  return resourceContentPath(filePath, type, name);
 }

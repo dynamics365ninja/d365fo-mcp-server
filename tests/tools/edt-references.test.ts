@@ -373,7 +373,7 @@ describe('find_references — metadata references from the bridge', () => {
       findReferences: vi.fn(async () => ({ count: 500, total: 785, metadataTotal: 451, references: [...code, ...metadata] })),
     } as unknown as BridgeClient;
     const text = await runTool({ targetName: 'MyCountingTrans', targetType: 'table', limit: 20 }, bridge);
-    expect(text).toContain('**Total:** 785 reference(s) found (showing 500)');
+    expect(text).toContain('**Total:** 785 reference(s) found (showing 20)');
     expect(text).toContain('From X++ code: 334 · from declarative metadata: 451');
     expect(text).toContain('the totals are exact');
     // Neither shape crowds the other out of the list.

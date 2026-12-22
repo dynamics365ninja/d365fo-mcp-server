@@ -23,7 +23,15 @@ import {
 } from '../../xref/xrefSource.js';
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
+import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskReferences.js';
+import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
+import { canonicalSymbolName } from '../../utils/symbolLookup.js';
+import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
+
+// No maximum: a larger limit lists more where more rows exist (several declaring
+// types, the index fallback), and refusing it would break calls that worked.
+const LIMIT_RANGE = 'must be a whole number, 1 or more';
 
 export const FindReferencesArgsSchema = z.object({
   // "name" is accepted as an alias for "targetName"
@@ -32,7 +40,13 @@ export const FindReferencesArgsSchema = z.object({
   targetType: z.enum(['method', 'class', 'table', 'field', 'enum', 'edt', 'form', 'query', 'view', 'data-entity', 'map', 'report', 'menu-item', 'index', 'field-group', 'label', 'all']).optional().describe('Type of the target to search for. For an enum value pass "Enum::Value" (or "Enum.Value") with targetType "enum"; for a table index or field group, "Table.Name" with targetType "index" or "field-group"; for a form data source method, "Form.DataSource.method".'),
   ownerName: z.string().optional().describe('Declaring table/class/form that owns the method, when targetName is just the bare method name. Used to scope the where-used to a single type (matches Visual Studio xref).'),
   scope: z.enum(['all', 'workspace', 'standard', 'custom']).optional().default('all').describe('Search scope'),
-  limit: z.number().optional().default(50).describe('Maximum results to return'),
+  // A negative limit removed the cap (SQLite reads LIMIT -1 as "no limit") and a
+  // fractional one failed in SQLite, which the FTS fallback reported as no rows.
+  limit: z.number().int(LIMIT_RANGE).min(1, LIMIT_RANGE).optional().default(50)
+    .describe('Maximum results to return (1 or more)'),
+  // Code and metadata references are counted apart in the xref DB, so either alone stays exact.
+  referencedFrom: z.enum(['all', 'code', 'metadata']).optional().default('all')
+    .describe('Keep only references from X++ code or from declarative metadata'),
   // Default OFF: code-context snippets roughly quadruple the token cost of this tool.
   includeContext: z.boolean().optional().default(false).describe('Include code context around reference (opt-in to reduce token usage)'),
 }).refine(a => a.targetName || a.name, { message: "must have required property 'targetName'" });
@@ -435,6 +449,26 @@ interface Reference {
 }
 
 /**
+ * An argument the tool does not take, refused with the ones it publishes.
+ *
+ * FindReferencesArgsSchema is a plain z.object(), which strips unknown keys:
+ * `offset` (there is no paging) returned the first rows again as if it had
+ * worked, and a misspelt `limt` was dropped the same way. Accepted are the
+ * keys the arguments schema parses (also its unpublished aliases); the reply
+ * lists the published ones.
+ */
+function refuseUnknownArguments(args: unknown) {
+  if (!args || typeof args !== 'object') return null;
+  const accepted = Object.keys(FindReferencesArgsSchema.shape);
+  const unknown = Object.keys(args).filter(k => !accepted.includes(k));
+  if (unknown.length === 0) return null;
+  const names = unknown.map(k => `\`${k}\``).join(', ');
+  const published = Object.keys(findReferencesToolSchema.inputSchema.properties).join(', ');
+  const text = `find_references does not take ${names}: nothing was looked up. Its parameters: ${published}.`;
+  return { content: [{ type: 'text', text }], isError: true };
+}
+
+/**
  * A menu item's where-used from the xref DB leaves out the menus that hold it (a
  * menu extension's element names the item in <MenuItemName>, and where-used came
  * back 0 although one did), so a menu-item lookup also reports its placements,
@@ -445,33 +479,56 @@ export async function findReferencesTool(
   context: XppServerContext,
   mode: ServerMode = SERVER_MODE,
 ) {
-  const result: any = await findReferencesCore(request, context, mode);
+  const refused = refuseUnknownArguments(request.params.arguments);
+  if (refused) return refused;
+  const placements = await menuPlacementsText(request, context);
+  // The xref reply is sized to the reply cap, less room for the placements, so
+  // the cap cuts neither.
+  const cap = getCapForTool('find_references');
+  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - (placements?.text.length ?? 0);
+  const result: any = await findReferencesCore(request, context, mode, budget);
+  if (!placements) return result;
+  const first = result?.content?.[0];
+  if (first?.type === 'text' && !(result.isError && placements.count === 0)) {
+    first.text = `${first.text}${placements.text}`;
+  }
+  return result;
+}
+
+/**
+ * The menu placements a menu-item lookup appends, read before the lookup so the
+ * xref reply can be sized around them. Null when none are appended.
+ */
+async function menuPlacementsText(
+  request: CallToolRequest,
+  context: XppServerContext,
+): Promise<{ text: string; count: number } | null> {
   const parsed = FindReferencesArgsSchema.safeParse(request.params.arguments);
-  if (!parsed.success || parsed.data.targetType !== 'menu-item') return result;
+  // Menu placements are declarative metadata: not part of a code-only answer.
+  if (!parsed.success || parsed.data.targetType !== 'menu-item' || parsed.data.referencedFrom === 'code') return null;
   const target = (parsed.data.targetName ?? parsed.data.name)!.trim();
-  if (!target || target.startsWith('/')) return result;
+  if (!target || target.startsWith('/')) return null;
   try {
     const found = await findMenuItemPlacements(target, context.symbolIndex);
-    const first = result?.content?.[0];
-    if (first?.type === 'text' && !(result.isError && found.placements.length === 0)) {
-      // A placement is a reference the xref DB did not count: do not leave "0" standing alone.
-      const note = '\n> ℹ️ The cross-reference database does not record where a menu holds an item; the ' +
-        'placements below are read from the AxMenu / AxMenuExtension files.\n';
-      first.text = `${first.text}${note}\n${renderPlacements(target, found).join('\n')}\n`;
-    }
-  } catch { /* the placement scan is an addition, never the reason a where-used fails */ }
-  return result;
+    // A placement is a reference the xref DB did not count: do not leave "0" standing alone.
+    const note = '\n> ℹ️ The cross-reference database does not record where a menu holds an item; the ' +
+      'placements below are read from the AxMenu / AxMenuExtension files.\n';
+    return { text: `${note}\n${renderPlacements(target, found).join('\n')}\n`, count: found.placements.length };
+  } catch {
+    return null; /* the placement scan is an addition, never the reason a where-used fails */
+  }
 }
 
 async function findReferencesCore(
   request: CallToolRequest,
   context: XppServerContext,
   mode: ServerMode,
+  budget = Number.POSITIVE_INFINITY,
 ) {
   try {
     const args = FindReferencesArgsSchema.parse(request.params.arguments);
     const { symbolIndex } = context;
-    const { targetType, scope, limit, includeContext, ownerName } = args;
+    const { targetType, scope, limit, includeContext, ownerName, referencedFrom } = args;
     const targetName = (args.targetName ?? args.name)!; // accept "name" alias
     // The bridge when it has DYNAMICSXREFDB, else the SQLite export, else none (xrefSource.ts).
     const xref = xrefSource(context);
@@ -483,7 +540,7 @@ async function findReferencesCore(
     // declarative metadata (captions, field/EDT labels), not X++ code.
     const labelPath = resolveLabelTarget(targetName, targetType);
     if (labelPath) {
-      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label');
+      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom);
       if (outcome.status === 'ok') return outcome.result;
       if (outcome.status === 'empty') {
         return { content: [{ type: 'text', text:
@@ -502,6 +559,15 @@ async function findReferencesCore(
           ? `The query on the xref SQLite file failed. ${SQLITE_ERROR_ADVICE}.`
           : 'The cross-reference query failed — check the bridge log.';
       const advice = bridgeFallbackAdvice(outcome.status, context);
+      // The developer's own models are small and on disk: read them for the id rather than
+      // answer nothing. Standard models stay unsearched, and the answer says so.
+      if (scope !== 'standard') {
+        const scan = await scanLabelReferencesOnDisk(targetName, symbolIndex as any).catch(() => null);
+        if (scan && scan.filesRead > 0) {
+          return { content: [{ type: 'text', text:
+            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') }] };
+        }
+      }
       return { content: [{ type: 'text', text:
         `# References to label \`${targetName}\`\n\n` +
         `⚠️ Label where-used requires the cross-reference database (DYNAMICSXREFDB), available when ` +
@@ -637,7 +703,7 @@ async function findReferencesCore(
     }
 
     // Try C# bridge first (DYNAMICSXREFDB — live cross-references)
-    const bridgeOutcome = await tryBridgeReferences(xref, bridgeTargets, limit, targetName);
+    const bridgeOutcome = await tryBridgeReferences(xref, bridgeTargets, limit, targetName, 'default', referencedFrom, budget);
     if (bridgeOutcome.status === 'ok') return bridgeOutcome.result;
 
     // For a member-scoped lookup, the bridge is authoritative only on a clean 'empty'.
@@ -647,6 +713,32 @@ async function findReferencesCore(
       return extensionMethodsUnresolved && owner
         ? buildOwnerOnlyEmptyResult(targetName, owner, memberName, bridgeTargets, sourceLabel)
         : buildScopedEmptyResult(targetName, bridgeTargets, sourceLabel);
+    }
+
+    // Declarative metadata references are only in the xref DB: the scan below reads
+    // X++ source, so it would answer "0" for a question it cannot see into.
+    if (referencedFrom === 'metadata') {
+      const status = bridgeOutcome.status;
+      // 'empty': the xref database WAS queried and had no rows for the resolved path(s).
+      // "Nothing was looked up" would be false; it is a zero, as far as those paths go.
+      if (status === 'empty') {
+        let out = `# References to \`${targetName}\`\n\n**Total:** 0 reference(s) found\n` +
+          `_Source: ${sourceLabel} — declarative metadata references_\n\n` +
+          `The cross-reference database has no references to this target, from metadata or from X++ code. ` +
+          `Resolved xref path(s):\n`;
+        for (const t of bridgeTargets) out += `- \`${t}\`\n`;
+        out += `\nIf you expected results, check the name and \`targetType\`. The cross-references are only as ` +
+          `current as this machine's last Visual Studio build with cross-references.\n`;
+        return { content: [{ type: 'text', text: out }] };
+      }
+      const advice = bridgeFallbackAdvice(status, context);
+      return { content: [{ type: 'text', text:
+        `# References to \`${targetName}\`\n\n` +
+        `⚠️ References from declarative metadata (form data sources, relations, EDTs, data entity ` +
+        `mappings, menu items, …) are recorded only in the cross-reference database (DYNAMICSXREFDB, ` +
+        `or an xref SQLite export), and ${bridgeFallbackReason(status, context, xref)}. ` +
+        `Nothing was looked up, so this is NOT a count of zero.\n` +
+        (advice ? `\n${advice}\n` : '') }], isError: status === 'error' };
     }
 
     // The scan below has no branch for edt/form/query/view/report, so for those a
@@ -721,7 +813,7 @@ async function findReferencesCore(
     // intra-type calls are where that bites hardest. Recover them from the
     // declaring type's own source — one indexed lookup and up to three files.
     const intraTypeRefs = wantsMethod
-      ? scanDeclaringTypeSource(symbolIndex, ftsName, limit).filter(
+      ? scanDeclaringTypeSource(symbolIndex, ftsName, limit, owner).filter(
           // Same call site already reported from the index. The two paths cut
           // different windows around it (±1 line here, ±2 there), so equal
           // contexts never matched and every call both found was listed twice.
@@ -773,8 +865,11 @@ async function findReferencesCore(
       (!targetType && !isAotPath && resolveXrefContainers(symbolIndex.getReadDb(), ftsName).includes('Tables'));
     // form_datasources records which base forms bind this table, so the fallback can list
     // them; form extensions are not indexed.
-    const formsUsingTable = tableTarget ? findFormsUsingTable(symbolIndex.getReadDb(), ftsName, limit) : null;
-    if (tableTarget) {
+    // Form data sources are metadata: left out of a code-only answer.
+    const formsUsingTable = tableTarget && referencedFrom !== 'code'
+      ? findFormsUsingTable(symbolIndex.getReadDb(), ftsName, limit)
+      : null;
+    if (tableTarget && referencedFrom !== 'code') {
       output += `> ⚠️ For a table this counts X++ code only. Its declarative references — ` +
         `relations, data entity mappings, fields bound on forms — are recorded only in the cross-reference ` +
         `database, and ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}.` +
@@ -870,11 +965,15 @@ async function findReferencesCore(
 
     return finalResult;
   } catch (error) {
+    // A schema issue is the caller's to fix: name the argument, not zod's JSON.
+    const message = error instanceof z.ZodError
+      ? error.issues.map(i => `${i.path.length ? `\`${i.path.join('.')}\` ` : ''}${i.message}`).join('; ')
+      : error instanceof Error ? error.message : 'Unknown error';
     return {
       content: [
         {
           type: 'text',
-          text: `Error finding references: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          text: `Error finding references: ${message}`,
         },
       ],
       isError: true,
@@ -947,7 +1046,12 @@ function bodyOf(row: { source?: string | null; source_snippet?: string | null })
  * reads that file and returns the real call sites, rather than telling the
  * caller to go and do it by hand.
  */
-function scanDeclaringTypeSource(symbolIndex: any, methodName: string, limit: number): Reference[] {
+function scanDeclaringTypeSource(
+  symbolIndex: any,
+  methodName: string,
+  limit: number,
+  ownerName?: string | null,
+): Reference[] {
   const found: Reference[] = [];
   if (!methodName) return found;
   try {
@@ -956,13 +1060,28 @@ function scanDeclaringTypeSource(symbolIndex: any, methodName: string, limit: nu
     // Declaring types for this member — indexed by name, never a scan. Bounded:
     // a name shared by many types is exactly the unscoped case, and reading
     // every one of their files would cost more than the answer is worth.
-    const owners = db
-      .prepare(
+    //
+    // With an owner, only the owner is read. Without this, "find, owned by
+    // ContosoTable" read the first three of the thousands of types declaring
+    // `find` (never ContosoTable, as often as not) and listed THEIR calls.
+    // parent_name is compared BINARY, on idx_parent_type_name, so the owner is
+    // canonicalised to its indexed spelling first.
+    let owner: string | undefined;
+    if (ownerName?.trim()) {
+      try { owner = canonicalSymbolName(db, ownerName.trim()); } catch { /* not resolvable: use as given */ }
+      owner ??= ownerName.trim();
+    }
+    const owners = (owner
+      ? db.prepare(
+        `SELECT DISTINCT parent_name, file_path FROM symbols
+         WHERE name = ? AND type = 'method' AND parent_name = ? AND file_path IS NOT NULL
+         LIMIT 3`,
+      ).all(methodName, owner)
+      : db.prepare(
         `SELECT DISTINCT parent_name, file_path FROM symbols
          WHERE name = ? AND type = 'method' AND parent_name IS NOT NULL AND file_path IS NOT NULL
          LIMIT 3`,
-      )
-      .all(methodName) as Array<{ parent_name: string; file_path: string }>;
+      ).all(methodName)) as Array<{ parent_name: string; file_path: string }>;
 
     for (const owner of owners) {
       let source: string | undefined;
@@ -1095,21 +1214,50 @@ function prepareClassImplements(rdb: any): any {
   }
 }
 
+/**
+ * Every spelling under which classes declare `className` as their base.
+ *
+ * X++ names are case-insensitive and extends_class keeps each subclass's own
+ * spelling: the standard application has `extends RunBaseBatch` 988 times, and
+ * `RunBasebatch` and `RunbaseBatch` 7 more. `extends_class = ? COLLATE NOCASE`
+ * on the symbols table scans it (12 s cold on a full index). Read from the
+ * partial idx_extends_class alone, a covering scan of the rows that extend
+ * anything, it takes milliseconds. The exact spellings it returns are then
+ * matched BINARY, on that index.
+ */
+function extendsSpellings(rdb: any, className: string): string[] {
+  try {
+    const rows = rdb.prepare(
+      `SELECT DISTINCT extends_class AS spelling FROM symbols INDEXED BY idx_extends_class
+       WHERE extends_class IS NOT NULL AND extends_class = ? COLLATE NOCASE`,
+    ).all(className) as Array<{ spelling: string }>;
+    if (rows.length > 0) return rows.map(r => r.spelling);
+  } catch { /* index missing: the exact spelling below still answers */ }
+  return [className];
+}
+
+/** True when a comma-separated implements list names `interfaceName`, ignoring case. */
+function implementsListNames(list: string, interfaceName: string): boolean {
+  const wanted = interfaceName.toLowerCase();
+  return list.split(',').some(entry => entry.trim().toLowerCase() === wanted);
+}
+
 /** Find class references (extends, implements, instantiations) */
 function findClassReferences(symbolIndex: any, className: string, _scope: string, limit: number): Reference[] {
   const references: Reference[] = [];
   const rdb = symbolIndex.getReadDb();
 
-  // 1. Find classes that extend this class
+  // 1. Find classes that extend this class, under any spelling of its name
+  const spellings = extendsSpellings(rdb, className);
   const extendsStmt = rdb.prepare(`
     SELECT name, file_path, model, extends_class
     FROM symbols
     WHERE type = 'class'
-      AND extends_class = ?
+      AND extends_class IN (${spellings.map(() => '?').join(', ')})
     LIMIT ?
   `);
 
-  const extendRows = extendsStmt.all(className, limit);
+  const extendRows = extendsStmt.all(...spellings, limit);
   for (const row of extendRows) {
     references.push({
       file: row.file_path,
@@ -1123,9 +1271,16 @@ function findClassReferences(symbolIndex: any, className: string, _scope: string
   // 2. Find classes that implement this interface
   const implementsStmt = prepareClassImplements(rdb);
 
-  const implRows = implementsStmt.all(`%${className}%`, limit);
-  for (const row of implRows) {
-    if (row.implements_interfaces && row.implements_interfaces.includes(className)) {
+  // LIKE finds every list that CONTAINS the name, any case: "ContosoIPriced" is also
+  // in "ContosoIPricedAudit". The rows are filtered to whole names here, so the
+  // SQL limit (-1: none) must not cut the candidates before that; the loop stops
+  // at `limit` matches instead. The candidates are only classes that implement
+  // something AND contain the name, a few hundred rows of four short columns.
+  let implemented = 0;
+  for (const row of implementsStmt.all(`%${className}%`, -1)) {
+    if (implemented >= limit) break;
+    if (row.implements_interfaces && implementsListNames(row.implements_interfaces, className)) {
+      implemented++;
       references.push({
         file: row.file_path,
         model: row.model,

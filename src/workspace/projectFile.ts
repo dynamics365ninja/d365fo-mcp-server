@@ -254,8 +254,13 @@ export class ProjectFileFinder {
       return;
     }
 
+    // Case-insensitive, as Windows file names are: `contosoext.rnrproj` or
+    // `ContosoExt.RNRPROJ` is the project of model ContosoExt as much as
+    // `ContosoExt.rnrproj` is, and an exact-case test found no project at all.
+    const model = modelName.toLowerCase();
     for (const entry of entries) {
-      if (entry.name.endsWith('.rnrproj') && entry.name.includes(modelName)) {
+      const name = entry.name.toLowerCase();
+      if (name.endsWith('.rnrproj') && name.includes(model)) {
         found.push(path.join(dir, entry.name));
       }
     }
@@ -344,10 +349,12 @@ export class ProjectFileManager {
       // VS spells it after the AxQuerySimpleExtension folder.
       'query-extension': 'Simple Query Extensions',
       view: 'Views',
+      'view-extension': 'View Extensions',
       'data-entity': 'Data Entities',
       'table-extension': 'Table Extensions',
       'form-extension': 'Form Extensions',
       'data-entity-extension': 'Data Entity Extensions',
+      'composite-data-entity': 'Composite Data Entities',
       report: 'Reports',
       // VS names these "<Kind> Menu Items", not "Menu Items <Kind>".
       'menu-item-display': 'Display Menu Items',
@@ -378,11 +385,20 @@ export class ProjectFileManager {
       'configuration-key': 'Configuration Keys',
       'security-policy': 'Security Policies',
       'aggregate-measurement': 'Aggregate Measurements',
+      'aggregate-dimension': 'Aggregate Dimensions',
+      'aggregate-data-entity': 'Aggregate Data Entities',
       'license-code': 'License Codes',
       'ignore-diagnostic-list': 'Ignore Diagnostic Lists',
       'workflow-category': 'Workflow Categories',
       'workflow-type': 'Workflow Types',
       'workflow-approval': 'Workflow Approvals',
+      'form-part': 'Form Parts',
+      cue: 'Part Cues',
+      'cue-group': 'Part Cue Groups',
+      resource: 'Resources',
+      'workflow-task': 'Workflow Tasks',
+      'workflow-automated-task': 'Workflow Automated Tasks',
+      skill: 'Skills',
     };
     return folderMap[objectType] || 'Classes';
   }
@@ -562,13 +578,18 @@ export class ProjectFileManager {
       // remaining Content of this AOT type references it. Both conditions matter:
       // the second protects folders still hosting siblings, the first protects
       // orphan entries that were in the project before we touched it.
-      const weAddedFolder = takeCreatedProjectFolder(projectPath, displayFolderName);
       // Same normalisation as the removal above: a sibling spelled `axform\Other`
       // still occupies the folder, and pruning the folder entry out from under it
       // is the same silent breakage one level up.
       const stillUsesFolder = listProjectIncludes(content.text, 'Content')
         .some(inc => inc.startsWith(`${axFolderPrefix.toLowerCase()}\\`));
-      if (!weAddedFolder || stillUsesFolder) return content.text;
+      // The record is read only once the folder is free. Taking it first consumed it
+      // on the undo of the first of two objects created in the same new folder, so the
+      // undo of the second, which leaves the folder empty, no longer knew this session
+      // had added it and kept an empty folder entry behind.
+      if (stillUsesFolder) return content.text;
+      const weAddedFolder = takeCreatedProjectFolder(projectPath, displayFolderName);
+      if (!weAddedFolder) return content.text;
       const wantedFolder = folderKey(displayFolderName);
       return removeProjectItems(content.text, 'Folder', inc => folderKey(inc) === wantedFolder).text;
     });
