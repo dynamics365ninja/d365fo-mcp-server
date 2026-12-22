@@ -291,6 +291,9 @@ const CHARS_PER_TOKEN = 4;
 // validate_code `objects` (stored objects by AOT name, file path or "git:<ref>") is paid for inside
 // validate_code's own schema: its description lost the rule list the syntax bullet repeated, and
 // code/context lost words their names say. Measured payload after: 44_796. The ceiling holds.
+// Raised DELIBERATELY by 200 for analyze_code mode="integration" (+205): a model's OData and DMF
+// readiness (public names, keys, staging tables) and its services and business events, which
+// otherwise took one get_object_info per entity and a hand comparison of their names.
 const TOTAL_BUDGET = 45_300;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
