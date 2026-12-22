@@ -36,8 +36,10 @@ those are called out explicitly below.
   blocked (Zod stripped unknown keys first), so the bridge always received null and threw
   the same error on retry. Fixed by: (1) adding `constraints` as an alias for
   `relationConstraints` so it is renamed before schema parsing; (2) expanding the
-  `relationConstraints` element schema to also accept `{field, relatedField}` keys (the
-  writer already handled both spellings). No caller changes needed.
+  `relationConstraints` element schema to also accept `{field, relatedField}` keys — both
+  `{fieldName, relatedFieldName}` (documented) and `{field, relatedField}` (bridge error
+  spelling) are now valid, with a schema-level guard requiring at least one complete pair
+  (the writer already resolved both spellings). No caller changes needed.
 
 ### Added
 
