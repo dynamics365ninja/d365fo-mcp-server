@@ -48,7 +48,7 @@ export const d365foFileTool = {
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'form-part',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -77,7 +77,7 @@ export const d365foFileTool = {
           description: 'Path to .rnrproj; auto-detected if omitted.',
         },
         xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
-        overwrite: { type: 'boolean', description: 'Allow overwriting.', default: false },
+        overwrite: { type: 'boolean', default: false },
         groundingToken: {
           type: 'string',
           description: 'From prepare(change/create). Required for *-extension when GROUNDING_ENFORCE=true; object-bound.',

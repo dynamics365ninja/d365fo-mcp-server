@@ -1258,6 +1258,12 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'autoDeploy? (Yes publishes at /api/services), description?, services["MyService"] or [{name?,service?}]\n' +
     '  ⚠ CROSS-REFS (services[].service) are written VERBATIM — only objectName is prefixed. Pass the ' +
     'FINAL name or the group resolves to nothing; verbatim also lets it reference an unprefixed MS service.',
+  'form-part':
+    'AxFormPart: a form shown as a FactBox or preview part. form (REQUIRED: the form it shows, usually built with ' +
+    'the FormPart pattern), caption? (label id). A FormPart menu item (objectType=FormPart) opens it, and a ' +
+    'form or form extension shows it as a part. No Tags (AxFormPart has none). Any other key is listed in the ' +
+    'reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS (form) are written VERBATIM — pass the FINAL name.',
   'workflow-category': 'label, helpText?, module? (the ModuleAxapta value the category groups under, e.g. ' +
     'PurchaseOrder, Customer, Ledger)',
   'workflow-type':

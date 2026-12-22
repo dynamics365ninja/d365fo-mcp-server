@@ -280,6 +280,13 @@ those are called out explicitly below.
   transitively, the way the compiler resolves them. Microsoft models are not scanned.
   Without a symbol index the section says so instead of guessing.
 
+- **`d365fo_file(action="create")` creates form parts.** New `objectType="form-part"` writes an
+  AxFormPart, the object that lets a form be shown as a FactBox or preview part of another form
+  through a FormPart menu item. Until now there was no writer for it, so agents hand-wrote the
+  XML. It takes `properties.form` (required, refused without it) and `caption`, writes the shape
+  of the shipped files (Name, Caption, Form, no Tags) and lists any other key as not written.
+  Contract: `get_knowledge(kind="op-spec", topic="form-part")`.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
