@@ -109,6 +109,11 @@ those are called out explicitly below.
   the platform reads a missing TableGroup as Miscellaneous, and shipped tables leave it out.
   Both still show, and the XML003 fix now says that leaving it out means Miscellaneous.
 
+- **`validate_code` COC006 flags a static find only on the extended table.** In a table CoC
+  the rule reported any `X::find…(this.RecId)` as a re-read of the record, including a find on
+  another table that follows a foreign key to a different record, which `this.orig()` cannot
+  replace. It now reports a find only when `X` is the table the class extends.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
