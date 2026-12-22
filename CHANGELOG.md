@@ -94,6 +94,10 @@ those are called out explicitly below.
   create reported that no project exists. The match is now case-insensitive, as Windows file
   names are.
 
+- **`validate_code` no longer reports SEL001 for `today()` in a comment or a string.** The rule
+  matched the raw text, so a trailing comment that named the old call, as in "ToDate = today()",
+  was reported as a deprecated call. It now matches code only, like the other select rules.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
