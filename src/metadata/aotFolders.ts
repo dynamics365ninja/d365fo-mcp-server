@@ -64,6 +64,8 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   cue: 'AxPartCue',
   'cue-group': 'AxPartCueGroup',
   resource: 'AxResource',
+  'workflow-task': 'AxWorkflowTask',
+  'workflow-automated-task': 'AxWorkflowAutomatedTask',
 };
 
 /** The Ax* folder of an object type, or undefined for a type that has none. */

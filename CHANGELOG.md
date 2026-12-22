@@ -320,6 +320,16 @@ those are called out explicitly below.
   aggregation one of Sum, Avg, Count, Max or Min. create does not read the base view, so a data
   source it lacks fails at build.
 
+- **`d365fo_file(action="create")` creates workflow tasks and automated tasks.** New
+  `objectType="workflow-task"` (`AxWorkflowTask`) and `"workflow-automated-task"`
+  (`AxWorkflowAutomatedTask`), next to the category, type and approval. A workflow type could
+  already reference a task in `supportedElements`, but the task itself had to be hand-written.
+  Shapes follow the 50 tasks and 29 automated tasks shipped in PackagesLocalDirectory. A task
+  takes `document` and `outcomes[{name, actionMenuItem, type?, eventHandler?}]`, with at least
+  one Complete outcome (every shipped task has one), and `type` one of Complete, Return or
+  RequestChange. An automated task takes `document` and `executionEventHandler`. Missing ones
+  are refused and nothing is written. Parameters are in `get_knowledge(kind="op-spec")`.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

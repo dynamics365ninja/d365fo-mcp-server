@@ -393,6 +393,8 @@ export class ProjectFileManager {
       cue: 'Part Cues',
       'cue-group': 'Part Cue Groups',
       resource: 'Resources',
+      'workflow-task': 'Workflow Tasks',
+      'workflow-automated-task': 'Workflow Automated Tasks',
     };
     return folderMap[objectType] || 'Classes';
   }

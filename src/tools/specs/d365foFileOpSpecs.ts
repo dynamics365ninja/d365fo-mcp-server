@@ -1307,6 +1307,20 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'workItemsCreatedEventHandler?, configurationKey?. Approve and Reject need their action menu items before the ' +
     'build. Any other key is listed in the reply as NOT written.\n' +
     '  ⚠ CROSS-REFS are written VERBATIM — pass the FINAL names.',
+  'workflow-task':
+    'document (the WorkflowDocument class) — REQUIRED. outcomes[{name, actionMenuItem, type? (Complete|Return|' +
+    'RequestChange; default Complete), eventHandler?}] — REQUIRED, with at least one Complete outcome. label, ' +
+    'helpText?, documentMenuItem?, documentPreviewFieldGroup?, delegateMenuItem?, resubmitMenuItem?, ' +
+    'outcomeEventHandler? (EventHandler of every outcome without its own), startedEventHandler?, ' +
+    'canceledEventHandler?, workItemsCreatedEventHandler?, configurationKey?. Reference it from a workflow-type with ' +
+    'supportedElements[{elementName, type:"Task"}]. Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS are written VERBATIM — pass the FINAL names.',
+  'workflow-automated-task':
+    'document (the WorkflowDocument class) and executionEventHandler (the class that runs the task, implementing ' +
+    'WorkflowElementExecutionEventHandler) — BOTH REQUIRED. label, helpText?, canceledEventHandler?, configurationKey?. ' +
+    'Reference it from a workflow-type with supportedElements[{elementName, type:"AutomatedTask"}]. Any other key is ' +
+    'listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS are written VERBATIM — pass the FINAL names.',
 };
 
 /**
