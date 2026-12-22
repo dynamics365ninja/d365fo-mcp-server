@@ -203,35 +203,84 @@ export const CreateLabelArgsSchema = z.object({
 
 // Helpers
 
-/** Parse a .label.txt file into an ordered map: labelId → { text, comment } */
-function parseLabelMap(content: string): Map<string, { text: string; comment?: string }> {
-  const map = new Map<string, { text: string; comment?: string }>();
-  const lines = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  let lastId: string | null = null;
+type LabelEntry = { text: string; comment?: string };
+
+/**
+ * One label of a .label.txt file, with the lines it was read from: the lines between the
+ * label above and this one (blank lines, a `# Section` line, a stray comment), its
+ * `Id=Text` line and the ` ;comment` lines directly below it. A rewrite emits these lines
+ * as they were unless the label itself changed, so the diff of adding one label is that
+ * one line, and it lands in the group of the label above it.
+ */
+interface LabelBlock {
+  id: string;
+  entry: LabelEntry;
+  leading: string[];
+  labelLine: string;
+  commentLines: string[];
+}
+
+/** A .label.txt file: the lines before its first label, its labels in file order, the lines after the last. */
+interface LabelFileDoc {
+  preamble: string[];
+  blocks: LabelBlock[];
+  epilogue: string[];
+}
+
+const isLabelCommentLine = (line: string) => line.startsWith(' ;') || line.startsWith('\t;');
+
+/** The label ID a line declares, or null for a comment, `#`, blank or malformed line. */
+function labelIdOfLine(line: string): string | null {
+  if (isLabelCommentLine(line) || line.startsWith('#') || line.startsWith(';')) return null;
+  const eqIdx = line.indexOf('=');
+  if (eqIdx <= 0) return null;
+  const labelId = line.substring(0, eqIdx).trim();
+  return labelId && !/\s/.test(labelId) ? labelId : null;
+}
+
+/** Parse a .label.txt file into its preamble and label blocks, keeping every line. */
+function parseLabelDoc(content: string): LabelFileDoc {
+  const lines = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop(); // the final line ending
+  const doc: LabelFileDoc = { preamble: [], blocks: [], epilogue: [] };
+  let current: LabelBlock | null = null;
+  let pending: string[] = []; // lines since the last label's comment run
 
   for (const line of lines) {
-    if (line === '') continue;
-    if (line.startsWith(' ;') || line.startsWith('\t;')) {
-      if (lastId) {
-        const existing = map.get(lastId)!;
-        const commentText = line.replace(/^[ \t];/, '').trim();
-        existing.comment = existing.comment
-          ? `${existing.comment} ${commentText}`
-          : commentText;
-      }
-      continue;
-    }
-    const eqIdx = line.indexOf('=');
-    if (eqIdx > 0) {
-      const labelId = line.substring(0, eqIdx).trim();
-      const text = line.substring(eqIdx + 1);
-      if (labelId && !/\s/.test(labelId)) {
-        map.set(labelId, { text });
-        lastId = labelId;
-      }
+    const labelId = labelIdOfLine(line);
+    if (labelId) {
+      current = {
+        id: labelId,
+        entry: { text: line.substring(line.indexOf('=') + 1) },
+        leading: pending,
+        labelLine: line,
+        commentLines: [],
+      };
+      pending = [];
+      doc.blocks.push(current);
+    } else if (!current) {
+      doc.preamble.push(line);
+    } else if (isLabelCommentLine(line) && pending.length === 0) {
+      // The label's own comment: the run of comment lines directly below it.
+      current.commentLines.push(line);
+      const commentText = line.replace(/^[ \t];/, '').trim();
+      current.entry.comment = current.entry.comment ? `${current.entry.comment} ${commentText}` : commentText;
+    } else {
+      pending.push(line);
     }
   }
-  return map;
+  doc.epilogue = pending;
+  return doc;
+}
+
+/** The labels of a parsed file: labelId → { text, comment }, the last one winning a duplicate. */
+function labelMapOf(doc: LabelFileDoc): Map<string, LabelEntry> {
+  return new Map(doc.blocks.map(b => [b.id, b.entry]));
+}
+
+/** Parse a .label.txt file into an ordered map: labelId → { text, comment } */
+function parseLabelMap(content: string): Map<string, LabelEntry> {
+  return labelMapOf(parseLabelDoc(content));
 }
 
 /** Case-insensitive ordinal comparison of two label IDs.
@@ -245,23 +294,45 @@ function compareLabelIdsOrdinalCI(a: string, b: string): number {
   return ua < ub ? -1 : ua > ub ? 1 : 0;
 }
 
-/** Render a label map back to .label.txt content with UTF-8 BOM.
- *  When `sort` is true (default), entries are sorted alphabetically by label ID.
- *  When `sort` is false, entries are written in insertion order (existing + appended).
+/** Render a label file back to .label.txt content with UTF-8 BOM.
+ *  `map` is `labelMapOf(doc)` after the caller's changes. A label whose entry is still the
+ *  one parsed is written with its original lines, a changed one gets a new `Id=Text` line
+ *  (and comment lines when the comment changed), and a new one is added. Lines that are
+ *  no label (blank, `#` and stray comment lines) are kept: the ones before the first label
+ *  and after the last stay there, the others travel with the label below them.
+ *  When `sort` is true (default), labels are sorted by label ID, stably.
+ *  When `sort` is false, they keep file order and new labels are appended.
  *  `eol` should be the line ending detected from the existing file (defaults to CRLF for new files). */
 function serializeLabelMap(
-  map: Map<string, { text: string; comment?: string }>,
+  doc: LabelFileDoc,
+  map: Map<string, LabelEntry>,
   sort = true,
   eol: '\r\n' | '\n' = '\r\n',
 ): string {
-  const entries = sort
-    ? [...map.entries()].sort(([a], [b]) => compareLabelIdsOrdinalCI(a, b))
-    : [...map.entries()];
-  const lines: string[] = [];
-  for (const [id, { text, comment }] of entries) {
-    lines.push(`${id}=${text}`);
-    if (comment) lines.push(` ;${comment}`);
+  const lastBlockOf = new Map(doc.blocks.map(b => [b.id, b]));
+  const blocks: LabelBlock[] = doc.blocks.map(b => {
+    const now = map.get(b.id);
+    // An earlier duplicate of an id, or a label nobody changed: as it was.
+    if (!now || now === b.entry || lastBlockOf.get(b.id) !== b) return b;
+    return {
+      ...b,
+      entry: now,
+      labelLine: now.text === b.entry.text ? b.labelLine : `${b.id}=${now.text}`,
+      commentLines: now.comment === b.entry.comment ? b.commentLines : now.comment ? [` ;${now.comment}`] : [],
+    };
+  });
+  for (const [id, entry] of map) {
+    if (lastBlockOf.has(id)) continue;
+    blocks.push({
+      id, entry, labelLine: `${id}=${entry.text}`,
+      leading: [], commentLines: entry.comment ? [` ;${entry.comment}`] : [],
+    });
   }
+  if (sort) blocks.sort((a, b) => compareLabelIdsOrdinalCI(a.id, b.id));
+
+  const lines = [...doc.preamble];
+  for (const b of blocks) lines.push(...b.leading, b.labelLine, ...b.commentLines);
+  lines.push(...doc.epilogue);
   // End with a newline, prepend UTF-8 BOM for D365FO compatibility
   return UTF8_BOM + lines.join(eol) + eol;
 }
@@ -1334,7 +1405,8 @@ export async function createLabelTool(request: CallToolRequest, context: XppServ
 
       // Preserve the existing file's line endings so VCS diffs only show the new label.
       const eol = detectEol(content);
-      const labelMap = parseLabelMap(content);
+      const labelDoc = parseLabelDoc(content);
+      const labelMap = labelMapOf(labelDoc);
 
       // Duplicate check — create skips an existing label, update overwrites it.
       if (labelMap.has(labelId) && !args.overwriteExisting) {
@@ -1363,7 +1435,7 @@ export async function createLabelTool(request: CallToolRequest, context: XppServ
       await fs.mkdir(langDir, { recursive: true });
 
       // Write updated file with UTF-8 BOM, preserving the original EOL style
-      const newContent = serializeLabelMap(labelMap, shouldSort, eol);
+      const newContent = serializeLabelMap(labelDoc, labelMap, shouldSort, eol);
       await writeFileWithBom(txtPath, newContent);
       if (txtIsNew) recordNewLabelFile(txtPath, lang, `${labelFileId}.${lang}.label.txt`);
       else if (lookupCreatedArtifact(txtPath) && !createdLabelFiles.some(f => f.filePath === txtPath)) {

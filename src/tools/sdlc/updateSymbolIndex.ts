@@ -8,6 +8,7 @@ import { renderMethodSignature } from '../../metadata/xppDeclaration.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { getLastRefreshStartedAt } from '../../bridge/debouncedRefresh.js';
 import { assertReadRootAllowed } from '../../utils/pathContainment.js';
+import { SIMPLE_OBJECT_KINDS, parseSimpleObjectXml, simpleKindForType } from '../../metadata/simpleObjectKinds.js';
 
 // Tool registration (name, description, inputSchema) lives in
 // src/server/toolSchemas/updateSymbolIndex.ts — the single source of truth for tool
@@ -56,6 +57,9 @@ const AOT_FOLDER_TYPE_MAP: Record<string, XppSymbol['type']> = {
   'axmenuitemdisplayextension': 'menu-item-display-extension',
   'axmenuitemoutput': 'menu-item-output',
   'axmenuitemoutputextension': 'menu-item-output-extension',
+  // Tiles, KPIs, resources, form parts, composite entities, workflow kinds: the same
+  // types the full build gives them (simpleObjectKinds.ts), not ones derived from the folder.
+  ...Object.fromEntries(SIMPLE_OBJECT_KINDS.map(k => [k.folder.toLowerCase(), k.type as XppSymbol['type']])),
 };
 
 /**
@@ -83,24 +87,33 @@ export function isAotFolder(segment: string): boolean {
   return segment.toLowerCase() in AOT_FOLDER_TYPE_MAP || AOT_FOLDER_PATTERN.test(segment);
 }
 
+/**
+ * Index of the file's AOT element folder in `parts` (the path split on its
+ * separators), or -1 when the file is in none.
+ *
+ * The folder is the file's own parent: `{model}\Ax{Type}\{Name}.xml`. A label text
+ * file is the one exception, three levels below its folder:
+ * `{model}\AxLabelFile\LabelResources\{locale}\{LabelFileId}.{locale}.label.txt`.
+ *
+ * Only these positions are looked at. Taking the first Ax* segment of the whole
+ * path matched a folder ABOVE the model as soon as one was named like an AOT
+ * folder (C:\Users\axel\…, D:\AxDev\…, a model named AxContosoTools), so the
+ * file got that folder's type and its parent folder as its model.
+ */
+export function aotFolderIndex(parts: readonly string[]): number {
+  const n = parts.length;
+  if (n >= 2 && isAotFolder(parts[n - 2])) return n - 2;
+  if (n >= 4 && isLabelTextFile(parts[n - 1]) && parts[n - 4].toLowerCase() === 'axlabelfile') return n - 4;
+  return -1;
+}
+
 function extractModelFromPath(filePath: string): string | null {
   const parts = filePath.replace(/\//g, '\\').split('\\');
-  // Find the AOT folder index (e.g. AxClass, AxTable).
   // #34: this used to accept only folders present in AOT_FOLDER_TYPE_MAP, so an
   // AxMenu path yielded model="Unknown" purely because the type map had a hole.
   // Any Ax* element folder identifies the model, whether or not we can type it.
-  const aotIdx = parts.findIndex(p => isAotFolder(p));
-  if (aotIdx >= 2) {
-    return parts[aotIdx - 1]; // folder immediately before the AOT folder = model name
-  }
-
-  // Label file path pattern: ...\{model}\AxLabelFile\LabelResources\{locale}\{LabelFileId}.{locale}.label.txt
-  const labelIdx = parts.findIndex(p => p.toLowerCase() === 'axlabelfile');
-  if (labelIdx >= 1) {
-    return parts[labelIdx - 1];
-  }
-
-  return null;
+  const aotIdx = aotFolderIndex(parts);
+  return aotIdx >= 1 ? parts[aotIdx - 1] : null; // the folder above the AOT folder = model name
 }
 
 /**
@@ -416,7 +429,8 @@ export async function indexOneFile(
     const fileName = pathParts[pathParts.length - 1] ?? filePath;
     const objectName = fileName.replace(/\.[^.]+$/, '');
     const parts = filePath.replace(/\//g, '\\').split('\\');
-    const aotFolder = parts.find((p: string) => isAotFolder(p)) ?? '';
+    const aotIdx = aotFolderIndex(parts);
+    const aotFolder = aotIdx >= 0 ? parts[aotIdx] : '';
     const objectType: XppSymbol['type'] = classifyAotFolder(aotFolder);
 
     // File deleted: clean up stale index entries
@@ -1002,6 +1016,21 @@ export async function indexOneFile(
           miData.label ?? null,
           model,
         );
+        insertedCount++;
+      } else {
+        tx();
+      }
+    } else if (simpleKindForType(objectType)) {
+      const data = sourceXml ? parseSimpleObjectXml(sourceXml, simpleKindForType(objectType)!) : null;
+      if (data) {
+        symbolIndex.addSymbol({
+          name: data.name,
+          type: objectType,
+          filePath,
+          model,
+          description: data.label,
+          signature: data.signature,
+        });
         insertedCount++;
       } else {
         tx();

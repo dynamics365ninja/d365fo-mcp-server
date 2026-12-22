@@ -79,7 +79,7 @@ describe('local tools - undo_last_modification', () => {
     expect(execFilePromisified).toHaveBeenNthCalledWith(
       2,
       'git',
-      ['ls-files', '--error-unmatch', '--', 'src/a.ts'],
+      ['cat-file', '-e', 'HEAD:src/a.ts'],
       expect.objectContaining({ cwd: '/repo' }),
     );
     expect(execFilePromisified).toHaveBeenNthCalledWith(
@@ -93,7 +93,8 @@ describe('local tools - undo_last_modification', () => {
   it('deletes file only when it is git-untracked and created this session', async () => {
     execFilePromisified
       .mockResolvedValueOnce({ stdout: '/repo\n', stderr: '' })
-      .mockRejectedValueOnce(new Error('not tracked'))
+      .mockRejectedValueOnce(new Error('not in HEAD'))
+      .mockRejectedValueOnce(new Error('not in the index'))
       .mockResolvedValueOnce({ stdout: 'src/new-file.ts\n', stderr: '' });
 
     const fsMod = await getFs();
@@ -113,7 +114,8 @@ describe('local tools - undo_last_modification', () => {
     // Undo after a bad modify of it used to delete the whole object.
     execFilePromisified
       .mockResolvedValueOnce({ stdout: '/repo\n', stderr: '' })
-      .mockRejectedValueOnce(new Error('not tracked'))
+      .mockRejectedValueOnce(new Error('not in HEAD'))
+      .mockRejectedValueOnce(new Error('not in the index'))
       .mockResolvedValueOnce({ stdout: 'src/old-file.ts\n', stderr: '' });
 
     const fsMod = await getFs();
@@ -146,7 +148,8 @@ describe('local tools - undo_last_modification', () => {
   it('refuses deletion when file is not untracked', async () => {
     execFilePromisified
       .mockResolvedValueOnce({ stdout: '/repo\n', stderr: '' })
-      .mockRejectedValueOnce(new Error('not tracked'))
+      .mockRejectedValueOnce(new Error('not in HEAD'))
+      .mockRejectedValueOnce(new Error('not in the index'))
       .mockResolvedValueOnce({ stdout: '', stderr: '' });
 
     const fsMod = await getFs();
