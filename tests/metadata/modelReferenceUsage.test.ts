@@ -29,6 +29,19 @@ describe('namesUsedIn', () => {
   });
 });
 
+describe('namesUsedIn: names that are not types', () => {
+  it('skips identifierStr arguments and the member argument of fieldStr and methodStr', () => {
+    const names = namesUsedIn(cls('ContosoRentContract',
+      '[DataMemberAttribute(identifierStr(Address))] public void run() { fieldStr(CustTable, AccountNum); methodStr(ContosoRentHelper, Postpone); }'),
+    'ContosoRentContract', 'AxClass');
+    expect(names.has('Address')).toBe(false);
+    expect(names.has('AccountNum')).toBe(false);
+    expect(names.has('Postpone')).toBe(false);
+    expect(names.has('CustTable')).toBe(true);
+    expect(names.has('ContosoRentHelper')).toBe(true);
+  });
+});
+
 describe('closureOf', () => {
   it('follows references transitively and survives a cycle', () => {
     const refs: Record<string, string[]> = { ContosoExt: ['ContosoCore'], ContosoCore: ['ApplicationSuite', 'ContosoExt'], ApplicationSuite: ['ApplicationPlatform'] };
@@ -63,14 +76,25 @@ describe('referenceUsage', () => {
       declaringModels: names => new Map(names.filter(n => declared[n]).map(n => [n, declared[n]])),
     });
     expect(u.missing).toEqual([{ packageName: 'ApplicationSuite2', types: [{ type: 'WHSLoadTable', usedIn: 'ContosoRentLoad' }] }]);
-    // ContosoTools reaches only ApplicationPlatform, which ApplicationSuite reaches too and which
-    // is used: a shared reach counts as use, so only Directory is unused.
-    expect(u.unused).toEqual(['Directory']);
+    // ContosoTools reaches only ApplicationPlatform, which ApplicationSuite brings in too: dropping
+    // it loses nothing, so it is unused with Directory. ("Reaches a used package" counted it as
+    // used, and since nearly every package reaches ApplicationPlatform, nothing was ever unused.)
+    expect(u.unused).toEqual(['ContosoTools', 'Directory']);
     expect(u.unresolved).toBe(1);
     const text = renderReferenceUsage(u, refs.ContosoExt, 3, false).join('\n');
     expect(text).toContain('- ❌ ApplicationSuite2: 1 type(s), e.g. WHSLoadTable (in ContosoRentLoad)');
     expect(text).toContain('- ⚠️ Directory');
-    expect(text).toContain('Used references: ApplicationSuite (1 type), ContosoTools (through what it references).');
+    expect(text).toContain('Used references: ApplicationSuite (1 type).');
+  });
+
+  it('does not report two references that both bring in a used package as unused together', () => {
+    const twin: Record<string, string[]> = { ContosoA: ['ApplicationPlatform'], ContosoB: ['ApplicationPlatform'] };
+    const u = referenceUsage({
+      packageName: 'ContosoExt', references: ['ContosoA', 'ContosoB'], referencesOf: p => twin[p] ?? [], packageOfModel,
+      used: new Map([['NoYes', 'X']]),
+      declaringModels: names => new Map(names.map(n => [n, declared[n] ?? []])),
+    });
+    expect(u.unused).toEqual(['ContosoA']);
   });
 
   it('says everything is in order when it is', () => {

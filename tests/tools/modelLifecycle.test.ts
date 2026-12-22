@@ -483,8 +483,10 @@ describe('get_object_info(objectType="model")', () => {
       { symbolIndex: { getReadDb: () => db } } as any));
     expect(out).toContain('## Reference usage (read from the code)');
     expect(out).toContain('- ❌ ContosoTwin: 1 type(s), e.g. ContosoTwinTable (in ContosoRentHelper)');
-    // ContosoCore counts as used: it brings in ApplicationPlatform, where Global lives.
-    expect(out).toContain('ContosoCore (through what it references)');
+    // ContosoCore brings in only ApplicationPlatform (where Global lives), which the model
+    // references itself: dropping ContosoCore loses nothing, so it is unused.
+    expect(out).toContain('- ⚠️ ContosoCore');
+    expect(out).toContain('Used references: ApplicationPlatform (1 type).');
     expect(out).toContain('- ⚠️ Missing');
     // Without an index it says what it cannot do instead of guessing.
     expect(text(await info('ContosoExt'))).toContain('there is none');

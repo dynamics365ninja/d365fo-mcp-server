@@ -34,10 +34,12 @@ those are called out explicitly below.
   read the source. It now scans the model's object files for the types they name (EDTs, table
   fields, extension subjects, types in X++ code), looks each one up in the symbol index and
   reports three lists: missing references (a type from a package the descriptor does not
-  reference, with an example object), unused references (no type from that package or from what
-  it references is named) and the used ones. References count transitively, the way the
-  compiler resolves them. Microsoft models are not scanned. Without a symbol index the section
-  says so instead of guessing.
+  reference, with an example object), unused references (no type from that package is named,
+  and every package the code uses stays reachable without them, so the list can go as a
+  whole) and the used ones. Names in `identifierStr(...)` and the member argument of
+  `fieldStr`, `methodStr` and the like are not taken for types. References count
+  transitively, the way the compiler resolves them. Microsoft models are not scanned.
+  Without a symbol index the section says so instead of guessing.
 
 ## [1.28.0] — 2026-12-17
 

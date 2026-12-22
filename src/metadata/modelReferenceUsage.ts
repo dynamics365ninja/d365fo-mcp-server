@@ -9,9 +9,10 @@
  *   • missing — a package the code uses that is neither the model's own nor reachable through
  *     its references. The build fails on it (or a reference only some other model brings in
  *     makes it pass by luck).
- *   • unused  — a direct reference none of whose types, nor those of the packages it brings
- *     in, the code uses. Usually safe to drop; a reference kept for a runtime-only dependency
- *     (a type named in a string) looks unused too, so it is a hint, not a verdict.
+ *   • unused  — a direct reference whose package the code names no type of, and without which
+ *     every package the code uses stays reachable. The list can be dropped as a whole; a
+ *     reference kept for a runtime-only dependency (a type named in a string) looks unused
+ *     too, so it is a hint, not a verdict.
  *
  * References are transitive here, as the compiler treats them: a model that references
  * ApplicationSuite sees ApplicationFoundation and ApplicationPlatform through it.
@@ -47,7 +48,12 @@ export function namesUsedIn(xml: string, fileName: string, axFolder: string): Se
   if (code) {
     // Case is kept: a type is written as declared (CustTable), a variable usually is not (custTable).
     // A name after `.` or `::` is a member (field, method, enum value), not a type.
-    for (const m of blankCommentsAndStrings(code).matchAll(/(?<![\w.:])[A-Za-z_]\w{2,}/g)) names.add(m[0]);
+    // identifierStr(Address) / literalStr(...) name no type, and the second argument of
+    // fieldStr(CustTable, AccountNum), methodStr(...), formControlStr(...) is a member.
+    const typesOnly = blankCommentsAndStrings(code)
+      .replace(/\b(?:identifierStr|literalStr|varStr|delegateStr)\s*\([^()]*\)/gi, ' ')
+      .replace(/\b(\w+(?:Str|Num|Id))\s*\(\s*(\w+)\s*,[^()]*\)/g, '$1($2)');
+    for (const m of typesOnly.matchAll(/(?<![\w.:])[A-Za-z_]\w{2,}/g)) names.add(m[0]);
   }
   return names;
 }
@@ -138,10 +144,22 @@ export function referenceUsage(input: ReferenceUsageInput): ReferenceUsage {
     }
   }
   const usedSet = new Set([...usedPackages.keys()].map(lc));
-  const unused = input.references.filter(r => {
-    const reach = closureOf([r], input.referencesOf);
-    return ![...reach].some(p => usedSet.has(p));
-  });
+  // A reference is unused when the code names no type of its own package and every package the
+  // code does use stays reachable without it. Decided one at a time against the references still
+  // kept, so the whole list can go together: two references that both bring in a used package
+  // are not both reported. ("Reaches a used package" alone is no test: nearly every package
+  // reaches ApplicationPlatform, so nothing was ever reported unused.)
+  const kept = [...input.references];
+  const unused: string[] = [];
+  for (const r of input.references) {
+    if (usedSet.has(lc(r))) continue;
+    const without = kept.filter(k => k !== r);
+    const reach = closureOf([input.packageName, ...without], input.referencesOf);
+    if ([...usedSet].every(p => reach.has(p))) {
+      unused.push(r);
+      kept.splice(kept.indexOf(r), 1);
+    }
+  }
   return {
     usedPackages,
     missing: [...missing].map(([packageName, types]) => ({ packageName, types })).sort((a, b) => b.types.length - a.types.length),
@@ -162,7 +180,7 @@ export function renderReferenceUsage(u: ReferenceUsage, references: string[], fi
     lines.push('');
   }
   if (u.unused.length > 0) {
-    lines.push('Unused references — no type of the package, or of what it references, is used:');
+    lines.push('Unused references — no type of the package is used, and every package the code uses stays reachable without them:');
     for (const r of u.unused) lines.push(`- ⚠️ ${r}`);
     lines.push('A type named only in a string (runtime lookup) does not count, so check before removing one.', '');
   }
