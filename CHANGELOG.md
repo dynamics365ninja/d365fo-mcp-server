@@ -230,6 +230,18 @@ those are called out explicitly below.
   `objectType` for the eight OperationalDomain and SubscriberAccessLevel pipeline rules). It
   appears once per moniker, on its first finding. Monikers without an entry print as before.
 
+- **`analyze_code(mode="impact")` says what a change set does beyond its own files.** For
+  every object changed since `changedSince` (a git ref, default HEAD): the DB sync level read
+  from the element diff (none for a code-only change, additive for a new table, field, index
+  or enum value and for a removal that loses no stored data, destructive only for a removed
+  table field or a dropped or renamed table), the other
+  object files of the repository that name it, and for an added or changed menu item,
+  service operation or public data entity whether a privilege, duty and role grant it.
+  A removed field, method or enum value that another file still names together with its
+  owner is listed as a break. The overall sync level and the entry points no role grants
+  close the answer. Read from the git work tree and the index only. "Used by" is a
+  whole-identifier match in the repository's own files, so it covers custom code only.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
