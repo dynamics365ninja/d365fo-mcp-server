@@ -103,6 +103,26 @@ describe('findRawTexts', () => {
   });
 });
 
+describe('findRawTexts leaves code alone', () => {
+  it('skips SSRS expressions, padded message fragments and commented-out calls', () => {
+    const report = [
+      '<AxReport>',
+      '\t<Name>ContosoRentReport</Name>',
+      '\t<Caption>=Labels!@SYS7399</Caption>',
+      '\t<Label>=Fields!CompanyId.Value</Label>',
+      '\t<Caption>Rental date</Caption>',
+      '\t<Source><![CDATA[void run() { info("Total: " + int2Str(1)); info("Rental posted");',
+      '    // error("Old check");',
+      '}]]></Source>',
+      '</AxReport>',
+    ].join('\r\n');
+    expect(findRawTexts(report).map(t => `${t.kind}:${t.where}:${t.text}`)).toEqual([
+      'property:Caption:Rental date',
+      'code:info():Rental posted',
+    ]);
+  });
+});
+
 describe('labels externalize', () => {
   it('is a dry run by default: reports the plan and writes nothing', async () => {
     const text = out(await call({ externalize: tableFile() }));

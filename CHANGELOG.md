@@ -34,8 +34,9 @@ those are called out explicitly below.
   AOT XML file of a custom model, or the object name with `objectType`. It finds label
   properties holding raw text (`Label`, `HelpText`, `Caption`, `Text`, `Description`,
   `DeveloperDocumentation`, `ToolTip`) and double-quoted texts passed to `info`, `warning`,
-  `error` and `checkFailed`, and lists per text the label it would reuse (same text in the
-  model) or create. Nothing is written until `dryRun=false`. Then each text goes through the
+  `error` and `checkFailed` (not SSRS expressions such as `=Labels!@SYS7399`, fragments
+  padded for concatenation, or commented-out calls), and lists per text the label it would
+  reuse (same text in the model) or create. Nothing is written until `dryRun=false`. Then each text goes through the
   same reuse-or-create path `d365fo_file` uses for raw label text, and the file gets the
   references, everything else unchanged. Standard models are refused. The BP001 advice of
   `validate_code` names it.

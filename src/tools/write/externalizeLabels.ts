@@ -63,8 +63,10 @@ export function findRawTexts(xml: string): RawText[] {
   for (const m of xml.matchAll(prop)) {
     if (inCode(m.index!)) continue;
     const value = xmlDecode(m[2]).trim();
-    // A reference, an empty value, or a text with no letter is not a hard-coded string.
-    if (!value || value.startsWith('@') || !/\p{L}/u.test(value) || value.length > MAX_TEXT) continue;
+    // A reference, an empty value, or a text with no letter is not a hard-coded string. Nor is
+    // an SSRS expression: a report's Caption or Label of "=Labels!@SYS7399" or
+    // "=Fields!CompanyId.Value" (about 1,300 in the shipped AxReport files) is code.
+    if (!value || value.startsWith('@') || value.startsWith('=') || !/\p{L}/u.test(value) || value.length > MAX_TEXT) continue;
     const tag = m[1];
     found.push({ kind: 'property', where: tag, text: value, raw: m[0], replace: ref => `<${tag}>${ref}</${tag}>` });
   }
@@ -73,6 +75,11 @@ export function findRawTexts(xml: string): RawText[] {
     for (const m of block.matchAll(/(?<![.\w:])(info|warning|error|checkFailed)\s*\(\s*"((?:[^"\\\r\n])+)"/gi)) {
       const value = m[2].trim();
       if (!value || value.startsWith('@') || !/\p{L}/u.test(value) || value.length > MAX_TEXT) continue;
+      // "Total: " + amount is a fragment: its label would lose the space the code relies on.
+      if (value !== m[2]) continue;
+      // Commented-out code is not a message anyone sees.
+      const lineStart = block.lastIndexOf('\n', m.index!) + 1;
+      if (block.slice(lineStart, m.index!).includes('//')) continue;
       const literal = `"${m[2]}"`;
       const call = m[0];
       found.push({
