@@ -54,7 +54,7 @@ import {
 } from './objectIdentityGate.js';
 import { enforceGrounding } from '../../utils/provenanceStore.js';
 import { gateOnFormPatternErrors, isFormPatternEnforceEnabled } from '../analysis/validateFormPattern.js';
-import { gateOnControlElementOrder, autoFixControlElementOrder, findMissingJoinSourceWarnings } from '../../validation/formControlElementOrder.js';
+import { gateOnControlElementOrder, autoFixControlElementOrder } from '../../validation/formControlElementOrder.js';
 import { validateFormExtensionControlShape, buildFormExtensionShapeError } from '../../utils/formExtensionShapeValidator.js';
 import { describeBlockingDataMethods, gateFormDataMethods } from './formDataMethodGate.js';
 import { gateOnReferenceErrors } from './resolveReferences.js';
@@ -2371,9 +2371,11 @@ async function runCreate(
     if (args.objectType === 'form' || args.objectType === 'form-extension') {
       // Auto-fix element order first (#979 follow-up): reorder any out-of-sequence
       // child elements into the canonical order mined from shipped metadata before
-      // the validator even runs, eliminating the round-trip loop that required 7+
-      // iterations to build a form from scratch.
-      const autoFix = autoFixControlElementOrder(xmlContent);
+      // the validator even runs. Skipped when autoCorrect=false so callers that
+      // want strict validation of the XML they supplied can opt out.
+      const autoFix = args.autoCorrect !== false
+        ? autoFixControlElementOrder(xmlContent)
+        : { changed: false as const, xml: xmlContent, details: [] };
       if (autoFix.changed) {
         xmlContent = autoFix.xml;
         const fixedList = autoFix.details
@@ -2397,13 +2399,6 @@ async function runCreate(
         formPatternWarnings += `\n${orderGate.warningsText}\n`;
       }
 
-      // JoinSource check: warn when a child datasource has DataSourceLinks but
-      // no JoinSource — the form compiles but new child records cannot inherit
-      // the FK value from the parent at runtime.
-      const joinWarnings = findMissingJoinSourceWarnings(xmlContent);
-      if (joinWarnings.length > 0) {
-        formPatternWarnings += `\n${joinWarnings.join('\n')}\n`;
-      }
     }
 
     // Form-extension control-shape gate: reject the malformed control shapes an AI

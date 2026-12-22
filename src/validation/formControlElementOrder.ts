@@ -286,9 +286,9 @@ function lineSpanOf(xml: string, node: XmlNode): { from: number; to: number } {
  * to match the canonical order mined from shipped metadata.
  *
  * Uses the offset-preserving tree from xmlNodeTree.ts. Processes controls from
- * deepest to shallowest so that inner fixes happen first; because reordering
- * preserves total byte counts within each node, outer offsets stay valid after
- * inner fixes.
+ * deepest to shallowest so that inner fixes happen first. Gaps between siblings
+ * (blank lines, whitespace) travel with the following sibling so total byte
+ * counts within each node are always preserved, keeping outer offsets valid.
  *
  * Returns the fixed XML and the list of controls that were corrected. When the
  * document cannot be parsed the original XML is returned unchanged.
@@ -298,7 +298,13 @@ export function autoFixControlElementOrder(xml: string): {
   changed: boolean;
   details: Array<{ controlType: string; controlName: string }>;
 } {
-  const root = parseNodes(xml);
+  // Normalise CRLF → LF before processing so offset arithmetic is consistent
+  // regardless of the line-ending style of the source file. We restore on the
+  // way out if the original used CRLF.
+  const hasCrlf = xml.includes('\r\n');
+  const normalised = hasCrlf ? xml.replace(/\r\n/g, '\n') : xml;
+
+  const root = parseNodes(normalised);
   if (!root) return { xml, changed: false, details: [] };
 
   interface ControlFix {
@@ -314,7 +320,7 @@ export function autoFixControlElementOrder(xml: string): {
     for (const child of node.children) walk(child, depth + 1);
 
     if (node.name !== 'AxFormControl' && node.name !== 'FormControl') return;
-    const openTag = xml.slice(node.start, node.openEnd);
+    const openTag = normalised.slice(node.start, node.openEnd);
     const itypeMatch = /i:type="([^"]+)"/.exec(openTag);
     if (!itypeMatch) return;
     const itype = itypeMatch[1];
@@ -335,7 +341,7 @@ export function autoFixControlElementOrder(xml: string): {
 
     const nameNode = node.children.find(c => c.name === 'Name');
     const controlName = nameNode
-      ? xml.slice(nameNode.openEnd, nameNode.closeStart).trim()
+      ? normalised.slice(nameNode.openEnd, nameNode.closeStart).trim()
       : '(unnamed)';
     fixes.push({ node, itype, controlName, depth });
   }
@@ -347,7 +353,7 @@ export function autoFixControlElementOrder(xml: string): {
   // splicing keeps earlier positions valid.
   fixes.sort((a, b) => b.depth - a.depth || b.node.start - a.node.start);
 
-  let result = xml;
+  let result = normalised;
   const details: Array<{ controlType: string; controlName: string }> = [];
 
   for (const { node, itype, controlName } of fixes) {
@@ -368,20 +374,26 @@ export function autoFixControlElementOrder(xml: string): {
 
     if (sortedChildren.every((c, i) => c === node.children[i])) continue;
 
-    // The original children span from the first line block to the last.
-    // We replace that entire span with the sorted blocks.
-    const firstSpan = lineSpanOf(result, node.children[0]);
-    const lastSpan  = lineSpanOf(result, node.children[node.children.length - 1]);
+    // Compute line spans for all children in document order.
+    const spans = node.children.map(c => lineSpanOf(result, c));
+    const firstSpan = spans[0];
+    const lastSpan  = spans[spans.length - 1];
 
-    // Content before the first child (newline after open tag) and after the last
-    // (indent before close tag).
+    // Build gap-aware blocks so blank lines / whitespace between siblings are
+    // never discarded. Block 0 starts at firstSpan.from (prefix handles the
+    // openEnd→firstSpan.from gap). Block i (i > 0) starts at spans[i-1].to,
+    // capturing any inter-sibling whitespace as part of the following child.
+    // Because every byte in [firstSpan.from, lastSpan.to] belongs to exactly
+    // one block, the total byte count is preserved regardless of sort order.
+    const blocks = node.children.map((_, i) => {
+      const from = i === 0 ? firstSpan.from : spans[i - 1].to;
+      return result.slice(from, spans[i].to);
+    });
+
     const prefix = result.slice(node.openEnd, firstSpan.from);
     const suffix = result.slice(lastSpan.to, node.closeStart);
 
-    const sortedBlocks = sortedChildren.map(child => {
-      const { from, to } = lineSpanOf(result, child);
-      return result.slice(from, to);
-    });
+    const sortedBlocks = sortedChildren.map(child => blocks[node.children.indexOf(child)]);
 
     result =
       result.slice(0, node.openEnd) +
@@ -393,61 +405,10 @@ export function autoFixControlElementOrder(xml: string): {
     details.push({ controlType: itype, controlName });
   }
 
-  return { xml: result, changed: result !== xml, details };
+  const finalXml = hasCrlf ? result.replace(/\n/g, '\r\n') : result;
+  return { xml: finalXml, changed: finalXml !== xml, details };
 }
 
-// ─── Form-datasource JoinSource check ────────────────────────────────────────
-
-/**
- * Detect form datasources that have a DataSourceLinks entry (child datasource)
- * but are missing JoinSource inside that link. Missing JoinSource compiles and
- * passes BP check but causes "Field '...' must be filled in" at runtime when
- * creating a new child record, because D365FO cannot auto-populate the FK field.
- *
- * Returns one warning string per affected datasource.
- */
-export function findMissingJoinSourceWarnings(xml: string): string[] {
-  const warnings: string[] = [];
-  for (const block of xml.split('<AxFormDataSource xmlns="">').slice(1)) {
-    const dsBlock = block.split('</AxFormDataSource>')[0];
-    const nameMatch = /<Name>([^<]+)<\/Name>/.exec(dsBlock);
-    const dsName = nameMatch?.[1] ?? '(unknown)';
-    // Only child datasources (those with DataSourceLinks) need JoinSource wiring.
-    if (!dsBlock.includes('<DataSourceLinks>')) continue;
-    const linksBlock = /<DataSourceLinks>([\s\S]*?)<\/DataSourceLinks>/.exec(dsBlock)?.[1] ?? '';
-
-    // 1. Top-level <JoinSource> on the datasource drives the SQL outer join so the
-    //    child grid is filtered to the selected parent record.  Missing it means
-    //    every child row appears regardless of which parent is selected.
-    const topLevelJoinSource = /<JoinSource>([^<]+)<\/JoinSource>/.exec(
-      dsBlock.replace(/<DataSourceLinks>[\s\S]*?<\/DataSourceLinks>/, ''),
-    );
-    if (!topLevelJoinSource) {
-      warnings.push(
-        `⚠️ Datasource '${dsName}' has DataSourceLinks but is missing a top-level <JoinSource>. ` +
-        `Add <JoinSource>ParentDatasourceName</JoinSource> directly on the datasource so the child grid is filtered to the selected parent record.`
-      );
-    }
-
-    // 2. <JoinSource> inside each <AxFormDataSourceLink> wires FK auto-population
-    //    for new child records.  An empty or absent tag compiles cleanly but new
-    //    rows get "Field '...' must be filled in" at runtime.
-    for (const link of linksBlock.split('<AxFormDataSourceLink>').slice(1)) {
-      if (!link.includes('<JoinSource>')) {
-        warnings.push(
-          `⚠️ Datasource '${dsName}' has a DataSourceLink with no <JoinSource>. ` +
-          `Add <JoinSource>ParentDatasourceName</JoinSource> inside <AxFormDataSourceLink> so D365FO can auto-populate the FK field on new child records.`
-        );
-      } else if (link.match(/<JoinSource>\s*<\/JoinSource>/)) {
-        warnings.push(
-          `⚠️ Datasource '${dsName}' has a DataSourceLink but its <JoinSource> is empty. ` +
-          `Set JoinSource to the parent datasource name so D365FO can auto-populate the FK field on new child records.`
-        );
-      }
-    }
-  }
-  return warnings;
-}
 
 /**
  * Gate a form write on element order.

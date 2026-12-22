@@ -22,7 +22,6 @@ import {
   formatElementOrderViolations,
   gateOnControlElementOrder,
   autoFixControlElementOrder,
-  findMissingJoinSourceWarnings,
 } from '../../src/validation/formControlElementOrder';
 import {
   FORM_CONTROL_ELEMENT_ORDER,
@@ -392,52 +391,51 @@ describe('autoFixControlElementOrder', () => {
     expect(result.changed).toBe(false);
     expect(result.xml).toBe(malformed);
   });
-});
 
-// ─── findMissingJoinSourceWarnings ───────────────────────────────────────────
+  it('round-trips CRLF line endings without corruption', () => {
+    // Reformat a violation-carrying XML to use CRLF throughout, then verify
+    // that after auto-fix: (a) the output is still CRLF, (b) no order
+    // violations remain, and (c) no content was corrupted (open/close tags
+    // remain intact in the output).
+    const lfXml = form(gridWithViolation);
+    const crlfXml = lfXml.replace(/\n/g, '\r\n');
+    expect(crlfXml).toContain('\r\n');
 
-describe('findMissingJoinSourceWarnings', () => {
-  const ds = (name: string, inner: string) =>
-    `<AxFormDataSource xmlns="">\n  <Name>${name}</Name>\n${inner}</AxFormDataSource>`;
-
-  const link = (joinSource: string) =>
-    `  <DataSourceLinks>\n    <AxFormDataSourceLink>\n` +
-    (joinSource ? `      <JoinSource>${joinSource}</JoinSource>\n` : '') +
-    `      <LinkType>Delayed</LinkType>\n      <Table>HeaderTable</Table>\n` +
-    `    </AxFormDataSourceLink>\n  </DataSourceLinks>\n`;
-
-  it('returns no warnings for a correctly wired child datasource', () => {
-    const xml = ds('Lines', `  <JoinSource>Header</JoinSource>\n${link('Header')}`);
-    expect(findMissingJoinSourceWarnings(xml)).toHaveLength(0);
+    const result = autoFixControlElementOrder(crlfXml);
+    expect(result.changed).toBe(true);
+    // Output preserves CRLF
+    expect(result.xml).toContain('\r\n');
+    // No corruption: every open tag for the grid control has a matching close
+    expect(result.xml).toContain('<AxFormControl i:type="AxFormGridControl">');
+    expect(result.xml).toContain('</AxFormControl>');
+    // No order violations in the LF-normalised copy
+    const lfResult = result.xml.replace(/\r\n/g, '\n');
+    const remaining = findControlElementOrderViolations(lfResult).filter(v => v.kind === 'order');
+    expect(remaining).toHaveLength(0);
   });
 
-  it('warns when top-level JoinSource is missing', () => {
-    const xml = ds('Lines', link('Header'));
-    const warnings = findMissingJoinSourceWarnings(xml);
-    expect(warnings.some(w => w.includes('missing a top-level <JoinSource>'))).toBe(true);
-  });
-
-  it('warns when DataSourceLink JoinSource is missing', () => {
-    const xml = ds('Lines', `  <JoinSource>Header</JoinSource>\n${link('')}`);
-    const warnings = findMissingJoinSourceWarnings(xml);
-    expect(warnings.some(w => w.includes('DataSourceLink with no <JoinSource>'))).toBe(true);
-  });
-
-  it('warns when DataSourceLink JoinSource is empty', () => {
-    const emptyLink =
-      `  <DataSourceLinks>\n    <AxFormDataSourceLink>\n` +
-      `      <JoinSource></JoinSource>\n      <LinkType>Delayed</LinkType>\n` +
-      `      <Table>HeaderTable</Table>\n    </AxFormDataSourceLink>\n  </DataSourceLinks>\n`;
-    const xml = ds('Lines', `  <JoinSource>Header</JoinSource>\n${emptyLink}`);
-    const warnings = findMissingJoinSourceWarnings(xml);
-    expect(warnings.some(w => w.includes('<JoinSource> is empty'))).toBe(true);
-  });
-
-  it('returns no warnings for a primary datasource with no DataSourceLinks', () => {
-    const xml = ds('Header', '');
-    expect(findMissingJoinSourceWarnings(xml)).toHaveLength(0);
+  it('preserves blank lines between siblings when reordering', () => {
+    // A group control where siblings are separated by a blank line.
+    // The blank line must survive the reorder (attached to its following sibling).
+    const groupWithBlankLine =
+      `      <AxFormControl i:type="AxFormGroupControl">\n` +
+      `        <Name>MyGroup</Name>\n` +
+      `        <DataSource>MyTable</DataSource>\n` +
+      `\n` +
+      `        <FormControlExtension i:nil="true" />\n` +
+      `        <Controls />\n` +
+      `      </AxFormControl>\n`;
+    const xml = form(groupWithBlankLine);
+    const result = autoFixControlElementOrder(xml);
+    expect(result.changed).toBe(true);
+    // The blank line should be preserved somewhere in the output
+    expect(result.xml).toContain('\n\n');
+    // No order violations remain
+    const remaining = findControlElementOrderViolations(result.xml).filter(v => v.kind === 'order');
+    expect(remaining).toHaveLength(0);
   });
 });
+
 
 // ─── The false-positive rate, measured (issue #989) ──────────────────────────
 

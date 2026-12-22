@@ -28,6 +28,21 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+- **`d365fo_file(action="create")` auto-fixes form control element order before writing.**
+  AOT metadata XML is order-sensitive: the deserializer silently drops an element that
+  arrives out of sequence, with no error. `d365fo_file` now reorders out-of-sequence
+  child elements in every `AxFormControl` / `FormControl` to the canonical order mined
+  from 309,668 shipped controls, eliminating the correction round-trips that previously
+  required 7+ iterations to build a form from scratch. CRLF line endings and blank lines
+  between siblings are both preserved. Pass `autoCorrect=false` to skip the fix and get
+  strict validation instead.
+- **Three `get_knowledge` entries for form authoring:** `form-element-order` (canonical
+  element order per control type, ButtonGroup/DataSource placement), `form-parent-child`
+  (JoinSource + LinkType directly on the child datasource — the pattern used by 9,039
+  shipped datasources), and `simplelistdetails-authoring` (SidePanel/DetailsHeader
+  structure, strip ActionPane wiring, known sub-pattern pitfalls).
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

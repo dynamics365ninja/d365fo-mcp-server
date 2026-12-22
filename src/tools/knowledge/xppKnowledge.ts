@@ -6274,13 +6274,13 @@ ttscommit;`,
       'AxFormActionPaneControl: <FormControlExtension> and <Controls> come first; <Caption>, <ColumnsMode>, <DataSource>, <Style> all come AFTER </Controls>',
       'AxFormTabControl (strip ActionPane inside a TabPage): <Style>Strip</Style> belongs AFTER </Controls>, not before <FormControlExtension>',
       'AxFormButtonGroupControl: <DataSource> goes on the BUTTON GROUP, not on individual AxFormCommandButtonControl children — the platform ignores DataSource on a CommandButton',
-      '<Command>DeleteRecord</Command> is the correct value for a delete button; <Command>Delete</Command> compiles silently but does nothing at runtime',
+      '<Command>DeleteRecord</Command> is the standard command for a form record-delete button',
       'The full canonical order per control type is mined from 309 668 shipped controls and enforced by d365fo_file — no need to memorise it; d365fo_file auto-fixes order on every form write',
     ],
     related: ['form-patterns', 'form-parent-child'],
     sources: [
       { kind: 'code', path: 'src/validation/formControlElementOrder.ts' },
-      { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-21', note: 'verified against InventPosting (shipped) for ButtonGroup/DataSource; DeleteRecord vs Delete confirmed in-field on the same platform version' },
+      { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-21', note: 'verified against InventPosting (shipped) for ButtonGroup/DataSource placement' },
     ],
   },
 
@@ -6289,46 +6289,38 @@ ttscommit;`,
     id: 'form-parent-child',
     title: 'AxForm: parent-child (header/lines) datasource wiring',
     keywords: [
-      'form', 'axform', 'joinsource', 'datasourcelinks', 'axformdatasourcelink',
-      'parent child', 'header lines', 'fk', 'foreign key', 'linktype', 'delayed',
-      'table relation', 'simplelistdetails', 'child datasource', 'join',
-      'must be filled in', 'field must be filled',
+      'form', 'axform', 'joinsource', 'parent child', 'header lines',
+      'fk', 'foreign key', 'linktype', 'delayed', 'table relation',
+      'simplelistdetails', 'child datasource', 'join',
     ],
     summary:
-      'A D365FO form with a parent table and a child table (e.g. header/lines) requires ' +
-      'three things to work correctly together. Missing any one of them produces a form ' +
-      'that compiles and passes BP check but fails at runtime: new child records get ' +
-      '"Field \'...\' must be filled in" because the FK value is not auto-inherited.',
+      'A D365FO form with a parent and a child datasource (e.g. header/lines) is wired by ' +
+      'placing <JoinSource> and <LinkType> directly on the child AxFormDataSource — the same ' +
+      'pattern used by 9,039 shipped datasources. A table relation on the child table ' +
+      'provides the field mapping. <DataSourceLinks> is unrelated: it holds list-page ' +
+      'dynamic links (AxFormDataSourceRootLink), not header/lines wiring.',
     rules: [
-      'THREE things are required for a parent-child form: (1) a table relation on the CHILD TABLE pointing to the parent table, (2) JoinSource on the child form datasource, (3) DataSourceLink in the child datasource referencing the relation. All three must be present — none is sufficient alone',
-      'Table relation: add a Normal relation on the child table (or its extension) with a constraint mapping the child FK field to the parent PK field. Without this, JoinSource has no field mapping to use',
-      'JoinSource: set <JoinSource>ParentDatasourceName</JoinSource> inside <AxFormDataSource> on the child datasource. Names the parent datasource, not the parent table',
-      'DataSourceLink: add <AxFormDataSourceLink><JoinSource>ParentDatasourceName</JoinSource><LinkType>Delayed</LinkType><Table>ParentTableName</Table></AxFormDataSourceLink> inside <DataSourceLinks> on the child datasource. This wires automatic FK inheritance for new child records',
-      'Missing JoinSource: the form compiles cleanly but new child rows show "Field must be filled in" because D365FO cannot locate the parent record to copy the FK from',
-      'Missing DataSourceLink: the join still works for reads (JoinSource alone sets up the SQL join) but new record FK auto-population is broken',
-      'Missing table relation: JoinSource alone does not know which fields to join on — the form opens but the child grid may show all records or none',
-      'SimpleListDetails with two datasources: use the main (header) table as the primary datasource. The list panel grid binds to it, and the DetailsHeader / DetailsTabs also show its fields. The child (lines) datasource is a second datasource with JoinSource + DataSourceLink',
+      'TWO things are required on the form for parent-child wiring: (1) <JoinSource>ParentDatasourceName</JoinSource> directly on the child AxFormDataSource, and (2) <LinkType>Delayed</LinkType> directly on the child AxFormDataSource. Both are siblings of <Name> and <Table>, not nested inside DataSourceLinks',
+      '<JoinSource> names the parent form datasource (not the table). It drives the SQL join so the child grid shows only the rows that belong to the selected parent record',
+      '<LinkType>Delayed</LinkType> is the standard value for header/lines forms. Inner, OuterJoin and InnerJoin are alternatives; each affects the join strategy',
+      'A Normal table relation on the child table (or its extension) must map the child FK field to the parent PK field. Without this, JoinSource has no field-level mapping to use and the join is on RecId only',
+      '<DataSourceLinks> (and AxFormDataSourceRootLink inside it) is for list-page dynamic link configuration — it is NOT part of header/lines wiring and must NOT be added for that purpose',
+      'SimpleListDetails with two datasources: use the header table as the primary datasource. The child (lines) datasource is added as a second datasource with JoinSource + LinkType',
     ],
     examples: [
       {
-        label: 'Child datasource with correct JoinSource and DataSourceLink',
+        label: 'Child datasource with correct JoinSource and LinkType (shipped pattern)',
         code: `<AxFormDataSource xmlns="">
   <Name>MyLinesTable</Name>
   <Table>MyLinesTable</Table>
-  <DataSourceLinks>
-    <AxFormDataSourceLink>
-      <JoinSource>MyHeaderTable</JoinSource>
-      <LinkType>Delayed</LinkType>
-      <Table>MyHeaderTable</Table>
-    </AxFormDataSourceLink>
-  </DataSourceLinks>
   <JoinSource>MyHeaderTable</JoinSource>
+  <LinkType>Delayed</LinkType>
 </AxFormDataSource>`,
       },
     ],
     related: ['form-element-order', 'form-patterns'],
     sources: [
-      { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-22', note: 'verified in-field: JoinSource alone does not auto-populate FK on new child records; DataSourceLink is also required' },
+      { kind: 'runtime', platform: '10.0', date: '2026-12-22', note: '9,039 shipped AxFormDataSource elements carry JoinSource + LinkType directly on the datasource; none of them wire header/lines via DataSourceLinks' },
     ],
   },
 
@@ -6351,8 +6343,8 @@ ttscommit;`,
       'DetailsHeader group: the sub-pattern for this container is one of FieldsFieldGroups, TabularFields, or ToolbarAndFields — NOT "SimpleListDetails_DetailsHeader", which does NOT exist as a valid platform sub-pattern and breaks the build if applied. Apply the sub-pattern in Visual Studio after creating the form; the MCP tool cannot set it',
       'Standard (non-strip) top-level ActionPane: do NOT add New or DeleteRecord CommandButtons here — the framework provides them automatically for the main datasource. Adding them triggers BPUpgradeMetadataActionPaneRedundantButton',
       'Strip ActionPane inside a tab page (for a child datasource): add a ButtonGroup with <Command>New</Command> and <Command>DeleteRecord</Command> buttons, and put <DataSource>ChildDatasourceName</DataSource> on the BUTTON GROUP (not on each button). Style=Strip goes AFTER </Controls>',
-      '<Command>DeleteRecord</Command> is the correct value — <Command>Delete</Command> compiles but does nothing',
-      'Two datasources: apply the parent-child wiring rules (see form-parent-child): table relation + JoinSource + DataSourceLink. Missing any one causes "Field must be filled in" on new child records',
+      '<Command>DeleteRecord</Command> is the standard command for a record-delete button on a strip ActionPane',
+      'Two datasources: apply the parent-child wiring rules (see form-parent-child): table relation + JoinSource + LinkType directly on the child datasource',
     ],
     related: ['form-parent-child', 'form-element-order', 'form-patterns'],
     sources: [
