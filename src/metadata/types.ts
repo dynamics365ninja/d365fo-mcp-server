@@ -184,7 +184,10 @@ export interface XppSymbol {
       | 'menu-item-display-extension' | 'menu-item-action-extension'
       | 'menu-item-output-extension'
       | 'menu' | 'service' | 'service-group'
-      | 'map' | 'configuration-key' | 'license-code' | 'security-policy' | 'macro';
+      | 'map' | 'configuration-key' | 'license-code' | 'security-policy' | 'macro'
+      // src/metadata/simpleObjectKinds.ts
+      | 'tile' | 'kpi' | 'resource' | 'form-part' | 'composite-entity'
+      | 'workflow-category' | 'workflow-type' | 'workflow-approval' | 'workflow-task' | 'workflow-automated-task';
   parentName?: string;
   signature?: string;
   filePath: string;
