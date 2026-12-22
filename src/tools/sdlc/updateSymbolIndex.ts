@@ -8,6 +8,7 @@ import { renderMethodSignature } from '../../metadata/xppDeclaration.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { getLastRefreshStartedAt } from '../../bridge/debouncedRefresh.js';
 import { assertReadRootAllowed } from '../../utils/pathContainment.js';
+import { SIMPLE_OBJECT_KINDS, parseSimpleObjectXml, simpleKindForType } from '../../metadata/simpleObjectKinds.js';
 
 // Tool registration (name, description, inputSchema) lives in
 // src/server/toolSchemas/updateSymbolIndex.ts — the single source of truth for tool
@@ -56,6 +57,9 @@ const AOT_FOLDER_TYPE_MAP: Record<string, XppSymbol['type']> = {
   'axmenuitemdisplayextension': 'menu-item-display-extension',
   'axmenuitemoutput': 'menu-item-output',
   'axmenuitemoutputextension': 'menu-item-output-extension',
+  // Tiles, KPIs, resources, form parts, composite entities, workflow kinds: the same
+  // types the full build gives them (simpleObjectKinds.ts), not ones derived from the folder.
+  ...Object.fromEntries(SIMPLE_OBJECT_KINDS.map(k => [k.folder.toLowerCase(), k.type as XppSymbol['type']])),
 };
 
 /**
@@ -1012,6 +1016,21 @@ export async function indexOneFile(
           miData.label ?? null,
           model,
         );
+        insertedCount++;
+      } else {
+        tx();
+      }
+    } else if (simpleKindForType(objectType)) {
+      const data = sourceXml ? parseSimpleObjectXml(sourceXml, simpleKindForType(objectType)!) : null;
+      if (data) {
+        symbolIndex.addSymbol({
+          name: data.name,
+          type: objectType,
+          filePath,
+          model,
+          description: data.label,
+          signature: data.signature,
+        });
         insertedCount++;
       } else {
         tx();

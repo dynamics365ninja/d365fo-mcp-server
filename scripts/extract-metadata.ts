@@ -20,6 +20,7 @@ import { additionalMetadataRoots } from '../src/utils/additionalMetadataPaths.js
 import { XppConfigProvider, type XppEnvironmentConfig } from '../src/utils/xppConfigProvider.js';
 import { defaultPackagesRoot } from '../src/utils/packagesRoot.js';
 import { storeObjectSourceEnabled } from '../src/metadata/objectSourceSetting.js';
+import { SIMPLE_OBJECT_KINDS, parseSimpleObjectXml } from '../src/metadata/simpleObjectKinds.js';
 import { box, kv, sectionTitle, statusLine, spread, c, glyph, log, shortPath, supportsUnicode, sanitize } from '../src/utils/terminalUi.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -291,6 +292,8 @@ interface ExtractionStats {
   maps: number;
   configurationKeys: number;
   licenseCodes: number;
+  /** Tiles, KPIs, resources, form parts, composite entities, workflow kinds (SIMPLE_OBJECT_KINDS). */
+  otherObjects: number;
   securityPolicies: number;
   macros: number;
   errors: number;
@@ -479,6 +482,15 @@ const AOT_EXTRACTORS: AotExtractor[] = [
   { dirs: ['AxLicenseCode'], run: (c, [dir]) => extractLicenseCodes(c.parser, dir, c.modelName, c.stats, c.isCustom) },
   { dirs: ['AxSecurityPolicy'], run: (c, [dir]) => extractSecurityPolicies(c.parser, dir, c.modelName, c.stats, c.isCustom) },
   { dirs: ['AxMacroDictionary'], run: (c, [dir]) => extractMacros(c.parser, dir, c.modelName, c.stats, c.isCustom) },
+
+  // One row per object: name, label, signature (src/metadata/simpleObjectKinds.ts).
+  ...SIMPLE_OBJECT_KINDS.map((kind): AotExtractor => ({
+    dirs: [kind.folder],
+    run: (c, [dir]) => extractSimpleType(dir, c.modelName, kind.outDir, kind.type, 'otherObjects', async (f) => {
+      const data = parseSimpleObjectXml(await fs.readFile(f, 'utf-8'), kind);
+      return data ? { success: true, data: { ...data, sourcePath: f } } : { success: false, error: `Not an ${kind.folder} file` };
+    }, c.stats, c.isCustom, kind.folder),
+  })),
 ];
 
 /** Every AOT folder the extractors read - the progress denominator. Derived, never edited. */
@@ -669,6 +681,7 @@ async function extractMetadata() {
     maps: 0,
     configurationKeys: 0,
     licenseCodes: 0,
+    otherObjects: 0,
     securityPolicies: 0,
     macros: 0,
     errors: 0,
@@ -991,6 +1004,7 @@ async function extractMetadata() {
     ['License codes', stats.licenseCodes],
     ['Security policies', stats.securityPolicies],
     ['Macros', stats.macros],
+    ['Tiles, KPIs, resources, form parts, composite entities, workflow kinds', stats.otherObjects],
   ];
   const statLabelWidth = Math.max(...statRows.map(([label]) => label.length)) + 2;
   for (const [label, value] of statRows) {

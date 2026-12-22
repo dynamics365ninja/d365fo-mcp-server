@@ -122,6 +122,19 @@ those are called out explicitly below.
   platform serializer writes, defaults left out. On a form, a data source or previous part that
   is not there is refused with the names that are. The same part again writes nothing.
 
+- **Tiles, KPIs, resources, form parts, composite data entities and the workflow kinds are
+  indexed and searchable, and `search` finds business events.** The full build did not
+  extract `AxTile`, `AxKPI`, `AxResource`, `AxFormPart`, `AxCompositeDataEntityView`,
+  `AxWorkflowCategory`, `AxWorkflowTemplate`, `AxWorkflowApproval`, `AxWorkflowTask` or
+  `AxWorkflowAutomatedTask`, so no shipped one could be found, and `update_symbol_index`
+  stored a written one under a type made from its folder name (`workflowtemplate`) with no
+  label. Each is now one row with its label and a short signature (a tile's menu item, a
+  KPI's measurement, a form part's form, a composite entity's entities, a workflow type's
+  category and document), and its XML is kept like other objects'. Search them with
+  `types=["tile"]` etc. (`workflow-type` is the AxWorkflowTemplate). `types=["business-event"]`
+  lists the classes deriving from `BusinessEventsBase` at any depth. Re-extract the metadata
+  and rebuild the index to pick up the shipped objects.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
