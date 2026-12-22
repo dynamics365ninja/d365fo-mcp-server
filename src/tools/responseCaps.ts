@@ -43,6 +43,12 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   // mid-row with advice naming parameters labels does not have.
   labels:                           12000,
   security_info:                    8000,
+  // The 5,000 default cut CustTable's default limit-50 reply (~7,900 chars) after
+  // ~34 rows, under a Total line that still counted 50. The xref reply sizes its
+  // own rows to stay under this (findReferencesTool reads it through
+  // getCapForTool), so the cap is a backstop for the other paths (fallback with
+  // includeContext, label where-used).
+  find_references:                  12000,
   extension_info:                   6000,
   prepare:                          12000,
   get_knowledge:                    16000,
@@ -70,7 +76,8 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   default:                          5000,
 };
 
-function getCapForTool(toolName: string): number | 'uncapped' {
+/** The character cap applied to a tool's text reply, for a tool that sizes its own reply to fit. */
+export function getCapForTool(toolName: string): number | 'uncapped' {
   return TOOL_CAP_SIZES[toolName] ?? TOOL_CAP_SIZES['default'];
 }
 
@@ -107,6 +114,9 @@ const TRUNCATION_ADVICE: Record<string, string> = {
     'and `domain` to stay in one toolkit. For form work, `action="spec"` with one pattern is the narrow call.',
   labels:
     'Ask for less: labels(action="list") pages with maxResults and params={offset}; search takes maxResults and a narrower query.',
+  find_references:
+    'find_references has no paging. Ask for less: lower `limit`, pass `referencedFrom` ("code" or "metadata") ' +
+    'for one side only, or narrow the target (`Owner.member`, `targetType`).',
   security_info:
     'Narrow it: one artifact per call (mode="artifact", name, artifactType), ' +
     'includeChain=false to skip the hierarchy walk, or mode="coverage" with a single objectName.',

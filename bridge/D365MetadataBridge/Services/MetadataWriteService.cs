@@ -3030,7 +3030,7 @@ namespace D365MetadataBridge.Services
                     ["indexes"] = RepointIndexFields(axTable.Indexes, oldName, newName),
                     ["fullTextIndexes"] = RepointFullTextIndexFields(axTable.FullTextIndexes, oldName, newName),
                     ["fieldGroups"] = RepointFieldGroupFields(axTable.FieldGroups, oldName, newName),
-                    ["relationConstraints"] = RepointRelationFields(axTable.Relations, oldName, newName),
+                    ["relationConstraints"] = RepointRelationFields(axTable.Relations, oldName, newName, axTable.Name),
                     ["mappingConnections"] = RepointMappingFields(axTable.Mappings, oldName, newName),
                 };
 
@@ -3070,7 +3070,9 @@ namespace D365MetadataBridge.Services
                     ["indexes"] = RepointIndexFields(axExt.Indexes, oldName, newName),
                     ["fullTextIndexes"] = RepointFullTextIndexFields(axExt.FullTextIndexes, oldName, newName),
                     ["fieldGroups"] = RepointFieldGroupFields(axExt.FieldGroups, oldName, newName),
-                    ["relationConstraints"] = RepointRelationFields(axExt.Relations, oldName, newName),
+                    // A table extension is named <BaseTable>.<Suffix>, and its fields belong to the
+                    // base table, so a relation of the extension to the base table is the self relation.
+                    ["relationConstraints"] = RepointRelationFields(axExt.Relations, oldName, newName, axExt.Name.Split('.')[0]),
                     ["mappingConnections"] = RepointMappingFields(axExt.Mappings, oldName, newName),
                 };
 
@@ -3148,11 +3150,38 @@ namespace D365MetadataBridge.Services
             return moved;
         }
 
-        private static int RepointRelationFields(IEnumerable<AxTableRelation> relations, string oldName, string newName)
+        /// <summary>
+        /// A relation whose RelatedTable is the table itself (a parent/child hierarchy such as
+        /// a ParentId pointing at the same table's Id) names this table's fields on BOTH sides,
+        /// so there the RelatedField moves too. Left alone, the rename pointed the related side
+        /// at a field that no longer exists and the table stopped compiling.
+        /// </summary>
+        private static int RepointRelationFields(IEnumerable<AxTableRelation> relations, string oldName, string newName, string selfTableName)
         {
             var moved = 0;
             foreach (AxTableRelation rel in relations)
+            {
                 moved += RepointConstraintFields(rel.Constraints, oldName, newName);
+                if (string.Equals(rel.RelatedTable, selfTableName, StringComparison.OrdinalIgnoreCase))
+                    moved += RepointSelfRelatedFields(rel.Constraints, oldName, newName);
+            }
+            return moved;
+        }
+
+        /// <summary>
+        /// The related side of a self relation: RelatedField of a …ConstraintField and of a
+        /// …ConstraintRelatedFixed names a field of this same table.
+        /// </summary>
+        private static int RepointSelfRelatedFields(IEnumerable<AxTableRelationConstraint> constraints, string oldName, string newName)
+        {
+            var moved = 0;
+            foreach (AxTableRelationConstraint c in constraints)
+            {
+                if (c is AxTableRelationConstraintField cf && string.Equals(cf.RelatedField, oldName, StringComparison.OrdinalIgnoreCase))
+                { cf.RelatedField = newName; moved++; }
+                else if (c is AxTableRelationConstraintRelatedFixed crx && string.Equals(crx.RelatedField, oldName, StringComparison.OrdinalIgnoreCase))
+                { crx.RelatedField = newName; moved++; }
+            }
             return moved;
         }
 
