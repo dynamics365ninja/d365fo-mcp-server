@@ -33,7 +33,8 @@ describe('namedElements / diffObjectXml', () => {
   it('keys elements by tag and name, below the root', () => {
     const { elements } = namedElements(table({ fields: ['RentId', 'Rate'], index: 'RentIdx' }));
     expect([...elements.keys()]).toEqual([
-      'Method:validatewrite', 'AxTableField:rentid', 'AxTableField:rate', 'AxTableIndex:rentidx', 'AxTableIndexField:rentid',
+      'Method:validatewrite', 'AxTableField:rentid', 'AxTableField:rate', 'AxTableIndex:rentidx',
+      'AxTableIndex:rentidx/AxTableIndexField:rentid',
     ]);
   });
 
@@ -58,6 +59,26 @@ describe('namedElements / diffObjectXml', () => {
     );
     expect(d.changed.map(e => e.name)).toEqual(['validateWrite']);
     expect(d.properties).toBe(false);
+  });
+
+  it('tells apart elements of one name under different parents', () => {
+    const form = (okBody: string) => `<AxForm>
+  <Name>ContosoRentForm</Name>
+  <Design>
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormButtonControl">
+        <Name>ButtonCancel</Name>
+        <Methods><Method><Name>clicked</Name><Source><![CDATA[void clicked() { super(); }]]></Source></Method></Methods>
+      </AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormButtonControl">
+        <Name>ButtonOk</Name>
+        <Methods><Method><Name>clicked</Name><Source><![CDATA[void clicked() { ${okBody} }]]></Source></Method></Methods>
+      </AxFormControl>
+    </Controls>
+  </Design>
+</AxForm>`;
+    const d = diffObjectXml(form('super();'), form('super(); element.close();'));
+    expect(describeElementDiff(d)).toBe('~method ButtonOk.clicked');
   });
 
   it('reports a reformatted file as unchanged', () => {

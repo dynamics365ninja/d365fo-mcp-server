@@ -59,8 +59,8 @@ function closingIndex(xml: string, tag: string, from: number): number {
 }
 
 /**
- * Every element that carries a `<Name>` as its first child, below the root, keyed
- * `tag:name` (case-insensitive name). The root's own text is returned as `root`.
+ * Every element that carries a `<Name>` as its first child, below the root, keyed by its
+ * path of `tag:name` steps from the closest named ancestor down (case-insensitive name). The root's own text is returned as `root`.
  */
 export function namedElements(xml: string): { root: string; elements: Map<string, NamedElement> } {
   type Span = { tag: string; name: string; start: number; end: number };
@@ -87,11 +87,16 @@ export function namedElements(xml: string): { root: string; elements: Map<string
   const open: Array<Span & { key: string }> = [];
   for (const s of spans) {
     while (open.length > 0 && open[open.length - 1].end <= s.start) open.pop();
-    const key = `${s.tag}:${s.name.toLowerCase()}`;
-    const parent = open.length > 0 ? open[open.length - 1].key : undefined;
+    const up = open.length > 0 ? open[open.length - 1] : undefined;
+    const parent = up?.key;
+    // Keyed by path: `clicked` of two buttons, `init` of a form and of its data source, or
+    // the constraint `CustAccount` of two relations are different elements.
+    const key = `${parent ? `${parent}/` : ''}${s.tag}:${s.name.toLowerCase()}`;
     open.push({ ...s, key });
     if (elements.has(key)) continue;
-    elements.set(key, { tag: s.tag, name: s.name, own: ownText(s.start, s.end), parent });
+    // A method of a control or data source is shown with its owner: `ButtonOk.clicked`.
+    const name = up && s.tag === 'Method' ? `${up.name}.${s.name}` : s.name;
+    elements.set(key, { tag: s.tag, name, own: ownText(s.start, s.end), parent });
   }
   const root = rootSpan ? ownText(rootSpan.start, rootSpan.end) : xml.replace(/\s+/g, ' ').trim();
   return { root, elements };
