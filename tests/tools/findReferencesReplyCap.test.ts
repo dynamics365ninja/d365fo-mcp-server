@@ -135,6 +135,9 @@ describe('find_references — reply cap', () => {
     expect(text).toMatch(/fit in this reply/);
     expect(text).toContain('referencedFrom');
     expect(text).not.toMatch(/Raise `limit`/);
+    // A lower limit lists fewer of the same rows: it never reaches the ones left out.
+    expect(text).not.toMatch(/For the rest, lower `limit`/);
+    expect(text).toContain('no paging');
   });
 });
 

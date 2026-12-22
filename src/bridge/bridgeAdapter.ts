@@ -846,8 +846,9 @@ export async function tryBridgeReferences(
       }
 
       if (fitted) {
-        out += `> ⚠️ ${listed} of the ${refs.count} rows returned fit in this reply. For the rest, lower \`limit\`, ` +
-          `pass \`referencedFrom\` ("code" or "metadata"), or narrow the target (\`Owner.member\`).\n`;
+        out += `> ⚠️ ${listed} of the ${refs.count} rows returned fit in this reply. There is no paging: to see ` +
+          `others, pass \`referencedFrom\` ("code" or "metadata") or narrow the target (\`Owner.member\`). ` +
+          `A lower \`limit\` only shortens this list.\n`;
       } else if (listed < refs.count) {
         out += `> ⚠️ ${listed} of the ${refs.count} rows returned are listed. Raise \`limit\` (up to ${refs.count} here) to list more.\n`;
       }

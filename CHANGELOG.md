@@ -66,9 +66,9 @@ those are called out explicitly below.
   xref database the reply lists as many of the rows `limit` asks for as fit below it,
   split between code and metadata as before; for a menu item it leaves room for the menu
   placements, so these are not cut either. The Total line, the headings and the footer
-  count the rows in the reply, and the footer says the rest did not fit and how to ask for
-  less (`limit`, `referencedFrom`, a narrower target). A cut that still happens elsewhere
-  names those parameters.
+  count the rows in the reply, and the footer says the rest did not fit and how to reach
+  them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
+  elsewhere names the parameters that ask for less.
 
 ## [1.28.0] — 2026-12-17
 
