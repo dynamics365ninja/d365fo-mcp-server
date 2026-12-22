@@ -43,6 +43,8 @@ const {
     isStandardModel: false,
     modelFromPath: 'MyModel' as string | null,
     modelSegment: 'MyModel' as string | null,
+    // The descriptor an AxResource delete reads to find its content file.
+    resourceXml: null as string | null,
   };
   return {
     state,
@@ -62,6 +64,7 @@ vi.mock('fs/promises', () => ({
   unlink: mockUnlink,
   stat: mockStat,
   readFile: vi.fn(async (p: string) => {
+    if (typeof p === 'string' && p.includes('\\AxResource\\') && state.resourceXml !== null) return state.resourceXml;
     if (typeof p === 'string' && p.includes('AxIgnoreDiagnosticList')) {
       const name = p.split(/[\\/]/).pop()!;
       return state.suppressionLists[name] ?? '<IgnoreDiagnostics><Items /></IgnoreDiagnostics>';
@@ -165,6 +168,7 @@ beforeEach(() => {
   state.isStandardModel = false;
   state.modelFromPath = 'MyModel';
   state.modelSegment = 'MyModel';
+  state.resourceXml = null;
   // clearAllMocks() clears CALLS, not implementations — a rejection installed by
   // one test would otherwise leak into every test after it.
   mockUnlink.mockResolvedValue(undefined as never);
@@ -636,5 +640,39 @@ describe('d365fo_file dispatcher routes action="delete"', () => {
     expect(create).not.toHaveBeenCalled();
     expect(modify).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
+  });
+});
+
+describe('d365fo_file(action="delete") on a resource', () => {
+  const RESOURCE_PATH = `${PLD}\\MyPackage\\MyModel\\AxResource\\ConDemoRentalScript.xml`;
+  const CONTENT_PATH = `${PLD}\\MyPackage\\MyModel\\AxResource\\ResourceContent\\Scripts\\ConDemoRental&Script.js`;
+
+  it('removes the content file the descriptor names, after the descriptor', async () => {
+    state.onDisk = RESOURCE_PATH;
+    state.resourceXml =
+      '<AxResource xmlns:i="http://www.w3.org/2001/XMLSchema-instance">\n\t<Name>ConDemoRentalScript</Name>\n' +
+      '\t<FileName>ConDemoRental&amp;Script.js</FileName>\n\t<TypeOfResource>Scripts</TypeOfResource>\n</AxResource>';
+    const result = await handleDeleteD365File(req({ objectType: 'resource', objectName: 'ConDemoRentalScript' }), ctx);
+    expect(result.isError).toBeFalsy();
+    expect(mockUnlink.mock.calls.map(c => (c as unknown[])[0])).toEqual([RESOURCE_PATH, CONTENT_PATH]);
+    expect(textOf(result)).toContain('Removed its content file');
+  });
+
+  it('looks in Images when the descriptor names no type, and a missing content file is no error', async () => {
+    state.onDisk = RESOURCE_PATH;
+    state.resourceXml = '<AxResource>\n\t<Name>ConDemoRentalScript</Name>\n\t<FileName>logo.png</FileName>\n</AxResource>';
+    mockUnlink.mockImplementation((async (p: string) => {
+      if (p.endsWith('logo.png')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    }) as never);
+    const result = await handleDeleteD365File(req({ objectType: 'resource', objectName: 'ConDemoRentalScript' }), ctx);
+    expect(result.isError).toBeFalsy();
+    expect(String((mockUnlink.mock.calls[1] as unknown[] | undefined)?.[0])).toMatch(/ResourceContent[\\/]Images[\\/]logo\.png$/);
+    expect(textOf(result)).not.toContain('content file');
+  });
+
+  it('touches nothing but the XML for other object types', async () => {
+    const result = await handleDeleteD365File(req({ objectType: 'form', objectName: 'ConDemoTicketTable' }), ctx);
+    expect(result.isError).toBeFalsy();
+    expect(mockUnlink).toHaveBeenCalledTimes(1);
   });
 });

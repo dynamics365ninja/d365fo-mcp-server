@@ -30,6 +30,9 @@ import { renameLabelTool } from './write/renameLabel.js';
 import { deleteLabelTool } from './write/deleteLabel.js';
 import { deleteLabelFileTool } from './write/deleteLabelFile.js';
 import { listLabelsTool } from './analysis/listLabels.js';
+import { auditLabelsTool } from './analysis/auditLabels.js';
+import { exportLabelsTool, importLabelsTool } from './analysis/labelExchange.js';
+import { externalizeLabelsTool } from './write/externalizeLabels.js';
 
 export type LabelsTool = (request: CallToolRequest, context: XppServerContext) => Promise<any>;
 
@@ -161,6 +164,37 @@ export async function labelsTool(request: CallToolRequest, context: XppServerCon
       content: [{ type: 'text', text: `❌ labels: unsupported action "${action}". Valid actions: ${LABEL_ACTIONS.join(', ')}.` }],
       isError: true,
     };
+  }
+
+  // An audit is a read over every label file of a model: list with audit=true (op-spec).
+  if (action === 'list' && ((rest as Record<string, unknown>).audit === true || (rest as Record<string, unknown>).audit === 'true')) {
+    const timer = createPhaseTimer();
+    const result = await timer.time('audit handler', () => auditLabelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: rest } }, context));
+    const phases = timer.render();
+    return phases ? appendPhaseLine(result, phases) : result;
+  }
+
+  // Export (list + export) and import (update + importFile) of a label file, XLIFF or CSV (op-spec).
+  const exchangeArgs = rest as Record<string, unknown>;
+  const exchange = action === 'list' && exchangeArgs.export !== undefined ? exportLabelsTool
+    : action === 'update' && exchangeArgs.importFile !== undefined ? importLabelsTool
+    : undefined;
+  if (exchange) {
+    const timer = createPhaseTimer();
+    const result = await timer.time(`${action} handler`, () => exchange(
+      { method: 'tools/call', params: { name: 'labels', arguments: rest } }, context));
+    const phases = timer.render();
+    return phases ? appendPhaseLine(result, phases) : result;
+  }
+
+  // Move an object's hard-coded strings into labels; a dry run unless dryRun=false (op-spec).
+  if (action === 'create' && (rest as Record<string, unknown>).externalize !== undefined) {
+    const timer = createPhaseTimer();
+    const result = await timer.time('externalize handler', () => externalizeLabelsTool(
+      { method: 'tools/call', params: { name: 'labels', arguments: rest } }, context));
+    const phases = timer.render();
+    return phases ? appendPhaseLine(result, phases) : result;
   }
 
   // Force overwrite for update so it can't be triggered accidentally via action="create".
