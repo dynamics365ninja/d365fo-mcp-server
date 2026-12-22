@@ -32,6 +32,7 @@
  */
 
 import * as fs from 'fs/promises';
+import * as path from 'path';
 import { Parser } from '../utils/xml.js';
 import { AOT_FOLDER_BY_OBJECT_TYPE, aotFolderFor } from '../metadata/aotFolders.js';
 
@@ -104,11 +105,15 @@ export function objectTypeForAxFolder(axFolder: string): string | undefined {
  * differently about the same entry: one reports the object registered while the
  * other adds a duplicate or fails to remove it.
  *
+ * MSBuild reads `/` in an Include as a path separator just like `\`, and a project
+ * edited by hand or generated outside Visual Studio may carry `AxClass/Name`. Both
+ * are the same item, so the separator is folded to `\` here too.
+ *
  * THE definition. Anything comparing an Include goes through this or through a
  * key built by includeKey, never through `===` on the raw attribute.
  */
 export function normalizeInclude(include: string): string {
-  return include.replace(/\.xml$/i, '').toLowerCase();
+  return include.replace(/\//g, '\\').replace(/\.xml$/i, '').toLowerCase();
 }
 
 /**
@@ -192,6 +197,14 @@ export async function readProjectIncludes(projectPath: string): Promise<Set<stri
 }
 
 /**
+ * A .rnrproj path in the one form two spellings of the same file share: Windows
+ * separators, resolved `.` and `..`, case folded (Windows paths are case-insensitive).
+ */
+export function projectPathKey(projectPath: string): string {
+  return path.win32.normalize(projectPath.replace(/\//g, '\\')).toLowerCase();
+}
+
+/**
  * Which projects of this model reference the object.
  *
  * `activeProjectPath` is checked first and reported first; `siblingProjectPaths`
@@ -207,10 +220,21 @@ export async function resolveMembership(
 ): Promise<Membership> {
   const key = includeKey(axFolder, objectName);
 
+  // One project can come in twice, spelled differently: the active project from
+  // .mcp.json and the same file in the model's project list with another case or
+  // separator. Read twice, it was an owner twice, and delete then removed the entry
+  // from the first and reported "the entry did not match on removal" for the second.
+  const seen = new Set<string>();
   const ordered = [
     ...(activeProjectPath ? [activeProjectPath] : []),
-    ...siblingProjectPaths.filter(p => p && p !== activeProjectPath),
-  ];
+    ...siblingProjectPaths,
+  ].filter(p => {
+    if (!p) return false;
+    const k = projectPathKey(p);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
   if (ordered.length === 0) return { status: 'unknown', owners: [] };
 
   const owners: string[] = [];
