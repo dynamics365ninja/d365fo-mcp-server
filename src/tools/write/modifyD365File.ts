@@ -71,7 +71,7 @@ import {
 } from '../specs/d365foFileOpSpecs.js';
 import { isPublishedDefault } from '../specs/opSpecs.js';
 import { runAddQueryField } from './queryFieldOp.js';
-import { applyOperationTags, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal } from './tagsApply.js';
+import { applyOperationTags, developerDocumentationLabelParam, modifyObjectTagsProperty, modifySecurityScalarProperty, securityLabelTextParams, securityPropertyRefusal } from './tagsApply.js';
 import { isValidModuleReferenceName } from '../../metadata/modelDescriptor.js';
 import { decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
 import {
@@ -508,8 +508,13 @@ export const ModifyD365FileArgsSchema = z.object({
   relationName: z.string().optional().describe('Relation name for add-relation / remove-relation.'),
   relatedTable: z.string().optional().describe('Name of the related (foreign key) table; on a data-entity the related ENTITY.'),
   relationConstraints: z.array(z.object({
-    fieldName: z.string().describe('Local field name.'),
-    relatedFieldName: z.string().describe('Field name in the related table.'),
+    // Accept both spellings: {fieldName, relatedFieldName} (documented) and
+    // {field, relatedField} (what the C# bridge error message tells callers to pass).
+    // relations.ts resolves them via `c.field ?? c.fieldName` before forwarding.
+    fieldName: z.string().optional().describe('Local field name.'),
+    relatedFieldName: z.string().optional().describe('Field name in the related table.'),
+    field: z.string().optional(),
+    relatedField: z.string().optional(),
   })).optional().describe('Field constraints for the relation (field = relatedField pairs).'),
   relationCardinality: z.string().optional().describe('Cardinality on local side: ZeroMore | ZeroOne | ExactlyOne (default: ZeroMore).'),
   relatedTableCardinality: z.string().optional().describe('Cardinality on related side: ZeroOne | ExactlyOne (default: ExactlyOne).'),
@@ -2892,7 +2897,7 @@ async function autoResolveOperationLabels(
   if (!target.model) return [];
   const notes: string[] = [];
 
-  for (const { key, noun, nameKey } of [...LABEL_OP_PARAMS, ...securityLabelTextParams(args)]) {
+  for (const { key, noun, nameKey } of [...LABEL_OP_PARAMS, ...securityLabelTextParams(args), ...developerDocumentationLabelParam(args)]) {
     if (!isRawLabelText(args[key]) || skipKeys?.has(key)) continue;
     const name = typeof args[nameKey] === 'string' ? args[nameKey] as string : undefined;
     const outcome = await resolveOrCreateLabelRef(

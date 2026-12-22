@@ -28,6 +28,17 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+- **`add-relation` on `d365fo_file` no longer drops `constraints` when callers use the
+  spelling the C# bridge error message suggests.** The bridge error says "pass 'constraints'
+  as [{field, relatedField}]"; callers who followed that hint sent `constraints` with
+  `{field, relatedField}` elements, but the parameter normalizer's auto-correction was
+  blocked (Zod stripped unknown keys first), so the bridge always received null and threw
+  the same error on retry. Fixed by: (1) adding `constraints` as an alias for
+  `relationConstraints` so it is renamed before schema parsing; (2) expanding the
+  `relationConstraints` element schema to also accept `{field, relatedField}` keys (the
+  writer already handled both spellings). No caller changes needed.
+
 ### Added
 
 - **A data entity's joined data source can select just the columns you name.**
