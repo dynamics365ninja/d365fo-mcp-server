@@ -107,6 +107,15 @@ describe('find_references — referencedFrom', () => {
     expect(text).not.toMatch(/Total References Found:\s*0/);
   });
 
+  it('says the xref database was searched when it has no rows for metadata', async () => {
+    // 'empty' means the lookup ran: "Nothing was looked up" would be false.
+    const { text, isError } = await run({ ...table, referencedFrom: 'metadata' }, bridgeWith(0, 0));
+    expect(isError).toBeFalsy();
+    expect(text).not.toMatch(/Nothing was looked up/i);
+    expect(text).toContain('**Total:** 0 reference(s) found');
+    expect(text).toContain('has no references to this target');
+  });
+
   it('filters label references and says how many it left out', async () => {
     const { text } = await run({ targetName: '@SYS1', referencedFrom: 'code', limit: 20 }, bridgeWith(2, 3));
     expect(text).toContain('**Total:** 2 reference(s) found');

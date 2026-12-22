@@ -707,6 +707,18 @@ async function findReferencesCore(
     // X++ source, so it would answer "0" for a question it cannot see into.
     if (referencedFrom === 'metadata') {
       const status = bridgeOutcome.status;
+      // 'empty': the xref database WAS queried and had no rows for the resolved path(s).
+      // "Nothing was looked up" would be false; it is a zero, as far as those paths go.
+      if (status === 'empty') {
+        let out = `# References to \`${targetName}\`\n\n**Total:** 0 reference(s) found\n` +
+          `_Source: ${sourceLabel} — declarative metadata references_\n\n` +
+          `The cross-reference database has no references to this target, from metadata or from X++ code. ` +
+          `Resolved xref path(s):\n`;
+        for (const t of bridgeTargets) out += `- \`${t}\`\n`;
+        out += `\nIf you expected results, check the name and \`targetType\`. The cross-references are only as ` +
+          `current as this machine's last Visual Studio build with cross-references.\n`;
+        return { content: [{ type: 'text', text: out }] };
+      }
       const advice = bridgeFallbackAdvice(status, context);
       return { content: [{ type: 'text', text:
         `# References to \`${targetName}\`\n\n` +
