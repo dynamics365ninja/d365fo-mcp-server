@@ -5,7 +5,8 @@
 
 import type { ModifyOperation } from '../operation.js';
 import { addControl, renameControl, removeControl, moveControl, wrapControls } from './controls.js';
+import { addPart } from './parts.js';
 
 export const FORM_OPERATIONS: readonly ModifyOperation[] = [
-  addControl, renameControl, removeControl, moveControl, wrapControls,
+  addControl, renameControl, removeControl, moveControl, wrapControls, addPart,
 ];

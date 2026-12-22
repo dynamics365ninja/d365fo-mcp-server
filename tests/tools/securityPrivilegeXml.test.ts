@@ -627,7 +627,7 @@ describe('addDataEntityPermission', () => {
     expect(r.xml).toContain('<Read>Allow</Read>');
     expect(r.xml).not.toContain('<Create>Allow</Create>');
     expect(r.xml).not.toContain('<Delete>Allow</Delete>');
-    expect(r.added).toEqual({ entityName: 'MyEntity' });
+    expect(r.added).toEqual({ entityName: 'MyEntity', methods: [] });
   });
 
   it('writes a maintain grant ALPHABETICALLY, like every other grant', () => {
@@ -701,5 +701,132 @@ describe('addDataEntityPermission', () => {
     const secondIdx = addedResult.xml.indexOf('<Name>SecondEntity</Name>');
     expect(firstIdx).toBeGreaterThan(-1);
     expect(secondIdx).toBeGreaterThan(firstIdx);
+  });
+});
+
+describe('adding a permission that is already there with another grant', () => {
+  // The name was the whole test: maintain asked for on a Read permission, or an
+  // entry point for another object under the same name, was answered "already
+  // present" and nothing changed.
+  const privilege = () => buildAxSecurityPrivilegeXml('ContosoPrivilege', {});
+
+  it('changes the grant of an entry point when accessLevel differs', () => {
+    const once = addSecurityEntryPoint(privilege(), { objectName: 'ContosoMenuItem', objectType: 'MenuItemDisplay' });
+    if (once.kind !== 'added') throw new Error(once.kind);
+    const r = addSecurityEntryPoint(once.xml, {
+      objectName: 'ContosoMenuItem', objectType: 'MenuItemDisplay', accessLevel: 'maintain',
+    });
+    expect(r.kind).toBe('grant-updated');
+    if (r.kind !== 'grant-updated') return;
+    expect(r.from).toBe('Read');
+    expect(r.to).toBe('Correct+Create+Delete+Read+Update');
+    expect(r.xml.match(/<AxSecurityEntryPointReference>/g)).toHaveLength(1);
+    expect(r.xml).toContain('<Delete>Allow</Delete>');
+    // Element order inside the reference is unchanged: Name, Grant, ObjectName.
+    expect(r.xml.indexOf('<Name>ContosoMenuItem</Name>')).toBeLessThan(r.xml.indexOf('<Grant>'));
+    expect(r.xml.indexOf('<Grant>')).toBeLessThan(r.xml.indexOf('<ObjectName>'));
+  });
+
+  it('leaves the entry point alone when accessLevel is not sent', () => {
+    const once = addSecurityEntryPoint(privilege(), {
+      objectName: 'ContosoMenuItem', objectType: 'MenuItemDisplay', accessLevel: 'maintain',
+    });
+    if (once.kind !== 'added') throw new Error(once.kind);
+    expect(addSecurityEntryPoint(once.xml, { objectName: 'ContosoMenuItem', objectType: 'MenuItemDisplay' }).kind)
+      .toBe('already-present');
+  });
+
+  it('refuses an entry point of the same name for another object', () => {
+    const once = addSecurityEntryPoint(privilege(), { objectName: 'ContosoMenuItem', objectType: 'MenuItemDisplay' });
+    if (once.kind !== 'added') throw new Error(once.kind);
+    const r = addSecurityEntryPoint(once.xml, {
+      objectName: 'ContosoOtherMenuItem', objectType: 'MenuItemDisplay', name: 'ContosoMenuItem',
+    });
+    expect(r.kind).toBe('different-target');
+  });
+
+  it('refuses an entry point of the same name for another type', () => {
+    const once = addSecurityEntryPoint(privilege(), { objectName: 'ContosoMenuItem', objectType: 'MenuItemDisplay' });
+    if (once.kind !== 'added') throw new Error(once.kind);
+    expect(addSecurityEntryPoint(once.xml, { objectName: 'ContosoMenuItem', objectType: 'MenuItemAction' }).kind)
+      .toBe('different-target');
+  });
+
+  it('changes the grant of a data entity permission when accessLevel differs', () => {
+    const once = addDataEntityPermission(privilege(), { entityName: 'ContosoEntity' });
+    if (once.kind !== 'added') throw new Error(once.kind);
+    const r = addDataEntityPermission(once.xml, { entityName: 'contosoentity', accessLevel: 'maintain' });
+    expect(r.kind).toBe('grant-updated');
+    if (r.kind !== 'grant-updated') return;
+    expect(r.from).toBe('Read');
+    expect(r.xml.match(/<AxSecurityDataEntityPermission>/g)).toHaveLength(1);
+    expect(r.xml).toContain('<Create>Allow</Create>');
+    // Grant first, as in every shipped data entity permission.
+    expect(r.xml.indexOf('<Grant>')).toBeLessThan(r.xml.indexOf('<Name>ContosoEntity</Name>'));
+  });
+
+  it('answers already-present for the same data entity grant', () => {
+    const once = addDataEntityPermission(privilege(), { entityName: 'ContosoEntity', accessLevel: 'maintain' });
+    if (once.kind !== 'added') throw new Error(once.kind);
+    expect(addDataEntityPermission(once.xml, { entityName: 'ContosoEntity', accessLevel: 'maintain' }).kind)
+      .toBe('already-present');
+  });
+
+  // Grants also sit inside an entry point's <Forms> (form data sources) and a data entity
+  // permission's <Fields>; 17 shipped entry points and 2 data entity permissions have no
+  // <Grant> of their own. The first <Grant> of the block is then a nested one.
+  const formDataSourceGrant =
+    `\t\t\t<Forms>\n\t\t\t\t<AxSecurityEntryPointReferenceForm>\n\t\t\t\t\t<Name>ContosoForm</Name>\n` +
+    `\t\t\t\t\t<Controls />\n\t\t\t\t\t<DataSources>\n\t\t\t\t\t\t<AxSecurityEntryPointReferenceFormDataSource>\n` +
+    `\t\t\t\t\t\t\t<Name>ContosoTable</Name>\n\t\t\t\t\t\t\t<Grant>\n\t\t\t\t\t\t\t\t<Read>Allow</Read>\n\t\t\t\t\t\t\t</Grant>\n` +
+    `\t\t\t\t\t\t\t<Fields />\n\t\t\t\t\t\t</AxSecurityEntryPointReferenceFormDataSource>\n\t\t\t\t\t</DataSources>\n` +
+    `\t\t\t\t</AxSecurityEntryPointReferenceForm>\n\t\t\t</Forms>\n`;
+  const withEntryPoint = (grant: string) => privilege().replace(/<EntryPoints\s*\/>|<EntryPoints>\s*<\/EntryPoints>/,
+    `<EntryPoints>\n\t\t<AxSecurityEntryPointReference>\n\t\t\t<Name>ContosoMenuItem</Name>\n${grant}` +
+    `\t\t\t<ObjectName>ContosoMenuItem</ObjectName>\n\t\t\t<ObjectType>MenuItemDisplay</ObjectType>\n` +
+    `${formDataSourceGrant}\t\t</AxSecurityEntryPointReference>\n\t</EntryPoints>`);
+
+  it('changes the entry point\'s own grant, not a form data source grant below it', () => {
+    const xml = withEntryPoint(`\t\t\t<Grant>\n\t\t\t\t<Read>Allow</Read>\n\t\t\t</Grant>\n`);
+    const r = addSecurityEntryPoint(xml, { objectName: 'ContosoMenuItem', objectType: 'MenuItemDisplay', accessLevel: 'maintain' });
+    expect(r.kind).toBe('grant-updated');
+    if (r.kind !== 'grant-updated') return;
+    expect(r.xml).toContain(formDataSourceGrant);
+    expect(r.xml.match(/<Delete>Allow<\/Delete>/g)).toHaveLength(1);
+  });
+
+  it('writes a grant on an entry point that has none, after its Name, and leaves the form grant', () => {
+    const xml = withEntryPoint('');
+    const r = addSecurityEntryPoint(xml, { objectName: 'ContosoMenuItem', objectType: 'MenuItemDisplay', accessLevel: 'maintain' });
+    expect(r.kind).toBe('grant-updated');
+    if (r.kind !== 'grant-updated') return;
+    expect(r.from).toBe('(nothing)');
+    expect(r.xml).toContain(formDataSourceGrant);
+    expect(r.xml).toContain(
+      '\t\t\t<Name>ContosoMenuItem</Name>\n\t\t\t<Grant>\n\t\t\t\t<Correct>Allow</Correct>\n');
+    expect(r.xml.indexOf('<Correct>Allow')).toBeLessThan(r.xml.indexOf('<ObjectName>'));
+  });
+
+  it('writes a grant on a data entity permission that has none, first, and leaves the field grants', () => {
+    const fields =
+      `\t\t\t<Fields>\n\t\t\t\t<AxSecurityDataEntityFieldPermission>\n\t\t\t\t\t<Grant>\n\t\t\t\t\t\t<Read>Allow</Read>\n` +
+      `\t\t\t\t\t</Grant>\n\t\t\t\t\t<Name>ContosoField</Name>\n\t\t\t\t</AxSecurityDataEntityFieldPermission>\n\t\t\t</Fields>\n`;
+    const xml = privilege().replace(/<DataEntityPermissions\s*\/>|<DataEntityPermissions>\s*<\/DataEntityPermissions>/,
+      `<DataEntityPermissions>\n\t\t<AxSecurityDataEntityPermission>\n\t\t\t<Name>ContosoEntity</Name>\n${fields}` +
+      `\t\t\t<Methods />\n\t\t</AxSecurityDataEntityPermission>\n\t</DataEntityPermissions>`);
+    const r = addDataEntityPermission(xml, { entityName: 'ContosoEntity', accessLevel: 'maintain' });
+    expect(r.kind).toBe('grant-updated');
+    if (r.kind !== 'grant-updated') return;
+    expect(r.xml).toContain(fields);
+    expect(r.xml).toContain('\t\t<AxSecurityDataEntityPermission>\n\t\t\t<Grant>\n\t\t\t\t<Correct>Allow</Correct>\n');
+  });
+
+  it('refuses two entry points of one name in create', () => {
+    expect(() => buildAxSecurityPrivilegeXml('ContosoPrivilege', {
+      entryPoints: [
+        { objectName: 'ContosoMenuItem' },
+        { objectName: 'ContosoMenuItem', accessLevel: 'maintain' },
+      ],
+    })).toThrow(/two entry points are called 'ContosoMenuItem'/);
   });
 });
