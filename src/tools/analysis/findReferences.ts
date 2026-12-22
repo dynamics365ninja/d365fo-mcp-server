@@ -22,7 +22,9 @@ import {
 } from '../../xref/xrefSource.js';
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
+import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskReferences.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
+import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
 export const FindReferencesArgsSchema = z.object({
@@ -524,6 +526,15 @@ async function findReferencesCore(
           ? `The query on the xref SQLite file failed. ${SQLITE_ERROR_ADVICE}.`
           : 'The cross-reference query failed — check the bridge log.';
       const advice = bridgeFallbackAdvice(outcome.status, context);
+      // The developer's own models are small and on disk: read them for the id rather than
+      // answer nothing. Standard models stay unsearched, and the answer says so.
+      if (scope !== 'standard') {
+        const scan = await scanLabelReferencesOnDisk(targetName, symbolIndex as any).catch(() => null);
+        if (scan && scan.filesRead > 0) {
+          return { content: [{ type: 'text', text:
+            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') }] };
+        }
+      }
       return { content: [{ type: 'text', text:
         `# References to label \`${targetName}\`\n\n` +
         `⚠️ Label where-used requires the cross-reference database (DYNAMICSXREFDB), available when ` +
@@ -743,7 +754,7 @@ async function findReferencesCore(
     // intra-type calls are where that bites hardest. Recover them from the
     // declaring type's own source — one indexed lookup and up to three files.
     const intraTypeRefs = wantsMethod
-      ? scanDeclaringTypeSource(symbolIndex, ftsName, limit).filter(
+      ? scanDeclaringTypeSource(symbolIndex, ftsName, limit, owner).filter(
           // Same call site already reported from the index. The two paths cut
           // different windows around it (±1 line here, ±2 there), so equal
           // contexts never matched and every call both found was listed twice.
@@ -959,7 +970,12 @@ function bodyOf(row: { source?: string | null; source_snippet?: string | null })
  * reads that file and returns the real call sites, rather than telling the
  * caller to go and do it by hand.
  */
-function scanDeclaringTypeSource(symbolIndex: any, methodName: string, limit: number): Reference[] {
+function scanDeclaringTypeSource(
+  symbolIndex: any,
+  methodName: string,
+  limit: number,
+  ownerName?: string | null,
+): Reference[] {
   const found: Reference[] = [];
   if (!methodName) return found;
   try {
@@ -968,13 +984,28 @@ function scanDeclaringTypeSource(symbolIndex: any, methodName: string, limit: nu
     // Declaring types for this member — indexed by name, never a scan. Bounded:
     // a name shared by many types is exactly the unscoped case, and reading
     // every one of their files would cost more than the answer is worth.
-    const owners = db
-      .prepare(
+    //
+    // With an owner, only the owner is read. Without this, "find, owned by
+    // ContosoTable" read the first three of the thousands of types declaring
+    // `find` (never ContosoTable, as often as not) and listed THEIR calls.
+    // parent_name is compared BINARY, on idx_parent_type_name, so the owner is
+    // canonicalised to its indexed spelling first.
+    let owner: string | undefined;
+    if (ownerName?.trim()) {
+      try { owner = canonicalSymbolName(db, ownerName.trim()); } catch { /* not resolvable: use as given */ }
+      owner ??= ownerName.trim();
+    }
+    const owners = (owner
+      ? db.prepare(
+        `SELECT DISTINCT parent_name, file_path FROM symbols
+         WHERE name = ? AND type = 'method' AND parent_name = ? AND file_path IS NOT NULL
+         LIMIT 3`,
+      ).all(methodName, owner)
+      : db.prepare(
         `SELECT DISTINCT parent_name, file_path FROM symbols
          WHERE name = ? AND type = 'method' AND parent_name IS NOT NULL AND file_path IS NOT NULL
          LIMIT 3`,
-      )
-      .all(methodName) as Array<{ parent_name: string; file_path: string }>;
+      ).all(methodName)) as Array<{ parent_name: string; file_path: string }>;
 
     for (const owner of owners) {
       let source: string | undefined;
@@ -1107,21 +1138,50 @@ function prepareClassImplements(rdb: any): any {
   }
 }
 
+/**
+ * Every spelling under which classes declare `className` as their base.
+ *
+ * X++ names are case-insensitive and extends_class keeps each subclass's own
+ * spelling: the standard application has `extends RunBaseBatch` 988 times, and
+ * `RunBasebatch` and `RunbaseBatch` 7 more. `extends_class = ? COLLATE NOCASE`
+ * on the symbols table scans it (12 s cold on a full index). Read from the
+ * partial idx_extends_class alone, a covering scan of the rows that extend
+ * anything, it takes milliseconds. The exact spellings it returns are then
+ * matched BINARY, on that index.
+ */
+function extendsSpellings(rdb: any, className: string): string[] {
+  try {
+    const rows = rdb.prepare(
+      `SELECT DISTINCT extends_class AS spelling FROM symbols INDEXED BY idx_extends_class
+       WHERE extends_class IS NOT NULL AND extends_class = ? COLLATE NOCASE`,
+    ).all(className) as Array<{ spelling: string }>;
+    if (rows.length > 0) return rows.map(r => r.spelling);
+  } catch { /* index missing: the exact spelling below still answers */ }
+  return [className];
+}
+
+/** True when a comma-separated implements list names `interfaceName`, ignoring case. */
+function implementsListNames(list: string, interfaceName: string): boolean {
+  const wanted = interfaceName.toLowerCase();
+  return list.split(',').some(entry => entry.trim().toLowerCase() === wanted);
+}
+
 /** Find class references (extends, implements, instantiations) */
 function findClassReferences(symbolIndex: any, className: string, _scope: string, limit: number): Reference[] {
   const references: Reference[] = [];
   const rdb = symbolIndex.getReadDb();
 
-  // 1. Find classes that extend this class
+  // 1. Find classes that extend this class, under any spelling of its name
+  const spellings = extendsSpellings(rdb, className);
   const extendsStmt = rdb.prepare(`
     SELECT name, file_path, model, extends_class
     FROM symbols
     WHERE type = 'class'
-      AND extends_class = ?
+      AND extends_class IN (${spellings.map(() => '?').join(', ')})
     LIMIT ?
   `);
 
-  const extendRows = extendsStmt.all(className, limit);
+  const extendRows = extendsStmt.all(...spellings, limit);
   for (const row of extendRows) {
     references.push({
       file: row.file_path,
@@ -1135,9 +1195,16 @@ function findClassReferences(symbolIndex: any, className: string, _scope: string
   // 2. Find classes that implement this interface
   const implementsStmt = prepareClassImplements(rdb);
 
-  const implRows = implementsStmt.all(`%${className}%`, limit);
-  for (const row of implRows) {
-    if (row.implements_interfaces && row.implements_interfaces.includes(className)) {
+  // LIKE finds every list that CONTAINS the name, any case: "ContosoIPriced" is also
+  // in "ContosoIPricedAudit". The rows are filtered to whole names here, so the
+  // SQL limit (-1: none) must not cut the candidates before that; the loop stops
+  // at `limit` matches instead. The candidates are only classes that implement
+  // something AND contain the name, a few hundred rows of four short columns.
+  let implemented = 0;
+  for (const row of implementsStmt.all(`%${className}%`, -1)) {
+    if (implemented >= limit) break;
+    if (row.implements_interfaces && implementsListNames(row.implements_interfaces, className)) {
+      implemented++;
       references.push({
         file: row.file_path,
         model: row.model,

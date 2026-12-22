@@ -299,6 +299,41 @@ describe('add-field / modify-field fieldGroupPrompt', () => {
       expect(r?.success).toBe(false);
       expect(r?.message).toContain('table and table-extension fields only');
     });
+
+    it('fieldLabel="" removes the <Label> element without touching the bridge', async () => {
+      const file = await write('SalesLine.ContosoExt', base);
+      const r = await modifyFieldOp({} as any, 'SalesLine.ContosoExt', file, { fieldName: 'ContosoFrom', fieldLabel: '' });
+      expect(r?.success).toBe(true);
+      expect(bridgeModifyField).not.toHaveBeenCalled();
+      expect(r?.message).toContain('removed');
+      expect(await fs.readFile(file, 'utf-8')).not.toContain('<Label>');
+    });
+
+    it('fieldHelpText="" removes the <HelpText> element without touching the bridge', async () => {
+      const file = await write('SalesLine.ContosoExt', base);
+      const r = await modifyFieldOp({} as any, 'SalesLine.ContosoExt', file, { fieldName: 'ContosoFrom', fieldHelpText: '' });
+      expect(r?.success).toBe(true);
+      expect(bridgeModifyField).not.toHaveBeenCalled();
+      expect(r?.message).toContain('removed');
+      expect(await fs.readFile(file, 'utf-8')).not.toContain('<HelpText>');
+    });
+
+    it('fieldLabel="" and fieldHelpText="" also work on a plain AxTable (not an extension)', async () => {
+      const plainBase = table(
+        field('ContosoFrom', 'AxTableFieldDate', ['<AllowEdit>No</AllowEdit>', '<ExtendedDataType>FromDate</ExtendedDataType>', '<HelpText>@ContosoExt:H</HelpText>', '<Label>@ContosoExt:From</Label>']),
+        'AxTable', 'ContosoRentTable',
+      );
+      const file = await write('ContosoRentTable', plainBase);
+      bridgeModifyField.mockResolvedValue({ success: true, message: 'ok' });
+      const rLabel = await modifyFieldOp({} as any, 'ContosoRentTable', file, { fieldName: 'ContosoFrom', fieldLabel: '' });
+      expect(rLabel?.success).toBe(true);
+      expect(bridgeModifyField).not.toHaveBeenCalled();
+      expect(await fs.readFile(file, 'utf-8')).not.toContain('<Label>');
+      await fs.writeFile(file, plainBase); // reset
+      const rHelp = await modifyFieldOp({} as any, 'ContosoRentTable', file, { fieldName: 'ContosoFrom', fieldHelpText: '' });
+      expect(rHelp?.success).toBe(true);
+      expect(await fs.readFile(file, 'utf-8')).not.toContain('<HelpText>');
+    });
   });
 
   it('add-field-modification refuses fieldGroupPrompt before writing the label', async () => {
