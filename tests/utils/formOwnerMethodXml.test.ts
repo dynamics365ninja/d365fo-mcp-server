@@ -90,8 +90,8 @@ describe('removeFormOwnerMethod', () => {
     expect(removeFormOwnerMethod(FORM([m('init')]), 'init').kind).toBe('not-applicable');
   });
 
-  it('refuses a data-source FIELD method rather than guessing', () => {
-    expect(removeFormOwnerMethod(FORM([m('init')]), 'ContosoLine.Qty.modified').kind).toBe('refused');
+  it('reports a data-source FIELD method that is not there as not found (no longer refused)', () => {
+    expect(removeFormOwnerMethod(FORM([m('init')]), 'ContosoLine.Qty.modified').kind).toBe('not-found');
   });
 });
 

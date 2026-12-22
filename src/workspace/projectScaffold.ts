@@ -511,7 +511,8 @@ function isOwnFile(name: string, projectName: string, isDir: boolean): boolean {
 
 /** `AxClass\Foo` includes of a project file — its element membership. */
 export function elementIncludesOf(rnrprojXml: string): string[] {
-  return [...rnrprojXml.matchAll(/<Content\s+Include="(Ax[A-Za-z]+\\[^"]+)"/g)].map(m => m[1]);
+  // `/` is a separator to MSBuild as much as `\`, so `AxClass/Foo` is membership too.
+  return [...rnrprojXml.matchAll(/<Content\s+Include="(Ax[A-Za-z]+[\\/][^"]+)"/g)].map(m => m[1]);
 }
 
 /** Solutions listing this project (shared: beside the folders; per-project: inside it). Being listed is what vouches for a path. */

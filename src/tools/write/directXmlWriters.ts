@@ -2114,10 +2114,13 @@ export const directXmlAddQueryField = serializedOnFile(async (
   try {
     // Raw read, no BOM/EOL normalization: the file is only ever spliced.
     const raw = await fs.readFile(filePath, 'utf-8');
-    if (!/<AxQuery\b/.test(raw)) {
+    // An AxQuery, or a data entity: its ViewMetadata holds the same data source elements.
+    if (!/<AxQuery\b/.test(raw) && !/<AxDataEntityView[\s>]/.test(raw)) {
       return {
         success: false,
-        message: `❌ add-query-field: '${filePath}' is not an AxQuery — nothing was written. Use objectType="query".`,
+        message:
+          `❌ add-query-field: '${filePath}' is not an AxQuery or an AxDataEntityView — nothing was written. ` +
+          `Use objectType="query", "query-extension" or "data-entity".`,
       };
     }
     let current = raw;
@@ -2291,10 +2294,10 @@ const ENTITY_FIELD_PROP_ORDER: readonly string[] =
   ENTITY_FIELD_ELEMENT_ORDER.slice(1, ENTITY_FIELD_ELEMENT_ORDER.indexOf('Tags') + 1);
 
 /**
- * modify-field on a data-entity-extension: sets Label / HelpText / Mandatory / AllowEdit of a
+ * modify-field on a data-entity or data-entity-extension: sets (or, with an empty value, clears) Label / HelpText / Mandatory / AllowEdit of a
  * mapped field already in the file. An existing element is replaced in place; a missing one is
- * inserted in serializer order. Nothing else in the file is touched. Returns null when the
- * file is not a data-entity extension.
+ * inserted in serializer order. Nothing else in the file is touched. Also handles AllowEditOnCreate.
+ * Returns null when the file is neither a data entity nor a data-entity extension.
  */
 export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   filePath: string,
@@ -2304,13 +2307,15 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   let raw: string;
   try { raw = await fs.readFile(filePath, 'utf-8'); } catch { return null; }
   const content = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-  if (!/<AxDataEntityViewExtension\b/.test(content)) return null;
+  const isExtension = /<AxDataEntityViewExtension\b/.test(content);
+  if (!isExtension && !/<AxDataEntityView[\s>]/.test(content)) return null;
+  const owner = isExtension ? 'the extension' : 'the entity';
   const escapedName = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const fieldRe = new RegExp(
     `<AxDataEntityViewField\\b[^>]*>\\s*<Name>${escapedName}</Name>[\\s\\S]*?</AxDataEntityViewField>`, 'i');
   const found = fieldRe.exec(content);
   if (!found) {
-    return { success: false, message: `❌ modify-field: the extension has no field '${fieldName}' — nothing was written.` };
+    return { success: false, message: `❌ modify-field: ${owner} has no field '${fieldName}' — nothing was written.` };
   }
   let el = found[0];
   const indent = /\n([ \t]*)<Name>/.exec(el)?.[1] ?? '\t\t\t';
@@ -2318,6 +2323,9 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
     // An element may be empty (<Label />) or carry attributes; replace it whole, never add a second.
     const elementOf = (tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?(?:/>|>[^<]*</${tag}>)`);
     const existing = elementOf(prop);
+    // An empty value clears the property: the element is removed (an empty <Label/> would read as "no label"
+    // too, but leaves noise and differs from what the designer writes).
+    if (value === '') { el = el.replace(new RegExp(`(?:\\n[ \\t]*)?${existing.source}`), ''); continue; }
     const text = `<${prop}>${escapeXml(value)}</${prop}>`;
     if (existing.test(el)) { el = el.replace(existing, () => text); continue; }
     // Insert after the last element that precedes it in serializer order (else after <Name>).
@@ -2335,7 +2343,7 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
   await writeKeepingFormat(filePath, raw, updated);
   return {
     success: true,
-    message: `✅ Field '${fieldName}' updated on the extension (${Object.keys(props).join(', ')}); everything else in the file is untouched.`,
+    message: `✅ Field '${fieldName}' updated on ${owner} (${Object.keys(props).join(', ')}); everything else in the file is untouched.`,
   };
 });
 
@@ -2763,7 +2771,7 @@ export const directXmlDeleteAction = serializedOnFile(async (
   table: string | undefined,
   deleteAction: string | undefined,
   relation?: string | undefined,
-): Promise<{ success: boolean; message: string } | null> => {
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
     const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
@@ -2779,22 +2787,34 @@ export const directXmlDeleteAction = serializedOnFile(async (
 
     if (mode === 'remove') {
       if (!existing) {
-        return { success: true, message: `✅ Delete action '${name}' not present in ${filePath} — nothing to remove.` };
+        return { success: true, skipped: true, message: `✅ Delete action '${name}' not present in ${filePath} — nothing to remove.` };
       }
-      const updated = content.replace(blockRe, '');
+      // The last entry out leaves the collection empty, which the serializer writes as
+      // <DeleteActions />, not as an open and close tag with nothing between them.
+      const updated = content.replace(blockRe, '').replace(/<DeleteActions>\s*<\/DeleteActions>/, '<DeleteActions />');
       await writeFileAtomic(filePath, normalizeD365Xml(updated));
       return { success: true, message: `✅ Delete action '${name}' removed. File: ${filePath}` };
     }
 
-    // Canonical serialised order — see the header. Name first, then DeleteAction,
-    // then the optional Relation, then Table.
-    const renderEntry = (): string =>
-      `\t\t<AxTableDeleteAction>\n` +
-      `\t\t\t<Name>${name}</Name>\n` +
-      `\t\t\t<DeleteAction>${deleteAction ?? 'Restricted'}</DeleteAction>\n` +
-      (relation ? `\t\t\t<Relation>${relation}</Relation>\n` : '') +
-      `\t\t\t<Table>${table ?? name}</Table>\n` +
-      `\t\t</AxTableDeleteAction>`;
+    // Canonical serialised order, see the header: Name → DeleteAction → Relation →
+    // Table → Tags. On a rewrite of an existing entry the values the caller did not
+    // send are the entry's own: a change of type rebuilt the entry from the arguments
+    // alone, so it lost its Relation and its Tags, and its Table fell back to the
+    // entry name.
+    const childOf = (block: string, tag: string): string | undefined =>
+      new RegExp(`<${tag}>\\s*([^<]*?)\\s*</${tag}>`).exec(block)?.[1] || undefined;
+    const renderEntry = (keep?: string): string => {
+      const keptRelation = relation ?? (keep ? childOf(keep, 'Relation') : undefined);
+      const keptTable = table ?? (keep ? childOf(keep, 'Table') : undefined) ?? name;
+      const keptTags = keep ? childOf(keep, 'Tags') : undefined;
+      return `\t\t<AxTableDeleteAction>\n` +
+        `\t\t\t<Name>${name}</Name>\n` +
+        `\t\t\t<DeleteAction>${deleteAction ?? 'Restricted'}</DeleteAction>\n` +
+        (keptRelation ? `\t\t\t<Relation>${keptRelation}</Relation>\n` : '') +
+        `\t\t\t<Table>${keptTable}</Table>\n` +
+        (keptTags ? `\t\t\t<Tags>${keptTags}</Tags>\n` : '') +
+        `\t\t</AxTableDeleteAction>`;
+    };
 
     if (existing) {
       // Idempotency used to key on the NAME alone, so an entry whose DeleteAction
@@ -2806,15 +2826,18 @@ export const directXmlDeleteAction = serializedOnFile(async (
       const current = /<DeleteAction>\s*(\w+)\s*<\/DeleteAction>/.exec(existing[0])?.[1];
       const wanted = deleteAction ?? 'Restricted';
       if (current === wanted) {
-        return { success: true, message: `✅ Delete action '${name}' already present in ${filePath} — skipped (idempotent).` };
+        // skipped: nothing was written, so the caller does not report a change (or retag).
+        return { success: true, skipped: true, message: `✅ Delete action '${name}' already present in ${filePath} — skipped (idempotent).` };
       }
-      const rewritten = content.replace(blockRe, `${renderEntry()}\n`);
+      const rewrittenEntry = renderEntry(existing[0]);
+      const rewritten = content.replace(blockRe, () => `${rewrittenEntry}\n`);
       if (rewritten === content) return null;
       await writeFileAtomic(filePath, normalizeD365Xml(rewritten));
+      const target = /<Table>([^<]*)<\/Table>/.exec(rewrittenEntry)?.[1] ?? name;
       return {
         success: true,
         message:
-          `✅ Delete action '${name}' updated: ${current ?? '(none)'} → ${wanted} on ${table ?? name}. ` +
+          `✅ Delete action '${name}' updated: ${current ?? '(none)'} → ${wanted} on ${target}. ` +
           `File: ${filePath}`,
       };
     }
@@ -3137,6 +3160,26 @@ export const directXmlAddEntryPoint = serializedOnFile(async (
             `nothing written (idempotent). File: ${filePath}`,
         };
       }
+      case 'different-target': {
+        const e = outcome.existing;
+        return {
+          success: false,
+          message:
+            `Entry point '${e.name}' is already on the privilege for ${e.objectName} (${e.objectType}), not for ` +
+            `${outcome.given.objectName} (${outcome.given.objectType}) — nothing was written. Give the new entry ` +
+            `point its own entryPointName, or remove the existing one first with remove-entry-point.`,
+        };
+      }
+      case 'grant-updated': {
+        const e = outcome.existing;
+        await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+        return {
+          success: true,
+          message:
+            `✅ Entry point '${e.name}' (${e.objectName}, ${e.objectType}) was already on the privilege; its grant ` +
+            `changed from ${outcome.from} to ${outcome.to}. File: ${filePath}`,
+        };
+      }
     }
 
     await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
@@ -3164,7 +3207,7 @@ export const directXmlAddEntryPoint = serializedOnFile(async (
  */
 export const directXmlAddDataEntityPermission = serializedOnFile(async (
   filePath: string,
-  spec: { entityName: string; accessLevel?: string },
+  spec: { entityName: string; accessLevel?: string; methods?: unknown },
 ): Promise<{ success: boolean; message: string } | null> => {
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
@@ -3195,25 +3238,54 @@ export const directXmlAddDataEntityPermission = serializedOnFile(async (
             `${filePath} has no <DataEntityPermissions> collection to add to — nothing was written. ` +
             `A privilege written by this tool always has one; a hand-edited file may not.`,
         };
+      case 'bad-method-name':
+        return {
+          success: false,
+          message:
+            `entityMethods entry "${outcome.given}" is not a method name — nothing was written. ` +
+            `Pass the names of the data entity's methods, e.g. ["validateLines", "postJournal"].`,
+        };
       case 'already-present': {
-        const { entityName } = outcome.existing;
+        const { entityName, methods } = outcome.existing;
         return {
           success: true,
           message:
-            `ℹ️ Data entity permission for '${entityName}' is already on the privilege — ` +
-            `nothing written (idempotent). File: ${filePath}`,
+            `ℹ️ Data entity permission for '${entityName}'${methods.length ? ` (methods: ${methods.join(', ')})` : ''} ` +
+            `is already on the privilege — nothing written (idempotent). File: ${filePath}`,
+        };
+      }
+      case 'grant-updated': {
+        const { entityName } = outcome.existing;
+        await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+        return {
+          success: true,
+          message:
+            `✅ Data entity permission for '${entityName}' was already on the privilege; its grant changed ` +
+            `from ${outcome.from} to ${outcome.to}. File: ${filePath}`,
         };
       }
     }
 
     await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
-    const { entityName } = outcome.added;
-    console.error(`[modify_d365fo_file] ✅ directXmlAddDataEntityPermission: added '${entityName}' to ${filePath}`);
+    const { entityName, methods } = outcome.added;
+    console.error(`[modify_d365fo_file] ✅ directXmlAddDataEntityPermission: '${entityName}' in ${filePath}`);
+    if (outcome.kind === 'methods-added') {
+      const { skipped } = outcome.added;
+      return {
+        success: true,
+        message:
+          `✅ Invoke granted on ${methods.join(', ')} of '${entityName}', which the privilege already granted ` +
+          (outcome.grant
+            ? `(its own grant changed from ${outcome.grant.from} to ${outcome.grant.to}).`
+            : `(its own grant is unchanged).`) +
+          `${skipped.length ? ` Already granted: ${skipped.join(', ')}.` : ''} File: ${filePath}`,
+      };
+    }
     return {
       success: true,
       message:
-        `✅ Data entity permission for '${entityName}' added to the privilege. ` +
-        `File: ${filePath}`,
+        `✅ Data entity permission for '${entityName}' added to the privilege` +
+        `${methods.length ? `, with Invoke on ${methods.join(', ')}` : ''}. File: ${filePath}`,
     };
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlAddDataEntityPermission failed: ${err}`);

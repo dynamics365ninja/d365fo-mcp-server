@@ -272,7 +272,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
     'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
-    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design', 'rename-object',
+    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design', 'rename-object', 'move-object',
   ]).describe(
     'Operation to perform. ' +
     'replace-code REQUIRES parameters: oldCode (exact code to find) + newCode (replacement). ' +
@@ -396,6 +396,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'rename-control: the new name of the control. controlName is the current one.'
   ),
   newObjectName: z.string().optional(), dryRun: z.boolean().optional(), // rename-object, handled in write/renameObject.ts
+  targetModel: z.string().optional(), // move-object, handled in write/moveObject.ts
   positionType: z.string().optional().describe(
     'Optional positioning: AfterItem (needs previousSibling) | Begin | End. Omit to append at the ' +
     'end of the parent. Other values are refused — these are the ones D365FO metadata carries.'
@@ -579,6 +580,7 @@ export const ModifyD365FileArgsSchema = z.object({
   dutyName: z.string().optional().describe('add-duty / remove-duty: REQUIRED — the duty to reference, by AOT name.'),
   privilegeName: z.string().optional().describe('add-privilege / remove-privilege: REQUIRED — the privilege to reference, by AOT name.'),
   dataEntityName: z.string().optional().describe('add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to.'),
+  entityMethods: z.union([z.array(z.string()), z.string()]).optional().describe('add-data-entity-permission: methods of the data entity the privilege may invoke.'),
   operationName: z.string().optional().describe('add-service-operation / remove-service-operation: REQUIRED — the service operation name to add or remove.'),
 
   // For remove-diagnostic-suppression (ignore-diagnostic-list).
@@ -2290,7 +2292,7 @@ async function runModify(
 
     // The offline rule set on the same text. The object's <Declaration> supplies
     // the class header a method snippet lacks; without it, fewer rules apply.
-    const xppRuleNote = writtenXpp ? validateWrittenXpp(writtenXpp, afterContent, operation === 'replace-code' ? args.oldCode : undefined) : '';
+    const xppRuleNote = writtenXpp ? validateWrittenXpp(writtenXpp, afterContent, operation === 'replace-code' ? args.oldCode : undefined, context.symbolIndex) : '';
 
     const changedLinesNote = replaceCodeBefore !== null && afterContent !== null
       ? renderChangedLines(replaceCodeBefore, afterContent)
