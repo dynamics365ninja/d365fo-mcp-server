@@ -72,6 +72,14 @@ those are called out explicitly below.
   the folder" record even though the folder was still in use. The undo of the second object
   then kept the empty folder entry. The record is now read only once no object uses the folder.
 
+- **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
+  already cleaned.** When the active project and the model's project list named the same
+  `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
+  `k:/projects/a.rnrproj`), the membership lookup read it twice and listed it as an owner twice.
+  Delete removed the entry from the first and then reported "the entry did not match on
+  removal" for the second. Project paths are now compared case-insensitively with `/` and `\`
+  treated alike, so each project is read once.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
