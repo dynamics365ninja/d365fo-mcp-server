@@ -69,6 +69,8 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   resource: 'AxResource',
   'workflow-task': 'AxWorkflowTask',
   'workflow-automated-task': 'AxWorkflowAutomatedTask',
+  // A built-in business skill: the element here, its SKILL.md and resources in AxSkill/<Name>/.
+  skill: 'AxSkill',
 };
 
 /** The Ax* folder of an object type, or undefined for a type that has none. */

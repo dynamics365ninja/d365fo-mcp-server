@@ -46,6 +46,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { getConfigManager, extractModelFromFilePath } from '../../utils/configManager.js';
 import { isStandardModel } from '../../utils/modelClassifier.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
+import { isSkillElementPath, skillContentDir } from '../xml/skillXml.js';
 import { assertWritePathAllowed } from '../../utils/pathContainment.js';
 import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
 import { ProjectFileManager } from '../../workspace/projectFile.js';
@@ -308,6 +309,22 @@ export async function handleDeleteD365File(
     }
   }
 
+  // ── 5b. A skill's SKILL.md and resources ────────────────────────────────────
+  // They live in AxSkill\<Name>\ next to the element. Left behind, the folder is
+  // packaged with nothing pointing at it, and a later create of the same name finds it.
+  let skillNote = '';
+  if (objectType === 'skill' && isSkillElementPath(filePath)) {
+    const contentDir = skillContentDir(filePath);
+    try {
+      if (await fs.stat(contentDir).then(st => st.isDirectory(), () => false)) {
+        await fs.rm(contentDir, { recursive: true, force: true });
+        skillNote = `\n🧹 Removed its SKILL.md folder: ${contentDir}`;
+      }
+    } catch (e: any) {
+      skillNote = `\n⚠️ The element is deleted, but its SKILL.md folder was not: ${contentDir} (${e?.message ?? e}).`;
+    }
+  }
+
   // ── 6. Forget the object ────────────────────────────────────────────────────
   // Stale symbols outlive the file and every later search, prepare and
   // validate_code answers from them — the object reads as existing right up to
@@ -432,7 +449,7 @@ export async function handleDeleteD365File(
         `📦 Model: ${owningModel ?? modelForProjects ?? '(unknown)'}` +
         projectNote +
         failureNote +
-        indexNote +
+        indexNote + skillNote +
         suppressionNote +
         // Deliberately short: "run find_references before deleting" was advice the
         // reader can no longer act on, and the undo paragraph restated in prose what

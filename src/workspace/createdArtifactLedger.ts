@@ -48,6 +48,12 @@ export interface CreatedArtifact {
    * wrote. Set only when no file was there before, so undo never removes one it did not make.
    */
   companionFile?: string;
+  /**
+   * skill only: the AxSkill/<Name> folder (SKILL.md and resources) the create made next to
+   * the element. Set only when the folder did not exist before, so undo never removes one
+   * that was already there.
+   */
+  companionDir?: string;
 }
 
 /**

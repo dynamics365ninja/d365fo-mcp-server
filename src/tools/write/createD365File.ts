@@ -18,6 +18,7 @@ import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredViewExtensionProperties } from '../xml/viewExtensionXml.js';
 import { findIgnoredCompositeEntityProperties } from '../xml/compositeDataEntityXml.js';
+import { findIgnoredSkillProperties, prepareSkill, skillContentDir, skillInstructionsPath, toSkillFileText, type PreparedSkill } from '../xml/skillXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { findIgnoredFormPartProperties } from '../xml/formPartXml.js';
 import { findIgnoredCueGroupProperties, findIgnoredCueProperties } from '../xml/partCueXml.js';
@@ -328,7 +329,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map', 'composite-data-entity',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-      'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task', 'aggregate-dimension', 'aggregate-data-entity',
+      'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task', 'aggregate-dimension', 'aggregate-data-entity', 'skill',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -2247,6 +2248,22 @@ async function runCreate(
       effectiveProperties = { ...effectiveProperties, [RESOURCE_MODEL_STORE_KEY]: `${target.packageName}\\${target.modelName}` };
     }
 
+    // A skill is the element AND its SKILL.md (plus resources) in AxSkill\<Name>\. Both are
+    // checked before anything is written, so a refused SKILL.md never leaves an element behind
+    // that the platform's skill sync then skips (skillXml.ts).
+    let skillFiles: PreparedSkill | undefined;
+    if (args.objectType === 'skill') {
+      skillFiles = await prepareSkill(args.properties as Record<string, any> | undefined, p => fs.readFile(p, 'utf-8'));
+      if (skillFiles.error) {
+        return { content: [{ type: 'text', text: `❌ Skill ${finalObjectName} not written.\n${skillFiles.error}` }], isError: true };
+      }
+      effectiveProperties = {
+        ...effectiveProperties,
+        instructionsPath: skillInstructionsPath(basePath, modelPath, finalObjectName),
+        resourcePaths: skillFiles.resources!.map(r => r.path),
+      };
+    }
+
     // Generate (or use provided) XML content
     let xmlContent = args.xmlContent
       ? args.xmlContent
@@ -2535,6 +2552,33 @@ async function runCreate(
 
     const createTagsNote = await applyCreateTags(diskPath, args.properties);
 
+    // The skill's SKILL.md and resources, next to the element just written.
+    let skillNote = '';
+    let skillDirCreated = false;
+    if (skillFiles?.instructions !== undefined) {
+      const contentDir = skillContentDir(diskPath);
+      skillDirCreated = !(await fs.stat(contentDir).then(s => s.isDirectory(), () => false));
+      await fs.mkdir(contentDir, { recursive: true });
+      await writeFileAtomic(path.join(contentDir, 'SKILL.md'), skillFiles.instructions);
+      for (const r of skillFiles.resources ?? []) {
+        const target = path.join(contentDir, ...r.path.split('/'));
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await writeFileAtomic(target, toSkillFileText(r.content));
+      }
+      const fm = skillFiles.frontMatter!;
+      skillNote = `\n📄 SKILL.md written (front-matter name "${fm.name}"` +
+        (fm.listed ? `, fno-is-listed ${fm.listed}` : '') + (fm.version ? `, version ${fm.version}` : '') + ')' +
+        (skillFiles.resources?.length ? ` with ${skillFiles.resources.length} resource(s).` : '.') +
+        (args.properties?.featureClass ? '' : '\n⚠️ No featureClass: the skill is served in every environment the ' +
+          'package reaches, with no switch to turn it off.');
+    }
+    const ignoredSkillKeys = args.objectType === 'skill' && !args.xmlContent
+      ? findIgnoredSkillProperties(args.properties as Record<string, any> | undefined) : [];
+    if (ignoredSkillKeys.length) {
+      skillNote += `\n⚠️ ${ignoredSkillKeys.length} property key(s) were NOT written — the skill generator does not ` +
+        `read: ${ignoredSkillKeys.join(', ')}. See get_knowledge(kind="op-spec", topic="skill").`;
+    }
+
     // This path paid for the rebuild TWICE: once here on the response path, and
     // again inside the fire-and-forget bridgeValidateAfterWrite() below, which
     // already goes through the same coalescer before reading the object back.
@@ -2680,6 +2724,8 @@ async function runCreate(
         objectName: finalObjectName,
         projectPath: addedToProject,
         ...(resourceContentCreated ? { companionFile: resourceContentCreated } : {}),
+        // Undo takes the skill's SKILL.md folder along, but only one this create made.
+        ...(skillDirCreated ? { companionDir: skillContentDir(normalizedFullPath) } : {}),
       });
     }
 
@@ -2709,7 +2755,11 @@ async function runCreate(
         args.properties,
         args.objectType === 'data-entity'
           ? findIgnoredEntityProperties(args.properties as Record<string, any> | undefined)
-          : [],
+          // A skill's instructions is the SKILL.md text, written to its own file: the
+          // element holds its path. Unread keys are named by the skill note already.
+          : args.objectType === 'skill' && !args.xmlContent
+            ? ['instructions', 'instructionsFile', ...ignoredSkillKeys]
+            : [],
       )));
     // Raw XML is written as given: elements the metadata reader skips (out of order)
     // are only visible by reading the file back through the metamodel (roundTripDrops.ts).
@@ -2758,6 +2808,7 @@ async function runCreate(
             (args.xmlContent ? '' : workflowCreateNotes(args.objectType, args.properties)) +
             (args.xmlContent ? '' : cueCreateNotes(args.objectType, args.properties, finalObjectName)) +
             resourceNote +
+            skillNote +
             stagingNote +
             (menuItemKindOf(args.objectType) ? await menuItemFormRefHint(diskPath) : '') +
             projectMessage +

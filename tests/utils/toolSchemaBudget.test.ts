@@ -318,7 +318,9 @@ const CHARS_PER_TOKEN = 4;
 // d365fo_file's objectType enum gained aggregate-dimension and aggregate-data-entity (+46). Paid
 // for in the same schema: addToProject no longer says "keep the default" (the default says it)
 // and projectPath is shorter. Measured payload after: 44_791. The ceiling holds.
-const TOTAL_BUDGET = 45_300;
+// Merged together (2026-12-22 merge train), the five deliberate raises above add up: 44_800 +
+// 200 + 200 + 300 + 300 + 200 = 46_000. Measured payload with every PR of that train: 45_812.
+const TOTAL_BUDGET = 46_000;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
 // install does: measured 324 chars for the tool (its schema, description and

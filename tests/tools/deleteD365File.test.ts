@@ -29,7 +29,7 @@ const PROJECT_B = 'K:\\VSProjects\\MyModel\\Maintenance\\Maintenance.rnrproj';
 
 const {
   mockUnlink, mockStat, mockRemoveFromProject, mockResolveMembership,
-  mockFindOnDisk, mockRemoveSymbols, mockRemoveLabels, mockForget, mockWriteFile, state,
+  mockFindOnDisk, mockRemoveSymbols, mockRemoveLabels, mockForget, mockWriteFile, mockRm, state,
 } = vi.hoisted(() => {
   const state = {
     owners: [] as string[],
@@ -49,7 +49,7 @@ const {
   return {
     state,
     mockUnlink: vi.fn(async () => {}),
-    mockStat: vi.fn(async () => ({ isFile: () => true, isDirectory: () => false })),
+    mockStat: vi.fn(async (_p?: unknown) => ({ isFile: () => true, isDirectory: () => false })),
     mockRemoveFromProject: vi.fn(async () => true),
     mockResolveMembership: vi.fn(async () => ({ status: state.membershipStatus, owners: state.owners })),
     mockFindOnDisk: vi.fn(async (..._args: any[]) => state.onDisk),
@@ -57,6 +57,7 @@ const {
     mockRemoveLabels: vi.fn(() => 0),
     mockForget: vi.fn(),
     mockWriteFile: vi.fn(async (..._args: any[]) => {}),
+    mockRm: vi.fn(async (..._args: any[]) => {}),
   };
 });
 
@@ -81,7 +82,7 @@ vi.mock('fs/promises', () => ({
   // writeFileAtomic (used by the post-delete BP-suppression cleanup) writes a
   // temp sibling and renames it over the target.
   rename: vi.fn(async () => {}),
-  rm: vi.fn(async () => {}),
+  rm: mockRm,
 }));
 
 vi.mock('../../src/utils/objectFileLookup', () => ({
@@ -181,6 +182,27 @@ beforeEach(() => {
 });
 
 describe('d365fo_file(action="delete")', () => {
+  it('takes a skill\'s SKILL.md folder along with the element', async () => {
+    const skillXml = `${PLD}\\MyPackage\\MyModel\\AxSkill\\ConDemoTicketSkill.xml`;
+    const skillDir = `${PLD}\\MyPackage\\MyModel\\AxSkill\\ConDemoTicketSkill`;
+    state.onDisk = skillXml;
+    mockStat.mockImplementation(async (p: any) => (p === skillDir
+      ? { isFile: () => false, isDirectory: () => true }
+      : { isFile: () => true, isDirectory: () => false }) as never);
+
+    const result = await handleDeleteD365File(req({ objectType: 'skill', objectName: 'ConDemoTicketSkill' }), ctx);
+
+    expect(result.isError, textOf(result)).toBeFalsy();
+    expect(mockUnlink).toHaveBeenCalledWith(skillXml);
+    expect(mockRm).toHaveBeenCalledWith(skillDir, { recursive: true, force: true });
+    expect(textOf(result)).toContain('Removed its SKILL.md folder');
+  });
+
+  it('removes no folder for any other object type', async () => {
+    await handleDeleteD365File(req({ objectType: 'form', objectName: 'ConDemoTicketTable' }), ctx);
+    expect(mockRm).not.toHaveBeenCalledWith(expect.stringMatching(/ConDemoTicketTable$/), expect.anything());
+  });
+
   it('deletes the XML and un-registers it from the project', async () => {
     const result = await handleDeleteD365File(
       req({ objectType: 'form', objectName: 'ConDemoTicketTable' }), ctx,

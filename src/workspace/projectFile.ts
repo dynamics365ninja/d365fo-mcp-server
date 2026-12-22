@@ -398,6 +398,7 @@ export class ProjectFileManager {
       resource: 'Resources',
       'workflow-task': 'Workflow Tasks',
       'workflow-automated-task': 'Workflow Automated Tasks',
+      skill: 'Skills',
     };
     return folderMap[objectType] || 'Classes';
   }

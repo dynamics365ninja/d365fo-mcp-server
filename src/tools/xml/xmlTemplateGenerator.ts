@@ -79,6 +79,7 @@ import { buildWorkflowXml } from './workflowXml.js';
 import { buildAxViewExtensionXml } from './viewExtensionXml.js';
 import { buildAxCompositeDataEntityXml } from './compositeDataEntityXml.js';
 import { buildAxAggregateDataEntityXml, buildAxAggregateDimensionXml } from './aggregateXml.js';
+import { buildAxSkillXml } from './skillXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
 import { buildAxFormPartXml } from './formPartXml.js';
 import { buildAxPartCueGroupXml, buildAxPartCueXml } from './partCueXml.js';
@@ -1290,6 +1291,8 @@ ${defaultParamGroupXml}
         return buildAxPartCueGroupXml(objectName, properties);
       case 'resource':
         return buildAxResourceXml(objectName, properties);
+      case 'skill':
+        return buildAxSkillXml(objectName, properties);
       default:
         throw new Error(`Unsupported object type: ${objectType}`);
     }
