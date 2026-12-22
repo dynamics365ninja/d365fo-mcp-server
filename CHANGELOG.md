@@ -29,6 +29,128 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+
+- **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
+  punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
+  the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
+  "post", and `Discount OR surcharge` every label with either word. `posting profile?` and
+  `Note: posting` raised an FTS5 syntax error and fell to the slower LIKE scan. Every word is
+  now quoted, so it is matched as text.
+
+- **`d365fo_file(action="undo")` undoes a created file after it was staged with `git add`.** Undo
+  counted any file in the git index as tracked and ran `git checkout HEAD -- <path>`, which fails
+  for a file HEAD does not have ("did not match any file(s) known to git"). Undo now asks whether
+  the file is in HEAD (`git cat-file -e HEAD:<path>`). A staged file that is not in HEAD is
+  handled like an untracked one: it is deleted only when this session created it, and its index
+  entry is removed with `git rm --cached`.
+
+- **`search` finds a word with letters outside ASCII.** The query cleaner kept only what `\w`
+  matches, which is ASCII, so `Přístup` became the words `P` and `stup`: the first was dropped
+  and the second searched as a prefix, which found words starting with "stup" and never the
+  description that holds "Přístup". The Czech stop words (`ukaž`, `třídy`) never matched for
+  the same reason. Letters of every script are now kept. No re-index needed.
+
+- **`update_symbol_index` takes the AOT folder from the file's own folder.** It took the first
+  folder in the whole path whose name starts with `Ax`, so a folder above the model named like
+  one (`C:\Users\axel\…`, `D:\AxDev\…`, or a model called `AxContosoTools`) won: the file was
+  indexed with a type made from that folder's name (`dev`) and the folder above it as its
+  model, and a model descriptor under such a folder was indexed as an object. The AOT folder is
+  now the file's parent (`AxLabelFile` for a label text file), and model re-index lists only
+  the XML files directly in an AOT folder. Run `update_symbol_index` on a file indexed under
+  the wrong model to correct it.
+
+- **Undo of a created object no longer removes a project entry the create did not add.** The
+  created-artifact ledger recorded the configured project for every create, so undo took the
+  object's `<Content Include>` out of a project that already listed it before the create. On the
+  bridge paths a create that registered in a project found in the solution recorded no project,
+  so undo left that entry behind. All three create paths now record the project only when
+  `addToProject` reported that it added the entry, and record the project it really used.
+
+- **Undoing two new objects of one type no longer leaves an empty project folder entry.** When a
+  create added a `<Folder Include>` (for example `Data Entities\`) and a second create put
+  another object in it, the undo of the first object read and dropped the "this session added
+  the folder" record even though the folder was still in use. The undo of the second object
+  then kept the empty folder entry. The record is now read only once no object uses the folder.
+
+- **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
+  already cleaned.** When the active project and the model's project list named the same
+  `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
+  `k:/projects/a.rnrproj`), the membership lookup read it twice and listed it as an owner twice.
+  Delete removed the entry from the first and then reported "the entry did not match on
+  removal" for the second. Project paths are now compared case-insensitively with `/` and `\`
+  treated alike, so each project is read once.
+
+- **Project writes treat `/` and `\` alike in `.rnrproj` Include and Folder entries.** MSBuild
+  reads both as a path separator, but every Include comparison used the text as written. A
+  project edited by hand or generated outside Visual Studio with `AxClass/Name` or
+  `Folder Include="Classes/"` got a second `AxClass\Name` entry and a second `Classes\` folder
+  on the next create, delete and undo did not find the entry to remove, and project removal did
+  not count it as membership. Includes are now compared with `/` folded to `\`.
+
+- **A model's `.rnrproj` is found in the solution whatever the case of its file name.** The
+  solution scan that picks the project to register a new object in (when `projectPath` is not
+  set) matched the model name and the `.rnrproj` extension case-sensitively, so
+  `contosoext.rnrproj` or `ContosoExt.RNRPROJ` was not found for model `ContosoExt` and the
+  create reported that no project exists. The match is now case-insensitive, as Windows file
+  names are.
+
+- **`validate_code` no longer reports SEL001 for `today()` in a comment or a string.** The rule
+  matched the raw text, so a trailing comment that named the old call, as in "ToDate = today()",
+  was reported as a deprecated call. It now matches code only, like the other select rules.
+
+- **`validate_code` accepts the short names of the report attributes.** RPT001 and RPT002
+  looked only for `SRSReportParameterAttribute` and `SRSReportDataSetAttribute`, so a data
+  provider that wrote `[SRSReportParameter(...)]` or `[SRSReportDataSet(...)]`, which X++
+  allows and shipped code uses, was reported as missing its contract or its dataset getter.
+  Both spellings now count, and a name that appears only in a comment no longer does.
+
+- **`validate_code` reports a table without a TableGroup or a Label as a warning, not an
+  error.** XML003 and XML002 made the result an error, but such a table compiles and deploys:
+  the platform reads a missing TableGroup as Miscellaneous, and shipped tables leave it out.
+  Both still show, and the XML003 fix now says that leaving it out means Miscellaneous.
+
+- **`validate_code` COC006 flags a static find only on the extended table.** In a table CoC
+  the rule reported any `X::find…(this.RecId)` as a re-read of the record, including a find on
+  another table that follows a foreign key to a different record, which `this.orig()` cannot
+  replace. It now reports a find only when `X` is the table the class extends.
+
+- **`validate_code` COC004 accepts a wrapper of a `[Replaceable]` method and warns on form
+  wrappers.** The compiler does not enforce an unconditional `next` when the wrapped method is
+  `[Replaceable]`, and does not hold wrappers on a form or its data sources, controls and data
+  fields to SYS10028, yet COC004 reported both as errors, also on shipped code that compiles.
+  With the symbol index available it now looks up the wrapped method on the class or table and
+  its ancestors and stays silent when it is Replaceable. Without the index it keeps the error and
+  says that a Replaceable base method is the exception. A form wrapper gets a warning. The
+  note that `d365fo_file` create and modify append after writing X++ asks the index the same
+  way, so writing such a wrapper no longer reports an error that "will fail the build".
+
+- **`validate_code` COC001 and COC004 check a CoC wrapper whose method header spans lines.**
+  Both needed the whole parameter list on the declaration line, so a wrapper written one
+  parameter per line, the usual layout for a long list, was never checked: a default value
+  copied into it, or a conditional `next`, went unreported. Both now read the header up to
+  the method body. COC004 also reads a dotted (.NET) return type and matches `next` in any
+  case, as X++ does.
+
+- **`validate_code` SEL004 reports only a while select nested in another.** The rule warned
+  about any method with two `while select` statements and no `join` anywhere, so loops that
+  follow one another were reported as N+1 queries, and a real nested loop passed as soon as
+  the method had a join elsewhere. It now locates each loop's body by brace depth and reports
+  the inner loop, naming the line of the loop around it.
+
+- **`validate_code` SEL005 stays inside the where clause.** The clause ran on until the next
+  `;` or `{`, so the aggregates of a later join (`join sum(Amount) from …`), a macro call that
+  ends the clause, and SysDa's `.where(...)` builder method were reported as function calls in
+  a where clause. The clause now ends at `join`, `order by`, `group by` and an index hint too,
+  and macros, aggregates and `.where(` are skipped. The fix text no longer says the call
+  prevents index usage: X++ evaluates it before the query is sent and passes the value.
+
+- **`validate_code` judges SEL010 and TTS001 per method when a whole class is pasted.** Both
+  took the top-level brace block as the method, which for a class with its methods inside the
+  class braces is the whole class. So a buffer declared in one method made SEL010 report a
+  select expression on the table name in another, and a transaction opened in one method and
+  closed in another passed TTS001 or was reported for the class. Both now split a pasted class
+  into its methods, and TTS001 points at the method's declaration line.
+
 - **A created security policy keeps its context type, primary table and query.** The XML
   writer for `security-policy` put `<ContextType>` after `<Label>` and `<RoleName>` before
   `<PrimaryTable>` and `<Query>`. The metadata reader drops an element that comes after one it
@@ -4972,7 +5094,6 @@ several entries below take effect only then, and each of those says so.
   channel in stdio mode), and a failed build is reported by name rather than
   as "metadata path not accessible".
 
-
 ---
 
 ## [1.17.1] — 2026-09-04
@@ -5007,7 +5128,6 @@ several entries below take effect only then, and each of those says so.
   not authored and the one noted-but-unfixed defect moved to `docs/BACKLOG.md`
   rather than disappearing with it. This is the second plan file to go the same
   way; the v3 one was deleted 2026-09-01.
-
 
 ### Added
 - **`report-design` — the first write path an AxReport has ever had.**
@@ -5234,7 +5354,6 @@ several entries below take effect only then, and each of those says so.
   Windows had dropped the two Linux `@biomejs` optional-dependency entries from
   the lockfile, which broke `npm ci` on the Linux CI runners; they are restored.
   (PR #1007)
-
 
 ---
 

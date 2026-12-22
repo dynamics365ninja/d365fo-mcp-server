@@ -176,6 +176,71 @@ describe('undo_last_modification — non-git ledger fallback', () => {
     expect(lookupCreatedArtifact(filePath)).toBeUndefined();
   });
 
+  it('undoes a created file that was staged with git add (main: checkout HEAD failed on it)', async () => {
+    // ls-files --error-unmatch counts a staged file as tracked, so undo ran
+    // `git checkout HEAD -- <path>`, which fails for a path HEAD does not have.
+    const repoDir = gitRepoIn(tmpDir);
+    const filePath = path.join(repoDir, 'ContosoStagedClass.xml');
+    fs.writeFileSync(filePath, '<AxClass><Name>ContosoStagedClass</Name></AxClass>', 'utf-8');
+    execFileSync('git', ['add', 'ContosoStagedClass.xml'], { cwd: repoDir, windowsHide: true });
+    recordCreatedArtifact({ filePath, objectType: 'class', objectName: 'ContosoStagedClass' });
+
+    const result = await undoLastModificationTool({ filePath }, {} as any);
+
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0].text).toMatch(/deleted staged new file/i);
+    expect(fs.existsSync(filePath)).toBe(false);
+    const staged = execFileSync('git', ['ls-files', '--', 'ContosoStagedClass.xml'], { cwd: repoDir, windowsHide: true }).toString();
+    expect(staged.trim()).toBe('');
+  });
+
+  it('undoes a staged created file that was changed again after git add', async () => {
+    // The index then differs from both the file and HEAD, and a plain
+    // `git rm --cached` refuses it ("staged content different from both").
+    const repoDir = gitRepoIn(tmpDir);
+    const filePath = path.join(repoDir, 'ContosoStagedChanged.xml');
+    fs.writeFileSync(filePath, '<AxClass>v1</AxClass>', 'utf-8');
+    execFileSync('git', ['add', 'ContosoStagedChanged.xml'], { cwd: repoDir, windowsHide: true });
+    fs.writeFileSync(filePath, '<AxClass>v2</AxClass>', 'utf-8');
+    recordCreatedArtifact({ filePath, objectType: 'class', objectName: 'ContosoStagedChanged' });
+
+    const result = await undoLastModificationTool({ filePath }, {} as any);
+
+    expect(result.isError).toBeFalsy();
+    expect(fs.existsSync(filePath)).toBe(false);
+    const staged = execFileSync('git', ['ls-files', '--', 'ContosoStagedChanged.xml'], { cwd: repoDir, windowsHide: true }).toString();
+    expect(staged.trim()).toBe('');
+  });
+
+  it('refuses a staged file this session did not create', async () => {
+    const repoDir = gitRepoIn(tmpDir);
+    const filePath = path.join(repoDir, 'ContosoStagedOther.xml');
+    fs.writeFileSync(filePath, '<AxClass/>', 'utf-8');
+    execFileSync('git', ['add', 'ContosoStagedOther.xml'], { cwd: repoDir, windowsHide: true });
+
+    const result = await undoLastModificationTool({ filePath }, {} as any);
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/did not\s+create it/);
+    expect(fs.existsSync(filePath)).toBe(true);
+  });
+
+  it('still reverts a committed file to HEAD', async () => {
+    const repoDir = gitRepoIn(tmpDir);
+    const filePath = path.join(repoDir, 'ContosoCommitted.xml');
+    fs.writeFileSync(filePath, '<AxClass>v1</AxClass>', 'utf-8');
+    const g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: repoDir, windowsHide: true });
+    g('add', '.');
+    g('commit', '-q', '-m', 'init');
+    fs.writeFileSync(filePath, '<AxClass>v2</AxClass>', 'utf-8');
+
+    const result = await undoLastModificationTool({ filePath }, {} as any);
+
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0].text).toMatch(/reverted tracked file/i);
+    expect(fs.readFileSync(filePath, 'utf-8')).toBe('<AxClass>v1</AxClass>');
+  });
+
   it('refuses, and keeps the file, on the git path when the ledger never saw it', async () => {
     // Safety: an untracked file this session did not create is an object from an
     // earlier session that is not committed yet. Deleting it would remove the
