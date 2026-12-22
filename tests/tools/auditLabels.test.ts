@@ -99,7 +99,22 @@ describe('collectLabelRefs', () => {
   it('reads new and legacy references', () => {
     const s = new Map<string, string>();
     collectLabelRefs('"@ContosoExt:A1" @SYS123 @Contoso2:B', s);
-    expect([...s.keys()].sort()).toEqual(['contoso2:b', 'contosoext:a1', 'sys:123']);
+    expect([...s.keys()].sort()).toEqual(['contoso2:b', 'contosoext:a1', 'sys:@sys123']);
     expect(s.get('contosoext:a1')).toBe('A1');
+  });
+});
+
+describe('labels audit of a legacy label file', () => {
+  it('matches @XYZ123 references to the "@XYZ123=" lines of a legacy file', async () => {
+    const leg = (lang: string) =>
+      path.join(root, 'ContosoExt', 'ContosoExt', 'AxLabelFile', 'LabelResources', lang, `CTX.${lang}.label.txt`);
+    await write(leg('en-US'), '@CTX1=Used legacy\n@CTX2=Unused legacy\n');
+    modelFiles.push(await write(path.join(root, 'ContosoExt', 'ContosoExt', 'AxClass', 'ContosoLegacy.xml'),
+      '<AxClass><Source>info("@CTX1"); info("@CTX9");</Source></AxClass>'));
+    index.bulkAddLabels([{ labelId: '@CTX1', labelFileId: 'CTX', model: 'ContosoExt', language: 'en-US', text: 'x', filePath: leg('en-US') }]);
+    const text = out(await call({ labelFileId: 'CTX', params: { audit: true } }));
+    expect(text).toContain('- Not referenced from any custom-model file: 1 (@CTX2)');
+    expect(text).toContain('## References to labels these files do not define: 1');
+    expect(text).toMatch(/do not define: 1\r?\n@CTX9(\r?\n|$)/);
   });
 });

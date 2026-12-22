@@ -34,7 +34,9 @@ export function collectLabelRefs(text: string, into: Map<string, string>): void 
     if (!into.has(key)) into.set(key, id);
   };
   for (const m of text.matchAll(/@([A-Za-z0-9_]+):([A-Za-z0-9_]+)/g)) add(m[1], m[2]);
-  for (const m of text.matchAll(/@([A-Za-z]+)(\d+)(?![A-Za-z0-9_:])/g)) add(m[1], m[2]);
+  // A legacy label file (SYS, PDS, …) keeps the whole reference as its id: the line in
+  // SYS.en-US.label.txt reads "@SYS1=…", so "@SYS1" is keyed as "sys:@sys1" to match it.
+  for (const m of text.matchAll(/@([A-Za-z]+)(\d+)(?![A-Za-z0-9_:])/g)) add(m[1], `@${m[1]}${m[2]}`);
 }
 
 interface RefSource {
@@ -126,7 +128,7 @@ export function danglingRefs(files: LabelFileOnDisk[], refs: Map<string, string>
     const prefix = `${f.labelFileId.toLowerCase()}:`;
     const defined = new Set([...f.rows.keys()].map(k => k.toLowerCase()));
     for (const [ref, id] of refs) {
-      if (ref.startsWith(prefix) && !defined.has(ref.slice(prefix.length))) out.push(`@${f.labelFileId}:${id}`);
+      if (ref.startsWith(prefix) && !defined.has(ref.slice(prefix.length))) out.push(id.startsWith('@') ? id : `@${f.labelFileId}:${id}`);
     }
   }
   return out.sort();
