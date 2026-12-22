@@ -245,3 +245,13 @@ describe('root handling', () => {
     expect(await looksLikeProjectsRoot(root)).toBe(true);
   });
 });
+
+describe('elementIncludesOf with forward slashes', () => {
+  it('counts an AxClass/Name include as membership, like AxClass\\Name', async () => {
+    const { elementIncludesOf } = await import('../../src/workspace/projectScaffold');
+    const xml = '<Project><ItemGroup>' +
+      '<Content Include="AxClass\\ContosoBackslash" /><Content Include="AxClass/ContosoForward" />' +
+      '</ItemGroup></Project>';
+    expect(elementIncludesOf(xml)).toEqual(['AxClass\\ContosoBackslash', 'AxClass/ContosoForward']);
+  });
+});

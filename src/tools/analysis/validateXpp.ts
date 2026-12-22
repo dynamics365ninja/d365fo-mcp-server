@@ -204,10 +204,15 @@ function matchAll(
 
 // Rule implementations
 
-/** SEL001 — today() is deprecated; use DateTimeUtil::getToday(...). */
+/**
+ * SEL001 — today() is deprecated; use DateTimeUtil::getToday(...).
+ *
+ * Matched on the masked text: a comment that names the old call ("ToDate = today()"
+ * in RetailKitConfigurator) or a string holding it is not a call.
+ */
 function checkTodayDeprecated(code: string): ValidationViolation[] {
   return matchAll(
-    code,
+    maskStringsAndComments(code),
     /\btoday\s*\(\s*\)/gi,
     'SEL001',
     // xppc compiles today() — this is a best-practice finding (BPUpgradeCodeToday),
