@@ -11,6 +11,8 @@
  * These spans let both checks see what the bridge sees.
  */
 
+import { fieldMethodParts, fieldMethodSourceSpans } from './formFieldMethodXml.js';
+
 /** A [start, end) character range of method source inside the XML text. */
 export interface SourceSpan {
   start: number;
@@ -77,6 +79,9 @@ export function methodSourceSpans(content: string, methodName?: string): SourceS
     const end = content.indexOf(CDATA_CLOSE, start);
     return end === -1 ? [] : [{ start, end }];
   }
+
+  // "DataSource.Field.method": the field's own <Methods>, under the data source holder's <Fields>.
+  if (fieldMethodParts(name)) return fieldMethodSourceSpans(content, name);
 
   const dot = name.indexOf('.');
   if (dot > 0) {
