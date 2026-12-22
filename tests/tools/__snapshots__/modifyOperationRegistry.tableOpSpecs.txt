@@ -85,7 +85,7 @@ build / verify / run_bp_check resolution overrides (topic="sdlc-overrides", pass
   packagePath, packageName, projectPath, targetFilter, targetElementType
 
 labels write plumbing and exact search (topic="labels", nested in `params`):
-  packageName, packagePath, projectPath, solutionPath, addToProject, createIfMissing, createLabelFileIfMissing, sortLabels, languages, defaultComment, description, force, searchPaths, updateIndex, allowExtensionLabelFile, idPrefix, comment, missingLanguage, audit, references, offset, exact, maxMatches, texts
+  packageName, packagePath, projectPath, solutionPath, addToProject, createIfMissing, createLabelFileIfMissing, sortLabels, languages, defaultComment, description, force, searchPaths, updateIndex, allowExtensionLabelFile, idPrefix, comment, missingLanguage, audit, references, export, targetLanguage, sourceLanguage, outputPath, importFile, format, offset, exact, maxMatches, texts
 
 ## add-field
 Parameter spec for operation 'add-field' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="add-field").
