@@ -69,9 +69,21 @@ function buildGrantXml(al: AccessLevel, entryPointType?: string): string {
   return ops.map(op => `${i}<${op}>Allow</${op}>`).join('\n');
 }
 
+/**
+ * The part of a permission block in front of its nested collections: an entry point's
+ * <Forms> and a data entity permission's <Fields> / <Methods> hold <Grant>s of their own
+ * (form data sources, fields, methods). An entry point or data entity permission without
+ * a <Grant> of its own (17 and 2 shipped) would otherwise be read, and rewritten, through
+ * the first nested one.
+ */
+function ownHead(block: string): string {
+  const at = block.search(/<(?:Forms|Fields|Methods)\b/);
+  return at < 0 ? block : block.slice(0, at);
+}
+
 /** The rights of a <Grant> and their values ("Read" → "Allow"), from a permission block. */
 function grantOf(block: string): Map<string, string> {
-  const body = /<Grant>([\s\S]*?)<\/Grant>/.exec(block)?.[1] ?? '';
+  const body = /<Grant>([\s\S]*?)<\/Grant>/.exec(ownHead(block))?.[1] ?? '';
   return new Map([...body.matchAll(/<(\w+)>\s*(\w+)\s*<\/\1>/g)].map(m => [m[1], m[2]] as [string, string]));
 }
 
@@ -86,10 +98,22 @@ function sameGrant(a: Map<string, string>, b: Map<string, string>): boolean {
   return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 }
 
-/** `block` with its <Grant> (either spelling) replaced by `grantXml`, kept at the <Grant>'s indent. */
-function replaceGrant(block: string, grantXml: string): string {
-  return block.replace(/([\t ]*)(?:<Grant>[\s\S]*?<\/Grant>|<Grant\s*\/>)/, (_m, indent: string) =>
-    `${indent}<Grant>\n${grantXml}\n${indent}</Grant>`);
+/**
+ * `block` with its own <Grant> (either spelling) replaced by `grantXml`, kept at the <Grant>'s
+ * indent. Without one, the <Grant> is written where the serializer has it: right after <Name> in
+ * an entry point (`after: 'name'`), first in a data entity permission (`after: 'open'`).
+ */
+function replaceGrant(block: string, grantXml: string, after: 'name' | 'open'): string {
+  const head = ownHead(block);
+  const rest = block.slice(head.length);
+  const own = /([\t ]*)(?:<Grant>[\s\S]*?<\/Grant>|<Grant\s*\/>)/;
+  if (own.test(head)) {
+    return head.replace(own, (_m, indent: string) => `${indent}<Grant>\n${grantXml}\n${indent}</Grant>`) + rest;
+  }
+  const indent = /^([\t ]*)<Name>/m.exec(head)?.[1] ?? '\t\t\t';
+  const grant = `${indent}<Grant>\n${grantXml}\n${indent}</Grant>\n`;
+  const anchor = after === 'name' ? /<Name>[^<]*<\/Name>[\t ]*\n/ : /<AxSecurityDataEntityPermission>[\t ]*\n/;
+  return head.replace(anchor, m => `${m}${grant}`) + rest;
 }
 
 export function buildAxSecurityPrivilegeXml(name: string, properties?: Record<string, any>): string {
@@ -400,7 +424,7 @@ export function addDataEntityPermission(
     }
     return {
       kind: 'grant-updated',
-      xml: xml.slice(0, existing.from) + replaceGrant(block, grantXml) + xml.slice(existing.to),
+      xml: xml.slice(0, existing.from) + replaceGrant(block, grantXml, 'open') + xml.slice(existing.to),
       existing: { entityName: existing.entityName },
       from: describeGrant(had),
       to: describeGrant(wanted),
@@ -519,7 +543,7 @@ export function addSecurityEntryPoint(
     if (spec.accessLevel === undefined || sameGrant(had, wanted)) return { kind: 'already-present', existing: ref };
     return {
       kind: 'grant-updated',
-      xml: xml.slice(0, existing.from) + replaceGrant(block, grantXml) + xml.slice(existing.to),
+      xml: xml.slice(0, existing.from) + replaceGrant(block, grantXml, 'name') + xml.slice(existing.to),
       existing: ref,
       from: describeGrant(had),
       to: describeGrant(wanted),
