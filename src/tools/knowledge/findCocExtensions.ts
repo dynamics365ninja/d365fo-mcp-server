@@ -11,6 +11,7 @@ import { scanFsExtensions } from '../../utils/fsExtensionScanner.js';
 import { tryBridgeCocExtensions } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
 import { canonicalSymbolName, subscribesToFtsMatch } from '../../utils/symbolLookup.js';
+import { compactNameList, customFirst } from '../../utils/customFirstList.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE, isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 
 /**
@@ -199,10 +200,15 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
         output += `Tip: Run extract-metadata and build-database to index class extensions.\n`;
       }
     } else {
-      output += `Found ${filtered.length} extension class(es):\n\n`;
-      const binaryIsv = binaryIsvClassNames(rdb, filtered.map(e => e.name));
-      for (let i = 0; i < filtered.length; i++) {
-        const ext = filtered[i];
+      // Custom models first, and every name in one compact line before the details:
+      // the reply is capped (extension_info, 6,000 chars) and the custom extensions are
+      // usually what the question is about.
+      const ordered = customFirst(filtered, e => e.name, e => e.model);
+      output += `Found ${ordered.length} extension class(es):\n`;
+      output += compactNameList(ordered, e => e.name, e => e.model);
+      const binaryIsv = binaryIsvClassNames(rdb, ordered.map(e => e.name));
+      for (let i = 0; i < ordered.length; i++) {
+        const ext = ordered[i];
         const binary = binaryIsv.has(ext.name.toLowerCase()) ? `, ${BINARY_ISV_NOTE}` : '';
         output += `[${i + 1}] ${ext.name} (${ext.model}${binary})\n`;
 

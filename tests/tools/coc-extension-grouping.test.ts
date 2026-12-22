@@ -131,7 +131,9 @@ describe('CoC extensions — grouping by extended element', () => {
     // The bullet is emitted once, and every counted class has one.
     const bullets = text.match(/^- \*\*/gm) ?? [];
     expect(bullets).toHaveLength(2);
-    expect(text.match(/GUPSalesTable_Extension/g) ?? []).toHaveLength(1);
+    expect(text.match(/\*\*GUPSalesTable_Extension\*\*/g) ?? []).toHaveLength(1);
+    // ... and named once more in the compact list above the groups.
+    expect(text).toContain('All 2 (custom models first):');
   });
 
   it('renders without headings when the bridge sends no element (older binary)', async () => {

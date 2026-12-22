@@ -140,12 +140,13 @@ describe('CoC extensions (bridge path) — method filter', () => {
   });
 
   it('leaves the output without a method filter unchanged', async () => {
-    // Snapshot taken from the formatter before this change.
+    // Snapshot of the formatter, with the compact name list added above the groups.
     expect(await render()).toMatchInlineSnapshot(`
       "CoC Extensions of: SalesTable
       _Source: C# bridge (DYNAMICSXREFDB)_
 
       Found 5 extension class(es):
+      All 5 (custom models first): ContosoSalesTableValidate_Extension [ContosoSales], ContosoSalesTableUpdate_Extension [ContosoSales], ContosoSalesTableFields_Extension [ContosoSales], ContosoSalesTableLegacy_Extension [ContosoLegacy], ContosoSalesTableForm_SalesTableDS_Extension [ContosoSales]
 
       ### Table SalesTable — 4
 
