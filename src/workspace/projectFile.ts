@@ -354,6 +354,7 @@ export class ProjectFileManager {
       'table-extension': 'Table Extensions',
       'form-extension': 'Form Extensions',
       'data-entity-extension': 'Data Entity Extensions',
+      'composite-data-entity': 'Composite Data Entities',
       report: 'Reports',
       // VS names these "<Kind> Menu Items", not "Menu Items <Kind>".
       'menu-item-display': 'Display Menu Items',

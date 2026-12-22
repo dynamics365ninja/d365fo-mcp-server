@@ -77,6 +77,7 @@ import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
 import { buildWorkflowXml } from './workflowXml.js';
 import { buildAxViewExtensionXml } from './viewExtensionXml.js';
+import { buildAxCompositeDataEntityXml } from './compositeDataEntityXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
 import { buildAxFormPartXml } from './formPartXml.js';
 import { buildAxPartCueGroupXml, buildAxPartCueXml } from './partCueXml.js';
@@ -1268,6 +1269,8 @@ ${defaultParamGroupXml}
         return XmlTemplateGenerator.generateAxAggregateMeasurementXml(objectName, properties);
       case 'license-code':
         return XmlTemplateGenerator.generateAxLicenseCodeXml(objectName, properties);
+      case 'composite-data-entity':
+        return buildAxCompositeDataEntityXml(objectName, properties);
       case 'workflow-category':
       case 'workflow-type':
       case 'workflow-approval':

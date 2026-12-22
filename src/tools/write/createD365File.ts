@@ -17,6 +17,7 @@ import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredViewExtensionProperties } from '../xml/viewExtensionXml.js';
+import { findIgnoredCompositeEntityProperties } from '../xml/compositeDataEntityXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { findIgnoredFormPartProperties } from '../xml/formPartXml.js';
 import { findIgnoredCueGroupProperties, findIgnoredCueProperties } from '../xml/partCueXml.js';
@@ -323,7 +324,7 @@ const CreateD365FileArgsSchema = z.object({
       'menu', 'menu-extension',
       'security-privilege', 'security-duty', 'security-role',
       'security-duty-extension', 'security-role-extension',
-      'business-event', 'tile', 'kpi', 'map',
+      'business-event', 'tile', 'kpi', 'map', 'composite-data-entity',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
       'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task',
@@ -806,6 +807,7 @@ const IGNORED_PROPERTY_FINDERS: Record<string, (p?: Record<string, any>) => stri
   'form-part': findIgnoredFormPartProperties,
   resource: findIgnoredResourceProperties,
   'view-extension': findIgnoredViewExtensionProperties,
+  'composite-data-entity': findIgnoredCompositeEntityProperties,
 };
 
 /** Note for a workflow category/type/approval or form-part create: the `properties` keys it did not read. */

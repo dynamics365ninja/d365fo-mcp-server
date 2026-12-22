@@ -1288,6 +1288,12 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'helpText?. The content file is written to AxResource\\ResourceContent\\<type>\\<fileName> beside the ' +
     'descriptor, BEFORE it, and an existing one is replaced only with overwrite=true. Any other key is listed in the ' +
     'reply as NOT written.',
+  'composite-data-entity':
+    'AxCompositeDataEntityView (one header entity with lines embedded, for DMF). rootDataEntity (REQUIRED: the entity ' +
+    'name, or {dataEntity, name?}), embedded[{dataEntity, relation (REQUIRED: the relation of that entity to the one ' +
+    'it is embedded in), name? (default the entity), embedded?[] (nested)}], label, configurationKey?, ' +
+    'developerDocumentation?, formRef?, entityCategory? (Parameter|Reference|Master|Document|Transaction), isReadOnly?, ' +
+    'tags?. Entity and relation names are written VERBATIM and checked at build.',
   'workflow-category': 'label, helpText?, module? (the ModuleAxapta value the category groups under, e.g. ' +
     'PurchaseOrder, Customer, Ledger)',
   'workflow-type':

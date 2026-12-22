@@ -330,6 +330,15 @@ those are called out explicitly below.
   RequestChange. An automated task takes `document` and `executionEventHandler`. Missing ones
   are refused and nothing is written. Parameters are in `get_knowledge(kind="op-spec")`.
 
+- **`d365fo_file(action="create")` creates composite data entities.** New
+  `objectType="composite-data-entity"` (`AxCompositeDataEntityView`, "Composite Data Entities"
+  in the project): one root entity and the entities embedded under it, the shape a header and
+  lines import or export uses in data management. Until now that was hand-written XML.
+  `properties.rootDataEntity` (required) and `embedded[{dataEntity, relation, name?,
+  embedded?}]`, plus label, configuration key, developer documentation, form, entity category
+  and read-only. The shape follows the 66 shipped composite entities. Entity and relation names
+  are written as given and checked at build.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

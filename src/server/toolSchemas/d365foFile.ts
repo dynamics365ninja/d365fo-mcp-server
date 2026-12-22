@@ -45,7 +45,7 @@ export const d365foFileTool = {
             'security-privilege', 'security-duty', 'security-role',
             'security-duty-extension', 'security-role-extension',
             'ignore-diagnostic-list', 'model-descriptor',
-            'business-event', 'tile', 'kpi', 'map',
+            'business-event', 'tile', 'kpi', 'map', 'composite-data-entity',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
             'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task',
@@ -126,7 +126,7 @@ export const d365foFileTool = {
           type: 'object',
           additionalProperties: true,
           description:
-            '[modify|project] Operation-specific parameters as ONE nested object, per the op-spec lookup above. ' +
+            '[modify|project] The operation\'s parameters as ONE object, per its op-spec. ' +
             'A missing/wrong one returns the COMPLETE spec.',
         },
         createBackup: { type: 'boolean', description: '[modify]', default: false },
