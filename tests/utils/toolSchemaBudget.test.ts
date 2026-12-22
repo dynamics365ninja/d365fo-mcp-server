@@ -272,6 +272,12 @@ const CHARS_PER_TOKEN = 4;
 // Thirteen parameter descriptions lost what their type, their enum or the tool's own text already
 // says: 45_095 -> 44_726, and the ceiling follows it down.
 //
+// d365fo_file's operation enum gained add-part (+11), the writer for a form's <Parts>. Paid for in
+// the same schema: the operation description drops "using" and "surgical", which the text around
+// them already says (-15). The ceiling holds.
+// Raised DELIBERATELY by 200 for get_workspace_info's `deepLink` (+176): the URL that opens a
+// menu item or runs a class on the dev environment. Agents spelled `?mi=` by hand and got the
+// `action:` prefix and SysClassRunner wrong; one string parameter is the whole contract.
 // Raised DELIBERATELY by 200 for get_workspace_info's `base` and the AOT summary of `changes`
 // (+178): the change set of a branch per object and element (fields, methods, controls), which
 // replaced reading a whole-branch `git diff` of AOT XML.
@@ -290,7 +296,7 @@ const TRACE_ENABLED_ALLOWANCE = 400;
 // (action=contract), so the published surface is the action enum, description and annotations.
 // Measured 457 chars with history and view in the action enum.
 const TFVC_ENABLED_ALLOWANCE = 500;
-const LARGEST_TOOL_BUDGET = 5_780;
+const LARGEST_TOOL_BUDGET = 5_800;
 
 async function getTools(): Promise<Array<{ name: string }>> {
   const ctx: any = { symbolIndex: {}, parser: {} };
@@ -395,7 +401,10 @@ describe('tool schema token budget', () => {
     // hand-edited-XML hole under src/Metadata — a model descriptor was the only
     // file the server could read but not write. The parameters stay out of the
     // schema, in the op-spec registry, like every other operation's.
-    for (const [name, cap] of [['d365fo_file', 5_780], ['generate_object', 3_400]] as const) {
+    //
+    // 5,780 -> 5,800 for operation "move-object" (15 chars in the enum, 5,780
+    // measured). Its parameters (targetModel, dryRun) live in the op-spec too.
+    for (const [name, cap] of [['d365fo_file', 5_800], ['generate_object', 3_400]] as const) {
       const tool: any = byName.get(name);
       expect(tool, `${name} is not published`).toBeDefined();
       const chars = JSON.stringify(tool).length;

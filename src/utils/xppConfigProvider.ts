@@ -20,6 +20,10 @@ export interface XppEnvironmentConfig {
   xrefDbName?: string;
   xrefDbServer?: string;
   description?: string;
+  /** CloudInstanceURL — the environment root Visual Studio opens, e.g. https://contoso.cloud.onebox.dynamics.com/ */
+  cloudInstanceUrl?: string;
+  /** DefaultCompany — the company Visual Studio starts the client in; often empty. */
+  defaultCompany?: string;
   fullFilename: string;             // Original filename without .json
 }
 
@@ -31,6 +35,8 @@ interface XppConfigJson {
   CrossReferencesDatabaseName?: string;
   CrossReferencesDbServerName?: string;
   Description?: string;
+  CloudInstanceURL?: string;
+  DefaultCompany?: string;
 }
 
 export class XppConfigProvider {
@@ -109,6 +115,8 @@ export class XppConfigProvider {
           xrefDbName: json.CrossReferencesDatabaseName,
           xrefDbServer: json.CrossReferencesDbServerName,
           description: json.Description,
+          cloudInstanceUrl: json.CloudInstanceURL || undefined,
+          defaultCompany: json.DefaultCompany || undefined,
           fullFilename: entry.name.replace(/\.json$/, ''),
         });
       } catch (err) {

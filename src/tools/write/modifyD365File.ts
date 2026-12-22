@@ -265,14 +265,14 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-field-modification',
     'add-data-source',
     'modify-property',
-    'add-control', 'remove-control', 'rename-control',
+    'add-control', 'remove-control', 'rename-control', 'add-part',
     'add-entry-point', 'remove-entry-point', 'add-data-entity-permission', 'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
     'add-service-operation', 'remove-service-operation',
     'remove-diagnostic-suppression', 'add-diagnostic-suppression',
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
     'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
-    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design', 'rename-object',
+    'add-query-range', 'remove-query-range', 'add-query-field', 'report-design', 'rename-object', 'move-object',
   ]).describe(
     'Operation to perform. ' +
     'replace-code REQUIRES parameters: oldCode (exact code to find) + newCode (replacement). ' +
@@ -385,10 +385,18 @@ export const ModifyD365FileArgsSchema = z.object({
     'controlName (required), controlType, controlDataSource, controlDataField, controlLabel, controlPattern, ' +
     'controlPatternVersion and its own controlChildren — e.g. a TabPage holding a Group holding the bound field.'
   ),
+  // add-part (dataSource, previousSibling and positionType are shared with other operations)
+  partName: z.string().optional().describe('add-part: REQUIRED — the <Name> of the part reference.'),
+  menuItemName: z.string().optional().describe('add-part: the display menu item that opens the part. Defaults to partName.'),
+  dataSourceRelation: z.string().optional().describe('add-part: the relation the part follows, e.g. "CustTable.DirPartyTable_FK".'),
+  isLinked: z.union([z.string(), z.boolean()]).optional().describe('add-part: Yes | No | Auto (default Auto).'),
+  runMode: z.string().optional().describe('add-part: Remote | Local (default Local).'),
+  partLocation: z.string().optional().describe('add-part: Auto | PreviewPane (default Auto).'),
   newControlName: z.string().optional().describe(
     'rename-control: the new name of the control. controlName is the current one.'
   ),
   newObjectName: z.string().optional(), dryRun: z.boolean().optional(), // rename-object, handled in write/renameObject.ts
+  targetModel: z.string().optional(), // move-object, handled in write/moveObject.ts
   positionType: z.string().optional().describe(
     'Optional positioning: AfterItem (needs previousSibling) | Begin | End. Omit to append at the ' +
     'end of the parent. Other values are refused — these are the ones D365FO metadata carries.'
@@ -572,6 +580,7 @@ export const ModifyD365FileArgsSchema = z.object({
   dutyName: z.string().optional().describe('add-duty / remove-duty: REQUIRED — the duty to reference, by AOT name.'),
   privilegeName: z.string().optional().describe('add-privilege / remove-privilege: REQUIRED — the privilege to reference, by AOT name.'),
   dataEntityName: z.string().optional().describe('add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to.'),
+  entityMethods: z.union([z.array(z.string()), z.string()]).optional().describe('add-data-entity-permission: methods of the data entity the privilege may invoke.'),
   operationName: z.string().optional().describe('add-service-operation / remove-service-operation: REQUIRED — the service operation name to add or remove.'),
 
   // For remove-diagnostic-suppression (ignore-diagnostic-list).
@@ -688,7 +697,8 @@ export const ModifyD365FileArgsSchema = z.object({
     'Source table field name for add-field on a data-entity-extension (e.g. "MyField"). Required alongside dataSource.'
   ),
   dataSource: z.string().optional().describe(
-    'Source data-source/table name on the entity for add-field on a data-entity-extension (e.g. "MyTable"). Required alongside dataField.'
+    'Source data-source/table name on the entity for add-field on a data-entity-extension (e.g. "MyTable"). Required alongside dataField. ' +
+    'add-part: the form data source the part follows.'
   ),
 
   // For modify-property
@@ -2282,7 +2292,7 @@ async function runModify(
 
     // The offline rule set on the same text. The object's <Declaration> supplies
     // the class header a method snippet lacks; without it, fewer rules apply.
-    const xppRuleNote = writtenXpp ? validateWrittenXpp(writtenXpp, afterContent, operation === 'replace-code' ? args.oldCode : undefined) : '';
+    const xppRuleNote = writtenXpp ? validateWrittenXpp(writtenXpp, afterContent, operation === 'replace-code' ? args.oldCode : undefined, context.symbolIndex) : '';
 
     const changedLinesNote = replaceCodeBefore !== null && afterContent !== null
       ? renderChangedLines(replaceCodeBefore, afterContent)
