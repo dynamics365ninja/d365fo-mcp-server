@@ -96,7 +96,7 @@ export const d365foFileTool = {
             'add-delete-action', 'remove-delete-action',
             'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
             'add-field-modification',
-            'add-data-source', 'add-control', 'remove-control', 'rename-control',
+            'add-data-source', 'add-control', 'remove-control', 'rename-control', 'add-part',
             'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
             'add-service-operation', 'remove-service-operation',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
@@ -106,11 +106,11 @@ export const d365foFileTool = {
             'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
             'modify-property',
             'add-query-range', 'remove-query-range', 'add-query-field',
-            'report-design', 'rename-object',
+            'report-design', 'rename-object', 'move-object',
           ],
           description:
-            '[modify] REQUIRED unless using operations[]. add-method also UPDATES in place; ' +
-            'replace-code: surgical oldCode→newCode.'
+            '[modify] REQUIRED unless operations[]. add-method also UPDATES in place; ' +
+            'replace-code: oldCode→newCode.'
         },
         operations: {
           type: 'array',

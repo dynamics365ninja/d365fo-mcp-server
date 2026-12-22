@@ -54,9 +54,57 @@ export async function getWorkspaceInfoTool(
   // Answered INSTEAD of the configuration dump, not alongside it: the two have
   // no reader in common, and appending a whole `git diff` to every workspace
   // read would be the opposite of what this consolidation is for.
-  if (args.changes === true || args.changes === 'true') {
-    const { reviewWorkspaceChangesTool } = await import('../sdlc/reviewWorkspaceChanges.js');
-    return reviewWorkspaceChangesTool({ directoryPath: args.directoryPath }, context);
+  //
+  // The answer opens with the change set in AOT terms (objects added, modified, deleted, and
+  // the methods, fields, controls ... that differ). Without `base` that is the uncommitted work
+  // and the raw `git diff HEAD` follows. With `base` the comparison is the branch against its
+  // merge base with that ref, and the raw diff is left out: on a branch it is too long to read.
+  if (args.changes === true || args.changes === 'true' || (typeof args.base === 'string' && args.base.trim())) {
+    const { reviewWorkspaceChangesTool, defaultCandidates } = await import('../sdlc/reviewWorkspaceChanges.js');
+    const { readChangeSet, renderChangeSetSummary } = await import('../sdlc/changeSetSummary.js');
+    const base = typeof args.base === 'string' && args.base.trim() ? args.base.trim() : undefined;
+    let summary: string | undefined;
+    try {
+      const candidates = args.directoryPath ? [args.directoryPath] : await defaultCandidates();
+      const cs = await readChangeSet(base ?? 'HEAD', candidates);
+      if ('error' in cs) {
+        if (base) return { content: [{ type: 'text', text: `❌ changes since "${base}": ${cs.error}` }], isError: true };
+      } else if (base || cs.objects.length > 0) {
+        summary = await renderChangeSetSummary(cs);
+      }
+    } catch {
+      // The summary is additive to the plain diff; a failure leaves the diff alone.
+    }
+    if (base) return { content: [{ type: 'text', text: summary ?? `No change since "${base}".` }] };
+    const review = await reviewWorkspaceChangesTool({ directoryPath: args.directoryPath }, context);
+    if (summary && Array.isArray(review?.content) && review.content[0]?.type === 'text' && !review.isError) {
+      review.content[0].text = `${summary}\n\n---\n${review.content[0].text}`;
+    }
+    return review;
+  }
+
+  // deepLink — the URL of a menu item or class runner on the dev environment. Built, never
+  // fetched, and answered instead of the configuration like `changes`.
+  if (args.deepLink !== undefined) {
+    const { deepLinkAnswer } = await import('./deepLink.js');
+    const xpp = await configManager.getActiveXppConfig().catch(() => null);
+    const answer = await deepLinkAnswer(args.deepLink, {
+      defaultCompany: xpp?.defaultCompany,
+      hasSymbol: context?.symbolIndex?.getSymbolByName
+        ? (name, type) => !!context.symbolIndex.getSymbolByName(name, type)
+        : undefined,
+      environmentRoot: async () => {
+        const { normalizeEnvironmentRoot } = await import('./deepLink.js');
+        const cloud = normalizeEnvironmentRoot(xpp?.cloudInstanceUrl);
+        if (cloud) return { url: cloud, source: `CloudInstanceURL of XPP config ${xpp!.fullFilename}` };
+        const { localAosUrl } = await import('../sdlc/aosWebConfig.js');
+        const local = await localAosUrl([
+          await configManager.getMicrosoftPackagesPath(), await configManager.getPackagePath(),
+        ]);
+        return local ? { url: local.url, source: local.source } : null;
+      },
+    });
+    return { content: [{ type: 'text', text: answer.text }], ...(answer.isError ? { isError: true } : {}) };
   }
 
   // A rejected projectName/projectPath is REPORTED, not returned on its own.

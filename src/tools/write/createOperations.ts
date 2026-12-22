@@ -12,14 +12,16 @@ import { argumentProblem } from './zodRefusal.js';
 export const MAX_BATCH_OPERATIONS = 20;
 
 /**
- * rename-object writes many files, and none of them is in the record an `atomic` rollback restores
- * from; the entries after it would name an object that is gone. So it never runs in a batch.
+ * rename-object and move-object write many files, and none of them is in the record an `atomic`
+ * rollback restores from; the entries after them would name a file that is gone. So they never run
+ * in a batch.
  */
 export function renameInBatchRefusal(operations: readonly unknown[]): string | undefined {
-  const at = operations.findIndex(e => isRec(e) && e.operation === 'rename-object');
+  const at = operations.findIndex(e => isRec(e) && (e.operation === 'rename-object' || e.operation === 'move-object'));
   if (at < 0) return undefined;
-  return `❌ operations[${at}]: rename-object runs on its own, not inside operations[]. Send the other operations ` +
-    `first, then d365fo_file(action="modify", operation="rename-object", …) as a separate call. Nothing was written.`;
+  const op = (operations[at] as Record<string, unknown>).operation as string;
+  return `❌ operations[${at}]: ${op} runs on its own, not inside operations[]. Send the other operations ` +
+    `first, then d365fo_file(action="modify", operation="${op}", …) as a separate call. Nothing was written.`;
 }
 
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

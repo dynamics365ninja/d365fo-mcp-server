@@ -19,6 +19,7 @@ import * as fs from 'fs/promises';
 import { withFileLock, writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import { removeFormOwnerMethod, replaceFormOwnerMethod, type FormOwnerMethodOutcome } from '../../utils/formOwnerMethodXml.js';
+import { addFormDataSourceFieldMethod, fieldMethodParts, fieldMethodSourceSpans } from '../../utils/formFieldMethodXml.js';
 import {
   directXmlAddFormControlMethod, directXmlAddMethod, directXmlRemoveMethod, viaXmlFallback,
 } from './directXmlWriters.js';
@@ -96,9 +97,11 @@ export async function addMethodWithXmlFallback(
   // has no arm for it and would add a form method with a dot in its name. Null means the
   // name is a data source's, or the override exists already: both stay with the bridge.
   if (objectType === 'form' && methodName.includes('.')) {
-    // A method of a data source or control that exists is updated in place, as a form-level one is.
-    // Three-part names (DataSource.Field.method) are new field methods: they carry on to the bridge.
-    const updated = methodName.split('.').length === 2
+    // A method of a data source, a data source field or a control that exists is updated in place,
+    // as a form-level one is. A NEW one carries on: a control override to the XML writer below, a
+    // data source or field method to the bridge (and, for a field method, to the XML when there is
+    // no bridge).
+    const updated = methodName.split('.').length === 2 || fieldMethodParts(methodName)
       ? await editFormOwnerMethod(
         filePath, methodName, 'add-method',
         xml => replaceFormOwnerMethod(
@@ -120,6 +123,14 @@ export async function addMethodWithXmlFallback(
   // in a call kept them). The XML path below normalises on write by itself.
   const eol = await readFileEol(filePath);
   const viaBridge = await bridgeAddMethod(bridge, objectType, objectName, methodName, source, eol);
+  // No bridge (not started, or no metadata on this machine): a new field method is written to the XML.
+  if (viaBridge === null && objectType === 'form' && fieldMethodParts(methodName)) {
+    const viaXml = await directXmlAddFormFieldMethod(
+      filePath, objectName, methodName,
+      xppMethodSourceForXml(ensureXppDocComment(source), methodBaseDepth(objectType, methodName)),
+    );
+    if (viaXml) return viaXmlFallback(viaXml);
+  }
   if (!isBridgeUnsupportedTypeDecline(viaBridge)) return viaBridge;
   // Same doc comment + indentation pass bridgeAddMethod applies, so both paths write alike.
   const viaXml = await directXmlAddMethod(
@@ -146,4 +157,47 @@ export async function removeMethodWithXmlFallback(
   if (!isBridgeUnsupportedTypeDecline(viaBridge)) return viaBridge;
   const viaXml = await directXmlRemoveMethod(filePath, methodName, declineReason(viaBridge));
   return viaXml ? viaXmlFallback(viaXml) : viaBridge;
+}
+
+/**
+ * A NEW data source field method ("DS.Field.method") written to the form's XML, then read back.
+ * Null when the file cannot be read or is not a form: the caller keeps the bridge's answer.
+ */
+async function directXmlAddFormFieldMethod(
+  filePath: string,
+  objectName: string,
+  methodName: string,
+  source: string,
+): Promise<{ success: boolean; message: string } | null> {
+  return withFileLock(filePath, async () => {
+    let content: string;
+    try {
+      content = (await fs.readFile(filePath, 'utf-8')).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    } catch {
+      return null;
+    }
+    const outcome = addFormDataSourceFieldMethod(content, methodName, source.replace(/\r\n/g, '\n'));
+    switch (outcome.kind) {
+      case 'not-applicable':
+      case 'exists':
+        return null;
+      case 'refused':
+        return { success: false, message: `❌ add-method '${methodName}' on form ${objectName}: ${outcome.reason} Nothing was written.` };
+    }
+    await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+    const after = (await fs.readFile(filePath, 'utf-8')).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    if (fieldMethodSourceSpans(after, methodName).length === 0) {
+      return {
+        success: false,
+        message: `❌ add-method: wrote ${filePath} but '${methodName}' is not in it afterwards — do not assume the change landed.`,
+      };
+    }
+    const qualified = `${outcome.ds}.${outcome.field}.${outcome.methodName}`;
+    return {
+      success: true,
+      message:
+        `✅ Method '${outcome.methodName}' added to field '${outcome.field}' of data source '${outcome.ds}' and verified on ` +
+        `disk in ${filePath}. Change it later with replace-code or add-method, methodName="${qualified}".`,
+    };
+  });
 }

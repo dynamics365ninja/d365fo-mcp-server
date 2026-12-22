@@ -27,11 +27,12 @@ export const FIELD_ELEMENT_ORDER = [
 // Mandatory joins them for the create's key-field default (tableBpDefaults.ts):
 // BPErrorTablePrimaryKeyNotMandatory. GroupPrompt (the caption a field shows inside a
 // field group) has no key in the bridge's AddField/ModifyField either; it is the one
-// text-valued property here.
-export const TABLE_FIELD_EDITABLE_PROPERTIES: readonly string[] = ['AllowEdit', 'AllowEditOnCreate', 'IgnoreEDTRelation', 'Mandatory', 'GroupPrompt', 'HelpText', 'StringSize'];
+// text-valued property here. Label is listed so an empty string can REMOVE the element
+// (clearing a duplicate EDT label to fix BPErrorFieldLabelIsCopyOfExtendedLabel).
+export const TABLE_FIELD_EDITABLE_PROPERTIES: readonly string[] = ['AllowEdit', 'AllowEditOnCreate', 'IgnoreEDTRelation', 'Mandatory', 'GroupPrompt', 'HelpText', 'Label', 'StringSize'];
 
 /** Properties whose value is text (a label reference or a number), not Yes/No. An empty value removes the element. */
-const TEXT_VALUED_PROPERTIES: ReadonlySet<string> = new Set(['GroupPrompt', 'HelpText', 'StringSize']);
+const TEXT_VALUED_PROPERTIES: ReadonlySet<string> = new Set(['GroupPrompt', 'HelpText', 'Label', 'StringSize']);
 
 export interface FieldEditResult {
   ok: boolean;
