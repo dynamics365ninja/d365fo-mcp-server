@@ -55,10 +55,11 @@ export const TABLE_OP_SPECS = {
       'fieldLabel/fieldHelpText/fieldMandatory apply. COMPUTED (data-entity only): computedFieldMethod=<static ' +
       'method> makes it a SQL computed column; pass sourceCode (the method, returning SysComputedColumn SQL) or ' +
       'have the method already on the entity; to compute an existing MAPPED field use modify-field ' +
-      'computedFieldMethod. ⚠ DMF staging: an unmapped field is NOT copied to the entity staging table ' +
-      'automatically by add-field (create with dataManagementEnabled does include them) — add the same field ' +
-      '(name, EDT/type) to the <Entity>Staging table with add-field on that table, or import/export of the ' +
-      'column fails. Example: d365fo_file(action="modify", objectType="data-entity", objectName="ContosoMyEntity", ' +
+      'computedFieldMethod. DMF staging (data-entity, mapped or unmapped): when the entity has data management ' +
+      'enabled and its staging table is in the same model, the field is added to that table too, with the type of ' +
+      'the table field it maps to or the type it declares; autoCorrect=false keeps the call to the entity. The reply ' +
+      'says when it could not be done (no staging table there, type unresolved); then add it with add-field on the ' +
+      'staging table, or import/export of the column fails. Example: d365fo_file(action="modify", objectType="data-entity", objectName="ContosoMyEntity", ' +
       'operation="add-field", fieldName="ContentBase64", fieldType="Notes", unmapped=true).',
   },
   'modify-field': {

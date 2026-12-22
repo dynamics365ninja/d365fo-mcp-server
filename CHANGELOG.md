@@ -82,6 +82,16 @@ those are called out explicitly below.
   On shipped metadata it fires on 37 of 4,743 entities with a staging table. A staging table
   that is not on disk is no finding.
 
+- **`add-field` on a data entity also adds the field to the entity's staging table.** When the
+  entity has data management enabled and its staging table is in the same model, the new field
+  (mapped or unmapped) gets a staging field with the type of the table field it maps to, or the
+  type it declares, resolved the same way the staging table create resolves its fields. Before,
+  only the entity got the field, and DMF import and export of that column failed until someone
+  added it to the staging table by hand. A type is never guessed: when it cannot be resolved, or
+  the staging table is somewhere else, nothing is written and the reply says what to add.
+  `autoCorrect=false` keeps the call to the entity. A key field gets a reminder to add it to
+  `StagingIdx` and the `DataEntity` relation.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
