@@ -3772,6 +3772,25 @@ const XML_PROPERTY_RULES = [
   checkFieldEdt,
 ];
 
+/**
+ * The index-backed lookups the rules may use for this code. COC004 asks whether a
+ * wrapped method is [Replaceable]; only code that extends something gets the lookup,
+ * so ordinary validation never touches the database. Shared by validate_code and the
+ * note a d365fo_file write appends, so both judge the same wrapper the same way.
+ */
+export function ruleContextFor(
+  code: string,
+  symbolIndex?: { getReadDb?: () => DbLike },
+): RuleContext | undefined {
+  if (!/\[\s*ExtensionOf\s*\(/i.test(code)) return undefined;
+  try {
+    const db = symbolIndex?.getReadDb?.();
+    return db ? { isReplaceable: replaceableLookup(db) } : undefined;
+  } catch {
+    return undefined; // index unavailable: COC004 says it cannot tell
+  }
+}
+
 export function runRules(
   code: string,
   codeType: 'xpp' | 'xml-table' | 'xml-form' | 'xml-any' | 'xml-report',
@@ -3835,15 +3854,9 @@ export async function validateXppTool(
   const stats = typeof serverContext?.symbolIndex?.getPropertyPresenceRatio === 'function'
     ? serverContext.symbolIndex
     : undefined;
-  // COC004 asks the index whether a wrapped method is [Replaceable]; only when the
-  // code extends something, so ordinary validation never touches the database.
-  let ctx: RuleContext | undefined;
-  if ((codeType === 'xpp' || codeType === 'xml-table') && /\[\s*ExtensionOf\s*\(/i.test(code)) {
-    try {
-      const db = serverContext?.symbolIndex?.getReadDb?.();
-      if (db) ctx = { isReplaceable: replaceableLookup(db) };
-    } catch { /* index unavailable: COC004 says it cannot tell */ }
-  }
+  const ctx = codeType === 'xpp' || codeType === 'xml-table'
+    ? ruleContextFor(code, serverContext?.symbolIndex)
+    : undefined;
   let violations = runRules(code, codeType, stats, ctx);
   // BP002 in a test class the source alone does not reveal (a method of a class that
   // reaches SysTestCase through a base such as a module's own test case).

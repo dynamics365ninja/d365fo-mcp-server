@@ -35,7 +35,9 @@ those are called out explicitly below.
   fields to SYS10028, yet COC004 reported both as errors, also on shipped code that compiles.
   With the symbol index available it now looks up the wrapped method on the class or table and
   its ancestors and stays silent when it is Replaceable. Without the index it keeps the error and
-  says that a Replaceable base method is the exception. A form wrapper gets a warning.
+  says that a Replaceable base method is the exception. A form wrapper gets a warning. The
+  note that `d365fo_file` create and modify append after writing X++ asks the index the same
+  way, so writing such a wrapper no longer reports an error that "will fail the build".
 
 ## [1.28.0] — 2026-12-17
 
