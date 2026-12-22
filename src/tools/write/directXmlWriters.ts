@@ -2317,6 +2317,11 @@ export const directXmlSetEntityExtensionFieldProps = serializedOnFile(async (
     // An element may be empty (<Label />) or carry attributes; replace it whole, never add a second.
     const elementOf = (tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?(?:/>|>[^<]*</${tag}>)`);
     const existing = elementOf(prop);
+    if (value === '') {
+      // Empty value means "remove the element". If absent, the state is already correct — skip.
+      if (existing.test(el)) el = el.replace(new RegExp(`\n[ \\t]*` + existing.source), '');
+      continue;
+    }
     const text = `<${prop}>${escapeXml(value)}</${prop}>`;
     if (existing.test(el)) { el = el.replace(existing, () => text); continue; }
     // Insert after the last element that precedes it in serializer order (else after <Name>).

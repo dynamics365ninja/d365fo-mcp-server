@@ -187,6 +187,16 @@ those are called out explicitly below.
   of the label above it, before the blank line or `# Section` line of the next group. A line
   starting with `#` is no longer read as a label.
 
+- **`modify-field` now accepts `fieldLabel=""` and `fieldHelpText=""` to remove the field's
+  `<Label>` or `<HelpText>` element.** Previously an empty string was silently ignored (falsy
+  check), so the bridge was called with no properties and returned "given no properties, so it
+  would change nothing." Passing `""` now routes the removal through the XML writer, which drops
+  the element and leaves everything else in the file untouched. The workaround of using
+  `replace-code` for this is no longer needed. Applies to `objectType="table"` and
+  `objectType="data-entity-extension"`, and to `objectType="table-extension"` for fields
+  the extension defines itself (not fields overriding a base-table field via
+  `add-field-modification`).
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
