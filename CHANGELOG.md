@@ -144,6 +144,13 @@ those are called out explicitly below.
   and macros, aggregates and `.where(` are skipped. The fix text no longer says the call
   prevents index usage: X++ evaluates it before the query is sent and passes the value.
 
+- **`validate_code` judges SEL010 and TTS001 per method when a whole class is pasted.** Both
+  took the top-level brace block as the method, which for a class with its methods inside the
+  class braces is the whole class. So a buffer declared in one method made SEL010 report a
+  select expression on the table name in another, and a transaction opened in one method and
+  closed in another passed TTS001 or was reported for the class. Both now split a pasted class
+  into its methods, and TTS001 points at the method's declaration line.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
