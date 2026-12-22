@@ -9,9 +9,11 @@ import {
   directXmlAddDataEntityDataSource, directXmlAddDataEntityField, directXmlSetTableFieldProperties,
   directXmlMakeEntityFieldComputed, directXmlRemoveDataEntityField, directXmlAddDataEntityUnmappedField, viaXmlFallback,
   directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation, directXmlSetEntityExtensionFieldProps,
+  directXmlAddQueryField,
 } from './directXmlWriters.js';
 import * as path from 'path';
 import { hasTagsToWrite } from './tagsApply.js';
+import { normalizeTagsInput } from '../xml/tagsEdit.js';
 import { entityFieldNames } from '../xml/dataEntityRelationEdit.js';
 import { renderOpSpec } from '../specs/d365foFileOpSpecs.js';
 import { z } from 'zod';
@@ -87,6 +89,7 @@ export async function entityAddDataSource(filePath: string, args: Args): Promise
   // The form vocabulary (ExistJoin/NotExistJoin) is accepted for the query's ExistsJoin/NoExistsJoin.
   const joinMode = /^exist(s)?join$/i.test(mode) ? 'ExistsJoin'
     : /^notexist(s)?join$/i.test(mode) ? 'NoExistsJoin' : (mode || undefined);
+  const dynamicFieldsOff = args.dynamicFields === false || args.dynamicFields === 'false' || args.dynamicFields === 'No';
   const r = await directXmlAddDataEntityDataSource(filePath, {
     name: args.dataSourceName,
     table: args.dataSourceTable,
@@ -95,7 +98,12 @@ export async function entityAddDataSource(filePath: string, args: Args): Promise
     joinField: args.joinField,
     relatedField: args.relatedField,
     readOnly: args.dataSourceReadOnly === true,
+    dynamicFields: dynamicFieldsOff ? false : undefined,
   });
+  if (r?.success && dynamicFieldsOff) {
+    r.message += `\nDynamicFields is off: it selects no columns yet. Select them with add-query-field ` +
+      `(objectType="data-entity", dataSource="${args.dataSourceName}"), or by add-field (dataField + dataSource), which adds the entry itself.`;
+  }
   return r ? viaXmlFallback(r) : null;
 }
 
@@ -163,6 +171,22 @@ export async function entityAddField(filePath: string, args: Args): Promise<OpRe
     label: args.fieldLabel,
     mandatory: args.fieldMandatory === undefined ? undefined : String(args.fieldMandatory),
   });
+  if (r?.success) {
+    // A data source with DynamicFields=No selects only what its <Fields> list names: without the entry the
+    // mapped field fails at build. DynamicFields=Yes is reported by the writer and left alone.
+    const tags = normalizeTagsInput(args.tags) || undefined;
+    const q = await directXmlAddQueryField(filePath, [{ dataSource: String(args.dataSource), fieldName: String(args.dataField), tags }]);
+    if (!q) r.message += `\n⚠️ Could not check whether data source '${args.dataSource}' selects '${args.dataField}'; verify with add-query-field.`;
+    else if (!q.success) {
+      // The entity field is already written: say so, and fail, so the build break is not hidden behind a ✅.
+      return viaXmlFallback({
+        success: false,
+        message: `${r.message}\n❌ The entity field was written, but its query field was not: ${q.message}\n` +
+          `Fix it with add-query-field (objectType="data-entity", dataSource="${args.dataSource}", fieldName="${args.dataField}", fieldAlias=<free name>).`,
+      });
+    }
+    else if (q.message.includes('✅')) r.message += `\n${q.message.split('\n')[0]}`;
+  }
   return r ? viaXmlFallback(r) : null;
 }
 
@@ -365,5 +389,5 @@ export const ENTITY_AND_FIELD_ZOD_PARAMS = {
   dataSources: z.array(z.string()).optional().describe('add-query-field: several data sources of ONE query, all-or-nothing (e.g. every union branch).'),
   fieldAlias: z.string().optional().describe('add-query-field: <Name> of the new field entry; defaults to fieldName.'),
   useRelations: z.boolean().optional().describe('add-data-source on a query-extension: true writes UseRelations=Yes and no relation (instead of joinField + relatedField or relationName).'),
-  dynamicFields: z.boolean().optional().describe('add-data-source on a query-extension: false selects no fields (list them with add-query-field); default DynamicFields=Yes.'),
+  dynamicFields: z.boolean().optional().describe('add-data-source on a query-extension or data-entity: false selects no fields (list them with add-query-field); default DynamicFields=Yes.'),
 };

@@ -2113,10 +2113,13 @@ export const directXmlAddQueryField = serializedOnFile(async (
   try {
     // Raw read, no BOM/EOL normalization: the file is only ever spliced.
     const raw = await fs.readFile(filePath, 'utf-8');
-    if (!/<AxQuery\b/.test(raw)) {
+    // An AxQuery, or a data entity: its ViewMetadata holds the same data source elements.
+    if (!/<AxQuery\b/.test(raw) && !/<AxDataEntityView[\s>]/.test(raw)) {
       return {
         success: false,
-        message: `❌ add-query-field: '${filePath}' is not an AxQuery — nothing was written. Use objectType="query".`,
+        message:
+          `❌ add-query-field: '${filePath}' is not an AxQuery or an AxDataEntityView — nothing was written. ` +
+          `Use objectType="query", "query-extension" or "data-entity".`,
       };
     }
     let current = raw;

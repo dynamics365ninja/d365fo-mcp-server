@@ -418,8 +418,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   dynamicFields: {
     type: 'boolean',
     description:
-      'add-data-source on a query-extension: false selects no fields (list them with add-query-field); ' +
-      'default true writes <DynamicFields>Yes</DynamicFields>.',
+      'add-data-source on a query-extension or data-entity: false selects no fields (list them with ' +
+      'add-query-field); default true writes <DynamicFields>Yes</DynamicFields>.',
   },
   insertIfEmpty: {
     type: 'boolean',
@@ -800,7 +800,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       '(default: the root), linkType is the join mode (default InnerJoin; OuterJoin for optional ' +
       'lookups), and joinField + relatedField are REQUIRED (joinField on the parent datasource, ' +
       'relatedField on the new table — DefaultDimension → DimensionSetEntity.RecId). dataSourceReadOnly=true ' +
-      'writes IsReadOnly. Map its fields afterwards with add-field (dataField + dataSource). ' +
+      'writes IsReadOnly. dynamicFields=false omits DynamicFields (= No): the joined table then selects only ' +
+      'the columns you name — add-field (dataField + dataSource) adds the matching query field itself, or use ' +
+      'add-query-field. Map its fields afterwards with add-field (dataField + dataSource). ' +
       'query-extension: joins a data source to joinSource — a data source of the base query (default: its ' +
       'only root) or one the extension adds (nested inside it); linkType is the join mode (default ' +
       'InnerJoin). The join is ONE of joinField + relatedField, relationName (a relation of the two tables, ' +
@@ -849,7 +851,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     required: ['fieldName'],
     optional: ['dataSource', 'dataSources', 'fieldAlias', 'tags'],
     note:
-      'objectType="query" (AxQuery), or "query-extension" (below). Appends <AxQuerySimpleDataSourceField> (<Name>, <Field>) as the ' +
+      'objectType="query" (AxQuery), "data-entity" (the data sources of its ViewMetadata query) or "query-extension" (below). Appends <AxQuerySimpleDataSourceField> (<Name>, <Field>) as the ' +
       'LAST entry of the <Fields> list that the named data source OWNS. Pass dataSource (<Name> of a root ' +
       'or embedded data source at any depth, e.g. "MyTable") or dataSources (several, one all-or-nothing ' +
       'call — use it for a union query, whose branches must keep identical field lists, so the new column ' +
@@ -861,7 +863,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'index. tags writes <Tags> on the new entry (D365FO_DEFAULT_TAG is not applied to it). ' +
       'objectType="query-extension": dataSource is a data source of the base query (the entry goes into ' +
       'the extension\'s root <Fields> with its <Parent>) or one the extension adds; tags is not taken. ' +
-      'A data entity ViewMetadata query is not covered by this operation.',
+      'objectType="data-entity": dataSource is the root or a joined data source of the entity; pair it with ' +
+      'add-data-source dynamicFields=false so only the named columns of the joined table are selected. ' +
+      'add-field on an entity does this step itself.',
   },
   'remove-query-range': {
     required: ['dataSourceName', 'rangeName'],
