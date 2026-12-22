@@ -38,6 +38,9 @@
  *   XML007  Table-level property that does not exist in the AxTable model
  *   XML011  Staging table whose alternate key allows one row per execution (#1285)
  *   ENT001  Entity child data source with UseRelations=Yes and no Relations (#1285)
+ *   ENT002  Data entity without a class <Declaration>
+ *   XML012  Entity whose staging table has no alternate key holding the entity key
+ *           (reads the staging table from disk, so it runs in the tool handler)
  *
  * Added from compiler diagnostics (see src/knowledge/compilerFacts.ts):
  *   FN002   a call to a predefined function this platform version does not have
@@ -96,6 +99,7 @@
  *   XML005  AxTable missing <ClusteredIndex> (only when standard usage ≥ threshold)
  */
 
+import fs from 'node:fs';
 import { z } from 'zod';
 import { findControlElementOrderViolations } from '../../validation/formControlElementOrder.js';
 import {
@@ -104,7 +108,14 @@ import {
   axTableElementRank,
 } from '../../utils/axTablePropertyOrder.js';
 import { maskXpp } from '../../utils/xppLexer.js';
-import { checkEntityChildRelations, checkStagingAlternateKey } from './entityXmlRules.js';
+import {
+  checkEntityChildRelations,
+  checkEntityDeclaration,
+  checkStagingAlternateKey,
+  checkStagingKeyCoversEntityKey,
+  entityStagingTableName,
+} from './entityXmlRules.js';
+import { findTableXmlPath, resetTableXmlIndexCache } from '../../utils/fieldControlTypes.js';
 import { checkDateArithmetic } from './typeOperandRules.js';
 import { checkVarAndConstDeclarations } from './declarationRules.js';
 import { checkOperators } from './operatorRules.js';
@@ -113,6 +124,7 @@ import { checkCollectionChangedWhileEnumerating } from './collectionMutationRule
 import { checkDeleteFromJoin, checkInsertRecordsetLiteral, checkSelectExpressionJoin } from './setBasedCompileRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
+import { replaceableLookup } from './replaceableLookup.js';
 import {
   COMPILER_VERSION,
   acceptsArgumentCount,
@@ -204,10 +216,15 @@ function matchAll(
 
 // Rule implementations
 
-/** SEL001 — today() is deprecated; use DateTimeUtil::getToday(...). */
+/**
+ * SEL001 — today() is deprecated; use DateTimeUtil::getToday(...).
+ *
+ * Matched on the masked text: a comment that names the old call ("ToDate = today()"
+ * in RetailKitConfigurator) or a string holding it is not a call.
+ */
 function checkTodayDeprecated(code: string): ValidationViolation[] {
   return matchAll(
-    code,
+    maskStringsAndComments(code),
     /\btoday\s*\(\s*\)/gi,
     'SEL001',
     // xppc compiles today() — this is a best-practice finding (BPUpgradeCodeToday),
@@ -255,32 +272,47 @@ function checkCrossCompanyPlacement(code: string): ValidationViolation[] {
 
 /**
  * SEL004 — Nested while select (N+1 anti-pattern).
- * Heuristic: two or more "while select" in the same code block without a join.
+ *
+ * A while select whose statement starts inside the body of another while select runs
+ * one query per outer row. Loops that follow one another are not nested: the rule used
+ * to report any method with two while selects and no join anywhere, which flagged 371
+ * shipped methods that loop over several buffers in turn (AssetRetirementSummaryDP_JP).
+ * The body is located by brace depth on the masked text; a body-less loop ends at its
+ * statement's ';'.
  */
 function checkNestedWhileSelect(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   const masked = maskStringsAndComments(code);
-  const lines = masked.split('\n');
-  const whileSelectLines: number[] = [];
-  lines.forEach((l, i) => {
-    if (/\bwhile\s+select\b/i.test(l) && !l.trimStart().startsWith('//')) {
-      whileSelectLines.push(i + 1);
+  const loops: Array<{ start: number; end: number }> = [];
+  const re = /\bwhile\s+select\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(masked)) !== null) {
+    const open = masked.indexOf('{', m.index);
+    const semi = masked.indexOf(';', m.index);
+    let end: number;
+    if (open !== -1 && (semi === -1 || open < semi)) {
+      const close = closingBracket(masked, open);
+      end = close === -1 ? masked.length : close;
+    } else {
+      end = semi === -1 ? masked.length : semi;
     }
-  });
-  if (whileSelectLines.length >= 2) {
-    // Only flag when there's no nearby "join" keyword (rough heuristic)
-    const hasJoin = /\bjoin\b/i.test(masked);
-    if (!hasJoin) {
-      violations.push({
-        rule: 'SEL004',
-        severity: 'warning',
-        line: whileSelectLines[1],
-        excerpt: `while select at lines ${whileSelectLines.join(', ')}`,
-        fix: 'Replace nested while select with a join in a single while select, or ' +
-          'pre-load the inner data into a Map/temp table. ' +
-          'Nested while select causes N+1 database queries (BPCheckNestedLoopinCode).',
-      });
-    }
+    loops.push({ start: m.index, end });
+  }
+
+  for (const inner of loops) {
+    const outer = loops.find(o => o.start < inner.start && inner.start < o.end);
+    if (!outer) continue;
+    const innerLine = lineNumber(masked, inner.start);
+    const outerLine = lineNumber(masked, outer.start);
+    violations.push({
+      rule: 'SEL004',
+      severity: 'warning',
+      line: innerLine,
+      excerpt: `while select at line ${innerLine} inside the while select at line ${outerLine}`,
+      fix: 'Replace nested while select with a join in a single while select, or ' +
+        'pre-load the inner data into a Map/temp table. ' +
+        'Nested while select causes N+1 database queries (BPCheckNestedLoopinCode).',
+    });
   }
   return violations;
 }
@@ -300,84 +332,75 @@ const INTRINSIC_FUNCTIONS = new Set([
   'menuitemoutputstr', 'varstr', 'con2str', 'int2str', 'num2str',
 ]);
 
+/** Aggregates of a select list: a later join's field list can carry them. */
+const SELECT_AGGREGATES = new Set(['sum', 'avg', 'count', 'minof', 'maxof']);
+
+/**
+ * Where a where clause ends: its statement's ';' or body '{', or the next clause of
+ * the select. A where clause comes before `join`, `order by`, `group by` and an index
+ * hint, so the text after one of those is no longer the clause: in
+ * `where a.X == b.Y join sum(Amount) from c` the `sum(` belongs to the join.
+ */
+const WHERE_CLAUSE_END = /[;{]|(?<!\.\s*)\b(?:join|order\s+by|group\s+by|index)\b/i;
+
 function checkFunctionInWhere(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   // Scan masked text so function-like tokens inside strings/comments aren't flagged.
   const lines = maskStringsAndComments(code).split('\n');
   // `inWhere` tracks an open where-clause spanning multiple lines; it must close at
-  // the clause's actual boundary (`;` or `{`), otherwise later unrelated code gets
-  // misattributed to "inside where clause".
+  // the clause's actual boundary, otherwise later unrelated code gets misattributed
+  // to "inside where clause".
   let inWhere = false;
   lines.forEach((rawLine, i) => {
     const line = rawLine.trimStart();
     if (line.startsWith('//') || line.startsWith('*')) return;
 
-    // Scan starts right after `where` if a new clause starts here, otherwise from line start.
-    let scanStart = 0;
-    if (!inWhere) {
-      const whereMatch = /\bwhere\b/i.exec(rawLine);
-      if (!whereMatch) return;
-      inWhere = true;
-      scanStart = whereMatch.index + whereMatch[0].length;
+    let pos = 0;
+    let reported = false;
+    while (pos < rawLine.length) {
+      if (!inWhere) {
+        // The where KEYWORD, not SysDa's `.where(...)` builder method.
+        const whereRe = /(?<!\.\s*)\bwhere\b/gi;
+        whereRe.lastIndex = pos;
+        const whereMatch = whereRe.exec(rawLine);
+        if (!whereMatch) return;
+        inWhere = true;
+        pos = whereMatch.index + whereMatch[0].length;
+      }
+
+      const rest = rawLine.slice(pos);
+      const endMatch = WHERE_CLAUSE_END.exec(rest);
+      const scanSegment = endMatch ? rest.slice(0, endMatch.index) : rest;
+
+      // Find function calls (word followed by '(') that are not intrinsics
+      const callPattern = /(#?)\b([a-zA-Z_]\w*)\s*\(/g;
+      let m: RegExpExecArray | null;
+      while (!reported && (m = callPattern.exec(scanSegment)) !== null) {
+        if (m[1]) continue; // a macro call (#inventDimExistsJoin(...)) is not a function
+        const fnName = m[2].toLowerCase();
+        if (INTRINSIC_FUNCTIONS.has(fnName) || SELECT_AGGREGATES.has(fnName)) continue;
+        // Skip common X++ keywords
+        if (['if', 'while', 'for', 'switch', 'catch', 'str', 'int', 'new', 'where'].includes(fnName)) continue;
+        violations.push({
+          rule: 'SEL005',
+          severity: 'warning',
+          line: i + 1,
+          excerpt: `${m[2]}(...) inside where clause`,
+          fix: `Assign the result of ${m[2]}() to a local variable BEFORE the select statement, ` +
+            'then use the variable in the where clause. ' +
+            'X++ evaluates the call before the query is sent and passes its result as a value, so the ' +
+            'database never applies it per row: a call meant to transform a column does not, and a local ' +
+            'makes the value visible when debugging.',
+        });
+        reported = true; // one violation per line is enough
+      }
+
+      if (!endMatch) return;
+      inWhere = false;
+      pos += endMatch.index + endMatch[0].length;
     }
-
-    // Clause ends at the first `;` or `{` at/after scanStart — don't scan past it.
-    const rest = rawLine.slice(scanStart);
-    const endMatch = /[;{]/.exec(rest);
-    const scanSegment = endMatch ? rest.slice(0, endMatch.index) : rest;
-
-    // Find function calls (word followed by '(') that are not intrinsics
-    const callPattern = /\b([a-zA-Z_]\w*)\s*\(/g;
-    let m: RegExpExecArray | null;
-    while ((m = callPattern.exec(scanSegment)) !== null) {
-      const fnName = m[1].toLowerCase();
-      if (INTRINSIC_FUNCTIONS.has(fnName)) continue;
-      // Skip common X++ keywords
-      if (['if', 'while', 'for', 'switch', 'catch', 'str', 'int', 'new', 'where'].includes(fnName)) continue;
-      violations.push({
-        rule: 'SEL005',
-        severity: 'warning',
-        line: i + 1,
-        excerpt: `${m[1]}(...) inside where clause`,
-        fix: `Assign the result of ${m[1]}() to a local variable BEFORE the select statement, ` +
-          'then use the variable in the where clause. ' +
-          'Function calls in where clauses prevent index usage and may cause unexpected results.',
-      });
-      break; // one violation per line is enough
-    }
-
-    if (endMatch) inWhere = false;
   });
   return violations;
-}
-
-/**
- * The body of the method whose declaration starts at `declIdx`, as masked lines,
- * located by brace depth. Returns [] when the declaration has no body.
- */
-function methodBodyLines(maskedLines: string[], declIdx: number): string[] {
-  let depth = 0;
-  let started = false;
-  const body: string[] = [];
-  for (let i = declIdx; i < maskedLines.length; i++) {
-    const line = maskedLines[i];
-    for (const ch of line) {
-      if (ch === '{') { depth++; started = true; }
-      else if (ch === '}') depth--;
-    }
-    if (started) {
-      if (i > declIdx) body.push(line);
-      if (depth <= 0) break;
-    } else if (i > declIdx + 2) {
-      break; // a declaration with no body within reach (interface method, abstract)
-    }
-  }
-  return body;
-}
-
-/** True when the method declared at `declIdx` calls `next` — i.e. it is a CoC wrapper. */
-function methodBodyCallsNext(maskedLines: string[], declIdx: number): boolean {
-  return methodBodyLines(maskedLines, declIdx).some(l => /\bnext\s+[A-Za-z_]/.test(l));
 }
 
 /**
@@ -400,51 +423,95 @@ function classDeclarationAfter(
 }
 
 /**
+ * A method declaration header, whitespace collapsed and leading attributes removed:
+ * modifiers, a return type (dotted for a .NET type), the name and the parameter list.
+ * The header can span lines — a long parameter list is usually one parameter per line.
+ */
+const METHOD_HEADER =
+  /^(?:(?:public|protected|private|internal|static|final|abstract|display|edit|server|client)\s+)*[A-Za-z_][\w.]*(?:\[\])?\s+([A-Za-z_]\w*)\s*\((.*)\)$/s;
+
+/** The comment markers masking leaves behind; the text between them is blank. */
+const COMMENT_MARKERS = /\/\/|\/\*|\*\//g;
+
+/**
+ * What can stand between the previous member and a method header: attributes, and the
+ * macro lines a class declaration often ends with (`#ISOCountryRegionCodes`), which
+ * have no ';' to end them.
+ */
+const LEADING_ATTRIBUTES_AND_MACROS = /^(?:\s*(?:\[[^\]]*\]|#\w+))*\s*/;
+
+/**
+ * The methods of masked source with their headers: the text between the previous
+ * ';', '{' or '}' and the body's '{'. Uses methodBlocks, so a pasted class is split
+ * into its methods.
+ */
+function methodsWithHeaders(masked: string): Array<{
+  name: string;
+  params: string;
+  paramsOffset: number;
+  body: string;
+}> {
+  const out: Array<{ name: string; params: string; paramsOffset: number; body: string }> = [];
+  for (const block of methodBlocks(masked)) {
+    if (masked[block.offset] !== '{') continue;
+    let start = block.offset - 1;
+    while (start >= 0 && !';{}'.includes(masked[start])) start--;
+    // Masking blanks comment text but keeps the // and /* */ markers: drop them too.
+    const raw = masked.slice(start + 1, block.offset).replace(COMMENT_MARKERS, m => ' '.repeat(m.length));
+    // Drop leading attributes ([Hookable(false)], [SysObsolete('…')]), class-level
+    // macro lines (#ISOCountryRegionCodes) and whitespace.
+    const lead = LEADING_ATTRIBUTES_AND_MACROS.exec(raw)?.[0].length ?? 0;
+    const header = raw.slice(lead).trimEnd();
+    const decl = METHOD_HEADER.exec(header.replace(/\s+/g, ' '));
+    if (!decl) continue;
+    const open = header.indexOf('(');
+    const close = header.lastIndexOf(')');
+    out.push({
+      name: decl[1],
+      params: header.slice(open + 1, close),
+      paramsOffset: start + 1 + lead + open + 1,
+      body: block.text,
+    });
+  }
+  return out;
+}
+
+/**
  * COC001 — Default parameter value copied into CoC wrapper signature.
- * Detects: inside an [ExtensionOf] class, any method whose parameter list
- * contains "= " (assignment default).
- * Pattern: public <type> <method>(...= ...) inside [ExtensionOf(...)] final class
+ * Detects: inside an [ExtensionOf] class, a method that calls `next` (a CoC wrapper)
+ * and whose parameter list contains "= " (assignment default). The parameter list
+ * may span lines.
  */
 function checkCocDefaultParam(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   if (!/\[ExtensionOf\s*\(/i.test(code)) return violations;
 
   const lines = code.split('\n');
-  const maskedLines = maskStringsAndComments(code).split('\n');
-  lines.forEach((rawLine, i) => {
-    if (rawLine.trimStart().startsWith('//')) return;
+  const masked = maskStringsAndComments(code);
+  for (const method of methodsWithHeaders(masked)) {
     // Only a CoC WRAPPER inherits the base signature; a brand-new method that an
     // extension class merely adds may carry defaults like any other method, and the
     // platform ships 20 such classes (HRMAbsenceCode_AppSuite_Extension.findByJobId,
     // SalesLineType_ApplicationSuite_Extension.saveStockPurchaseLine, …). The
     // distinguishing mark is a call to next inside the body.
-    if (!methodBodyCallsNext(maskedLines, i)) return;
-    // Method-like line with a default param: "public Foo method(Type _p = val)".
-    // The second alternative catches declarations with NO access modifier (legal
-    // X++ — members default to public). get_method's CoC template deliberately
-    // strips access modifiers, so a modifier-only regex misses the single most
-    // likely source of this defect: an agent pasting that template verbatim.
-    // It is anchored to a whole-line declaration (no trailing ';') so that call
-    // statements containing '=' inside parens — strFmt("a = %1", x) — don't match.
-    const withModifier = /\b(public|protected|private|internal)\b.*\([^)]*=\s*[^,)]+\)/.test(rawLine);
-    const bareDeclaration =
-      /^\s*(?:(?:static|final|abstract|display|edit|server|client)\s+)*[A-Za-z_]\w*\s+[A-Za-z_]\w*\s*\([^)]*=\s*[^,)]+\)\s*$/.test(rawLine);
-    if (withModifier || bareDeclaration) {
-      // Skip constructors (new()) — defaults there are intentional
-      if (/\bnew\s*\(/.test(rawLine)) return;
-      // Skip parm* accessor methods (standard DataContract pattern: parmX(T _v = v))
-      if (/\bparm[A-Z]/.test(rawLine)) return;
-      violations.push({
-        rule: 'COC001',
-        severity: 'error',
-        line: i + 1,
-        excerpt: rawLine.trim(),
-        fix: 'Remove default parameter values from CoC wrapper signatures. ' +
-          'The base method\'s defaults are already in effect when calling next. ' +
-          'Example: "public void salute(str message)" NOT "public void salute(str message = \\"Hi\\")".',
-      });
-    }
-  });
+    if (!new RegExp(`\\bnext\\s+${method.name}\\b`, 'i').test(method.body)) continue;
+    // Skip constructors (new()) — defaults there are intentional
+    if (method.name.toLowerCase() === 'new') continue;
+    // Skip parm* accessor methods (standard DataContract pattern: parmX(T _v = v))
+    if (/^parm[A-Z]/.test(method.name)) continue;
+    const eq = method.params.indexOf('=');
+    if (eq === -1) continue;
+    const line = lineNumber(masked, method.paramsOffset + eq);
+    violations.push({
+      rule: 'COC001',
+      severity: 'error',
+      line,
+      excerpt: lines[line - 1]?.trim() ?? '',
+      fix: 'Remove default parameter values from CoC wrapper signatures. ' +
+        'The base method\'s defaults are already in effect when calling next. ' +
+        'Example: "public void salute(str message)" NOT "public void salute(str message = \\"Hi\\")".',
+    });
+  }
   return violations;
 }
 
@@ -583,7 +650,9 @@ function checkGlobalFunctionOnTableBuffer(code: string): ValidationViolation[] {
  */
 function checkRecordReReadInTableCoc(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
-  if (!/\[ExtensionOf\s*\(\s*tableStr\s*\(/i.test(code)) return violations;
+  const target = /\[ExtensionOf\s*\(\s*tableStr\s*\(\s*(\w+)\s*\)/i.exec(code);
+  if (!target) return violations;
+  const extendedTable = target[1].toLowerCase();
 
   const masked = maskStringsAndComments(code);
   const lines = code.split('\n');
@@ -625,10 +694,14 @@ function checkRecordReReadInTableCoc(code: string): ValidationViolation[] {
     if (hit) report(m.index + hit.index, hit[0], 'a select on the same table is never the way to it —');
   }
 
-  // The same fetch spelled as a static find.
-  const findRe = /\b\w+\s*::\s*find\w*\s*\(([^)]*)\)/gi;
+  // The same fetch spelled as a static find — on the extended table only. A find on
+  // another table by this.RecId follows a foreign key to a different record
+  // (`LedgerJournalTable_Asset::findByLedgerJournalTable(this.RecId)` in
+  // LedgerJournalTableAsset_Extension), which this.orig() cannot replace.
+  const findRe = /\b(\w+)\s*::\s*find\w*\s*\(([^)]*)\)/gi;
   while ((m = findRe.exec(masked)) !== null) {
-    if (!/\bthis\s*\.\s*RecId\b/i.test(m[1])) continue;
+    if (m[1].toLowerCase() !== extendedTable) continue;
+    if (!/\bthis\s*\.\s*RecId\b/i.test(m[2])) continue;
     report(m.index, m[0], 'a find() on your own RecId is never the way to it —');
   }
 
@@ -928,14 +1001,38 @@ function checkBuiltinArity(code: string): ValidationViolation[] {
  */
 const COC_CONDITIONAL_BLOCK = /\b(if|else|while|for|do|switch|case|default|catch)\b/;
 
-function checkCocNextUnconditional(code: string): ValidationViolation[] {
+/**
+ * Answers whether a method of a class or table is [Replaceable]: true or false when
+ * the index knows the type, undefined when it cannot tell.
+ */
+export type ReplaceableLookup = (owner: string, method: string) => boolean | undefined;
+
+/** What a rule may use beyond the source: lookups backed by the symbol index. */
+export interface RuleContext {
+  isReplaceable?: ReplaceableLookup;
+}
+
+/**
+ * The ExtensionOf targets whose wrappers the compiler does not hold to SYS10028: a
+ * form and its nested concepts. Shipped form extensions call `next` conditionally or
+ * after a return and compile (GUPRetailPeriodicDiscountFormRuleHeaderDS_Extension.write,
+ * MCRReturnRecap_GlobalUnifiedPricing_Extension.getSalesOrderTotals), so for them
+ * COC004 is advice. Microsoft still asks for an unconditional `next` there.
+ */
+const COC_FORM_TARGET = /^form(?:|datasource|control|datafield)str$/i;
+
+function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   if (!/\[ExtensionOf\s*\(/i.test(code)) return violations;
 
+  const target = /\[\s*ExtensionOf\s*\(\s*(\w+)\s*\(\s*(\w+)/i.exec(maskStringsAndComments(code));
+  const targetKind = target?.[1] ?? '';
+  const targetName = target?.[2] ?? '';
+  const formTarget = COC_FORM_TARGET.test(targetKind);
+  const classOrTable = /^(?:classstr|tablestr)$/i.test(targetKind);
+
   const lines = code.split('\n');
   const masked = maskStringsAndComments(code).split('\n');
-  const METHOD_DECL =
-    /^\s*(?:(?:public|protected|private|internal|static|final|display|edit|server|client)\s+)*[A-Za-z_]\w*\s+([A-Za-z_]\w*)\s*\([^;]*\)\s*$/;
 
   let depth = 0;
   // One entry per block open inside the current method body: does its header branch?
@@ -952,18 +1049,40 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
     if (!method) return;
     const { name, nexts, earlyReturn } = method;
 
+    // The compiler does not enforce `next` on a [Replaceable] base method: the
+    // wrapper may skip it. 39 shipped wrappers rely on that
+    // (PurchCalcTax_PurchReq_GTE_Extension.calcTax). Only the index can tell.
+    const replaceable = classOrTable && targetName
+      ? ctx?.isReplaceable?.(targetName, name)
+      : undefined;
+    if (replaceable === true) {
+      method = null;
+      return;
+    }
+    const severity: 'error' | 'warning' = formTarget ? 'warning' : 'error';
+    const formNote = formTarget
+      ? ' The compiler does not hold form, form data source, control and data field wrappers to this ' +
+        '(shipped form extensions skip next), but skipping it skips the kernel method and every ' +
+        'other wrapper, and Microsoft asks for an unconditional next there too.'
+      : '';
+    const replaceableNote = classOrTable && replaceable === undefined
+      ? ` This does not apply when the base method is [Replaceable]: check it with ` +
+        `get_object_info("${targetName}"), or run validate_code with the symbol index available.`
+      : '';
+
     for (const n of nexts) {
       if (n.conditional) {
         violations.push({
           rule: 'COC004',
-          severity: 'error',
+          severity,
           line: n.line,
           excerpt: n.excerpt,
           fix:
             `"next ${name}" is inside a conditional block. The compiler rejects this with ` +
             'SYS10028 "Call to \'next\' should be done only once and unconditionally". ' +
             `Call it as the first statement instead — "ret = next ${name}();" — then apply the ` +
-            'business rule afterwards and use "ret = checkFailed(\'@Model:Label\')" to fail the write.',
+            'business rule afterwards and use "ret = checkFailed(\'@Model:Label\')" to fail the write.' +
+            formNote + replaceableNote,
         });
       }
     }
@@ -971,24 +1090,25 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
     if (nexts.length > 1) {
       violations.push({
         rule: 'COC004',
-        severity: 'error',
+        severity,
         line: nexts[1].line,
         excerpt: nexts[1].excerpt,
         fix:
           `"next ${name}" is called ${nexts.length} times in one CoC method; SYS10028 allows exactly one. ` +
-          'Store the single result in a local and reuse it.',
+          'Store the single result in a local and reuse it.' + formNote,
       });
     }
 
     if (earlyReturn !== null && nexts.length > 0 && earlyReturn < nexts[0].line) {
       violations.push({
         rule: 'COC004',
-        severity: 'error',
+        severity,
         line: earlyReturn,
         excerpt: lines[earlyReturn - 1].trim(),
         fix:
           `This "return" can skip "next ${name}" below it, so the call is not unconditional (SYS10028). ` +
-          `Call "next ${name}" first, then let the rule decide the return value.`,
+          `Call "next ${name}" first, then let the rule decide the return value.` +
+          formNote + replaceableNote,
       });
     }
 
@@ -1007,7 +1127,8 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
     }
 
     if (method) {
-      const nextCall = new RegExp(`\\bnext\\s+${method.name}\\b`).exec(clean);
+      // X++ names are case-insensitive: `next Insert()` calls insert.
+      const nextCall = new RegExp(`\\bnext\\s+${method.name}\\b`, 'i').exec(clean);
       if (nextCall) {
         method.nexts.push({
           line: i + 1,
@@ -1023,17 +1144,25 @@ function checkCocNextUnconditional(code: string): ValidationViolation[] {
       ) {
         method.earlyReturn = i + 1;
       }
-    } else if (classBodyDepth !== null && depthAtLineStart === classBodyDepth) {
-      const decl = METHOD_DECL.exec(clean);
-      if (decl && !/\bnew\s*\(/.test(clean)) {
-        method = { name: decl[1], bodyDepth: classBodyDepth + 1, nexts: [], earlyReturn: null };
-      }
     }
 
     let segmentStart = 0;
     for (let c = 0; c < clean.length; c++) {
       const ch = clean[c];
       if (ch === '{') {
+        // A method body opens at class-body depth. Its header is the text since the
+        // last ';', '{' or '}', which spans lines when the parameter list does.
+        if (!method && classBodyDepth !== null && depth === classBodyDepth) {
+          const header = `${pendingHeader} ${clean.slice(segmentStart, c)}`
+            .replace(COMMENT_MARKERS, ' ')
+            .replace(LEADING_ATTRIBUTES_AND_MACROS, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const decl = METHOD_HEADER.exec(header);
+          if (decl && decl[1].toLowerCase() !== 'new') {
+            method = { name: decl[1], bodyDepth: classBodyDepth + 1, nexts: [], earlyReturn: null };
+          }
+        }
         depth++;
         if (method && depth > method.bodyDepth) {
           blocks.push(COC_CONDITIONAL_BLOCK.test(`${pendingHeader} ${clean.slice(segmentStart, c)}`));
@@ -1242,39 +1371,31 @@ function checkMissingAlternateKey(code: string): ValidationViolation[] {
  */
 function checkUnbalancedTts(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
-  const lines = masked.split('\n');
 
-  // Count per top-level brace block — i.e. per method when the input is a method
-  // source or a concatenated class. Counting across the whole text conflated
-  // separate methods and reported 21 shipped classes as unbalanced: one method
-  // opening two transactions and another closing three is not a defect.
+  // Count per method. Counting across the whole text conflated separate methods and
+  // reported 21 shipped classes as unbalanced: one method opening two transactions and
+  // another closing three is not a defect. methodBlocks splits a pasted class into its
+  // methods; taking each top-level block instead left a whole class as one block.
   type Region = { line: number; begins: number; commits: number; aborts: number };
-  const regions: Region[] = [];
-  let current: Region | null = null;
-  let depth = 0;
-  lines.forEach((line, i) => {
-    if (depth === 0 && line.includes('{')) current = { line: i + 1, begins: 0, commits: 0, aborts: 0 };
-    const target = current;
-    if (target) {
-      target.begins += (line.match(/\bttsbegin\b/gi) ?? []).length;
-      target.commits += (line.match(/\bttscommit\b/gi) ?? []).length;
-      target.aborts += (line.match(/\bttsabort\b/gi) ?? []).length;
+  const count = (text: string, re: RegExp) => (text.match(re) ?? []).length;
+  const maskedLines = masked.split('\n');
+  // The method's declaration line: the line of its '{', or the line above when the
+  // brace stands alone.
+  const declarationLine = (offset: number): number => {
+    let line = lineNumber(masked, offset);
+    if (maskedLines[line - 1]?.trim() === '{') {
+      for (let up = line - 1; up >= 1; up--) {
+        if (maskedLines[up - 1].trim() !== '') { line = up; break; }
+      }
     }
-    for (const ch of line) {
-      if (ch === '{') depth++;
-      else if (ch === '}') depth--;
-    }
-    if (depth <= 0 && target) { regions.push(target); current = null; depth = 0; }
-  });
-  if (current) regions.push(current);
-  if (regions.length === 0) {
-    regions.push({
-      line: 1,
-      begins: (masked.match(/\bttsbegin\b/gi) ?? []).length,
-      commits: (masked.match(/\bttscommit\b/gi) ?? []).length,
-      aborts: (masked.match(/\bttsabort\b/gi) ?? []).length,
-    });
-  }
+    return line;
+  };
+  const regions: Region[] = methodBlocks(masked).map(b => ({
+    line: declarationLine(b.offset),
+    begins: count(b.text, /\bttsbegin\b/gi),
+    commits: count(b.text, /\bttscommit\b/gi),
+    aborts: count(b.text, /\bttsabort\b/gi),
+  }));
 
   const violations: ValidationViolation[] = [];
   for (const r of regions) {
@@ -1586,6 +1707,15 @@ function checkForeignJoinSyntax(code: string): ValidationViolation[] {
  * worth catching at write time. PreProcess variants are exempt from RPT001
  * (their contract can travel via the controller).
  */
+/**
+ * The contract and dataset attributes, in either spelling. X++ lets an attribute drop
+ * its "Attribute" suffix, and 31 of the 591 shipped DP classes do
+ * (`[SRSReportDataSet(tableStr(BankPaymentByDateTmp))]` in BankPaymentByDateDP).
+ * Matched on masked text, so a name in a comment does not count as the attribute.
+ */
+const SRS_PARAMETER_ATTRIBUTE = /\bSRSReportParameter(?:Attribute)?\s*\(/i;
+const SRS_DATASET_ATTRIBUTE = /\bSRSReportDataSet(?:Attribute)?\s*\(/i;
+
 function checkReportDpShape(code: string): ValidationViolation[] {
   const masked = maskStringsAndComments(code);
   const extendsMatch = masked.match(/\bextends\s+(SRSReportDataProvider(?:Base|PreProcess(?:TempDB)?))\b/i);
@@ -1601,7 +1731,7 @@ function checkReportDpShape(code: string): ValidationViolation[] {
   if (!isPreProcess
       && !isAbstract
       && /\bparmDataContract\s*\(/i.test(masked)
-      && !/SRSReportParameterAttribute/i.test(code)) {
+      && !SRS_PARAMETER_ATTRIBUTE.test(masked)) {
     violations.push({
       rule: 'RPT001',
       severity: 'error',
@@ -1614,7 +1744,7 @@ function checkReportDpShape(code: string): ValidationViolation[] {
     });
   }
 
-  if (/\bprocessReport\s*\(/i.test(masked) && !/SRSReportDataSetAttribute/i.test(code)) {
+  if (/\bprocessReport\s*\(/i.test(masked) && !SRS_DATASET_ATTRIBUTE.test(masked)) {
     violations.push({
       rule: 'RPT002',
       severity: 'warning',
@@ -1728,7 +1858,9 @@ function checkTableProperties(code: string, stats?: PropertyStatsProvider): Vali
   if (label.applies && !/<Label>[^<]+<\/Label>/i.test(header)) {
     violations.push({
       rule: 'XML002',
-      severity: 'error',
+      // A table without a label compiles and deploys. Best practice asks for one,
+      // which makes this a warning, not a reason to refuse the write.
+      severity: 'warning',
       excerpt: '<AxTable> — missing <Label>',
       fix: `Add <Label>@YourModel:TableLabel</Label> to the table header (create the label first via labels). Evidence: ${label.evidence}.`,
     });
@@ -1750,9 +1882,11 @@ function checkTableProperties(code: string, stats?: PropertyStatsProvider): Vali
     }
     violations.push({
       rule: 'XML003',
-      severity: 'error',
+      // A missing TableGroup is legal: the platform reads it as Miscellaneous, and
+      // shipped tables leave it out (ASOHOrderClassTable). Setting it is advice.
+      severity: 'warning',
       excerpt: '<AxTable> — missing <TableGroup>',
-      fix: `Add <TableGroup> to the table header. Most common standard values: ${suggestion}. Evidence: ${tableGroup.evidence}.`,
+      fix: `Set <TableGroup> in the table header, or leave it out for Miscellaneous. Most common standard values: ${suggestion}. Evidence: ${tableGroup.evidence}.`,
     });
   }
 
@@ -1919,30 +2053,22 @@ function checkSelectExpressionAndValidTimeState(code: string): ValidationViolati
 }
 
 /**
- * Top-level brace blocks of the masked source — one per method when the input is a
- * method body or a concatenated class. Text outside any block is returned as the
- * first region so class-declaration fields stay visible.
+ * The method bodies of the masked source (see methodBlocks), each prefixed by the text
+ * outside every body. A pasted class is split into its methods rather than taken as
+ * one block, so a buffer declared in one method cannot decide what a name means in
+ * another. The outside text (class declaration, field list) prefixes every region so
+ * a class field counts as declared in each method.
  */
 function topLevelRegions(masked: string): Array<{ text: string; offset: number }> {
-  const regions: Array<{ text: string; offset: number }> = [];
-  let depth = 0;
-  let start = 0;
+  const blocks = methodBlocks(masked);
   let outside = '';
-  for (let i = 0; i < masked.length; i++) {
-    const ch = masked[i];
-    if (ch === '{') {
-      if (depth === 0) { outside += masked.slice(start, i); start = i; }
-      depth++;
-    } else if (ch === '}') {
-      depth--;
-      if (depth <= 0) { regions.push({ text: masked.slice(start, i + 1), offset: start }); start = i + 1; depth = 0; }
-    }
+  let pos = 0;
+  for (const b of blocks) {
+    outside += masked.slice(pos, b.offset);
+    pos = b.offset + b.text.length;
   }
-  if (start < masked.length) outside += masked.slice(start);
-  if (regions.length === 0) return [{ text: masked, offset: 0 }];
-  // The prelude (class declaration / field list) prefixes every region so a class
-  // field counts as declared in each method.
-  return regions.map(r => ({ text: outside + r.text, offset: r.offset - outside.length }));
+  outside += masked.slice(pos);
+  return blocks.map(b => ({ text: outside + b.text, offset: b.offset - outside.length }));
 }
 
 function selectExpressionViolations(
@@ -3412,7 +3538,7 @@ function checkDelegateShape(code: string): ValidationViolation[] {
   return violations;
 }
 
-const XPP_RULES = [
+const XPP_RULES: Array<(code: string, ctx?: RuleContext) => ValidationViolation[]> = [
   checkTodayDeprecated,
   checkNextAfterFirstOnly,
   checkWhileSelectWithoutFieldCondition,
@@ -3705,6 +3831,7 @@ const XML_RULES = [
   checkTableExtensionMethods,
   checkDataGroupDeclared,
   checkEntityChildRelations,
+  checkEntityDeclaration,
   checkStagingAlternateKey,
 ];
 
@@ -3722,15 +3849,35 @@ const XML_PROPERTY_RULES = [
   checkFieldEdt,
 ];
 
+/**
+ * The index-backed lookups the rules may use for this code. COC004 asks whether a
+ * wrapped method is [Replaceable]; only code that extends something gets the lookup,
+ * so ordinary validation never touches the database. Shared by validate_code and the
+ * note a d365fo_file write appends, so both judge the same wrapper the same way.
+ */
+export function ruleContextFor(
+  code: string,
+  symbolIndex?: { getReadDb?: () => DbLike },
+): RuleContext | undefined {
+  if (!/\[\s*ExtensionOf\s*\(/i.test(code)) return undefined;
+  try {
+    const db = symbolIndex?.getReadDb?.();
+    return db ? { isReplaceable: replaceableLookup(db) } : undefined;
+  } catch {
+    return undefined; // index unavailable: COC004 says it cannot tell
+  }
+}
+
 export function runRules(
   code: string,
   codeType: 'xpp' | 'xml-table' | 'xml-form' | 'xml-any' | 'xml-report',
   stats?: PropertyStatsProvider,
+  ctx?: RuleContext,
 ): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   if (codeType === 'xpp') {
     for (const rule of XPP_RULES) {
-      violations.push(...rule(code));
+      violations.push(...rule(code, ctx));
     }
   } else if (codeType === 'xml-report') {
     // AxReport XML embeds RDL in CDATA — running the X++ keyword rules over it
@@ -3745,7 +3892,10 @@ export function runRules(
       violations.push(...rule(code));
     }
   } else if (codeType === 'xml-table') {
-    for (const rule of [...XPP_RULES, ...XML_RULES]) {
+    for (const rule of XPP_RULES) {
+      violations.push(...rule(code, ctx));
+    }
+    for (const rule of XML_RULES) {
       violations.push(...rule(code));
     }
     for (const rule of XML_PROPERTY_RULES) {
@@ -3764,9 +3914,44 @@ export function runRules(
 
 // Tool handler
 
+/**
+ * XML012 needs a second document, the entity's staging table. It is read from the
+ * packages roots on disk (a staging table generated moments ago is there before it is
+ * indexed); a table that cannot be found is no finding, never a guess.
+ */
+function checkEntityStagingKey(
+  code: string,
+  readTableXml: ((table: string) => string | undefined) | undefined,
+): ValidationViolation[] {
+  const staging = entityStagingTableName(code);
+  if (!staging) return [];
+  let xml: string | undefined;
+  try {
+    if (readTableXml) {
+      xml = readTableXml(staging);
+    } else {
+      // The AxTable listing is cached per root: a staging table generated after the
+      // first lookup is not in it, so a miss re-reads the listing once before giving up.
+      let file = findTableXmlPath(staging);
+      if (!file) {
+        resetTableXmlIndexCache();
+        file = findTableXmlPath(staging);
+      }
+      xml = file ? fs.readFileSync(file, 'utf8') : undefined;
+    }
+  } catch {
+    return [];
+  }
+  return xml ? checkStagingKeyCoversEntityKey(code, xml) : [];
+}
+
 export async function validateXppTool(
   request: any,
-  serverContext?: { symbolIndex?: PropertyStatsProvider & { getReadDb?: () => DbLike } },
+  serverContext?: {
+    symbolIndex?: PropertyStatsProvider & { getReadDb?: () => DbLike };
+    /** Test seam for XML012: the XML of a table by name. Defaults to the packages roots. */
+    readTableXml?: (table: string) => string | undefined;
+  },
 ): Promise<any> {
   const raw = request?.params?.arguments ?? request;
   const parsed = validateXppArgsSchema.safeParse(raw);
@@ -3781,7 +3966,11 @@ export async function validateXppTool(
   const stats = typeof serverContext?.symbolIndex?.getPropertyPresenceRatio === 'function'
     ? serverContext.symbolIndex
     : undefined;
-  let violations = runRules(code, codeType, stats);
+  const ctx = codeType === 'xpp' || codeType === 'xml-table'
+    ? ruleContextFor(code, serverContext?.symbolIndex)
+    : undefined;
+  let violations = runRules(code, codeType, stats, ctx);
+  if (codeType !== 'xpp') violations.push(...checkEntityStagingKey(code, serverContext?.readTableXml));
   // BP002 in a test class the source alone does not reveal (a method of a class that
   // reaches SysTestCase through a base such as a module's own test case).
   if (codeType === 'xpp' && violations.some(v => v.rule === 'BP002')) {

@@ -7,7 +7,8 @@
  * time, one that annotates it only has to be useful.
  */
 
-import { runRules, maskStringsAndComments, type ValidationViolation } from '../analysis/validateXpp.js';
+import { runRules, ruleContextFor, maskStringsAndComments, type ValidationViolation } from '../analysis/validateXpp.js';
+import type { DbLike } from '../../utils/symbolLookup.js';
 import { decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
 
 /** Lines prepended by `withClassContext`; subtracted again before reporting. */
@@ -105,12 +106,16 @@ function render(violations: ValidationViolation[]): string {
  *                        a line after "ttsbegin;" warned "ttsbegin × 1, ttscommit × 0"
  *                        on a balanced method. A fragment can only unbalance the
  *                        method by changing the balance, so TTS001 stays only then.
+ * @param symbolIndex   the symbol index, when the caller has one: COC004 asks it whether
+ *                        a wrapped method is [Replaceable], as validate_code does. Without
+ *                        it a wrapper of a Replaceable method is reported as a build error.
  * @returns a markdown note to append to the write's reply, or '' when clean.
  */
 export function validateWrittenXpp(
   suppliedSource: string | undefined,
   declarationXml?: string | null,
   replacedCode?: string,
+  symbolIndex?: { getReadDb?: () => DbLike },
 ): string {
   if (!suppliedSource || suppliedSource.trim().length === 0) return '';
   // XML as "X++" is reported upstream by assertCleanXppSource.
@@ -124,7 +129,7 @@ export function validateWrittenXpp(
 
   let violations: ValidationViolation[];
   try {
-    violations = runRules(code, 'xpp');
+    violations = runRules(code, 'xpp', undefined, ruleContextFor(code, symbolIndex));
   } catch {
     // A lint must never be the reason a successful write reports failure.
     return '';
