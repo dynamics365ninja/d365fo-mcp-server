@@ -22,6 +22,8 @@ vi.mock('../../src/tools/sdlc/undoLastModification', () => ({
 }));
 vi.mock('../../src/tools/sdlc/reviewWorkspaceChanges', () => ({
   reviewWorkspaceChangesTool: reviewSpy,
+  // No candidate directory: the AOT summary finds no repository and the plain diff answers alone.
+  defaultCandidates: async () => [],
 }));
 
 import { d365foFileTool, D365_FILE_ACTIONS } from '../../src/tools/d365foFile';

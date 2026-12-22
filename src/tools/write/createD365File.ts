@@ -17,6 +17,7 @@ import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
+import { findIgnoredFormPartProperties } from '../xml/formPartXml.js';
 import { findIgnoredCueGroupProperties, findIgnoredCueProperties } from '../xml/partCueXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { foldJsonTableSource } from '../xml/createListSpecs.js';
@@ -321,7 +322,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-      'workflow-category', 'workflow-type', 'workflow-approval', 'cue', 'cue-group',
+      'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -796,10 +797,18 @@ function tileCreateNotes(objectType: string, properties: unknown, tileName: stri
   );
 }
 
-/** Note for a workflow category/type/approval create: the `properties` keys it did not read. */
+/** The `properties` keys the generator of a small UI object type does not read, by objectType. */
+const IGNORED_PROPERTY_FINDERS: Record<string, (p?: Record<string, any>) => string[]> = {
+  'form-part': findIgnoredFormPartProperties,
+};
+
+/** Note for a workflow category/type/approval or form-part create: the `properties` keys it did not read. */
 function workflowCreateNotes(objectType: string, properties: unknown): string {
-  if (!isWorkflowObjectType(objectType)) return '';
-  const ignored = findIgnoredWorkflowProperties(objectType, properties as Record<string, any> | undefined);
+  const finder = isWorkflowObjectType(objectType)
+    ? (p?: Record<string, any>) => findIgnoredWorkflowProperties(objectType, p)
+    : IGNORED_PROPERTY_FINDERS[objectType];
+  if (!finder) return '';
+  const ignored = finder(properties as Record<string, any> | undefined);
   return ignored.length
     ? `\n⚠️ ${ignored.length} property key(s) were NOT written — the ${objectType} generator does not read: ` +
       `${ignored.join(', ')}. See get_knowledge(kind="op-spec", topic="${objectType}").`
@@ -1917,16 +1926,19 @@ async function runCreate(
               const createTagsNote = await applyCreateTags(smartResult.filePath, args.properties);
 
               let projectMsg = '';
+              // Only a project this create added the entry to: undo removes what is recorded here,
+              // and an entry that was already there is not the create's to take away.
+              let addedToProject: string | undefined;
               if (args.addToProject !== false) {
                 if (projectPathToUse) {
                   try {
                     const projectManager = new ProjectFileManager({ withinSolutionRoots: true });
-                    await projectManager.addToProject(
+                    if (await projectManager.addToProject(
                       projectPathToUse,
                       args.objectType,
                       finalObjectName,
                       smartResult.filePath,
-                    );
+                    )) addedToProject = projectPathToUse;
                     projectMsg = `\n✅ Added to project: ${path.basename(projectPathToUse)}`;
                   } catch (projErr) {
                     projectMsg = `\n⚠️ Could not add to project: ${projErr}`;
@@ -1939,12 +1951,12 @@ async function runCreate(
                     );
                     if (detectedPath) {
                       const projectManager = new ProjectFileManager({ withinSolutionRoots: true });
-                      await projectManager.addToProject(
+                      if (await projectManager.addToProject(
                         detectedPath,
                         args.objectType,
                         finalObjectName,
                         smartResult.filePath,
-                      );
+                      )) addedToProject = detectedPath;
                       projectMsg = `\n✅ Added to project: ${path.basename(detectedPath)}`;
                     } else {
                       projectMsg = `\n⚠️ ${await ProjectFileFinder.describeNoProject(solutionPathToUse, actualModelName)}`;
@@ -1996,7 +2008,7 @@ async function runCreate(
                   filePath: smartResult.filePath,
                   objectType: args.objectType,
                   objectName: finalObjectName,
-                  projectPath: projectPathToUse,
+                  projectPath: addedToProject,
                 });
               }
 
@@ -2025,7 +2037,7 @@ async function runCreate(
                     text: `✅ Created ${args.objectType} '${finalObjectName}'${crossModelNotice}${renameNote}${targetNote}\n` +
                       `📁 ${smartResult.filePath}${projectMsg}` +
                       `${bpSummary}${honestyReport}${createTagsNote}${rawLabelWarning}${labelAutoNote}${verifyNote}${indexNote}${bpNote}` +
-                      validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName)),
+                      validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex),
                   },
                 ],
               };
@@ -2051,16 +2063,19 @@ async function runCreate(
 
           // Add to .rnrproj if requested
           let projectMsg = '';
+          // Only a project this create added the entry to: undo removes what is recorded here,
+          // and an entry that was already there is not the create's to take away.
+          let addedToProject: string | undefined;
           if (args.addToProject !== false) {
             if (projectPathToUse) {
               try {
                 const projectManager = new ProjectFileManager({ withinSolutionRoots: true });
-                await projectManager.addToProject(
+                if (await projectManager.addToProject(
                   projectPathToUse,
                   args.objectType,
                   finalObjectName,
                   bridgeResult.filePath,
-                );
+                )) addedToProject = projectPathToUse;
                 projectMsg = `\n✅ Added to project: ${path.basename(projectPathToUse)}`;
               } catch (projErr) {
                 projectMsg = `\n⚠️ Could not add to project: ${projErr}`;
@@ -2074,12 +2089,12 @@ async function runCreate(
                 );
                 if (detectedPath) {
                   const projectManager = new ProjectFileManager({ withinSolutionRoots: true });
-                  await projectManager.addToProject(
+                  if (await projectManager.addToProject(
                     detectedPath,
                     args.objectType,
                     finalObjectName,
                     bridgeResult.filePath,
-                  );
+                  )) addedToProject = detectedPath;
                   projectMsg = `\n✅ Added to project: ${path.basename(detectedPath)}`;
                 } else {
                   projectMsg = `\n⚠️ ${await ProjectFileFinder.describeNoProject(solutionPathToUse, actualModelName)}`;
@@ -2120,7 +2135,7 @@ async function runCreate(
               filePath: bridgeResult.filePath,
               objectType: args.objectType,
               objectName: finalObjectName,
-              projectPath: projectPathToUse,
+              projectPath: addedToProject,
             });
           }
 
@@ -2137,7 +2152,7 @@ async function runCreate(
           );
           const bpNote = await timer.time('inline BP check',
             () => runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context));
-          const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName));
+          const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex);
           // The scalar properties the caller passed, against the file. A table has
           // its own reconcile above, so createIntentFor returns nothing for one.
           const readBackNote = await timer.time('read-back comparison',
@@ -2520,6 +2535,8 @@ async function runCreate(
 
     // Add to Visual Studio project if requested
     let projectMessage = '';
+    // The project this create added the entry to (see the bridge paths), for undo.
+    let addedToProject: string | undefined;
     if (args.addToProject) {
       // Try to find project file if not explicitly specified
       // Use projectPathToUse which includes values from .mcp.json config
@@ -2574,6 +2591,7 @@ async function runCreate(
           ));
 
           if (wasAdded) {
+            addedToProject = projectPath;
             console.error(`[create_d365fo_file] Successfully added to project`);
             // No "right-click → Reload Project" line: ~110 chars of a human's VS
             // UI chore, repeated on EVERY create and re-billed on every later
@@ -2632,7 +2650,7 @@ async function runCreate(
         filePath: normalizedFullPath,
         objectType: args.objectType,
         objectName: finalObjectName,
-        projectPath: args.addToProject ? projectPathToUse : undefined,
+        projectPath: addedToProject,
       });
     }
 
@@ -2653,7 +2671,7 @@ async function runCreate(
     // Offline X++ rules on the source as written. A create hands over the whole
     // class, so the class-scoped rules (COC004, COC005) apply here — the cheap
     // moment to catch what xppbp does not and only a build would.
-    const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName));
+    const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex);
     // The scalar properties the caller passed, against the file (see the bridge
     // path). Keys the data-entity note below already names are left to that note.
     const readBackNote = await timer.time('read-back comparison', () =>

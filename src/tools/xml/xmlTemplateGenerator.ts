@@ -77,6 +77,7 @@ import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
 import { buildWorkflowXml } from './workflowXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
+import { buildAxFormPartXml } from './formPartXml.js';
 import { buildAxPartCueGroupXml, buildAxPartCueXml } from './partCueXml.js';
 import { buildAxMapXml } from './mapXml.js';
 import { buildAxEdtExtensionXml } from './edtExtensionXml.js';
@@ -1267,6 +1268,8 @@ ${defaultParamGroupXml}
       case 'workflow-type':
       case 'workflow-approval':
         return buildWorkflowXml(objectType, objectName, properties);
+      case 'form-part':
+        return buildAxFormPartXml(objectName, properties);
       case 'cue':
         return buildAxPartCueXml(objectName, properties);
       case 'cue-group':
@@ -2504,7 +2507,7 @@ public final class ${name} extends BusinessEventsBase
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxConfigurationKey xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>${name}</Name>
-\t<Label>${escapeXml(label)}</Label>${parentKey ? `\n\t<ParentKey>${parentKey}</ParentKey>` : ''}${licenseCode ? `\n\t<LicenseCode>${licenseCode}</LicenseCode>` : ''}${tags ? `\n\t<Tags>${escapeXml(tags)}</Tags>` : ''}
+\t<Label>${escapeXml(label)}</Label>${licenseCode ? `\n\t<LicenseCode>${licenseCode}</LicenseCode>` : ''}${parentKey ? `\n\t<ParentKey>${parentKey}</ParentKey>` : ''}${tags ? `\n\t<Tags>${escapeXml(tags)}</Tags>` : ''}
 </AxConfigurationKey>`;
   }
 
@@ -2528,12 +2531,18 @@ public final class ${name} extends BusinessEventsBase
 
     const constrainedXml = buildConstrainedTablesXml(properties?.constrainedTables, '\t\t');
 
+    // Serializer order, as every shipped policy has it: Name, ConstrainedTable,
+    // ContextString, ContextType, Enabled, Label, Operation, PrimaryTable, Query,
+    // RoleName, ConstrainedTables. The reader drops an element that comes after one
+    // it has already passed, without an error. ContextType was written after Label
+    // and RoleName before PrimaryTable, so a Role policy came back with its context
+    // at the default and without its PrimaryTable and Query.
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxSecurityPolicy xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>${name}</Name>
-\t<ConstrainedTable>${constrainedTable}</ConstrainedTable>
+\t<ConstrainedTable>${constrainedTable}</ConstrainedTable>${contextType ? `\n\t<ContextType>${contextType}</ContextType>` : ''}
 \t<Enabled>${enabled}</Enabled>
-\t<Label>${escapeXml(label)}</Label>${contextType ? `\n\t<ContextType>${contextType}</ContextType>` : ''}${roleName ? `\n\t<RoleName>${roleName}</RoleName>` : ''}${primaryTable ? `\n\t<PrimaryTable>${primaryTable}</PrimaryTable>` : ''}${query ? `\n\t<Query>${query}</Query>` : ''}
+\t<Label>${escapeXml(label)}</Label>${primaryTable ? `\n\t<PrimaryTable>${primaryTable}</PrimaryTable>` : ''}${query ? `\n\t<Query>${query}</Query>` : ''}${roleName ? `\n\t<RoleName>${roleName}</RoleName>` : ''}
 \t<ConstrainedTables>${constrainedXml ? `\n${constrainedXml}\n\t` : ''}</ConstrainedTables>
 </AxSecurityPolicy>`;
   }

@@ -17,8 +17,10 @@ import { analyzeCodePatternsTool } from '../knowledge/analyzePatterns.js';
 import { suggestMethodImplementationTool } from '../smart/suggestImplementation.js';
 import { analyzeClassCompletenessTool } from './analyzeCompleteness.js';
 import { getApiUsagePatternsTool } from '../knowledge/apiUsagePatterns.js';
+import { analyzeImpactTool } from './analyzeImpact.js';
+import { analyzeIntegrationTool } from './analyzeIntegration.js';
 
-export const ANALYZE_MODES = ['patterns', 'implementations', 'completeness', 'api-usage'] as const;
+export const ANALYZE_MODES = ['patterns', 'implementations', 'completeness', 'api-usage', 'impact', 'integration'] as const;
 export type AnalyzeMode = (typeof ANALYZE_MODES)[number];
 
 type AnalyzeTool = (request: CallToolRequest, context: XppServerContext) => Promise<any>;
@@ -28,13 +30,17 @@ const ANALYZE_DISPATCH: Record<AnalyzeMode, { tool: AnalyzeTool; toolName: strin
   implementations: { tool: suggestMethodImplementationTool, toolName: 'suggest_method_implementation' },
   completeness:    { tool: analyzeClassCompletenessTool,    toolName: 'analyze_class_completeness' },
   'api-usage':     { tool: getApiUsagePatternsTool,         toolName: 'get_api_usage_patterns' },
+  impact:          { tool: analyzeImpactTool,               toolName: 'analyze_impact' },
+  integration:     { tool: analyzeIntegrationTool,          toolName: 'analyze_integration' },
 };
 
 const AnalyzeCodeArgsSchema = z
   .object({
     mode: z.enum(ANALYZE_MODES).describe(
       'patterns (scenario → common classes/methods), implementations (className+methodName → real examples), ' +
-      'completeness (className → missing standard methods), api-usage (apiName → init/call patterns).',
+      'completeness (className → missing standard methods), api-usage (apiName → init/call patterns), ' +
+      'impact (changedSince → sync level, dependents, unprivileged entry points of a change set), ' +
+      'integration (modelName → OData/DMF readiness, services, business events).',
     ),
   })
   .passthrough();

@@ -236,7 +236,9 @@ describe('golden — hallucinated and BP-violating artifacts are rejected', () =
     <AxTableField><Name>Value</Name></AxTableField>
   </Fields>
 </AxTable>`, 'xml-table');
-    expect(v.isError).toBe(true);
+    // All four are advice: such a table compiles and deploys (a missing TableGroup
+    // is Miscellaneous), so they are reported as warnings, not as an error.
+    expect(v.isError).toBe(false);
     expect(v.text).toContain('XML001');
     expect(v.text).toContain('XML002');
     expect(v.text).toContain('XML003');
