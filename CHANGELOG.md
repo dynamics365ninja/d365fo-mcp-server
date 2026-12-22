@@ -392,6 +392,15 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`get_object_info` on a data entity lists its data sources, nested joins included.**
+  The bridge asked `AxDataEntityView` for `DataSources`, a property it does not have (an
+  entity keeps them on `ViewMetadata`, like a view). Every entity read threw, the
+  "Data Sources" line was always empty and the bridge log warned
+  `'AxDataEntityView' does not contain a definition for 'DataSources'`. Entities and views
+  now share one reader that walks the query tree depth first and records each joined data
+  source's parent and join mode, so `CustCustomerV3Entity` shows its 19 data sources instead
+  of none. Restart the server to load the new bridge. No reindex needed.
+
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
