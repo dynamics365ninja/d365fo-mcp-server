@@ -104,4 +104,23 @@ export const FORM_OP_SPECS = {
       '<Controls>, Caption and Style after it); a property the type never carries (Caption on a Tab) is ' +
       'refused. FastTabs: wrap each group in a TabPage, then the pages in a Tab with containerStyle=FastTabs.',
   },
+  'add-part': {
+    required: ['partName'],
+    optional: [
+      'menuItemName', 'dataSource', 'dataSourceRelation', 'isLinked', 'runMode', 'partLocation',
+      'previousSibling', 'positionType',
+    ],
+    note:
+      'objectType="form" or "form-extension". Adds a part (FactBox, info part or form part) to the form\'s ' +
+      '<Parts>, the list the designer shows under Parts. partName is the <Name>; menuItemName is the DISPLAY ' +
+      'menu item that opens the part and defaults to partName (a part is opened through a menu item, never ' +
+      'named directly). dataSource: the form data source the part follows, dataSourceRelation: the relation ' +
+      'to use when there is more than one (e.g. "CustTable.DirPartyTable_FK"). isLinked Yes/No/Auto, runMode ' +
+      'Remote/Local, partLocation Auto/PreviewPane: values equal to the default (Auto, Local, Auto) are not ' +
+      'written. Placement: previousSibling (a part already listed) or positionType Begin/End, default End. On ' +
+      'a form-extension the part is written as <AxFormExtensionPartReference> with PositionType and ' +
+      'PreviousSibling, which name a part of the BASE form. On a form, a data source the form does not have, ' +
+      'or a previousSibling that is not a part of it, is refused. Idempotent on partName with the same menu ' +
+      'item; the same name with another menu item is refused.',
+  },
 } satisfies Record<string, D365FileOpSpec>;

@@ -29,6 +29,188 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Added
+
+- **A data entity's joined data source can select just the columns you name.**
+  `add-data-source` on a `data-entity` now takes `dynamicFields=false`, which leaves
+  `DynamicFields` out (= No) instead of always writing `Yes`, so the joined table no longer
+  pulls every column into the view. `add-query-field` now accepts `objectType="data-entity"`
+  and appends the `<AxQuerySimpleDataSourceField>` to the root or joined data source of the
+  entity's `ViewMetadata` (idempotent; a data source with `DynamicFields=Yes` is reported and
+  nothing is written; BOM, indentation and line endings are kept). `add-field` on an entity
+  now adds that query field itself when the data source it maps to has `DynamicFields` off,
+  and `remove-field` already removes it again. Before, a hand edit of the XML was the only
+  way to get this. The op-spec text for `add-data-source` and `add-query-field` says so.
+
+- **A security privilege can grant Invoke on a data entity's methods.** New `entityMethods`
+  param on `add-data-entity-permission`, and `properties.entityMethods` next to
+  `properties.dataEntity` on `create(objectType="security-privilege")`. Each method gets an
+  `<AxSecurityDataEntityMethodPermission>` with the grant 529 of the 562 shipped ones carry
+  (Invoke with Correct, Create, Delete, Read and Update). Before, `<Methods />` was always
+  written empty, so an OData action on an entity stayed out of reach without hand-written XML.
+  On an entity the privilege already grants, only the methods it does not list yet are added;
+  the entity's own grant changes only when a different `accessLevel` is sent. A name that is
+  not an X++ identifier is refused.
+
+- **Label where-used works without the cross-reference database, for the custom models.**
+  `find_references` on a label id (`@SYS123`, `@ContosoExt:Name`) used to stop with "requires
+  the cross-reference database" when there was no DYNAMICSXREFDB and no xref SQLite export.
+  It now reads the files the index holds for the custom models (up to 25,000), finds the id as
+  a whole token in metadata and X++ code, and lists the objects by AOT type with the property
+  or code line that uses it. The answer says it is partial: standard models are not searched.
+  `scope="standard"` keeps the old answer. With the xref database nothing changes.
+
+- **`find_references` can list only the references from X++ code, or only those from
+  declarative metadata.** New `referencedFrom` (`all`, the default, `code` or `metadata`). On
+  a heavily used table most of a where-used reply was metadata (form data sources,
+  relations, EDT and entity mappings), and a caller asking which code uses it had to read
+  past all of it. With the xref database the filter is exact: code and metadata are counted
+  apart, the Total is the kept side's total, the whole `limit` goes to that side, and a line
+  says how many references from the other side were left out. Without the xref database,
+  `metadata` says it cannot be answered instead of reporting zero, and `code` leaves out the
+  form data sources and menu placements, which are metadata. To fit the tool-schema budget,
+  the `ownerName` and `targetName` descriptions are shorter. The scoping rule they repeated
+  stays in the tool description.
+
+- **`validate_code` flags a data entity without a class declaration (ENT002, error) and a DMF
+  staging table whose alternate key leaves out the entity key (XML012, warning).** ENT002 fires
+  on an `AxDataEntityView` with no `<SourceCode><Declaration>` or an empty one, and its fix
+  gives the `public class <Entity> extends common` line to add. None of the 5,995 shipped
+  entities lacks one. XML012 runs on entity XML (`codeType="xml-any"`): it reads the staging
+  table the entity names from the packages roots and warns when no alternate key there holds
+  every entity key field (DataAreaId, RecId and Partition left aside, parameters entities
+  exempt). Two different records then collide in staging with "The record already exists".
+  On shipped metadata it fires on 37 of 4,743 entities with a staging table. A staging table
+  that is not on disk is no finding.
+
+- **`add-field` on a data entity also adds the field to the entity's staging table.** When the
+  entity has data management enabled and its staging table is in the same model, the new field
+  (mapped or unmapped) gets a staging field with the type of the table field it maps to, or the
+  type it declares, resolved the same way the staging table create resolves its fields. Before,
+  only the entity got the field, and DMF import and export of that column failed until someone
+  added it to the staging table by hand. A type is never guessed: when it cannot be resolved, or
+  the staging table is somewhere else, nothing is written and the reply says what to add.
+  `autoCorrect=false` keeps the call to the entity. A key field gets a reminder to add it to
+  `StagingIdx` and the `DataEntity` relation.
+
+- **`d365fo_file(action="modify")` now reaches the methods of a form data source field
+  (`methodName="ContosoRentHeader.RentDate.modified"`).** `remove-method` refused these names,
+  `add-method` on one that exists sent it to the bridge (which adds a second copy instead of
+  updating it), and `replace-code` scoped to one found nothing, because the scope split the name
+  at the first dot. Now an existing field method is updated in place and removed on the XML (its
+  `<Field>` holder goes with its last method), `replace-code` edits only that method, and a new
+  one is written to the XML when no bridge is running, after checking that the data source exists
+  and lists the field. With a bridge, a new field method still goes through the bridge.
+
+- **`d365fo_file(action="modify", operation="move-object")` moves an object into another custom
+  model.** New operation with parameter `targetModel`. It is a dry run unless `dryRun:false`. It
+  moves the file into the target model's Ax* folder, removes the entry from the source model's
+  projects and adds one to the target model's project when it has exactly one. Before anything
+  is written it reads the files on disk: the types and label files the object uses from custom
+  packages the target does not reference, and code in other custom models that uses the object
+  and cannot see the target package (it says when adding that reference would close a cycle).
+  Any problem refuses the move. Refused for Microsoft models on either side and for models the
+  workspace does not develop. Types from Microsoft packages are not read, so build both packages
+  afterwards. Not allowed inside `operations[]`, like rename-object.
+
+- **`d365fo_file(action="modify", operation="add-part")` adds a FactBox, info part or form part
+  to a form or a form extension.** Nothing wrote `<Parts>` before, so a part on a form meant
+  hand-written XML. Pass `partName` and, when it differs, `menuItemName` (the display menu item
+  that opens the part, defaults to `partName`), plus `dataSource`, `dataSourceRelation`,
+  `isLinked`, `runMode` and `partLocation` as needed. Place it with `previousSibling` or
+  `positionType` Begin/End (default End). On a form extension the part is written as
+  `<AxFormExtensionPartReference>` after a part of the base form. The XML is the shape the
+  platform serializer writes, defaults left out. On a form, a data source or previous part that
+  is not there is refused with the names that are. The same part again writes nothing.
+
+- **Tiles, KPIs, resources, form parts, composite data entities and the workflow kinds are
+  indexed and searchable, and `search` finds business events.** The full build did not
+  extract `AxTile`, `AxKPI`, `AxResource`, `AxFormPart`, `AxCompositeDataEntityView`,
+  `AxWorkflowCategory`, `AxWorkflowTemplate`, `AxWorkflowApproval`, `AxWorkflowTask` or
+  `AxWorkflowAutomatedTask`, so no shipped one could be found, and `update_symbol_index`
+  stored a written one under a type made from its folder name (`workflowtemplate`) with no
+  label. Each is now one row with its label and a short signature (a tile's menu item, a
+  KPI's measurement, a form part's form, a composite entity's entities, a workflow type's
+  category and document), and its XML is kept like other objects'. Search them with
+  `types=["tile"]` etc. (`workflow-type` is the AxWorkflowTemplate). `types=["business-event"]`
+  lists the classes deriving from `BusinessEventsBase` at any depth. Re-extract the metadata
+  and rebuild the index to pick up the shipped objects.
+
+- **`get_object_info` reads workflow objects, tiles, KPIs, service groups, business events and
+  query, view and menu-item extensions.** New `objectType` values `workflow` (a workflow category,
+  type, approval, task or automated task, found by name), `tile`, `kpi`, `service-group`,
+  `business-event`, `query-extension`, `view-extension` and `menu-item-extension`. Until now
+  these needed `{"include":"xml"}` or a shell read of the file. The answer lists the object's
+  properties and child lists with label texts resolved, and for an extension only what it adds
+  or changes. `business-event` reads the class's `[BusinessEvents]` attribute (contract, name,
+  description, module) and the contract's `[DataMember]` payload. The XML comes from the index
+  or, when the index has no row, the package folders, so no re-index is needed.
+
+- **Opt-in: re-index a changed custom-model file when it is read, or as soon as it is
+  written.** A file changed while the server runs (edited in Visual Studio, pulled with git,
+  written by a script) stayed stale in the index until the next start or an
+  `update_symbol_index` call, so `get_object_info` answered from the old rows. Two new
+  settings, both off by default:
+  - `REINDEX_ON_READ=true` (`index.reindexOnRead`): before `get_object_info` reads an object
+    of a custom model, its file's mtime is compared with the one recorded when it was
+    indexed, and a changed file is re-indexed first. The reply says so. Costs one index
+    lookup and one file stat per read.
+  - `WATCH_CUSTOM_MODELS=true` (`index.watchCustomModels`): the folders of the workspace's
+    custom models are watched, and a changed file is re-indexed two seconds after it is
+    written, so `search` and `find_references` see it too. A burst of more than 300 files
+    (a branch switch) is left to `update_symbol_index(model)`, and the log says so.
+
+- **`get_workspace_info(deepLink=...)` returns the URL that opens a menu item or runs a class
+  on the development environment.** Pass a menu item name, `"action:<Name>"`,
+  `"output:<Name>"` or `"class:<Name>"` (SysClassRunner), optionally ending in `"@<company>"`.
+  A bare name is looked up in the index to pick the display, action or output form, and a
+  name that only a class has gets the class runner. The environment root is the UDE's
+  `CloudInstanceURL` from the XPP config, or on a VM `Infrastructure.HostUrl` from the AOS
+  web.config, and the company defaults to the XPP config's `DefaultCompany`. The URL is built
+  only: the environment is not called and no browser is opened. Before, agents wrote `?mi=`
+  by hand and dropped the `action:` prefix or the `cls=` of the class runner.
+
+- **`get_workspace_info(changes=true)` opens with the change set in AOT terms, and `base`
+  compares a branch with where it left another ref.** Per model, a table of the changed
+  objects (added, modified, deleted, renamed) and, for each modified one, the named elements
+  that differ: `+field Amount, -index RentIdx, ~method validateWrite, properties`. Both sides
+  are read whole (the base from git, the head from the working tree, untracked files
+  included), so an element moved inside the file or a reformatted file is not reported as a
+  change. Without `base` the uncommitted `git diff HEAD` and its rollback hints still follow
+  the summary. With `base="origin/main"` the comparison is the merge base of that ref and
+  HEAD, and the raw diff is left out because on a branch it is too long to read. Label files
+  and projects are counted, not diffed.
+
+- **`labels(action="list")` audits the label files of a model with `params.audit=true`.** Pass
+  `model` (and `labelFileId` to audit one file). Per label file, read from disk in every
+  language: translations missing per language, texts left equal to en-US in another language,
+  empty en-US texts, one en-US text under several ids, and labels no file of the custom models
+  refers to; across the custom models, references to a label id the file does not define.
+  `maxResults` caps the ids shown per finding (default 10), `references=false` skips the two
+  reference checks. Read-only. Before, an audit meant one `list` call per file and language.
+
+- **Labels can be exported for translation and imported back, as XLIFF or CSV.**
+  `labels(action="list", model, labelFileId, params={export:"xliff", targetLanguage:"de",
+  outputPath})` writes an XLIFF 1.2 file (source en-US, one target language, comments as
+  notes, untranslated units marked `needs-translation`). `export:"csv"` writes labelId,
+  comment and one column per language. `idPrefix` and `missingLanguage` narrow the labels.
+  `labels(action="update", model, labelFileId, params={importFile})` reads the translated file
+  back: only labels the file already has change, an empty text never clears one, a text with
+  a line break is skipped (a label is one line), and each language is written through the
+  normal label update. `dryRun=true` lists the changes and
+  writes nothing. Before, the round trip meant one `update` call per label.
+
+- **`labels(action="create", params={externalize})` moves an object's hard-coded strings
+  into labels, as a dry run unless asked to write.** `externalize` is the absolute path of an
+  AOT XML file of a custom model, or the object name with `objectType`. It finds label
+  properties holding raw text (`Label`, `HelpText`, `Caption`, `Text`, `Description`,
+  `DeveloperDocumentation`, `ToolTip`) and double-quoted texts passed to `info`, `warning`,
+  `error` and `checkFailed` (not SSRS expressions such as `=Labels!@SYS7399`, fragments
+  padded for concatenation, or commented-out calls), and lists per text the label it would
+  reuse (same text in the model) or create. Nothing is written until `dryRun=false`. Then each text goes through the
+  same reuse-or-create path `d365fo_file` uses for raw label text, and the file gets the
+  references, everything else unchanged. Standard models are refused. The BP001 advice of
+  `validate_code` names it.
+
 - **`run_systest_class(changedSince="<ref>")` picks and runs the test classes of a change
   set.** A test class is picked when it changed since the ref, or when its code (declaration
   and methods, comments and strings left out) names an object that changed: the table it
@@ -40,6 +222,243 @@ those are called out explicitly below.
   call per model and not run, since one run covers one model. Only direct mentions count: a
   test of a class that uses a changed table is not found through that class. `className` is
   no longer required, and a call with neither now says so instead of running `/test:`.
+
+### Fixed
+
+- **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
+  punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
+  the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
+  "post", and `Discount OR surcharge` every label with either word. `posting profile?` and
+  `Note: posting` raised an FTS5 syntax error and fell to the slower LIKE scan. Every word is
+  now quoted, so it is matched as text.
+
+- **`d365fo_file(action="undo")` undoes a created file after it was staged with `git add`.** Undo
+  counted any file in the git index as tracked and ran `git checkout HEAD -- <path>`, which fails
+  for a file HEAD does not have ("did not match any file(s) known to git"). Undo now asks whether
+  the file is in HEAD (`git cat-file -e HEAD:<path>`). A staged file that is not in HEAD is
+  handled like an untracked one: it is deleted only when this session created it, and its index
+  entry is removed with `git rm --cached`.
+
+- **`search` finds a word with letters outside ASCII.** The query cleaner kept only what `\w`
+  matches, which is ASCII, so `Přístup` became the words `P` and `stup`: the first was dropped
+  and the second searched as a prefix, which found words starting with "stup" and never the
+  description that holds "Přístup". The Czech stop words (`ukaž`, `třídy`) never matched for
+  the same reason. Letters of every script are now kept. No re-index needed.
+
+- **`update_symbol_index` takes the AOT folder from the file's own folder.** It took the first
+  folder in the whole path whose name starts with `Ax`, so a folder above the model named like
+  one (`C:\Users\axel\…`, `D:\AxDev\…`, or a model called `AxContosoTools`) won: the file was
+  indexed with a type made from that folder's name (`dev`) and the folder above it as its
+  model, and a model descriptor under such a folder was indexed as an object. The AOT folder is
+  now the file's parent (`AxLabelFile` for a label text file), and model re-index lists only
+  the XML files directly in an AOT folder. Run `update_symbol_index` on a file indexed under
+  the wrong model to correct it.
+
+- **Undo of a created object no longer removes a project entry the create did not add.** The
+  created-artifact ledger recorded the configured project for every create, so undo took the
+  object's `<Content Include>` out of a project that already listed it before the create. On the
+  bridge paths a create that registered in a project found in the solution recorded no project,
+  so undo left that entry behind. All three create paths now record the project only when
+  `addToProject` reported that it added the entry, and record the project it really used.
+
+- **Undoing two new objects of one type no longer leaves an empty project folder entry.** When a
+  create added a `<Folder Include>` (for example `Data Entities\`) and a second create put
+  another object in it, the undo of the first object read and dropped the "this session added
+  the folder" record even though the folder was still in use. The undo of the second object
+  then kept the empty folder entry. The record is now read only once no object uses the folder.
+
+- **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
+  already cleaned.** When the active project and the model's project list named the same
+  `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
+  `k:/projects/a.rnrproj`), the membership lookup read it twice and listed it as an owner twice.
+  Delete removed the entry from the first and then reported "the entry did not match on
+  removal" for the second. Project paths are now compared case-insensitively with `/` and `\`
+  treated alike, so each project is read once.
+
+- **Project writes treat `/` and `\` alike in `.rnrproj` Include and Folder entries.** MSBuild
+  reads both as a path separator, but every Include comparison used the text as written. A
+  project edited by hand or generated outside Visual Studio with `AxClass/Name` or
+  `Folder Include="Classes/"` got a second `AxClass\Name` entry and a second `Classes\` folder
+  on the next create, delete and undo did not find the entry to remove, and project removal did
+  not count it as membership. Includes are now compared with `/` folded to `\`.
+
+- **A model's `.rnrproj` is found in the solution whatever the case of its file name.** The
+  solution scan that picks the project to register a new object in (when `projectPath` is not
+  set) matched the model name and the `.rnrproj` extension case-sensitively, so
+  `contosoext.rnrproj` or `ContosoExt.RNRPROJ` was not found for model `ContosoExt` and the
+  create reported that no project exists. The match is now case-insensitive, as Windows file
+  names are.
+
+- **`validate_code` no longer reports SEL001 for `today()` in a comment or a string.** The rule
+  matched the raw text, so a trailing comment that named the old call, as in "ToDate = today()",
+  was reported as a deprecated call. It now matches code only, like the other select rules.
+
+- **`validate_code` accepts the short names of the report attributes.** RPT001 and RPT002
+  looked only for `SRSReportParameterAttribute` and `SRSReportDataSetAttribute`, so a data
+  provider that wrote `[SRSReportParameter(...)]` or `[SRSReportDataSet(...)]`, which X++
+  allows and shipped code uses, was reported as missing its contract or its dataset getter.
+  Both spellings now count, and a name that appears only in a comment no longer does.
+
+- **`validate_code` reports a table without a TableGroup or a Label as a warning, not an
+  error.** XML003 and XML002 made the result an error, but such a table compiles and deploys:
+  the platform reads a missing TableGroup as Miscellaneous, and shipped tables leave it out.
+  Both still show, and the XML003 fix now says that leaving it out means Miscellaneous.
+
+- **`validate_code` COC006 flags a static find only on the extended table.** In a table CoC
+  the rule reported any `X::find…(this.RecId)` as a re-read of the record, including a find on
+  another table that follows a foreign key to a different record, which `this.orig()` cannot
+  replace. It now reports a find only when `X` is the table the class extends.
+
+- **`validate_code` COC004 accepts a wrapper of a `[Replaceable]` method and warns on form
+  wrappers.** The compiler does not enforce an unconditional `next` when the wrapped method is
+  `[Replaceable]`, and does not hold wrappers on a form or its data sources, controls and data
+  fields to SYS10028, yet COC004 reported both as errors, also on shipped code that compiles.
+  With the symbol index available it now looks up the wrapped method on the class or table and
+  its ancestors and stays silent when it is Replaceable. Without the index it keeps the error and
+  says that a Replaceable base method is the exception. A form wrapper gets a warning. The
+  note that `d365fo_file` create and modify append after writing X++ asks the index the same
+  way, so writing such a wrapper no longer reports an error that "will fail the build".
+
+- **`validate_code` COC001 and COC004 check a CoC wrapper whose method header spans lines.**
+  Both needed the whole parameter list on the declaration line, so a wrapper written one
+  parameter per line, the usual layout for a long list, was never checked: a default value
+  copied into it, or a conditional `next`, went unreported. Both now read the header up to
+  the method body. COC004 also reads a dotted (.NET) return type and matches `next` in any
+  case, as X++ does.
+
+- **`validate_code` SEL004 reports only a while select nested in another.** The rule warned
+  about any method with two `while select` statements and no `join` anywhere, so loops that
+  follow one another were reported as N+1 queries, and a real nested loop passed as soon as
+  the method had a join elsewhere. It now locates each loop's body by brace depth and reports
+  the inner loop, naming the line of the loop around it.
+
+- **`validate_code` SEL005 stays inside the where clause.** The clause ran on until the next
+  `;` or `{`, so the aggregates of a later join (`join sum(Amount) from …`), a macro call that
+  ends the clause, and SysDa's `.where(...)` builder method were reported as function calls in
+  a where clause. The clause now ends at `join`, `order by`, `group by` and an index hint too,
+  and macros, aggregates and `.where(` are skipped. The fix text no longer says the call
+  prevents index usage: X++ evaluates it before the query is sent and passes the value.
+
+- **`validate_code` judges SEL010 and TTS001 per method when a whole class is pasted.** Both
+  took the top-level brace block as the method, which for a class with its methods inside the
+  class braces is the whole class. So a buffer declared in one method made SEL010 report a
+  select expression on the table name in another, and a transaction opened in one method and
+  closed in another passed TTS001 or was reported for the class. Both now split a pasted class
+  into its methods, and TTS001 points at the method's declaration line.
+
+- **A created security policy keeps its context type, primary table and query.** The XML
+  writer for `security-policy` put `<ContextType>` after `<Label>` and `<RoleName>` before
+  `<PrimaryTable>` and `<Query>`. The metadata reader drops an element that comes after one it
+  has already passed, without an error, so a role-based policy came back with the default
+  context and without its primary table and query, and constrained nothing. Elements are now
+  written in the order every shipped policy uses (Name, ConstrainedTable, ContextString,
+  ContextType, Enabled, Label, Operation, PrimaryTable, Query, RoleName, ConstrainedTables).
+  The same fix puts `<LicenseCode>` before `<ParentKey>` in a created configuration key, and
+  `<AllowDuplicates>` before `<AlternateKey>` in a unique index written by the smart table
+  builder. Recreate a policy written by an earlier version.
+
+- **`add-delete-action` that changes the type of an existing entry keeps its Table, Relation
+  and Tags.** The rewrite built the entry from the call's arguments alone, so an entry with a
+  `<Relation>` or `<Tags>` lost them, and its `<Table>` fell back to the entry name when
+  `deleteActionTable` was not sent. Values the call does not send now come from the entry. A
+  call that changes nothing (same type, or removing an entry that is not there) now reports
+  `skipped`, so the reply does not count it as a change. Removing the last entry writes
+  `<DeleteActions />` instead of an empty open and close tag.
+
+- **`rename-field` repoints the related side of a self relation.** In a relation whose
+  `RelatedTable` is the table itself (a parent/child hierarchy, such as a `ParentId` pointing
+  at the same table's `Id`), both `Field` and `RelatedField` name fields of this table. The
+  bridge moved only `Field`, so the related side kept the old name and the table no longer
+  compiled after a rename that reported success. `RelatedField` of a field constraint and of a
+  related-fixed constraint now moves too when the relation points at the same table (for a
+  table extension, at its base table). Rebuild the C# bridge to get this fix.
+
+- **Adding a label no longer rewrites the rest of the `.label.txt` file.** `labels(action="create")`
+  and `action="update"` read the file into a list of labels and printed the list back, so every
+  other line was lost or changed on each write: blank lines, `#` lines, comment lines above the
+  first label, a comment of several lines (joined into one) and a comment's own indentation. A
+  one-label change showed up as a diff of the whole file. The file's lines are now kept as they
+  are, and only the added or changed label's lines are written. A new label lands in the group
+  of the label above it, before the blank line or `# Section` line of the next group. A line
+  starting with `#` is no longer read as a label.
+
+- **`modify-field` now accepts `fieldLabel=""` and `fieldHelpText=""` to remove the field's
+  `<Label>` or `<HelpText>` element.** Previously an empty string was silently ignored (falsy
+  check), so the bridge was called with no properties and returned "given no properties, so it
+  would change nothing." Passing `""` now routes the removal through the XML writer, which drops
+  the element and leaves everything else in the file untouched. The workaround of using
+  `replace-code` for this is no longer needed. Applies to `objectType="table"` and
+  `objectType="data-entity-extension"`, and to `objectType="table-extension"` for fields
+  the extension defines itself (not fields overriding a base-table field via
+  `add-field-modification`).
+
+- **`modify-field` now works on a data entity (`objectType="data-entity"`).** It failed with
+  `Bridge error [-32602]: Table or table-extension '<Entity>' not found`, because the bridge's
+  `ModifyField` only looks up tables and table extensions, so the only way to change a mapped
+  field was remove-field + add-field. The server now edits the mapped field in the entity file
+  in place, as it already did for a data-entity-extension: `fieldLabel`, `fieldHelpText`,
+  `fieldMandatory`, `fieldAllowEdit` and `fieldAllowEditOnCreate`. An empty `fieldLabel` or
+  `fieldHelpText` now removes the element (this also applies to data-entity-extensions).
+  `fieldType`, `fieldEnumType`, `fieldStringSize`, `fieldIgnoreEdtRelation`, `fieldGroupPrompt`
+  and a new `dataField`/`dataSource` binding are refused by name, and the refusal points to
+  remove-field + add-field. `computedFieldMethod` is unchanged. No bridge rebuild needed.
+
+- **`add-entry-point` and `add-data-entity-permission` change or refuse a different grant
+  instead of reporting "already present".** Both answered "already present, nothing written"
+  for any entry with the same name, so asking for `accessLevel="maintain"` on a Read
+  permission reported success and left Read, and an entry point for another object under the
+  same `entryPointName` was taken for the existing one. Now a different `accessLevel` on the
+  same entry replaces its `<Grant>` (the reply names the old and new rights), an entry point of
+  that name for another object or type is refused with nothing written, and a call without
+  `accessLevel` still leaves an existing entry as it is. Only the entry's own `<Grant>` is
+  changed, never one of a form data source or field nested in it, and an entry without a
+  `<Grant>` of its own gets one.
+
+- **`find_references` on a class finds every subclass and implementer, whatever case they
+  spell it in.** Without the cross-reference bridge, `extends` matched the base name exactly, so
+  a subclass declaring `extends RunbaseBatch` was not a reference to `RunBaseBatch` (the standard
+  application has 7 such subclasses). `implements` was filtered case-sensitively, which dropped
+  a class declaring `sysPackable` after the query had found it, and by substring, which counted
+  `ContosoIPricedAudit` as implementing `ContosoIPriced`. Both now match the whole name,
+  ignoring case, and look-alikes no longer use up the limit.
+
+- **`find_references` with `ownerName` reads the owner's source, not three unrelated types.**
+  Without the cross-reference bridge, the fallback recovers calls below a method's first 10
+  lines by reading the source of a type that declares it. It took the first three types
+  declaring a method of that name and ignored `ownerName` (or `Owner.method`), so for a common
+  name such as `find` it listed calls in unrelated types and never read the owner. With an
+  owner it now reads only the owner, matched in any case. The rest of the fallback is still a
+  name-based match, and the result still says so.
+
+- **`find_references` refuses an argument it does not take instead of ignoring it.** Unknown
+  arguments were dropped silently, so `offset: 50` (the tool has no paging) returned the same
+  first rows again as if it had worked, and a misspelt `limt` fell back to the default. The
+  call now fails with `isError` before anything is looked up, names every unknown argument
+  and lists the tool's parameters. Calls with only known arguments are unchanged.
+
+- **`find_references` takes `limit` as a whole number, 1 or more, and counts the rows it
+  lists.** Any number was accepted. A negative `limit` removed the cap: with the xref
+  database, `limit: -10` listed 990 references, and on the index fallback SQLite read it as
+  "no limit". A fractional one made SQLite fail, which the fallback reported as no X++
+  references, and `0` listed nothing (on the fallback: "no references"). Such a call now
+  fails with `isError` before anything is looked up, and the message names `limit` and the
+  rule instead of dumping the schema error. There is no maximum, as before. The Total line
+  said "(showing 1000)", the rows the bridge returned, above a list of 5. It now gives the
+  number of rows listed, and the footer says how many of the returned rows are listed and
+  how far `limit` can usefully go.
+
+- **`find_references` no longer has its reply cut short under a count of rows it never
+  sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
+  and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`
+  the reply stopped after about 34 rows while the Total line still said "(showing 50)",
+  and the cut notice advised `methodOffset`, `fieldsOffset`, `compact` and `objects[]`,
+  which `find_references` does not take. Its cap is now 12,000 characters, and with the
+  xref database the reply lists as many of the rows `limit` asks for as fit below it,
+  split between code and metadata as before; for a menu item it leaves room for the menu
+  placements, so these are not cut either. The Total line, the headings and the footer
+  count the rows in the reply, and the footer says the rest did not fit and how to reach
+  them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
+  elsewhere names the parameters that ask for less.
 
 ## [1.28.0] — 2026-12-17
 
@@ -4973,7 +5392,6 @@ several entries below take effect only then, and each of those says so.
   channel in stdio mode), and a failed build is reported by name rather than
   as "metadata path not accessible".
 
-
 ---
 
 ## [1.17.1] — 2026-09-04
@@ -5008,7 +5426,6 @@ several entries below take effect only then, and each of those says so.
   not authored and the one noted-but-unfixed defect moved to `docs/BACKLOG.md`
   rather than disappearing with it. This is the second plan file to go the same
   way; the v3 one was deleted 2026-09-01.
-
 
 ### Added
 - **`report-design` — the first write path an AxReport has ever had.**
@@ -5235,7 +5652,6 @@ several entries below take effect only then, and each of those says so.
   Windows had dropped the two Linux `@biomejs` optional-dependency entries from
   the lockfile, which broke `npm ci` on the Linux CI runners; they are restored.
   (PR #1007)
-
 
 ---
 
