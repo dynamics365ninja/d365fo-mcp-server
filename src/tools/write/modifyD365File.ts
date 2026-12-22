@@ -265,7 +265,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'add-field-modification',
     'add-data-source',
     'modify-property',
-    'add-control', 'remove-control', 'rename-control', 'add-part',
+    'add-control', 'remove-control', 'rename-control', 'add-part', 'remove-part',
     'add-entry-point', 'remove-entry-point', 'add-data-entity-permission', 'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
     'add-service-operation', 'remove-service-operation',
     'remove-diagnostic-suppression', 'add-diagnostic-suppression',
@@ -386,7 +386,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'controlPatternVersion and its own controlChildren — e.g. a TabPage holding a Group holding the bound field.'
   ),
   // add-part (dataSource, previousSibling and positionType are shared with other operations)
-  partName: z.string().optional().describe('add-part: REQUIRED — the <Name> of the part reference.'),
+  partName: z.string().optional().describe('add-part / remove-part: REQUIRED — the <Name> of the part reference.'),
   menuItemName: z.string().optional().describe('add-part: the display menu item that opens the part. Defaults to partName.'),
   dataSourceRelation: z.string().optional().describe('add-part: the relation the part follows, e.g. "CustTable.DirPartyTable_FK".'),
   isLinked: z.union([z.string(), z.boolean()]).optional().describe('add-part: Yes | No | Auto (default Auto).'),
