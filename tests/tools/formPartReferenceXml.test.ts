@@ -133,9 +133,12 @@ describe('addFormPartReference on a form extension', () => {
     ].join('\n'));
   });
 
-  it('defaults to End, leaves Begin (the default) out, and creates <Parts> before <PropertyModifications>', () => {
-    expect(added(extension(true), { partName: 'ContosoA' })).toContain('<PositionType>End</PositionType>');
-    expect(added(extension(true), { partName: 'ContosoA', positionType: 'Begin' })).not.toContain('<PositionType>');
+  it('defaults to End, leaves End (the default) out, and creates <Parts> before <PropertyModifications>', () => {
+    // The platform's AxFormExtensionPartReference starts with PositionType End and an omitted
+    // element reads back as End; shipped extensions write <PositionType>Begin</PositionType>.
+    expect(added(extension(true), { partName: 'ContosoA' })).not.toContain('<PositionType>');
+    expect(added(extension(true), { partName: 'ContosoA', positionType: 'End' })).not.toContain('<PositionType>');
+    expect(added(extension(true), { partName: 'ContosoA', positionType: 'Begin' })).toContain('<PositionType>Begin</PositionType>');
     expect(added(extension(false), { partName: 'ContosoA' })).toMatch(/<DataSources \/>\n\t<Parts>\n[\s\S]*\n\t<\/Parts>\n\t<PropertyModifications \/>/);
   });
 });

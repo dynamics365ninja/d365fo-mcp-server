@@ -230,8 +230,10 @@ export function addFormPartReference(xml: string, spec: FormPartSpec): AddFormPa
       `${UNIT.repeat(3)}<FormPartReference>`,
       ...referenceBody(reference, 4),
       `${UNIT.repeat(3)}</FormPartReference>`,
-      // Begin is the type's default: the serializer leaves it out.
-      ...(extPosition === 'Begin' ? [] : [`${UNIT.repeat(3)}<PositionType>${extPosition}</PositionType>`]),
+      // End is the type's default (a new AxFormExtensionPartReference has PositionType End): the
+      // serializer leaves it out, and an omitted PositionType reads back as End. Begin is written,
+      // as the shipped extensions that add a part at the top do.
+      ...(extPosition === 'End' ? [] : [`${UNIT.repeat(3)}<PositionType>${extPosition}</PositionType>`]),
       ...(previousSibling ? [`${UNIT.repeat(3)}<PreviousSibling>${escapeXml(previousSibling)}</PreviousSibling>`] : []),
       `${UNIT.repeat(2)}</${entryTag}>`,
     ].join('\n');
