@@ -232,6 +232,49 @@ describe('ProjectFileManager', () => {
    * remaining Content of this AOT type", which cannot tell our own entry from a
    * pre-existing one. It now also requires that THIS session added it.
    */
+  describe('forward slashes in Include', () => {
+    // MSBuild treats `/` like `\`. A hand-edited project with `AxClass/Name` got a
+    // second `AxClass\Name` entry on add, and the remover matched nothing.
+    const RNRPROJ_FORWARD_SLASHES =
+`<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="14.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Folder Include="Classes/" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="AxClass/ContosoSlashClass">
+      <SubType>Content</SubType>
+      <Name>ContosoSlashClass</Name>
+    </Content>
+  </ItemGroup>
+</Project>`;
+
+    it('sees an entry written with / as already there', async () => {
+      const projectPath = 'K:\\Test\\Test.rnrproj';
+      fileStore.set(projectPath, RNRPROJ_FORWARD_SLASHES);
+      const added = await new ProjectFileManager().addToProject(projectPath, 'class', 'ContosoSlashClass', 'K:\\Pkg\\AxClass\\ContosoSlashClass.xml');
+      expect(added).toBe(false);
+      expect(fileStore.get(projectPath)).toBe(RNRPROJ_FORWARD_SLASHES);
+    });
+
+    it('does not add a second Classes folder next to Classes/', async () => {
+      const projectPath = 'K:\\Test\\Test.rnrproj';
+      fileStore.set(projectPath, RNRPROJ_FORWARD_SLASHES);
+      await new ProjectFileManager().addToProject(projectPath, 'class', 'ContosoOtherClass', 'K:\\Pkg\\AxClass\\ContosoOtherClass.xml');
+      const xml = fileStore.get(projectPath)!;
+      expect(xml).toContain('AxClass\\ContosoOtherClass');
+      expect(xml.match(/<Folder /g)).toHaveLength(1);
+    });
+
+    it('removes an entry written with /', async () => {
+      const projectPath = 'K:\\Test\\Test.rnrproj';
+      fileStore.set(projectPath, RNRPROJ_FORWARD_SLASHES);
+      const removed = await new ProjectFileManager().removeFromProject(projectPath, 'class', 'ContosoSlashClass');
+      expect(removed).toBe(true);
+      expect(fileStore.get(projectPath)).not.toContain('ContosoSlashClass');
+    });
+  });
+
   describe('removeFromProject — folder-entry symmetry', () => {
     /** As the eval sandbox project is: a folder entry with no Content of that type. */
     const RNRPROJ_WITH_ORPHAN_FOLDER = '\uFEFF' +
