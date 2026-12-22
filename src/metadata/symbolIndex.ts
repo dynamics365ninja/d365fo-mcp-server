@@ -5318,9 +5318,17 @@ export class XppSymbolIndex {
     // the LIKE scan, and that scan did not read the comment column — so a ticket tag in
     // a developer comment was never found. Quoted, FTS5 tokenises it as the phrase
     // "ticket 101" (adjacent tokens), which is exact enough and stays on the index.
-    const ftsQuery = query.replace(/['"*()]/g, ' ').trim()
+    //
+    // Every chunk is quoted, not only hyphenated ones. An unquoted chunk is FTS5 syntax:
+    // "What?" and "Note:" raised a syntax error (so the search fell to the LIKE scan),
+    // and an uppercase NOT, OR, AND or NEAR acted as an operator, so "Do NOT post"
+    // returned labels with "do" that do NOT contain "post". A quoted string is always
+    // plain text to FTS5: its tokens are matched, the punctuation between them ignored.
+    // Chunks with no letter or digit carry no token and are dropped.
+    const ftsQuery = query.trim()
       .split(/\s+/)
-      .map(chunk => (/[\p{L}\p{N}]-[\p{L}\p{N}]/u.test(chunk) ? `"${chunk}"` : chunk))
+      .filter(chunk => /[\p{L}\p{N}]/u.test(chunk))
+      .map(chunk => `"${chunk.replace(/"/g, '""')}"`)
       .join(' ');
     // Route to LIKE when FTS5 would silently return 0 results:
     // • '_' and '%' — word separators in the unicode61 tokenizer (also LIKE wildcards);
@@ -5331,7 +5339,7 @@ export class XppSymbolIndex {
     //   The test is Unicode-aware on purpose: unicode61 tokenises 'Přístup' and
     //   'Qualität' perfectly well, and an [a-zA-Z0-9] test would have shunted any
     //   query without ASCII letters onto the LIKE scan this method exists to avoid.
-    if (/[_%]/.test(query) || !/[\p{L}\p{N}]/u.test(ftsQuery)) {
+    if (/[_%]/.test(query) || ftsQuery === '') {
       return this.searchLabelsLike(query, opts);
     }
 
