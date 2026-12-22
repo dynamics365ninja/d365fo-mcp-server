@@ -62,7 +62,7 @@ import {
 } from './objectIdentityGate.js';
 import { enforceGrounding } from '../../utils/provenanceStore.js';
 import { gateOnFormPatternErrors, isFormPatternEnforceEnabled } from '../analysis/validateFormPattern.js';
-import { gateOnControlElementOrder } from '../../validation/formControlElementOrder.js';
+import { gateOnControlElementOrder, autoFixControlElementOrder } from '../../validation/formControlElementOrder.js';
 import { validateFormExtensionControlShape, buildFormExtensionShapeError } from '../../utils/formExtensionShapeValidator.js';
 import { describeBlockingDataMethods, gateFormDataMethods } from './formDataMethodGate.js';
 import { gateOnReferenceErrors } from './resolveReferences.js';
@@ -2434,6 +2434,24 @@ async function runCreate(
     // create. Form EXTENSIONS are gated too — they spell the control element
     // `<FormControl i:type>`, and it is just as droppable.
     if (args.objectType === 'form' || args.objectType === 'form-extension') {
+      // Auto-fix element order first (#979 follow-up): reorder any out-of-sequence
+      // child elements into the canonical order mined from shipped metadata before
+      // the validator even runs. Skipped when autoCorrect=false so callers that
+      // want strict validation of the XML they supplied can opt out.
+      const autoFix = args.autoCorrect !== false
+        ? autoFixControlElementOrder(xmlContent)
+        : { changed: false as const, xml: xmlContent, details: [] };
+      if (autoFix.changed) {
+        xmlContent = autoFix.xml;
+        const fixedList = autoFix.details
+          .map(d => `  • ${d.controlType} "${d.controlName}"`)
+          .join('\n');
+        formPatternWarnings +=
+          `\n🔧 Auto-fixed element order in ${autoFix.details.length} control(s) to match the canonical ` +
+          `order required by the metadata deserializer (elements written out-of-order are silently dropped):\n` +
+          `${fixedList}\n`;
+      }
+
       const orderGate = gateOnControlElementOrder(
         xmlContent,
         `d365fo_file(action="create", ${args.objectType} ${finalObjectName})`,
@@ -2445,6 +2463,7 @@ async function runCreate(
       if (orderGate.warningsText) {
         formPatternWarnings += `\n${orderGate.warningsText}\n`;
       }
+
     }
 
     // Form-extension control-shape gate: reject the malformed control shapes an AI

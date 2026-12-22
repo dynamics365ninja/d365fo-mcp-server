@@ -363,6 +363,21 @@ those are called out explicitly below.
   `action="delete"` remove the skill's folder with the element. Visual Studio files it under
   "Skills".
 
+- **`d365fo_file(action="create")` auto-fixes form control element order before writing.**
+  AOT metadata XML is order-sensitive: the deserializer silently drops an element that
+  arrives out of sequence, with no error. `d365fo_file` now reorders out-of-sequence
+  child elements in every `AxFormControl` / `FormControl` to the canonical order mined
+  from 309,668 shipped controls, eliminating the correction round-trips that previously
+  required 7+ iterations to build a form from scratch. CRLF line endings and blank lines
+  between siblings are both preserved. Pass `autoCorrect=false` to skip the fix and get
+  strict validation instead.
+
+- **Three `get_knowledge` entries for form authoring:** `form-element-order` (canonical
+  element order per control type, ButtonGroup/DataSource placement), `form-parent-child`
+  (JoinSource directly on the child datasource, as 9,090 shipped datasources have it;
+  LinkType left out for the default Delayed), and `simplelistdetails-authoring` (SidePanel/DetailsHeader
+  structure, strip ActionPane wiring, known sub-pattern pitfalls).
+
 - **`build_d365fo_project`, `run_bp_check` and `find_references` publish an `outputSchema` and
   return `structuredContent`.** A client or script had to scrape the verdict, the counts and
   the findings out of the text. Every result of the three tools now carries `ok` and

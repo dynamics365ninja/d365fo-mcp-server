@@ -21,6 +21,7 @@ import {
   findControlElementOrderViolations,
   formatElementOrderViolations,
   gateOnControlElementOrder,
+  autoFixControlElementOrder,
 } from '../../src/validation/formControlElementOrder';
 import {
   FORM_CONTROL_ELEMENT_ORDER,
@@ -281,6 +282,160 @@ describe('gateOnControlElementOrder', () => {
     expect(v[0].controlName).toBe('G');
   });
 });
+
+// ─── autoFixControlElementOrder ──────────────────────────────────────────────
+
+describe('autoFixControlElementOrder', () => {
+  // Minimal form XML matching the shape d365fo_file actually writes:
+  // XML declaration, namespace attributes, indented children.
+  const form = (designInner: string) =>
+    `<?xml version="1.0" encoding="utf-8"?>\n` +
+    `<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.microsoft.com/dynamics/2011/01/metadata">\n` +
+    `  <Name>TestForm</Name>\n` +
+    `  <SourceCode>\n` +
+    `    <Declaration><![CDATA[\n[Form]\npublic class TestForm extends FormRun\n{\n}\n    ]]></Declaration>\n` +
+    `  </SourceCode>\n` +
+    `  <Design>\n` +
+    `    <Controls>\n` +
+    `${designInner}` +
+    `    </Controls>\n` +
+    `  </Design>\n` +
+    `</AxForm>`;
+
+  const gridWithViolation =
+    `      <AxFormControl i:type="AxFormGridControl">\n` +
+    `        <Name>Grid</Name>\n` +
+    `        <AllowEdit>No</AllowEdit>\n` +
+    `        <DataSource>MyTable</DataSource>\n` +   // VIOLATION: must come AFTER Controls
+    `        <FormControlExtension i:nil="true" />\n` +
+    `        <Controls />\n` +
+    `        <Style>List</Style>\n` +
+    `      </AxFormControl>\n`;
+
+  it('returns changed:false for already-correct XML', () => {
+    const goodGrid =
+      `      <AxFormControl i:type="AxFormGridControl">\n` +
+      `        <Name>Grid</Name>\n` +
+      `        <AllowEdit>No</AllowEdit>\n` +
+      `        <FormControlExtension i:nil="true" />\n` +
+      `        <Controls />\n` +
+      `        <DataSource>MyTable</DataSource>\n` +
+      `        <Style>List</Style>\n` +
+      `      </AxFormControl>\n`;
+    const result = autoFixControlElementOrder(form(goodGrid));
+    expect(result.changed).toBe(false);
+    expect(result.details).toHaveLength(0);
+  });
+
+  it('fixes a grid control with DataSource before Controls', () => {
+    const xml = form(gridWithViolation);
+    // Confirm there are order violations before the fix
+    expect(findControlElementOrderViolations(xml).filter(v => v.kind === 'order').length).toBeGreaterThan(0);
+
+    const result = autoFixControlElementOrder(xml);
+    expect(result.changed).toBe(true);
+    expect(result.details.some(d => d.controlType === 'AxFormGridControl')).toBe(true);
+
+    // Core invariant: no order violations remain after auto-fix
+    const remaining = findControlElementOrderViolations(result.xml).filter(v => v.kind === 'order');
+    expect(remaining).toHaveLength(0);
+  });
+
+  it('fixes a group control with DataSource before Controls', () => {
+    const groupWithViolation =
+      `      <AxFormControl i:type="AxFormGroupControl">\n` +
+      `        <Name>MyGroup</Name>\n` +
+      `        <DataSource>MyTable</DataSource>\n` +
+      `        <FormControlExtension i:nil="true" />\n` +
+      `        <Controls />\n` +
+      `        <ColumnsMode>Fill</ColumnsMode>\n` +
+      `      </AxFormControl>\n`;
+    const xml = form(groupWithViolation);
+    expect(findControlElementOrderViolations(xml).filter(v => v.kind === 'order').length).toBeGreaterThan(0);
+
+    const result = autoFixControlElementOrder(xml);
+    expect(result.changed).toBe(true);
+    const remaining = findControlElementOrderViolations(result.xml).filter(v => v.kind === 'order');
+    expect(remaining).toHaveLength(0);
+  });
+
+  it('fixes multiple controls in one pass', () => {
+    const twoControls =
+      `      <AxFormControl i:type="AxFormGridControl">\n` +
+      `        <Name>Grid</Name>\n` +
+      `        <DataSource>MyTable</DataSource>\n` +
+      `        <FormControlExtension i:nil="true" />\n` +
+      `        <Controls />\n` +
+      `      </AxFormControl>\n` +
+      `      <AxFormControl i:type="AxFormGroupControl">\n` +
+      `        <Name>Group</Name>\n` +
+      `        <DataSource>MyTable</DataSource>\n` +
+      `        <FormControlExtension i:nil="true" />\n` +
+      `        <Controls />\n` +
+      `      </AxFormControl>\n`;
+    const xml = form(twoControls);
+    expect(findControlElementOrderViolations(xml).filter(v => v.kind === 'order').length).toBeGreaterThan(0);
+
+    const result = autoFixControlElementOrder(xml);
+    expect(result.changed).toBe(true);
+    // Both grid and group should appear in the fixed list
+    expect(result.details.some(d => d.controlType === 'AxFormGridControl')).toBe(true);
+    expect(result.details.some(d => d.controlType === 'AxFormGroupControl')).toBe(true);
+    const remaining = findControlElementOrderViolations(result.xml).filter(v => v.kind === 'order');
+    expect(remaining).toHaveLength(0);
+  });
+
+  it('gracefully returns unchanged XML when given unparseable content', () => {
+    const malformed = '<AxForm><Unclosed>';
+    const result = autoFixControlElementOrder(malformed);
+    expect(result.changed).toBe(false);
+    expect(result.xml).toBe(malformed);
+  });
+
+  it('round-trips CRLF line endings without corruption', () => {
+    // Reformat a violation-carrying XML to use CRLF throughout, then verify
+    // that after auto-fix: (a) the output is still CRLF, (b) no order
+    // violations remain, and (c) no content was corrupted (open/close tags
+    // remain intact in the output).
+    const lfXml = form(gridWithViolation);
+    const crlfXml = lfXml.replace(/\n/g, '\r\n');
+    expect(crlfXml).toContain('\r\n');
+
+    const result = autoFixControlElementOrder(crlfXml);
+    expect(result.changed).toBe(true);
+    // Output preserves CRLF
+    expect(result.xml).toContain('\r\n');
+    // No corruption: every open tag for the grid control has a matching close
+    expect(result.xml).toContain('<AxFormControl i:type="AxFormGridControl">');
+    expect(result.xml).toContain('</AxFormControl>');
+    // No order violations in the LF-normalised copy
+    const lfResult = result.xml.replace(/\r\n/g, '\n');
+    const remaining = findControlElementOrderViolations(lfResult).filter(v => v.kind === 'order');
+    expect(remaining).toHaveLength(0);
+  });
+
+  it('preserves blank lines between siblings when reordering', () => {
+    // A group control where siblings are separated by a blank line.
+    // The blank line must survive the reorder (attached to its following sibling).
+    const groupWithBlankLine =
+      `      <AxFormControl i:type="AxFormGroupControl">\n` +
+      `        <Name>MyGroup</Name>\n` +
+      `        <DataSource>MyTable</DataSource>\n` +
+      `\n` +
+      `        <FormControlExtension i:nil="true" />\n` +
+      `        <Controls />\n` +
+      `      </AxFormControl>\n`;
+    const xml = form(groupWithBlankLine);
+    const result = autoFixControlElementOrder(xml);
+    expect(result.changed).toBe(true);
+    // The blank line should be preserved somewhere in the output
+    expect(result.xml).toContain('\n\n');
+    // No order violations remain
+    const remaining = findControlElementOrderViolations(result.xml).filter(v => v.kind === 'order');
+    expect(remaining).toHaveLength(0);
+  });
+});
+
 
 // ─── The false-positive rate, measured (issue #989) ──────────────────────────
 
