@@ -297,6 +297,8 @@ describe('create writes the element and its SKILL.md', () => {
     expect(r.content[0].text as string).toContain('SKILL.md written (front-matter name "contoso-rental-lookup"');
     // instructions is the SKILL.md text, not the element's value: no read-back miss for it.
     expect(r.content[0].text as string).not.toContain('Read-back');
+    // ...and no 'NOT in the file' for it either: it went to SKILL.md.
+    expect(r.content[0].text as string).not.toMatch(/NOT in the file[^\n]*instructions/);
   });
 
   it('records the content folder so undo removes it with the element', async () => {
@@ -334,5 +336,6 @@ describe('create writes the element and its SKILL.md', () => {
     const r = await createInContoso('skill', 'ContosoRentalSkill', { instructionsFile: 'C:\\skills\\rental.md', featureClass: 'F' });
     expect(r.isError, r.content[0].text as string).toBeFalsy();
     expect(skillFile()![1]).toBe(SKILL_MD.replace(/\n/g, '\r\n'));
+    expect(r.content[0].text as string).not.toMatch(/NOT in the file[^\n]*instructionsFile/);
   });
 });
