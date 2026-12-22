@@ -28,6 +28,19 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+
+- **A data entity's joined data source can select just the columns you name.**
+  `add-data-source` on a `data-entity` now takes `dynamicFields=false`, which leaves
+  `DynamicFields` out (= No) instead of always writing `Yes`, so the joined table no longer
+  pulls every column into the view. `add-query-field` now accepts `objectType="data-entity"`
+  and appends the `<AxQuerySimpleDataSourceField>` to the root or joined data source of the
+  entity's `ViewMetadata` (idempotent; a data source with `DynamicFields=Yes` is reported and
+  nothing is written; BOM, indentation and line endings are kept). `add-field` on an entity
+  now adds that query field itself when the data source it maps to has `DynamicFields` off,
+  and `remove-field` already removes it again. Before, a hand edit of the XML was the only
+  way to get this. The op-spec text for `add-data-source` and `add-query-field` says so.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
