@@ -198,7 +198,7 @@ export async function modifyEntityFieldOp(filePath: string, args: Args, kind: 'd
   return directXmlSetEntityExtensionFieldProps(filePath, String(args.fieldName), props);
 }
 
-/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt), as XML property → value. */
+/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt / Label / HelpText when clearing), as XML property → value. */
 export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   const out: Record<string, string> = {};
   if (args.fieldAllowEdit !== undefined) out.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
@@ -206,6 +206,10 @@ export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   if (args.fieldIgnoreEdtRelation !== undefined) out.IgnoreEDTRelation = args.fieldIgnoreEdtRelation ? 'Yes' : 'No';
   // An empty string is a value here: it removes the element.
   if (args.fieldGroupPrompt !== undefined && args.fieldGroupPrompt !== null) out.GroupPrompt = String(args.fieldGroupPrompt);
+  // An explicit empty string means "remove the <Label> / <HelpText> element". Non-empty values
+  // go through the bridge (fieldProps.label / .helpText), so only the removal case lands here.
+  if (args.fieldLabel === '') out.Label = '';
+  if (args.fieldHelpText === '') out.HelpText = '';
   return out;
 }
 
@@ -293,6 +297,17 @@ export async function modifyFieldOp(
   if (args.fieldEnumType) fieldProps.enumType = args.fieldEnumType;
   if (args.fieldStringSize) fieldProps.stringSize = String(args.fieldStringSize);
   const xmlOnly = xmlOnlyFieldProps(args);
+  // Label/HelpText clearing only works on AxTable(Extension) XML. Catch non-table object types
+  // early: directXmlSetTableFieldProperties returns null for them and the caller would see a
+  // confusing "object not in metadata" error rather than a clear refusal.
+  if (xmlOnly.Label === '' || xmlOnly.HelpText === '') {
+    let xml = '';
+    try { xml = await fs.readFile(filePath, 'utf-8'); } catch {}
+    if (xml && !/<AxTable(?:Extension)?\b/.test(xml)) {
+      const props = (['Label', 'HelpText'] as const).filter(k => xmlOnly[k] === '').join('/');
+      return viaXmlFallback({ success: false, message: `❌ modify-field: clearing ${props} applies to table and table-extension fields only — nothing was written.` });
+    }
+  }
   const hasXmlOnly = Object.keys(xmlOnly).length > 0;
   const bridgeHasWork = Object.keys(fieldProps).length > 0;
   let result: OpResult = null;
