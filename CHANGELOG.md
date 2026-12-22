@@ -59,6 +59,13 @@ those are called out explicitly below.
   the XML files directly in an AOT folder. Run `update_symbol_index` on a file indexed under
   the wrong model to correct it.
 
+- **Undo of a created object no longer removes a project entry the create did not add.** The
+  created-artifact ledger recorded the configured project for every create, so undo took the
+  object's `<Content Include>` out of a project that already listed it before the create. On the
+  bridge paths a create that registered in a project found in the solution recorded no project,
+  so undo left that entry behind. All three create paths now record the project only when
+  `addToProject` reported that it added the entry, and record the project it really used.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
