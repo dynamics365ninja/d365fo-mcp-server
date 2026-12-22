@@ -156,8 +156,10 @@ export async function planMove(input: MovePlanInput): Promise<MovePlan> {
   const nameLower = lc(objectName);
   const customModels = inventory.models.filter(m => !isMicrosoftModel(m));
 
-  // An object of that name already in the target package (any of its models) is a clash.
-  for (const m of customModels.filter(m => eq(m.packageName, target.packageName))) {
+  // An object of that name already in the target package (any of its models) is a clash. The
+  // source model is skipped: when it shares the target's package, the file found there is the
+  // object being moved.
+  for (const m of customModels.filter(m => eq(m.packageName, target.packageName) && !eq(m.name, source.name))) {
     const clash = path.join(m.modelFolder, axFolder, `${objectName}.xml`);
     if (await fs.access(clash).then(() => true, () => false)) {
       blocking.push(`model ${m.name} already holds ${axFolder}\\${objectName} (${clash}).`);

@@ -169,6 +169,26 @@ describe('d365fo_file move-object', () => {
     expect(symbolIndex.removeSymbolsByFile).toHaveBeenCalledWith(path.join(model('ContosoExt'), 'AxClass', 'ContosoFoo.xml'));
   });
 
+  it('moves an object between two models of one package (its own file is no clash)', async () => {
+    // A second model in package ContosoExt: <root>\ContosoExt\Descriptor\ContosoExtra.xml, folder ContosoExt\ContosoExtra.
+    put(path.join(state.root, 'ContosoExt', 'Descriptor', 'ContosoExtra.xml'), buildDescriptorXml({
+      name: 'ContosoExtra', displayName: 'ContosoExtra', description: '', id: MODEL_ID_MIN + 3, layer: 14,
+      publisher: 'Contoso Ltd.', modelModule: 'ContosoExt', version: { major: 1, minor: 0, build: 0, revision: 0 },
+      moduleReferences: ['ApplicationPlatform', 'ContosoCore'],
+    }));
+    const extra = path.join(state.root, 'ContosoExt', 'ContosoExtra');
+    fs.mkdirSync(extra, { recursive: true });
+    state.workspace.push('ContosoExtra');
+    put(path.join(model('ContosoExt'), 'AxClass', 'ContosoFoo.xml'), cls('ContosoFoo', 'class ContosoFoo {}'));
+
+    const res = await call({ objectName: 'ContosoFoo', modelName: 'ContosoExt', targetModel: 'ContosoExtra', dryRun: false });
+    expect(text(res)).not.toContain('already holds');
+    expect(res.isError).toBeFalsy();
+    expect(text(res)).toContain('share package ContosoExt');
+    expect(fs.existsSync(path.join(extra, 'AxClass', 'ContosoFoo.xml'))).toBe(true);
+    expect(fs.existsSync(path.join(model('ContosoExt'), 'AxClass', 'ContosoFoo.xml'))).toBe(false);
+  });
+
   it('refuses when code left behind cannot see the target, and says when the reference would be a cycle', async () => {
     put(path.join(model('ContosoCore'), 'AxClass', 'ContosoFoo.xml'), cls('ContosoFoo', 'class ContosoFoo {}'));
     put(path.join(model('ContosoExt'), 'AxClass', 'ContosoCaller.xml'), cls('ContosoCaller', 'class ContosoCaller extends ContosoFoo {}'));
