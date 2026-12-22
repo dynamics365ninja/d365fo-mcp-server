@@ -35,8 +35,9 @@ those are called out explicitly below.
   notes, untranslated units marked `needs-translation`). `export:"csv"` writes labelId,
   comment and one column per language. `idPrefix` and `missingLanguage` narrow the labels.
   `labels(action="update", model, labelFileId, params={importFile})` reads the translated file
-  back: only labels the file already has change, an empty text never clears one, and each
-  language is written through the normal label update. `dryRun=true` lists the changes and
+  back: only labels the file already has change, an empty text never clears one, a text with
+  a line break is skipped (a label is one line), and each language is written through the
+  normal label update. `dryRun=true` lists the changes and
   writes nothing. Before, the round trip meant one `update` call per label.
 
 ## [1.28.0] — 2026-12-17

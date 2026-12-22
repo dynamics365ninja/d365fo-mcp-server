@@ -208,9 +208,14 @@ export async function importLabelsTool(
   // language → (labelId → text)
   const incoming = new Map<string, Map<string, string>>();
   const unknownIds = new Set<string>();
+  const lineBreaks = new Set<string>();
   const put = (lang: string, id: string, value: string) => {
     if (!file.rows.has(id)) { unknownIds.add(id); return; }
     if (value.trim() === '') return; // an empty cell or target never clears a translation
+    // A .label.txt holds one label per line: a real line break (a multi-line CSV cell, a
+    // wrapped XLIFF target) would end the label there and turn the rest into a broken line.
+    // D365FO writes a line break inside a label as the two characters \n.
+    if (/[\r\n]/.test(value)) { lineBreaks.add(`${id} [${lang}]`); return; }
     const m = incoming.get(lang) ?? new Map<string, string>();
     m.set(id, value);
     incoming.set(lang, m);
@@ -255,6 +260,10 @@ export async function importLabelsTool(
     `${changes.length} text(s) to change, ${unchanged} already equal` +
       (unknownIds.size ? `, ${unknownIds.size} id(s) not in the label file skipped (${[...unknownIds].slice(0, 10).join(', ')}${unknownIds.size > 10 ? ', …' : ''})` : '') + '.',
   ];
+  if (lineBreaks.size) {
+    lines.push(`⚠️ ${lineBreaks.size} text(s) with a line break skipped (${[...lineBreaks].slice(0, 10).join(', ')}` +
+      `${lineBreaks.size > 10 ? ', …' : ''}): a label is one line; write a line break as \\n.`);
+  }
   if (newLanguages.length) {
     lines.push(`⚠️ No .label.txt yet for ${newLanguages.join(', ')}: those texts are skipped. Add the language first ` +
       '(labels(action="create") with languages=[…]).');

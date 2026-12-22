@@ -134,6 +134,18 @@ describe('labels import', () => {
     expect(await fs.readFile(txt('en-US'), 'utf-8')).toContain('RentName=Rental "name", short');
   });
 
+  it('never writes a line break into a .label.txt', async () => {
+    const importFile = path.join(root, 'in.csv');
+    await fs.writeFile(importFile, 'labelId,de\nRentName,"Miet\nname"\nRentNote,Notiz\n');
+    const r: any = await call({ action: 'update', params: { importFile } });
+    expect(out(r)).toContain('line break');
+    expect(out(r)).toContain('RentName');
+    const de = await fs.readFile(txt('de'), 'utf-8');
+    expect(de).toContain('RentNote=Notiz');
+    expect(de).not.toMatch(/^name\r?$/m);
+    expect(de).toMatch(/^RentName=\r?$/m);
+  });
+
   it('refuses an XLIFF of another label file', async () => {
     const importFile = path.join(root, 'in.xlf');
     await fs.writeFile(importFile, xliff('').replace('original="ContosoExt"', 'original="ContosoCore"'));
