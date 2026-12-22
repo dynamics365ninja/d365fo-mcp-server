@@ -242,6 +242,14 @@ those are called out explicitly below.
   changed, never one of a form data source or field nested in it, and an entry without a
   `<Grant>` of its own gets one.
 
+- **`find_references` on a class finds every subclass and implementer, whatever case they
+  spell it in.** Without the cross-reference bridge, `extends` matched the base name exactly, so
+  a subclass declaring `extends RunbaseBatch` was not a reference to `RunBaseBatch` (the standard
+  application has 7 such subclasses). `implements` was filtered case-sensitively, which dropped
+  a class declaring `sysPackable` after the query had found it, and by substring, which counted
+  `ContosoIPricedAudit` as implementing `ContosoIPriced`. Both now match the whole name,
+  ignoring case, and look-alikes no longer use up the limit.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

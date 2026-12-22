@@ -1084,21 +1084,50 @@ function prepareClassImplements(rdb: any): any {
   }
 }
 
+/**
+ * Every spelling under which classes declare `className` as their base.
+ *
+ * X++ names are case-insensitive and extends_class keeps each subclass's own
+ * spelling: the standard application has `extends RunBaseBatch` 988 times, and
+ * `RunBasebatch` and `RunbaseBatch` 7 more. `extends_class = ? COLLATE NOCASE`
+ * on the symbols table scans it (12 s cold on a full index). Read from the
+ * partial idx_extends_class alone, a covering scan of the rows that extend
+ * anything, it takes milliseconds. The exact spellings it returns are then
+ * matched BINARY, on that index.
+ */
+function extendsSpellings(rdb: any, className: string): string[] {
+  try {
+    const rows = rdb.prepare(
+      `SELECT DISTINCT extends_class AS spelling FROM symbols INDEXED BY idx_extends_class
+       WHERE extends_class IS NOT NULL AND extends_class = ? COLLATE NOCASE`,
+    ).all(className) as Array<{ spelling: string }>;
+    if (rows.length > 0) return rows.map(r => r.spelling);
+  } catch { /* index missing: the exact spelling below still answers */ }
+  return [className];
+}
+
+/** True when a comma-separated implements list names `interfaceName`, ignoring case. */
+function implementsListNames(list: string, interfaceName: string): boolean {
+  const wanted = interfaceName.toLowerCase();
+  return list.split(',').some(entry => entry.trim().toLowerCase() === wanted);
+}
+
 /** Find class references (extends, implements, instantiations) */
 function findClassReferences(symbolIndex: any, className: string, _scope: string, limit: number): Reference[] {
   const references: Reference[] = [];
   const rdb = symbolIndex.getReadDb();
 
-  // 1. Find classes that extend this class
+  // 1. Find classes that extend this class, under any spelling of its name
+  const spellings = extendsSpellings(rdb, className);
   const extendsStmt = rdb.prepare(`
     SELECT name, file_path, model, extends_class
     FROM symbols
     WHERE type = 'class'
-      AND extends_class = ?
+      AND extends_class IN (${spellings.map(() => '?').join(', ')})
     LIMIT ?
   `);
 
-  const extendRows = extendsStmt.all(className, limit);
+  const extendRows = extendsStmt.all(...spellings, limit);
   for (const row of extendRows) {
     references.push({
       file: row.file_path,
@@ -1112,9 +1141,16 @@ function findClassReferences(symbolIndex: any, className: string, _scope: string
   // 2. Find classes that implement this interface
   const implementsStmt = prepareClassImplements(rdb);
 
-  const implRows = implementsStmt.all(`%${className}%`, limit);
-  for (const row of implRows) {
-    if (row.implements_interfaces && row.implements_interfaces.includes(className)) {
+  // LIKE finds every list that CONTAINS the name, any case: "ContosoIPriced" is also
+  // in "ContosoIPricedAudit". The rows are filtered to whole names here, so the
+  // SQL limit (-1: none) must not cut the candidates before that; the loop stops
+  // at `limit` matches instead. The candidates are only classes that implement
+  // something AND contain the name, a few hundred rows of four short columns.
+  let implemented = 0;
+  for (const row of implementsStmt.all(`%${className}%`, -1)) {
+    if (implemented >= limit) break;
+    if (row.implements_interfaces && implementsListNames(row.implements_interfaces, className)) {
+      implemented++;
       references.push({
         file: row.file_path,
         model: row.model,
