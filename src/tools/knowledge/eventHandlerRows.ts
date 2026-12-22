@@ -80,3 +80,59 @@ export function queryEventHandlers(
 export function describeHandlerKind(r: EventHandlerRow): string {
   return r.member ? `${r.kind} on ${r.member}` : r.kind;
 }
+
+export interface XrefCandidate {
+  className: string;
+  methodName?: string;
+  module?: string;
+  eventName?: string;
+}
+
+export interface XrefConfirmation {
+  /** Candidates that carry an event handler attribute for the target. */
+  confirmed: number;
+  /** Candidates in an indexed class with no such attribute: plain references. */
+  dropped: number;
+  /** Candidates whose class the symbol index does not hold, so their attribute cannot be read. */
+  unindexed: XrefCandidate[];
+}
+
+/**
+ * Sort cross-reference candidates into confirmed handlers, plain references and
+ * candidates the index cannot judge. The xref query only knows that a handler-looking
+ * class references the target. The attribute in event_handlers says whether it handles
+ * one of its events.
+ */
+export function confirmXrefCandidates(
+  rdb: any,
+  target: string,
+  candidates: XrefCandidate[],
+  event?: string,
+): XrefConfirmation {
+  const handlerKeys = new Set(
+    queryEventHandlers(rdb, target, { limit: Number.MAX_SAFE_INTEGER }).rows
+      .map(r => `${r.handler_class}.${r.handler_method}`.toLowerCase()),
+  );
+  const indexedClasses = new Set<string>();
+  const names = [...new Set(candidates.map(c => c.className))];
+  try {
+    for (let i = 0; i < names.length; i += 500) {
+      const chunk = names.slice(i, i + 500);
+      const rows = rdb.prepare(
+        `SELECT name FROM symbols WHERE type = 'class' AND name IN (${chunk.map(() => '?').join(', ')})`,
+      ).all(...chunk) as Array<{ name: string }>;
+      for (const r of rows) indexedClasses.add(r.name.toLowerCase());
+    }
+  } catch {
+    // No symbols table: nothing is indexed, every candidate stays unconfirmed.
+  }
+
+  const out: XrefConfirmation = { confirmed: 0, dropped: 0, unindexed: [] };
+  const want = event ? eventKey(event) : undefined;
+  for (const c of candidates) {
+    if (handlerKeys.has(`${c.className}.${c.methodName ?? ''}`.toLowerCase())) out.confirmed++;
+    else if (indexedClasses.has(c.className.toLowerCase())) out.dropped++;
+    else if (!want || !c.eventName || eventKey(c.eventName) === want) out.unindexed.push(c);
+  }
+  return out;
+}

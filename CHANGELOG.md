@@ -392,6 +392,19 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **With a cross-reference database, `extension_info(mode="events")` lists real handlers,
+  not every reference from an extension class.** The xref query accepted any class member
+  that referenced the target from a class whose path contained `Handler`, `Events` or
+  `Extension` (its `'%_Handler%'` and `'%_Extension%'` also carried an unescaped `_`, which
+  LIKE reads as any one character), so `SalesLine` came back with 960 "handlers", mostly
+  ordinary references. Forms were not targets at all. The xref rows are now candidates
+  only: each one in an indexed class is kept when it carries an event handler attribute for
+  the target and dropped otherwise, and a candidate whose class the symbol index does not
+  hold is listed apart as unconfirmed. The answer says how many candidates were confirmed
+  and dropped. Form targets (`/Forms/<name>`) are queried too, in the bridge and the SQLite
+  xref provider. Needs the `event_handlers` table from the attribute indexing change (a
+  rebuilt index). On an older index the xref answer is returned as before.
+
 - **`extension_info(mode="events")` finds every kind of static event handler, not only
   `[SubscribesTo]`. Rebuild the index to get it.** Without a cross-reference database the
   tool matched `SubscribesTo(` in the 10-line source snippet, so handlers written with
