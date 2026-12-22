@@ -145,6 +145,20 @@ those are called out explicitly below.
   description, module) and the contract's `[DataMember]` payload. The XML comes from the index
   or, when the index has no row, the package folders, so no re-index is needed.
 
+- **Opt-in: re-index a changed custom-model file when it is read, or as soon as it is
+  written.** A file changed while the server runs (edited in Visual Studio, pulled with git,
+  written by a script) stayed stale in the index until the next start or an
+  `update_symbol_index` call, so `get_object_info` answered from the old rows. Two new
+  settings, both off by default:
+  - `REINDEX_ON_READ=true` (`index.reindexOnRead`): before `get_object_info` reads an object
+    of a custom model, its file's mtime is compared with the one recorded when it was
+    indexed, and a changed file is re-indexed first. The reply says so. Costs one index
+    lookup and one file stat per read.
+  - `WATCH_CUSTOM_MODELS=true` (`index.watchCustomModels`): the folders of the workspace's
+    custom models are watched, and a changed file is re-indexed two seconds after it is
+    written, so `search` and `find_references` see it too. A burst of more than 300 files
+    (a branch switch) is left to `update_symbol_index(model)`, and the log says so.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
