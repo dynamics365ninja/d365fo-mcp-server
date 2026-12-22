@@ -27,6 +27,10 @@ import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
+// No maximum: a larger limit lists more where more rows exist (several declaring
+// types, the index fallback), and refusing it would break calls that worked.
+const LIMIT_RANGE = 'must be a whole number, 1 or more';
+
 export const FindReferencesArgsSchema = z.object({
   // "name" is accepted as an alias for "targetName"
   targetName: z.string().optional().describe('Name of the target. For a precise, type-scoped method where-used, qualify it as "Owner.method" (e.g. "SalesTable.initFromSalesQuotationTable") or pass an AOT path ("/Tables/SalesTable/Methods/initFromSalesQuotationTable"). A bare method name matches that name on every type. For a label, pass the label id ("@WAX2194" or "@LabelFile:LabelId").'),
@@ -34,7 +38,13 @@ export const FindReferencesArgsSchema = z.object({
   targetType: z.enum(['method', 'class', 'table', 'field', 'enum', 'edt', 'form', 'query', 'view', 'data-entity', 'map', 'report', 'menu-item', 'index', 'field-group', 'label', 'all']).optional().describe('Type of the target to search for. For an enum value pass "Enum::Value" (or "Enum.Value") with targetType "enum"; for a table index or field group, "Table.Name" with targetType "index" or "field-group"; for a form data source method, "Form.DataSource.method".'),
   ownerName: z.string().optional().describe('Declaring table/class/form that owns the method, when targetName is just the bare method name. Used to scope the where-used to a single type (matches Visual Studio xref).'),
   scope: z.enum(['all', 'workspace', 'standard', 'custom']).optional().default('all').describe('Search scope'),
-  limit: z.number().optional().default(50).describe('Maximum results to return'),
+  // A negative limit removed the cap (SQLite reads LIMIT -1 as "no limit") and a
+  // fractional one failed in SQLite, which the FTS fallback reported as no rows.
+  limit: z.number().int(LIMIT_RANGE).min(1, LIMIT_RANGE).optional().default(50)
+    .describe('Maximum results to return (1 or more)'),
+  // Code and metadata references are counted apart in the xref DB, so either alone stays exact.
+  referencedFrom: z.enum(['all', 'code', 'metadata']).optional().default('all')
+    .describe('Keep only references from X++ code or from declarative metadata'),
   // Default OFF: code-context snippets roughly quadruple the token cost of this tool.
   includeContext: z.boolean().optional().default(false).describe('Include code context around reference (opt-in to reduce token usage)'),
 }).refine(a => a.targetName || a.name, { message: "must have required property 'targetName'" });
@@ -471,7 +481,8 @@ export async function findReferencesTool(
   if (refused) return refused;
   const result: any = await findReferencesCore(request, context, mode);
   const parsed = FindReferencesArgsSchema.safeParse(request.params.arguments);
-  if (!parsed.success || parsed.data.targetType !== 'menu-item') return result;
+  // Menu placements are declarative metadata: not part of a code-only answer.
+  if (!parsed.success || parsed.data.targetType !== 'menu-item' || parsed.data.referencedFrom === 'code') return result;
   const target = (parsed.data.targetName ?? parsed.data.name)!.trim();
   if (!target || target.startsWith('/')) return result;
   try {
@@ -495,7 +506,7 @@ async function findReferencesCore(
   try {
     const args = FindReferencesArgsSchema.parse(request.params.arguments);
     const { symbolIndex } = context;
-    const { targetType, scope, limit, includeContext, ownerName } = args;
+    const { targetType, scope, limit, includeContext, ownerName, referencedFrom } = args;
     const targetName = (args.targetName ?? args.name)!; // accept "name" alias
     // The bridge when it has DYNAMICSXREFDB, else the SQLite export, else none (xrefSource.ts).
     const xref = xrefSource(context);
@@ -507,7 +518,7 @@ async function findReferencesCore(
     // declarative metadata (captions, field/EDT labels), not X++ code.
     const labelPath = resolveLabelTarget(targetName, targetType);
     if (labelPath) {
-      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label');
+      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom);
       if (outcome.status === 'ok') return outcome.result;
       if (outcome.status === 'empty') {
         return { content: [{ type: 'text', text:
@@ -670,7 +681,7 @@ async function findReferencesCore(
     }
 
     // Try C# bridge first (DYNAMICSXREFDB — live cross-references)
-    const bridgeOutcome = await tryBridgeReferences(xref, bridgeTargets, limit, targetName);
+    const bridgeOutcome = await tryBridgeReferences(xref, bridgeTargets, limit, targetName, 'default', referencedFrom);
     if (bridgeOutcome.status === 'ok') return bridgeOutcome.result;
 
     // For a member-scoped lookup, the bridge is authoritative only on a clean 'empty'.
@@ -680,6 +691,32 @@ async function findReferencesCore(
       return extensionMethodsUnresolved && owner
         ? buildOwnerOnlyEmptyResult(targetName, owner, memberName, bridgeTargets, sourceLabel)
         : buildScopedEmptyResult(targetName, bridgeTargets, sourceLabel);
+    }
+
+    // Declarative metadata references are only in the xref DB: the scan below reads
+    // X++ source, so it would answer "0" for a question it cannot see into.
+    if (referencedFrom === 'metadata') {
+      const status = bridgeOutcome.status;
+      // 'empty': the xref database WAS queried and had no rows for the resolved path(s).
+      // "Nothing was looked up" would be false; it is a zero, as far as those paths go.
+      if (status === 'empty') {
+        let out = `# References to \`${targetName}\`\n\n**Total:** 0 reference(s) found\n` +
+          `_Source: ${sourceLabel} — declarative metadata references_\n\n` +
+          `The cross-reference database has no references to this target, from metadata or from X++ code. ` +
+          `Resolved xref path(s):\n`;
+        for (const t of bridgeTargets) out += `- \`${t}\`\n`;
+        out += `\nIf you expected results, check the name and \`targetType\`. The cross-references are only as ` +
+          `current as this machine's last Visual Studio build with cross-references.\n`;
+        return { content: [{ type: 'text', text: out }] };
+      }
+      const advice = bridgeFallbackAdvice(status, context);
+      return { content: [{ type: 'text', text:
+        `# References to \`${targetName}\`\n\n` +
+        `⚠️ References from declarative metadata (form data sources, relations, EDTs, data entity ` +
+        `mappings, menu items, …) are recorded only in the cross-reference database (DYNAMICSXREFDB, ` +
+        `or an xref SQLite export), and ${bridgeFallbackReason(status, context, xref)}. ` +
+        `Nothing was looked up, so this is NOT a count of zero.\n` +
+        (advice ? `\n${advice}\n` : '') }], isError: status === 'error' };
     }
 
     // The scan below has no branch for edt/form/query/view/report, so for those a
@@ -806,8 +843,11 @@ async function findReferencesCore(
       (!targetType && !isAotPath && resolveXrefContainers(symbolIndex.getReadDb(), ftsName).includes('Tables'));
     // form_datasources records which base forms bind this table, so the fallback can list
     // them; form extensions are not indexed.
-    const formsUsingTable = tableTarget ? findFormsUsingTable(symbolIndex.getReadDb(), ftsName, limit) : null;
-    if (tableTarget) {
+    // Form data sources are metadata: left out of a code-only answer.
+    const formsUsingTable = tableTarget && referencedFrom !== 'code'
+      ? findFormsUsingTable(symbolIndex.getReadDb(), ftsName, limit)
+      : null;
+    if (tableTarget && referencedFrom !== 'code') {
       output += `> ⚠️ For a table this counts X++ code only. Its declarative references — ` +
         `relations, data entity mappings, fields bound on forms — are recorded only in the cross-reference ` +
         `database, and ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}.` +
@@ -893,11 +933,15 @@ async function findReferencesCore(
 
     return finalResult;
   } catch (error) {
+    // A schema issue is the caller's to fix: name the argument, not zod's JSON.
+    const message = error instanceof z.ZodError
+      ? error.issues.map(i => `${i.path.length ? `\`${i.path.join('.')}\` ` : ''}${i.message}`).join('; ')
+      : error instanceof Error ? error.message : 'Unknown error';
     return {
       content: [
         {
           type: 'text',
-          text: `Error finding references: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          text: `Error finding references: ${message}`,
         },
       ],
       isError: true,
