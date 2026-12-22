@@ -32,6 +32,7 @@ import { deleteLabelFileTool } from './write/deleteLabelFile.js';
 import { listLabelsTool } from './analysis/listLabels.js';
 import { auditLabelsTool } from './analysis/auditLabels.js';
 import { exportLabelsTool, importLabelsTool } from './analysis/labelExchange.js';
+import { externalizeLabelsTool } from './write/externalizeLabels.js';
 
 export type LabelsTool = (request: CallToolRequest, context: XppServerContext) => Promise<any>;
 
@@ -182,6 +183,15 @@ export async function labelsTool(request: CallToolRequest, context: XppServerCon
   if (exchange) {
     const timer = createPhaseTimer();
     const result = await timer.time(`${action} handler`, () => exchange(
+      { method: 'tools/call', params: { name: 'labels', arguments: rest } }, context));
+    const phases = timer.render();
+    return phases ? appendPhaseLine(result, phases) : result;
+  }
+
+  // Move an object's hard-coded strings into labels; a dry run unless dryRun=false (op-spec).
+  if (action === 'create' && (rest as Record<string, unknown>).externalize !== undefined) {
+    const timer = createPhaseTimer();
+    const result = await timer.time('externalize handler', () => externalizeLabelsTool(
       { method: 'tools/call', params: { name: 'labels', arguments: rest } }, context));
     const phases = timer.render();
     return phases ? appendPhaseLine(result, phases) : result;

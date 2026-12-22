@@ -595,7 +595,7 @@ export function pickOriginalLabelFileId(model: string, symbolIndex?: XppSymbolIn
  * matches wording, not meaning, so anything less than identical text is a
  * candidate for a human, not for an automatic rewrite of the caller's XML.
  */
-function findLabelByExactText(
+export function findLabelByExactText(
   text: string,
   model: string,
   preferredFileId: string,
@@ -627,7 +627,7 @@ function findLabelByExactText(
  * failure mode worse than the advisory this replaces, so a taken id is skipped
  * rather than reused.
  */
-function labelIdState(
+export function labelIdState(
   labelId: string,
   labelFileId: string,
   model: string,
