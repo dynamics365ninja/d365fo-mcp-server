@@ -3266,6 +3266,35 @@ export class XppSymbolIndex {
         description: formData.caption || formData.label,
       });
 
+      // Form code: the form's own methods (parent = the form), then those of its data
+      // sources, data source fields and controls (parent = Form.Member, Form.DataSource.Field).
+      // Type 'form-method', not 'method': a form often shares its name with a table
+      // (CustTable), and the table's methods are looked up by parent_name. The member goes
+      // into parent_name, not name, so an object search for the form's name is not flooded
+      // with its methods. Indexed with their source, so where-used searches them.
+      this.db.prepare(
+        `DELETE FROM symbols WHERE type = 'form-method' AND model = ?
+            AND (parent_name = ? OR substr(parent_name, 1, ?) = ?)`,
+      ).run(model, formName, formName.length + 1, `${formName}.`);
+      const formMethods = [
+        ...(Array.isArray(formData.methods) ? formData.methods : []),
+        ...(Array.isArray(formData.memberMethods) ? formData.memberMethods : []),
+      ];
+      for (const method of formMethods) {
+        if (!method?.name) continue;
+        this.addSymbol({
+          name: method.methodName ?? method.name,
+          type: 'form-method',
+          parentName: method.member ? `${formName}.${method.member}` : formName,
+          signature: renderMethodSignature(method.methodName ? { ...method, name: method.methodName } : method),
+          filePath,
+          model,
+          tags: method.kind,
+          sourceSnippet: method.sourceSnippet,
+          source: method.source,
+        });
+      }
+
       // Index mined pattern nodes (Design + sub-patterned containers) and
       // record pattern distribution stats for the advisor/cross-check.
       if (formData.patternNodes && Array.isArray(formData.patternNodes)) {
