@@ -6270,7 +6270,7 @@ ttscommit;`,
     rules: [
       'The metadata deserializer drops an out-of-order element silently — the file appears correct but the platform ignores the property or the child control. Use d365fo_file(action="create") which auto-fixes order before writing',
       'AxFormGroupControl canonical highlights: <Name> → <AutoDeclaration> → <HeightMode> → <Type> → <FormControlExtension> → <Controls> → then <Caption>, <ColumnsMode>, <DataGroup>, <DataSource>, <Style> AFTER </Controls>',
-      'AxFormGridControl: <AllowEdit> BEFORE <Type>; pattern is <Name> → <AllowEdit> → <AutoDeclaration> → … → <Type> → <FormControlExtension> → <Controls> → then <Caption>, <DataSource>, <Style> after </Controls>',
+      'AxFormGridControl: <AllowEdit> BEFORE <Type>; pattern is <Name> → <AllowEdit> → <AutoDeclaration> → … → <Type> → <FormControlExtension> → <Controls> → then <DataGroup>, <DataSource>, <Style> after </Controls> (a grid has no <Caption>)',
       'AxFormActionPaneControl: <FormControlExtension> and <Controls> come first; <Caption>, <ColumnsMode>, <DataSource>, <Style> all come AFTER </Controls>',
       'AxFormTabControl (strip ActionPane inside a TabPage): <Style>Strip</Style> belongs AFTER </Controls>, not before <FormControlExtension>',
       'AxFormButtonGroupControl: <DataSource> goes on the BUTTON GROUP, not on individual AxFormCommandButtonControl children — the platform ignores DataSource on a CommandButton',
@@ -6295,32 +6295,32 @@ ttscommit;`,
     ],
     summary:
       'A D365FO form with a parent and a child datasource (e.g. header/lines) is wired by ' +
-      'placing <JoinSource> and <LinkType> directly on the child AxFormDataSource — the same ' +
-      'pattern used by 9,039 shipped datasources. A table relation on the child table ' +
-      'provides the field mapping. <DataSourceLinks> is unrelated: it holds list-page ' +
-      'dynamic links (AxFormDataSourceRootLink), not header/lines wiring.',
+      'placing <JoinSource> directly on the child AxFormDataSource (9,090 shipped datasources do). ' +
+      '<LinkType> sits next to it and defaults to Delayed, which the serializer leaves out (3,139 of ' +
+      'those carry no LinkType element). A table relation on the child table provides the field ' +
+      'mapping. <DataSourceLinks> is unrelated: it holds list-page dynamic links ' +
+      '(AxFormDataSourceRootLink), not header/lines wiring.',
     rules: [
-      'TWO things are required on the form for parent-child wiring: (1) <JoinSource>ParentDatasourceName</JoinSource> directly on the child AxFormDataSource, and (2) <LinkType>Delayed</LinkType> directly on the child AxFormDataSource. Both are siblings of <Name> and <Table>, not nested inside DataSourceLinks',
+      'Parent-child wiring needs <JoinSource>ParentDatasourceName</JoinSource> directly on the child AxFormDataSource, a sibling of <Name> and <Table>, not nested inside DataSourceLinks. <LinkType> is optional: leave it out for the default Delayed',
       '<JoinSource> names the parent form datasource (not the table). It drives the SQL join so the child grid shows only the rows that belong to the selected parent record',
-      '<LinkType>Delayed</LinkType> is the standard value for header/lines forms. Inner, OuterJoin and InnerJoin are alternatives; each affects the join strategy',
+      'LinkType Delayed (the default, never written) is the header/lines link: the child refreshes when the parent row changes. The other values are Active, Passive, InnerJoin, OuterJoin, ExistJoin and NotExistJoin; the joins make the child part of the parent query instead of a separate grid',
       'A Normal table relation on the child table (or its extension) must map the child FK field to the parent PK field. Without this, JoinSource has no field-level mapping to use and the join is on RecId only',
       '<DataSourceLinks> (and AxFormDataSourceRootLink inside it) is for list-page dynamic link configuration — it is NOT part of header/lines wiring and must NOT be added for that purpose',
-      'SimpleListDetails with two datasources: use the header table as the primary datasource. The child (lines) datasource is added as a second datasource with JoinSource + LinkType',
+      'SimpleListDetails with two datasources: use the header table as the primary datasource. The child (lines) datasource is added as a second datasource with JoinSource (LinkType left at its default Delayed)',
     ],
     examples: [
       {
-        label: 'Child datasource with correct JoinSource and LinkType (shipped pattern)',
+        label: 'Child datasource with JoinSource; LinkType left out = Delayed (shipped pattern)',
         code: `<AxFormDataSource xmlns="">
   <Name>MyLinesTable</Name>
   <Table>MyLinesTable</Table>
   <JoinSource>MyHeaderTable</JoinSource>
-  <LinkType>Delayed</LinkType>
 </AxFormDataSource>`,
       },
     ],
     related: ['form-element-order', 'form-patterns'],
     sources: [
-      { kind: 'runtime', platform: '10.0', date: '2026-12-22', note: '9,039 shipped AxFormDataSource elements carry JoinSource + LinkType directly on the datasource; none of them wire header/lines via DataSourceLinks' },
+      { kind: 'runtime', platform: '10.0', date: '2026-12-22', note: '9,090 shipped AxFormDataSource elements carry JoinSource directly on the datasource, 3,139 of them without a LinkType element (Delayed, the default); none wire header/lines via DataSourceLinks' },
     ],
   },
 
@@ -6344,7 +6344,7 @@ ttscommit;`,
       'Standard (non-strip) top-level ActionPane: do NOT add New or DeleteRecord CommandButtons here — the framework provides them automatically for the main datasource. Adding them triggers BPUpgradeMetadataActionPaneRedundantButton',
       'Strip ActionPane inside a tab page (for a child datasource): add a ButtonGroup with <Command>New</Command> and <Command>DeleteRecord</Command> buttons, and put <DataSource>ChildDatasourceName</DataSource> on the BUTTON GROUP (not on each button). Style=Strip goes AFTER </Controls>',
       '<Command>DeleteRecord</Command> is the standard command for a record-delete button on a strip ActionPane',
-      'Two datasources: apply the parent-child wiring rules (see form-parent-child): table relation + JoinSource + LinkType directly on the child datasource',
+      'Two datasources: apply the parent-child wiring rules (see form-parent-child): table relation + JoinSource directly on the child datasource',
     ],
     related: ['form-parent-child', 'form-element-order', 'form-patterns'],
     sources: [

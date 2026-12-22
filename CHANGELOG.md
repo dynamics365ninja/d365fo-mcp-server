@@ -39,8 +39,8 @@ those are called out explicitly below.
   strict validation instead.
 - **Three `get_knowledge` entries for form authoring:** `form-element-order` (canonical
   element order per control type, ButtonGroup/DataSource placement), `form-parent-child`
-  (JoinSource + LinkType directly on the child datasource — the pattern used by 9,039
-  shipped datasources), and `simplelistdetails-authoring` (SidePanel/DetailsHeader
+  (JoinSource directly on the child datasource, as 9,090 shipped datasources have it;
+  LinkType left out for the default Delayed), and `simplelistdetails-authoring` (SidePanel/DetailsHeader
   structure, strip ActionPane wiring, known sub-pattern pitfalls).
 
 ## [1.28.0] — 2026-12-17
