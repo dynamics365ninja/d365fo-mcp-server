@@ -1264,6 +1264,19 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'form or form extension shows it as a part. No Tags (AxFormPart has none). Any other key is listed in the ' +
     'reply as NOT written.\n' +
     '  ⚠ CROSS-REFS (form) are written VERBATIM — pass the FINAL name.',
+  cue:
+    'AxPartCue: a count (or sum) of the records a menu item opens, shown as a tile on a role center or ' +
+    'workspace. menuItemName (REQUIRED: the display menu item it counts and opens), label, cueMax? (default 50, ' +
+    'as the designer writes), showAlert? (No|Yes), showAlertWhen? (GreaterThan|LessThan|EqualTo|NotEqualTo|' +
+    'GreaterThanOrEqualTo|LessThanOrEqualTo), showAlertValue?, showSum? (No|Yes; Yes needs table + dataField, the ' +
+    'field to add up), table?, dataField?, previewPartReference?. No Tags (AxPartCue has none). Any other key is ' +
+    'listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS (menuItemName, table, previewPartReference) are written VERBATIM — pass the FINAL names.',
+  'cue-group':
+    'AxPartCueGroup: the cues a role center shows together. label, cues?["MyCue"] or [{cue, name? (default the ' +
+    'cue)}] in display order (ElementPosition spread as the designer does). No Tags (AxPartCueGroup has none). ' +
+    'Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS (cues[].cue) are written VERBATIM — pass the FINAL names.',
   'workflow-category': 'label, helpText?, module? (the ModuleAxapta value the category groups under, e.g. ' +
     'PurchaseOrder, Customer, Ledger)',
   'workflow-type':

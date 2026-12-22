@@ -389,6 +389,8 @@ export class ProjectFileManager {
       'workflow-type': 'Workflow Types',
       'workflow-approval': 'Workflow Approvals',
       'form-part': 'Form Parts',
+      cue: 'Part Cues',
+      'cue-group': 'Part Cue Groups',
     };
     return folderMap[objectType] || 'Classes';
   }

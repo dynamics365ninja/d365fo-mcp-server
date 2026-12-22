@@ -48,7 +48,7 @@ export const d365foFileTool = {
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval', 'form-part',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -60,7 +60,7 @@ export const d365foFileTool = {
         },
         modelName: {
           type: 'string',
-          description: 'Target model — auto-detected. NEVER from search results (source models).'
+          description: 'Target model — auto-detected. NEVER from search results.'
         },
         sourceCode: {
           type: 'string',
@@ -76,7 +76,7 @@ export const d365foFileTool = {
           type: 'string',
           description: 'Path to .rnrproj; auto-detected if omitted.',
         },
-        xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
+        xmlContent: { type: 'string', description: 'Complete XML written verbatim (overwrite=true to replace).' },
         overwrite: { type: 'boolean', default: false },
         groundingToken: {
           type: 'string',

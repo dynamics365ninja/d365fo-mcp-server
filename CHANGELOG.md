@@ -287,6 +287,17 @@ those are called out explicitly below.
   of the shipped files (Name, Caption, Form, no Tags) and lists any other key as not written.
   Contract: `get_knowledge(kind="op-spec", topic="form-part")`.
 
+- **`d365fo_file(action="create")` creates cues and cue groups.** New `objectType="cue"` writes
+  an AxPartCue (a count, or with `showSum` a sum, of the records a menu item opens, shown on a
+  role center or workspace) and `objectType="cue-group"` an AxPartCueGroup (the cues shown
+  together). Until now there was no writer for either, so agents hand-wrote the XML. Both write
+  the shape of the shipped files in metamodel order, with no Tags. A cue needs `menuItemName`,
+  gets `CueMax` 50 when none is given (what the designer writes), and `showSum=Yes` is refused
+  without `table` and `dataField`. A cue group takes `cues` as names or `{cue, name?}` and spreads
+  their `ElementPosition` the way the designer does. Unknown enum values are refused, a missing
+  label is flagged, and any other key is listed as not written. Contracts:
+  `get_knowledge(kind="op-spec", topic="cue")` and `topic="cue-group"`.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

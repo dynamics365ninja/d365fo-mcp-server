@@ -298,6 +298,10 @@ const CHARS_PER_TOKEN = 4;
 // in the same schema: `overwrite` lost its description ("Allow overwriting."), which its name and
 // xmlContent's "+overwrite=true rewrites an object" already say. Measured payload after: 44_755
 // (was 44_778). The ceiling holds.
+// d365fo_file's objectType enum gained cue and cue-group (+18), the create path for AxPartCue
+// and AxPartCueGroup. Paid for in the same schema: modelName drops "(source models)", which
+// "NEVER from search results" already covers, and xmlContent says "(overwrite=true to replace)".
+// Measured payload after: 44_771 (was 44_778). The ceiling holds.
 const TOTAL_BUDGET = 45_300;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured
