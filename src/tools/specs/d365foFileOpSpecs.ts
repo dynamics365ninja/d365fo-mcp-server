@@ -260,7 +260,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   },
   newControlName: { type: 'string', description: 'rename-control: the new name of the control (controlName is the current one).' },
   newObjectName: { type: 'string', description: 'rename-object: the new name of the object (objectName is the current one), as written: no prefix is added.' },
-  dryRun: { type: 'boolean', description: 'rename-object: true (default) only lists the planned edits, false applies them.' },
+  dryRun: { type: 'boolean', description: 'rename-object, move-object: true (default) only lists the planned edits, false applies them.' },
+  targetModel: { type: 'string', description: 'move-object: the custom model to move the object into.' },
   positionType: {
     type: 'string',
     description:
@@ -1047,6 +1048,18 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'the same name) are listed, not changed. Labels are not touched. Refused for standard objects, for ' +
       'objects extended from a model the workspace does not develop, and for objects with a metadata ' +
       'extension (Name.Suffix). Single operation, not in operations[] with others. Build afterwards.',
+  },
+  'move-object': {
+    required: ['targetModel'],
+    optional: ['dryRun'],
+    note:
+      'Moves an object of a model this workspace develops into another custom model: the file, its entry in the ' +
+      'projects of the source model, and an entry in the project of the target model when it has one. A DRY RUN ' +
+      'unless dryRun:false. Checked first, from the files: types and label files the object uses from custom ' +
+      'packages the target does not reference, and code in other custom models that uses the object and does not ' +
+      'reference the target package (adding that reference may close a cycle). Any problem refuses the move. ' +
+      'Refused for Microsoft models on either side and for models the workspace does not develop. Types from ' +
+      'Microsoft packages are not read: build both packages afterwards. Single operation, not in operations[].',
   },
 };
 

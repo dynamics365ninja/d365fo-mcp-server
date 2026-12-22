@@ -1687,6 +1687,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   'report-design',
   // Never reaches the bridge: d365foFile.ts hands it to write/renameObject.ts (files, projects, references).
   'rename-object',
+  // Same: write/moveObject.ts moves the file and its project entries.
+  'move-object',
 ]);
 
 /**
