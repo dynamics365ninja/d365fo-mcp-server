@@ -315,6 +315,9 @@ const CHARS_PER_TOKEN = 4;
 // d365fo_file's objectType enum gained composite-data-entity (+24). Paid for in the same schema:
 // `params` says "per its op-spec" instead of "per the op-spec lookup above". Measured payload
 // after: 44_779. The ceiling holds.
+// d365fo_file's objectType enum gained aggregate-dimension and aggregate-data-entity (+46). Paid
+// for in the same schema: addToProject no longer says "keep the default" (the default says it)
+// and projectPath is shorter. Measured payload after: 44_791. The ceiling holds.
 const TOTAL_BUDGET = 45_300;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

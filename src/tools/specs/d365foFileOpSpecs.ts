@@ -1161,6 +1161,15 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   'configuration-key': 'label, parentKey?, licenseCode?',
   'aggregate-measurement':
     'usage? (default StagedEntityStore), measureGroups[{name,table,attributes?[{name,field? (default the name),nameField?}],measures?[{name,field,defaultAggregate?}]}]',
+  'aggregate-dimension':
+    'table (REQUIRED), attributes[{name, fields? (the key fields, default [name]; lead with DataAreaId for a company key), ' +
+    'nameField?, label?, orderBy? (Name), usage? (Key|Parent)}] — exactly one Key, the first attribute when none is marked. ' +
+    'label?, keyErrorAction? (ConvertToUnknown)',
+  'aggregate-data-entity':
+    'measurement (REQUIRED), measureGroup? (default for every field), fields[{name, measure | attribute (one of them), ' +
+    'measureGroup?, dimension? (when the attribute comes from a dimension), edt?, label?}], keyFields?[] (EntityKey, ' +
+    'REQUIRED with isPublic), isPublic? + publicEntityName + publicCollectionName, isReadOnly? (default Yes), ' +
+    'entityCategory?, configurationKey?, developerDocumentation?, primaryCompanyContext?. Names are written VERBATIM and checked at build.',
   'license-code': 'label, publicKey (REQUIRED: the ISV key slot, unique across every installed model), group? (default Module), package? (default BusinessEssential)',
   'security-privilege':
     'label, targetObject, objectType (MenuItemDisplay|MenuItemAction|MenuItemOutput|ServiceOperation), ' +

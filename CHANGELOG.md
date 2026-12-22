@@ -339,6 +339,17 @@ those are called out explicitly below.
   and read-only. The shape follows the 66 shipped composite entities. Entity and relation names
   are written as given and checked at build.
 
+- **`d365fo_file(action="create")` creates aggregate dimensions and aggregate data entities.**
+  New `objectType="aggregate-dimension"` (`AxAggregateDimension`) and
+  `objectType="aggregate-data-entity"` (`AxAggregateDataEntity`), the two objects an analytical
+  model needs next to `aggregate-measurement`. Until now they were hand-written XML. A dimension
+  takes `table` and `attributes[{name, fields?, nameField?, label?, orderBy?, usage?}]`, with
+  exactly one Key attribute (the first one when none is marked). An aggregate data entity takes
+  `measurement`, `fields[{name, measure | attribute, measureGroup?, dimension?, edt?, label?}]`,
+  `keyFields` (required when `isPublic`), public names, category and configuration key, and is
+  read-only by default. The shape follows the 269 shipped dimensions and 24 shipped aggregate
+  data entities. Names are written as given and checked at build.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

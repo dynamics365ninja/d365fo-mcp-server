@@ -48,7 +48,7 @@ export const d365foFileTool = {
             'business-event', 'tile', 'kpi', 'map', 'composite-data-entity',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task', 'aggregate-dimension', 'aggregate-data-entity',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -71,10 +71,10 @@ export const d365foFileTool = {
           additionalProperties: true,
           description: '[create] Per-objectType properties (op-spec).'
         },
-        addToProject: { type: 'boolean', description: 'Add to the ACTIVE .rnrproj — keep the default.', default: true },
+        addToProject: { type: 'boolean', description: 'Add to the active .rnrproj.', default: true },
         projectPath: {
           type: 'string',
-          description: 'Path to .rnrproj; auto-detected if omitted.',
+          description: '.rnrproj path, auto-detected.',
         },
         xmlContent: { type: 'string', description: 'Complete XML written verbatim (overwrite=true to replace).' },
         overwrite: { type: 'boolean', default: false },

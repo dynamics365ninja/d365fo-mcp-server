@@ -23,6 +23,7 @@ import { findIgnoredFormPartProperties } from '../xml/formPartXml.js';
 import { findIgnoredCueGroupProperties, findIgnoredCueProperties } from '../xml/partCueXml.js';
 import { findIgnoredResourceProperties, RESOURCE_MODEL_STORE_KEY } from '../xml/resourceXml.js';
 import { writeResourceContent } from './resourceContent.js';
+import { findIgnoredAggregateProperties } from '../xml/aggregateXml.js';
 import { provisionStagingTable } from './stagingTableProvisioning.js';
 import { foldJsonTableSource } from '../xml/createListSpecs.js';
 import { normalizeCreateSpecValues } from '../xml/createSpecValues.js';
@@ -327,7 +328,7 @@ const CreateD365FileArgsSchema = z.object({
       'business-event', 'tile', 'kpi', 'map', 'composite-data-entity',
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-      'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task',
+      'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task', 'aggregate-dimension', 'aggregate-data-entity',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -808,6 +809,8 @@ const IGNORED_PROPERTY_FINDERS: Record<string, (p?: Record<string, any>) => stri
   resource: findIgnoredResourceProperties,
   'view-extension': findIgnoredViewExtensionProperties,
   'composite-data-entity': findIgnoredCompositeEntityProperties,
+  'aggregate-dimension': (p) => findIgnoredAggregateProperties('aggregate-dimension', p),
+  'aggregate-data-entity': (p) => findIgnoredAggregateProperties('aggregate-data-entity', p),
 };
 
 /** Note for a workflow category/type/approval or form-part create: the `properties` keys it did not read. */
