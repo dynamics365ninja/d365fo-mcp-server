@@ -66,6 +66,12 @@ those are called out explicitly below.
   so undo left that entry behind. All three create paths now record the project only when
   `addToProject` reported that it added the entry, and record the project it really used.
 
+- **Undoing two new objects of one type no longer leaves an empty project folder entry.** When a
+  create added a `<Folder Include>` (for example `Data Entities\`) and a second create put
+  another object in it, the undo of the first object read and dropped the "this session added
+  the folder" record even though the folder was still in use. The undo of the second object
+  then kept the empty folder entry. The record is now read only once no object uses the folder.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
