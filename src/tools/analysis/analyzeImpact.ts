@@ -2,9 +2,10 @@
  * analyze_code(mode="impact") — what a change set does beyond its own files.
  *
  * For every object changed since a ref (default HEAD, the uncommitted work):
- *   • DB sync: none (code only), additive (new table, field, index, enum value), or
- *     destructive (a field, index or enum value removed, a table deleted or renamed), read
- *     from the element diff of both sides of the file.
+ *   • DB sync: none (code only), additive (new or changed schema, or a removal that loses no
+ *     stored data: an index, a view or entity field, an enum value, a dropped view), or
+ *     destructive (a table field removed, a table deleted or renamed), read from the element
+ *     diff of both sides of the file.
  *   • Used by: the other object files of the repository that name it, outside the change set.
  *   • Breaks: files that still name an element the change removed (a field, a method, an enum
  *     value), together with its owner. This is where a compile error or a lost value shows up.
@@ -40,23 +41,40 @@ const SCHEMA_ELEMENTS = new Set([
   'axqueryroot', 'axdataentityviewdatasource', 'axviewdatasource',
 ]);
 const MAX_SCAN_FILES = 30_000;
+/** Schema objects that store rows: dropping them, or a field of them, loses data. */
+const DATA_FOLDERS = new Set(['axtable', 'axtableextension']);
 
 export type SyncLevel = 'none' | 'additive' | 'destructive';
 
 /** The DB-sync level of one changed object, and the elements that decide it. */
 export function syncImpact(o: Pick<ChangedObject, 'status' | 'axFolder'>, diff?: ElementDiff): { level: SyncLevel; text: string } {
   if (!SCHEMA_FOLDERS.has(o.axFolder.toLowerCase())) return { level: 'none', text: '–' };
+  // Only a table holds rows. A view, a data entity, an EDT or an enum that is dropped, renamed
+  // or loses an element changes the schema, but no stored data goes with it.
+  const holdsData = DATA_FOLDERS.has(o.axFolder.toLowerCase());
   if (o.status === 'added') return { level: 'additive', text: 'sync: new' };
-  if (o.status === 'deleted') return { level: 'destructive', text: '⚠️ sync: dropped, its data goes' };
-  if (o.status === 'renamed') return { level: 'destructive', text: '⚠️ sync: renamed, a new object to the database' };
+  if (o.status === 'deleted') {
+    return holdsData ? { level: 'destructive', text: '⚠️ sync: dropped, its data goes' }
+      : { level: 'additive', text: 'sync: dropped (holds no data of its own)' };
+  }
+  if (o.status === 'renamed') {
+    return holdsData ? { level: 'destructive', text: '⚠️ sync: renamed, a new object to the database' }
+      : { level: 'additive', text: 'sync: renamed (holds no data of its own)' };
+  }
   if (!diff) return { level: 'additive', text: 'sync' };
   const schema = (els: ElementDiff['added']) => els.filter(e => SCHEMA_ELEMENTS.has(e.tag.toLowerCase()));
   const removed = schema(diff.removed);
   const changed = schema(diff.changed);
   const added = schema(diff.added);
   const name = (e: { tag: string; name: string }) => `${elementWord(e.tag)} ${e.name}`;
+  // A stored column goes only with a table field; an index, a view or entity field, an enum
+  // value or a data source is rebuilt or dropped without losing a row's value.
+  const dropped = holdsData ? removed.filter(e => e.tag.toLowerCase() === 'axtablefield') : [];
+  if (dropped.length > 0) {
+    return { level: 'destructive', text: `⚠️ sync, removes ${dropped.slice(0, 3).map(name).join(', ')}${dropped.length > 3 ? ', …' : ''}` };
+  }
   if (removed.length > 0) {
-    return { level: 'destructive', text: `⚠️ sync, removes ${removed.slice(0, 3).map(name).join(', ')}${removed.length > 3 ? ', …' : ''}` };
+    return { level: 'additive', text: `sync, removes ${removed.slice(0, 3).map(name).join(', ')}${removed.length > 3 ? ', …' : ''} (no stored data)` };
   }
   if (changed.length > 0) {
     return { level: 'additive', text: `sync, changes ${changed.slice(0, 3).map(name).join(', ')}${changed.length > 3 ? ', …' : ''} (a smaller size or another type loses data)` };
@@ -215,7 +233,7 @@ export function renderImpact(cs: ChangeSet, rows: ImpactRow[], notes: string[] =
   lines.push(
     '',
     level === 'none' ? '- DB sync: not needed (no schema object changed).'
-      : level === 'additive' ? '- DB sync: needed, additive (new or widened schema).'
+      : level === 'additive' ? '- DB sync: needed, no stored data dropped.'
       : '- DB sync: needed, ⚠️ destructive: something is dropped, and its data with it. Check before deploying.',
     open.length === 0
       ? (rows.some(r => r.entryPoint) ? '- Entry points: every one reaches a role.' : '- Entry points: none changed.')

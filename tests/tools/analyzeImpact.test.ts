@@ -51,6 +51,21 @@ describe('syncImpact', () => {
     expect(syncImpact(mod('AxTable'), diffObjectXml(table(['RentId', 'Rate']), table(['RentId']))))
       .toEqual({ level: 'destructive', text: '⚠️ sync, removes field Rate' });
   });
+
+  // Only a table stores rows: a dropped view, entity, EDT or enum, or a removed index, loses
+  // no data, and a "destructive, its data goes" warning there sends the agent after nothing.
+  it('does not call a removal destructive when no stored data goes with it', () => {
+    for (const axFolder of ['AxDataEntityView', 'AxView', 'AxEnum', 'AxEdt']) {
+      expect(syncImpact({ status: 'deleted', axFolder }).level, axFolder).toBe('additive');
+      expect(syncImpact({ status: 'renamed', axFolder }).level, axFolder).toBe('additive');
+    }
+    expect(syncImpact({ status: 'deleted', axFolder: 'AxTableExtension' }).level).toBe('destructive');
+    const withIndex = (idx: string[]) => table(['RentId']).replace('\t</Fields>',
+      `\t</Fields>\n\t<Indexes>\n${idx.map(i => `\t\t<AxTableIndex>\n\t\t\t<Name>${i}</Name>\n\t\t</AxTableIndex>`).join('\n')}\n\t</Indexes>`);
+    const idx = syncImpact(mod('AxTable'), diffObjectXml(withIndex(['RentIdx']), withIndex([])));
+    expect(idx.level).toBe('additive');
+    expect(idx.text).toContain('removes index RentIdx');
+  });
 });
 
 describe('namedBy / subjectOf', () => {
