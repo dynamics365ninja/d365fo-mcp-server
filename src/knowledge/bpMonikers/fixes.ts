@@ -33,8 +33,10 @@ export const BP_MONIKER_FIXES: Readonly<Record<string, string>> = {
     'Call the replacement the SysObsoleteAttribute of that method names (get_object_info on the class ' +
     'shows it). Suppress only when no replacement exists yet.',
   BPErrorEDTNotMigrated:
-    'Move the relation from the EDT to the table: add a table relation on the field that uses the EDT ' +
-    '(d365fo_file(action="modify", operation="add-relation")). The EDT relation itself is not migrated.',
+    'Make sure the table has the relation (d365fo_file(action="modify", operation="add-relation")), then set ' +
+    'IgnoreEDTRelation on the field: d365fo_file(action="modify", operation="modify-field", fieldName=..., ' +
+    'fieldIgnoreEdtRelation=true). A table relation alone does not clear the finding: the rule accepts only ' +
+    'one whose constraint carries SourceEDT, which add-relation does not write.',
   BPErrorDeveloperDocumentationNotDefined:
     'Set DeveloperDocumentation to a label that says what the table holds: d365fo_file(action="modify", ' +
     'operation="modify-property", propertyPath="DeveloperDocumentation", propertyValue="@<File>:<Id>").',

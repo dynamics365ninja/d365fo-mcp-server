@@ -35,6 +35,15 @@ describe('BP fix lines', () => {
     expect(text).not.toContain('fix:');
   });
 
+  // xppbp's BPCheckEDTNotMigrated skips a field with IgnoreEDTRelation=Yes and otherwise accepts
+  // only a table relation whose constraint names the EDT as SourceEDT, which add-relation does not
+  // write: a fix that stops at add-relation leaves the finding in place.
+  it('tells BPErrorEDTNotMigrated to set IgnoreEDTRelation, not only to add a relation', () => {
+    const fix = bpFixFor('BPErrorEDTNotMigrated') ?? '';
+    expect(fix).toContain('fieldIgnoreEdtRelation=true');
+    expect(fix).toContain('operation="modify-field"');
+  });
+
   it('takes the menu-item kind from the path', () => {
     expect(bpFixFor('BPCheckMenuItemSubscriberAccessLevelPropertyNotSpecified', 'dynamics://MenuItemAction/ContosoRentPost'))
       .toContain('objectType="menu-item-action"');
