@@ -10,6 +10,7 @@
  */
 import * as fs from 'fs/promises';
 import path from 'path';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 
 export interface LabelDiskHit {
   model: string;
@@ -87,6 +88,8 @@ export async function scanLabelReferencesOnDisk(
   symbolIndex: FileSource | undefined,
   models?: string[],
   maxFiles = LABEL_DISK_SCAN_MAX_FILES,
+  /** Packages roots for package-relative paths; the detected roots when omitted (tests pass their own). */
+  roots?: readonly string[],
 ): Promise<LabelDiskScan> {
   const token = normalizeLabelToken(target);
   let modelList: string[] = models ?? [];
@@ -98,9 +101,13 @@ export async function scanLabelReferencesOnDisk(
   for (const model of modelList) {
     let paths: string[] = [];
     try { paths = symbolIndex?.getModelFilePaths?.(model) ?? []; } catch { paths = []; }
-    for (const file of paths) {
+    for (const indexed of paths) {
+      if (!indexed || !indexed.toLowerCase().endsWith('.xml')) continue;
+      // The index stores custom-model files package-relative ("Package/Model/AxClass/X.xml"):
+      // read against the process cwd, every one of them failed and the scan read nothing.
+      const file = resolveIndexedFilePath(indexed, roots ? { roots } : {});
       const key = file.toLowerCase();
-      if (!file || seen.has(key) || !key.endsWith('.xml')) continue;
+      if (seen.has(key)) continue;
       seen.add(key);
       files.push({ model, file });
     }

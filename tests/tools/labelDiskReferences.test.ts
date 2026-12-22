@@ -86,6 +86,18 @@ describe('scanLabelReferencesOnDisk', () => {
     expect(scan.hits.find(h => h.objectType === 'AxTable')!.places).toEqual(['Label']);
   });
 
+  it('reads package-relative indexed paths against the packages root', async () => {
+    // The index stores custom-model files as "Package/Model/AxClass/X.xml"; read against the
+    // process cwd, none of them opened and the scan reported nothing.
+    const relative = {
+      getCustomModels: () => ['ContosoExt'],
+      getModelFilePaths: () => files.map(f => path.relative(root, f)),
+    };
+    const scan = await scanLabelReferencesOnDisk('@ContosoExt:RentEquipment', relative, undefined, undefined, [root]);
+    expect(scan.filesRead).toBe(3);
+    expect(scan.hits.map(h => h.objectName)).toEqual(['ContosoRentController', 'ContosoRentEquipmentTable']);
+  });
+
   it('stops at the file cap and says so', async () => {
     const scan = await scanLabelReferencesOnDisk('@SYS12345', index(), undefined, 1);
     expect(scan.truncated).toBe(true);
