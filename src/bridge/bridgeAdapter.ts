@@ -21,6 +21,7 @@
  * the truthiness check.
  */
 
+import { STRUCTURED_LIST_CAP } from '../utils/structuredOutput.js';
 import type { BridgeClient } from './bridgeClient.js';
 import { recordBridgeFailure } from './bridgeFailure.js';
 import { markRefreshStarted } from './debouncedRefresh.js';
@@ -73,6 +74,8 @@ import { XREF_SQLITE_COUNT_CAP } from '../xref/sqliteXrefProvider.js';
 export interface ToolResult {
   content: Array<{ type: 'text'; text: string }>;
   isError?: boolean;
+  /** MCP structured output of build, BP check and find_references (src/utils/structuredOutput.ts). */
+  structuredContent?: Record<string, unknown>;
 }
 
 // TABLE
@@ -860,6 +863,7 @@ export async function tryBridgeReferences(
     const [code0, metadata0] = sharesOf(limit);
     const wanted = code0 + metadata0;
     let out = render(wanted, false);
+    let listedRows = wanted;
     // `budget`: the characters the caller has for this reply (find_references:
     // its reply cap less what it appends), so the cap never cuts the list. Rows
     // are left out to stay under it, and counted as left out.
@@ -872,9 +876,25 @@ export async function tryBridgeReferences(
         else hi = mid - 1;
       }
       out = render(lo, true);
+      listedRows = lo;
     }
 
-    return { status: 'ok', result: { content: [{ type: 'text', text: out }] } };
+    // The rows the text lists, split as render() split them.
+    const [codeShare, metadataShare] = sharesOf(listedRows);
+    const shown = [...metadataRows.slice(0, metadataShare), ...codeRows.slice(0, codeShare)];
+    return { status: 'ok', result: {
+      content: [{ type: 'text', text: out }],
+      structuredContent: {
+        source: 'xref',
+        references: shown.slice(0, STRUCTURED_LIST_CAP).map(r => ({
+          caller: referenceCaller(r),
+          path: r.sourcePath,
+          ...(r.line > 0 ? { line: r.line } : {}),
+          ...(r.sourceModule ? { model: r.sourceModule } : {}),
+          ...(r.referenceType ? { referenceType: r.referenceType } : {}),
+        })),
+      },
+    } };
   }
 }
 

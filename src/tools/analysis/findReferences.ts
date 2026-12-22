@@ -4,6 +4,7 @@
  * Critical for understanding impact before making changes
  */
 
+import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
@@ -950,6 +951,16 @@ async function findReferencesCore(
           text: output,
         },
       ],
+      structuredContent: {
+        source: 'index-scan',
+        references: limitedReferences.slice(0, STRUCTURED_LIST_CAP).map(r => ({
+          file: r.file,
+          model: r.model,
+          ...(r.line ? { line: r.line } : {}),
+          ...(r.caller ? { caller: r.caller } : {}),
+          referenceType: r.referenceType,
+        })),
+      },
     };
 
     return finalResult;

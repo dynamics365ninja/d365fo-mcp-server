@@ -420,3 +420,21 @@ describe('find_references — explicit "/Edts/" path routing', () => {
     expect(text).not.toContain('inconclusive');
   });
 });
+
+// ─── structured output ─────────────────────────────────────────────────────────
+
+describe('find_references — structuredContent', () => {
+  it('lists the xref rows it shows', async () => {
+    const result: any = await findReferencesTool(req({ targetName: 'EcoResDescription', targetType: 'edt' }),
+      { symbolIndex: emptyIndex, bridge: bridgeWithRows() } as any);
+    expect(result.structuredContent.source).toBe('xref');
+    expect(result.structuredContent.references).toHaveLength(2);
+    expect(result.structuredContent.references[0]).toMatchObject({ path: expect.stringContaining('/'), line: expect.any(Number) });
+  });
+
+  it('lists the index-scan rows, with the source named', async () => {
+    const result: any = await findReferencesTool(req({ targetName: 'SomeName', targetType: 'class' }),
+      { symbolIndex: emptyIndex, bridge: bridgeWithoutXref() } as any);
+    expect(result.structuredContent).toEqual({ source: 'index-scan', references: [] });
+  });
+});

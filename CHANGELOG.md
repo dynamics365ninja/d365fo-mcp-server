@@ -378,6 +378,18 @@ those are called out explicitly below.
   LinkType left out for the default Delayed), and `simplelistdetails-authoring` (SidePanel/DetailsHeader
   structure, strip ActionPane wiring, known sub-pattern pitfalls).
 
+- **`build_d365fo_project`, `run_bp_check` and `find_references` publish an `outputSchema` and
+  return `structuredContent`.** A client or script had to scrape the verdict, the counts and
+  the findings out of the text. Every result of the three tools now carries `ok` and
+  `summary`. A finished build adds `status`, `model`, `errors`, `warnings` (new ones, when the
+  model has a warning baseline) and `diagnostics`. A BP check adds `model`, `checked`,
+  `notChecked`, `newFindings`/`knownFindings` (with a baseline) and `findings` (moniker, path,
+  severity, message). find_references adds `target`, `total`, `totalIsLowerBound`, `source`
+  (`xref` or `index-scan`), `references`, and `searched: false` where the answer is not a count
+  of zero. Lists carry at most 100 items, the text says how many there are. The text answer is
+  unchanged. No `outputSchema` is published (MCP does not require one), so the tool list
+  does not grow.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
