@@ -1,0 +1,29 @@
+{
+ "_comment": "Real answers of the bridge method roundTripXml (platform 10.0.2919) for the AxSkill documents d365fo_file(create) writes (createSkillObjects.test.ts). Regenerate by running the bridge, not by hand.",
+ "roundTrips": [
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxSkill xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\n\t<Name>ContosoRentalSkill</Name>\n\t<Instructions>ContosoCore\\ContosoExt\\AxSkill\\ContosoRentalSkill\\SKILL.md</Instructions>\n</AxSkill>\n",
+   "output": {
+    "ok": true,
+    "root": "AxSkill",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxSkill xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\">\r\n\t<Name>ContosoRentalSkill</Name>\r\n\t<Instructions>ContosoCore\\ContosoExt\\AxSkill\\ContosoRentalSkill\\SKILL.md</Instructions>\r\n\t<Resources />\r\n</AxSkill>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxSkill xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\n\t<Name>ContosoRentalSkill</Name>\n\t<Instructions>ContosoCore\\ContosoExt\\AxSkill\\ContosoRentalSkill\\SKILL.md</Instructions>\n\t<FeatureClass>ContosoRentalSkillsFlight</FeatureClass>\n</AxSkill>\n",
+   "output": {
+    "ok": true,
+    "root": "AxSkill",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxSkill xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\">\r\n\t<Name>ContosoRentalSkill</Name>\r\n\t<Instructions>ContosoCore\\ContosoExt\\AxSkill\\ContosoRentalSkill\\SKILL.md</Instructions>\r\n\t<Resources />\r\n\t<FeatureClass>ContosoRentalSkillsFlight</FeatureClass>\r\n</AxSkill>"
+   }
+  },
+  {
+   "input": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AxSkill xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">\n\t<Name>ContosoRentalSkill</Name>\n\t<Instructions>ContosoCore\\ContosoExt\\AxSkill\\ContosoRentalSkill\\SKILL.md</Instructions>\n\t<Resources>\n\t\t<AxSkillResource>\n\t\t\t<RelativePath>references/catalogue.md</RelativePath>\n\t\t</AxSkillResource>\n\t\t<AxSkillResource>\n\t\t\t<RelativePath>examples/request.json</RelativePath>\n\t\t</AxSkillResource>\n\t</Resources>\n\t<FeatureClass>ContosoRentalSkillsFlight</FeatureClass>\n</AxSkill>\n",
+   "output": {
+    "ok": true,
+    "root": "AxSkill",
+    "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<AxSkill xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\">\r\n\t<Name>ContosoRentalSkill</Name>\r\n\t<Instructions>ContosoCore\\ContosoExt\\AxSkill\\ContosoRentalSkill\\SKILL.md</Instructions>\r\n\t<Resources>\r\n\t\t<AxSkillResource>\r\n\t\t\t<RelativePath>references/catalogue.md</RelativePath>\r\n\t\t</AxSkillResource>\r\n\t\t<AxSkillResource>\r\n\t\t\t<RelativePath>examples/request.json</RelativePath>\r\n\t\t</AxSkillResource>\r\n\t</Resources>\r\n\t<FeatureClass>ContosoRentalSkillsFlight</FeatureClass>\r\n</AxSkill>"
+   }
+  }
+ ]
+}
