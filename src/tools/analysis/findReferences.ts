@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { buildObjectTypeMismatchMessage, detectObjectTypeInDb } from '../../utils/metadataResolver.js';
 import { tryBridgeReferences } from '../../bridge/bridgeAdapter.js';
+import { METHOD_SOURCE_FTS_META, METHOD_SOURCE_FTS_TABLE } from '../../metadata/methodSourceFtsSetting.js';
 import { xrefAvailability, type BridgeReadinessSource } from '../../bridge/bridgeReadiness.js';
 import { xrefSetupAdvice } from '../../config/xrefSetup.js';
 import { SERVER_MODE, type ServerMode } from '../../server/serverMode.js';
@@ -841,7 +842,9 @@ async function findReferencesCore(
       output += `**Target Type:** ${targetType}\n`;
     }
     output += `**Scope:** ${scope}\n`;
-    output += `_Source: name-based index scan — ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}; heuristic, not scoped to a declaring type._\n`;
+    const fullSource = methodSourceFtsReady(symbolIndex.getReadDb());
+    output += `_Source: name-based index scan — ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}; heuristic, not scoped to a declaring type.` +
+      `${fullSource ? ' Searched the complete method source (index.methodSourceFts).' : ''}_\n`;
     const advice = bridgeFallbackAdvice(bridgeOutcome.status, context);
     if (advice) output += `> ℹ️ ${advice}\n`;
     if (intraTypeRefs.length > 0) {
@@ -895,14 +898,23 @@ async function findReferencesCore(
       // agent read `Total References Found: 0 … Symbol might be unused` for a
       // method with two real call sites, and acted on it.
       output += `${formsUsingTable && formsUsingTable.total > 0 ? 'No X++ code references found' : 'No references found'} for \`${targetName}\` — **this is not evidence that it is unused.**\n\n`;
-      output += `⚠️ Because ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}, call sites are matched against each method's indexed ` +
-        `\`source_snippet\`, which holds only its FIRST TEN LINES. A call on line 11 or later of its ` +
-        `caller cannot be seen from here, and long methods are exactly where calls hide. The declaring ` +
-        `type's own source was read directly and had none either, which is the strongest statement ` +
-        `this run can make.\n\n`;
+      if (fullSource) {
+        output += `⚠️ Because ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}, call sites were matched by name ` +
+          `against the complete source of every indexed method (index.methodSourceFts). Code that is not in the ` +
+          `index (an unindexed model, or form methods) and references made only from metadata cannot be seen.\n\n`;
+      } else {
+        output += `⚠️ Because ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}, call sites are matched against each method's indexed ` +
+          `\`source_snippet\`, which holds only its FIRST TEN LINES. A call on line 11 or later of its ` +
+          `caller cannot be seen from here, and long methods are exactly where calls hide. The declaring ` +
+          `type's own source was read directly and had none either, which is the strongest statement ` +
+          `this run can make. Turn on \`index.methodSourceFts\` (METHOD_SOURCE_FTS=true) and rebuild the index ` +
+          `to search whole methods.\n\n`;
+      }
       output += `**Before treating this as "unused":**\n`;
       output += `- Re-run once the xref bridge (DYNAMICSXREFDB) is available; it is the only authoritative where-used\n`;
-      output += `- Read the callers you suspect — a caller in another type is still invisible past its tenth line\n`;
+      if (!fullSource) {
+        output += `- Read the callers you suspect — a caller in another type is still invisible past its tenth line\n`;
+      }
       output += `- Confirm the name and spelling with \`search\`/\`get_object_info\` — a wrong name also returns zero here\n`;
       if (typeMismatchSection) {
         output += `\n${typeMismatchSection}`;
@@ -994,17 +1006,37 @@ function ftsMethodSearch(db: any, term: string, limit: number, extraColumns?: st
   if (!safe) return [];
   const cols = extraColumns ? `{source_snippet ${extraColumns}}` : '{source_snippet}';
   const ftsQuery = `${cols} : "${safe}"`;
+  // With index.methodSourceFts the complete method body is searched as well, so a
+  // call on line 11 or later of its caller is found.
+  const fullSource = methodSourceFtsReady(db);
   try {
     const stmt = db.prepare(`
       SELECT s.name, s.parent_name, s.file_path, s.model, s.source_snippet, s.source
       FROM symbols s
       WHERE s.type = 'method'
-        AND s.id IN (SELECT rowid FROM symbols_fts WHERE symbols_fts MATCH ?)
+        AND (s.id IN (SELECT rowid FROM symbols_fts WHERE symbols_fts MATCH ?)${fullSource
+          ? `\n             OR s.id IN (SELECT rowid FROM ${METHOD_SOURCE_FTS_TABLE} WHERE ${METHOD_SOURCE_FTS_TABLE} MATCH ?)`
+          : ''})
       LIMIT ?
     `);
-    return stmt.all(ftsQuery, limit) as any[];
+    return (fullSource ? stmt.all(ftsQuery, `"${safe}"`, limit) : stmt.all(ftsQuery, limit)) as any[];
   } catch {
     return [];
+  }
+}
+
+/**
+ * True when the index has a filled full-source FTS table (index.methodSourceFts): the
+ * table exists and a build recorded filling it. An empty table must not be searched,
+ * or its silence would read as "no caller".
+ */
+export function methodSourceFtsReady(db: any): boolean {
+  try {
+    const built = db.prepare('SELECT value FROM _index_meta WHERE key = ?').get(METHOD_SOURCE_FTS_META);
+    if (!built) return false;
+    return !!db.prepare(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?`).get(METHOD_SOURCE_FTS_TABLE);
+  } catch {
+    return false;
   }
 }
 

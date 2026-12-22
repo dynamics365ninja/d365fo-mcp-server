@@ -30,6 +30,20 @@ those are called out explicitly below.
 
 ### Added
 
+- **`find_references` without a cross-reference database can search whole methods, not
+  only their first ten lines (opt in with `index.methodSourceFts`, then rebuild the
+  index).** The fallback matched `symbols_fts`, which indexes the ten-line
+  `source_snippet` preview, so a call or field use further down a method was invisible: on
+  an installation with several custom repositories it found 0 of 4 callers of one class and
+  1 of 19 uses of one field. The full body was already stored in `symbols.source` but not
+  searchable. The new setting `index.methodSourceFts` (`METHOD_SOURCE_FTS=true`, off by
+  default) adds a second FTS table, `symbols_source_fts`, over that column. It is a separate
+  table so name searches keep their size and speed. A full build fills it (or drops it when
+  the setting is off), and triggers keep it in step after that. `find_references` searches it
+  once it is filled and says so in its source line. Its zero-result text no longer blames
+  the ten-line preview then, and otherwise names the setting. The database grows by about
+  0.25 bytes per byte of method source, roughly 0.15 GB for a full standard + custom index.
+
 - **A data entity's joined data source can select just the columns you name.**
   `add-data-source` on a `data-entity` now takes `dynamicFields=false`, which leaves
   `DynamicFields` out (= No) instead of always writing `Yes`, so the joined table no longer
