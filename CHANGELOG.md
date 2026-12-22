@@ -98,6 +98,12 @@ those are called out explicitly below.
   matched the raw text, so a trailing comment that named the old call, as in "ToDate = today()",
   was reported as a deprecated call. It now matches code only, like the other select rules.
 
+- **`validate_code` accepts the short names of the report attributes.** RPT001 and RPT002
+  looked only for `SRSReportParameterAttribute` and `SRSReportDataSetAttribute`, so a data
+  provider that wrote `[SRSReportParameter(...)]` or `[SRSReportDataSet(...)]`, which X++
+  allows and shipped code uses, was reported as missing its contract or its dataset getter.
+  Both spellings now count, and a name that appears only in a comment no longer does.
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:
