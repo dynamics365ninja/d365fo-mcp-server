@@ -79,6 +79,13 @@ export const LABELS_OVERRIDE_PARAMS: Record<string, string> = {
     '[list] Only labels with no non-empty translation in this language, e.g. "fi" (exact code, case-insensitive). ' +
     'Judged from the .label.txt files on disk, so a language left out of LABEL_LANGUAGES is not "missing". ' +
     'Labels whose translation merely equals en-US are NOT detected.',
+  audit:
+    '[list] true = audit the label files of `model` (all of them, or labelFileId) instead of listing: ' +
+    'missing translations per language, texts equal to en-US in another language, empty en-US texts, ' +
+    'one en-US text under several ids, labels no custom-model file refers to, and references to ids ' +
+    'the label file does not define. Read-only. maxResults = ids shown per finding (default 10).',
+  references:
+    '[list, audit=true] false = skip the two reference checks (they read every file of the custom models).',
   offset:
     '[list] Labels to skip (default 0). The answer names the next offset; repeat the same filters with it.',
   exact:
@@ -141,6 +148,12 @@ export function renderLabelsOpSpec(): string {
     '  page is also cut at ~10,000 characters; the footer then reports how many more matched, the total and the exact',
     '  next call (params={offset:N}). Example — labels of one ticket still missing Finnish:',
     '    labels(action="list", model="ContosoExt", labelFileId="ContosoExt", params={comment:"TICKET-101", missingLanguage:"fi"})',
+    '',
+    'Audit — labels(action="list", model, params={audit:true} [, labelFileId, maxResults, references]):',
+    '  every label file of the model (or the one named), read from disk: missing translations per language,',
+    '  texts equal to en-US in another language, empty and repeated en-US texts, labels no custom-model file',
+    '  refers to, and references to ids the file does not define. Read-only. Example:',
+    '    labels(action="list", model="ContosoExt", params={audit:true})',
     '',
     'Delete — labels(action="delete", labelId="MyLabel" | "@MyFile:MyLabel", labelFileId, model):',
     '  removes the label line and its " ;comment" line(s) from the .label.txt of EVERY language of the',
