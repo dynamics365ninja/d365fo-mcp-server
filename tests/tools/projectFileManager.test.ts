@@ -340,6 +340,23 @@ describe('ProjectFileManager', () => {
       expect(fileStore.get(projectPath)!).not.toContain('Data Entities\\');
     });
 
+    it('removes the folder entry it added once the last of two new objects is undone', async () => {
+      // The record was consumed by the first removal, while a sibling still used the
+      // folder, so the second removal left an empty Data Entities\ entry behind.
+      const projectPath = 'K:\\Test\\Test.rnrproj';
+      fileStore.set(projectPath, REALISTIC_RNRPROJ_WITH_BOM);
+
+      const manager = new ProjectFileManager();
+      await manager.addToProject(projectPath, 'data-entity', 'ContosoFirstEntity', 'K:\\Pkg\\AxDataEntityView\\ContosoFirstEntity.xml');
+      await manager.addToProject(projectPath, 'data-entity', 'ContosoSecondEntity', 'K:\\Pkg\\AxDataEntityView\\ContosoSecondEntity.xml');
+
+      await manager.removeFromProject(projectPath, 'data-entity', 'ContosoSecondEntity');
+      expect(fileStore.get(projectPath)!).toContain('Folder Include="Data Entities\\"');
+
+      await manager.removeFromProject(projectPath, 'data-entity', 'ContosoFirstEntity');
+      expect(fileStore.get(projectPath)).toBe(REALISTIC_RNRPROJ_WITH_BOM);
+    });
+
     it('keeps a folder entry that still hosts a sibling object', async () => {
       const projectPath = 'K:\\Test\\Test.rnrproj';
       fileStore.set(projectPath, REALISTIC_RNRPROJ_WITH_BOM);

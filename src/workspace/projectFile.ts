@@ -562,13 +562,18 @@ export class ProjectFileManager {
       // remaining Content of this AOT type references it. Both conditions matter:
       // the second protects folders still hosting siblings, the first protects
       // orphan entries that were in the project before we touched it.
-      const weAddedFolder = takeCreatedProjectFolder(projectPath, displayFolderName);
       // Same normalisation as the removal above: a sibling spelled `axform\Other`
       // still occupies the folder, and pruning the folder entry out from under it
       // is the same silent breakage one level up.
       const stillUsesFolder = listProjectIncludes(content.text, 'Content')
         .some(inc => inc.startsWith(`${axFolderPrefix.toLowerCase()}\\`));
-      if (!weAddedFolder || stillUsesFolder) return content.text;
+      // The record is read only once the folder is free. Taking it first consumed it
+      // on the undo of the first of two objects created in the same new folder, so the
+      // undo of the second, which leaves the folder empty, no longer knew this session
+      // had added it and kept an empty folder entry behind.
+      if (stillUsesFolder) return content.text;
+      const weAddedFolder = takeCreatedProjectFolder(projectPath, displayFolderName);
+      if (!weAddedFolder) return content.text;
       const wantedFolder = folderKey(displayFolderName);
       return removeProjectItems(content.text, 'Folder', inc => folderKey(inc) === wantedFolder).text;
     });
