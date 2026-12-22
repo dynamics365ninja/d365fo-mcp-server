@@ -22,6 +22,7 @@ import {
 } from '../../xref/xrefSource.js';
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
+import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskReferences.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
@@ -502,6 +503,15 @@ async function findReferencesCore(
           ? `The query on the xref SQLite file failed. ${SQLITE_ERROR_ADVICE}.`
           : 'The cross-reference query failed — check the bridge log.';
       const advice = bridgeFallbackAdvice(outcome.status, context);
+      // The developer's own models are small and on disk: read them for the id rather than
+      // answer nothing. Standard models stay unsearched, and the answer says so.
+      if (scope !== 'standard') {
+        const scan = await scanLabelReferencesOnDisk(targetName, symbolIndex as any).catch(() => null);
+        if (scan && scan.filesRead > 0) {
+          return { content: [{ type: 'text', text:
+            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') }] };
+        }
+      }
       return { content: [{ type: 'text', text:
         `# References to label \`${targetName}\`\n\n` +
         `⚠️ Label where-used requires the cross-reference database (DYNAMICSXREFDB), available when ` +
