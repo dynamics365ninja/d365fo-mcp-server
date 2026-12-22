@@ -311,6 +311,15 @@ those are called out explicitly below.
   content file the create wrote, not one it replaced). Contract:
   `get_knowledge(kind="op-spec", topic="resource")`.
 
+- **`d365fo_file(action="create")` creates view extensions.** New `objectType="view-extension"`,
+  named `"<BaseView>.<Suffix>"`, written into `AxViewExtension` ("View Extensions" in the
+  project). Until now the server indexed and read view extensions but could not write one, so
+  a field on a standard view meant hand-written XML. The document has the layout of the 17
+  shipped view extensions (Name, then eight collections). `properties.fields` adds bound fields
+  on data sources of the base view: `{name, dataSource, dataField?, label?, aggregation?}`, with
+  aggregation one of Sum, Avg, Count, Max or Min. create does not read the base view, so a data
+  source it lacks fails at build.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

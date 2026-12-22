@@ -306,6 +306,9 @@ const CHARS_PER_TOKEN = 4;
 // content file. Paid for in the same schema: createBackup's "[modify] Back up first." keeps only
 // "[modify]", which its name already completes. Measured payload after: 44_774 (was 44_778). The
 // ceiling holds.
+// d365fo_file's objectType enum gained view-extension (+17). Paid for in the same schema:
+// filePath says "no index lookup (objects just created)" in fewer words. Measured payload
+// after: 44_777. The ceiling holds.
 const TOTAL_BUDGET = 45_300;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

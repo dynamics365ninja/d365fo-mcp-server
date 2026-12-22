@@ -1223,6 +1223,9 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     '(name defaults to field; value is the filter expression, e.g. "All"). Set ranges here: ' +
     'modify add-query-range edits data entities and query extensions only; add fields to an existing query with ' +
     'modify add-query-field',
+  'view-extension':
+    'objectName="<BaseView>.<Suffix>"; fields?[{name,dataSource (a data source of the base view),dataField? (default the name),label?,aggregation? Sum|Avg|Count|Max|Min}] ' +
+    '(AxViewFieldBound). create does not read the base view: a data source it lacks fails at build',
   'query-extension':
     'none — objectName="<BaseQuery>.<Suffix>" (create does not look the query up; the modify operations read ' +
     'it — from the index, else any package folder — check every data source name against it, and refuse ' +

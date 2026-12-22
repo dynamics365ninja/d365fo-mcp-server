@@ -76,6 +76,7 @@ import { buildAxDataEntityXml, assertDataEntityIsFunctional } from './dataEntity
 import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
 import { buildWorkflowXml } from './workflowXml.js';
+import { buildAxViewExtensionXml } from './viewExtensionXml.js';
 import { buildAxKpiXml } from './kpiXml.js';
 import { buildAxFormPartXml } from './formPartXml.js';
 import { buildAxPartCueGroupXml, buildAxPartCueXml } from './partCueXml.js';
@@ -1235,6 +1236,8 @@ ${defaultParamGroupXml}
         return this.generateAxMenuExtensionXml(objectName);
       case 'query-extension':
         return queryExtensionTemplate(objectName);
+      case 'view-extension':
+        return buildAxViewExtensionXml(objectName, properties);
       case 'security-privilege':
         return this.generateAxSecurityPrivilegeXml(objectName, properties);
       case 'security-duty':

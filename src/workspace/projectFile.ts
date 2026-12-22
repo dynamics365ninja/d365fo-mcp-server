@@ -349,6 +349,7 @@ export class ProjectFileManager {
       // VS spells it after the AxQuerySimpleExtension folder.
       'query-extension': 'Simple Query Extensions',
       view: 'Views',
+      'view-extension': 'View Extensions',
       'data-entity': 'Data Entities',
       'table-extension': 'Table Extensions',
       'form-extension': 'Form Extensions',

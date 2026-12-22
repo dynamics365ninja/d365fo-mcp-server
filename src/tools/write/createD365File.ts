@@ -16,6 +16,7 @@ import { describesFormDesign, formSourceMethods, unappliedFormProperties, withFo
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
+import { findIgnoredViewExtensionProperties } from '../xml/viewExtensionXml.js';
 import { findIgnoredKpiProperties } from '../xml/kpiXml.js';
 import { findIgnoredFormPartProperties } from '../xml/formPartXml.js';
 import { findIgnoredCueGroupProperties, findIgnoredCueProperties } from '../xml/partCueXml.js';
@@ -316,6 +317,7 @@ const CreateD365FileArgsSchema = z.object({
       'class', 'class-extension', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
       'edt', 'edt-extension',
       'table-extension', 'form-extension', 'data-entity-extension', 'enum-extension', 'query-extension',
+      'view-extension',
       'menu-item-display', 'menu-item-action', 'menu-item-output',
       'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
       'menu', 'menu-extension',
@@ -803,6 +805,7 @@ function tileCreateNotes(objectType: string, properties: unknown, tileName: stri
 const IGNORED_PROPERTY_FINDERS: Record<string, (p?: Record<string, any>) => string[]> = {
   'form-part': findIgnoredFormPartProperties,
   resource: findIgnoredResourceProperties,
+  'view-extension': findIgnoredViewExtensionProperties,
 };
 
 /** Note for a workflow category/type/approval or form-part create: the `properties` keys it did not read. */

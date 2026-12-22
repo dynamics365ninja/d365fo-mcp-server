@@ -39,7 +39,7 @@ export const d365foFileTool = {
           enum: [
             'class', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report', 'edt',
             'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-            'data-entity-extension', 'query-extension', 'menu-item-display-extension',
+            'data-entity-extension', 'query-extension', 'view-extension', 'menu-item-display-extension',
             'menu-item-action-extension', 'menu-item-output-extension', 'menu-extension',
             'menu-item-display', 'menu-item-action', 'menu-item-output', 'menu',
             'security-privilege', 'security-duty', 'security-role',
@@ -130,7 +130,7 @@ export const d365foFileTool = {
             'A missing/wrong one returns the COMPLETE spec.',
         },
         createBackup: { type: 'boolean', description: '[modify]', default: false },
-        filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED: the file to roll back.' },
+        filePath: { type: 'string', description: '[modify|delete] Absolute XML path, no index lookup (objects just created). [undo] REQUIRED: the file to roll back.' },
       },
       required: ['action'],
     },
