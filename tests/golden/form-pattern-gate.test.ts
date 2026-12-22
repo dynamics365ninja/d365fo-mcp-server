@@ -245,7 +245,7 @@ describe('element-order gate in create_d365fo_file', () => {
     return head + moved.slice(0, insertAt) + dataGroup[0].trimStart() + '\n' + dataGroup[1] + moved.slice(insertAt);
   };
 
-  it('blocks XML whose controls would be silently dropped, before any write', async () => {
+  it('auto-fixes mis-ordered controls and writes successfully (FORM_PATTERN_ENFORCE=true)', async () => {
     process.env.FORM_PATTERN_ENFORCE = 'true';
     const result = await handleCreateD365File(createReq({
       objectType: 'form',
@@ -254,10 +254,9 @@ describe('element-order gate in create_d365fo_file', () => {
       modelName: 'ContosoExt',
       addToProject: false,
     }));
-    expect(result.isError, JSON.stringify(result.content)).toBe(true);
-    expect(result.content[0].text).toContain('DROPS those silently');
-    expect(result.content[0].text).toContain('<Controls>');
-    expect(vi.mocked(fsMock.writeFile)).not.toHaveBeenCalled();
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    expect(result.content[0].text).toContain('Auto-fixed element order');
+    expect(vi.mocked(fsMock.writeFile)).toHaveBeenCalled();
   });
 
   it('writes the same form once the order is right', async () => {
@@ -279,7 +278,7 @@ describe('element-order gate in create_d365fo_file', () => {
     expect(vi.mocked(fsMock.writeFile)).toHaveBeenCalled();
   });
 
-  it('downgrades to a warning under FORM_PATTERN_ENFORCE=false, and still writes', async () => {
+  it('auto-fixes mis-ordered controls and writes successfully (FORM_PATTERN_ENFORCE=false)', async () => {
     process.env.FORM_PATTERN_ENFORCE = 'false';
     const result = await handleCreateD365File(createReq({
       objectType: 'form',
@@ -289,7 +288,7 @@ describe('element-order gate in create_d365fo_file', () => {
       addToProject: false,
     }));
     expect(result.isError).not.toBe(true);
-    expect(result.content[0].text).toContain('will be DROPPED');
+    expect(result.content[0].text).toContain('Auto-fixed element order');
     expect(vi.mocked(fsMock.writeFile)).toHaveBeenCalled();
   });
 });

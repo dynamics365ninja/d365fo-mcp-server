@@ -29,6 +29,7 @@
  * one property being checked.
  */
 import { createXmlTokenScanner } from '../utils/xmlScan.js';
+import { parseNodes, type XmlNode } from '../utils/xmlNodeTree.js';
 import {
   FORM_CONTROL_ELEMENT_ORDER,
   FORM_ELEMENT_ORDER_CONTROLS_SAMPLED,
@@ -263,6 +264,151 @@ export function formatElementOrderViolations(violations: ElementOrderViolation[]
     )
     .join('\n');
 }
+
+// ─── Auto-fix ────────────────────────────────────────────────────────────────
+
+/**
+ * Extract the line block of an XmlNode from `xml`: from the start of the line
+ * the node's open tag sits on through the newline at the end of its close tag.
+ * Mirrors `lineSpan` in formRestructure.ts.
+ */
+function lineSpanOf(xml: string, node: XmlNode): { from: number; to: number } {
+  const lineStart = xml.lastIndexOf('\n', node.start - 1) + 1;
+  const from = /^[ \t]*$/.test(xml.slice(lineStart, node.start)) ? lineStart : node.start;
+  let to = node.end;
+  while (to < xml.length && (xml[to] === ' ' || xml[to] === '\t')) to++;
+  if (to < xml.length && xml[to] === '\n') to++;
+  return { from, to };
+}
+
+/**
+ * Reorder child elements of every AxFormControl / FormControl in the document
+ * to match the canonical order mined from shipped metadata.
+ *
+ * Uses the offset-preserving tree from xmlNodeTree.ts. Processes controls from
+ * deepest to shallowest so that inner fixes happen first. Gaps between siblings
+ * (blank lines, whitespace) travel with the following sibling so total byte
+ * counts within each node are always preserved, keeping outer offsets valid.
+ *
+ * Returns the fixed XML and the list of controls that were corrected. When the
+ * document cannot be parsed the original XML is returned unchanged.
+ */
+export function autoFixControlElementOrder(xml: string): {
+  xml: string;
+  changed: boolean;
+  details: Array<{ controlType: string; controlName: string }>;
+} {
+  // Normalise CRLF → LF before processing so offset arithmetic is consistent
+  // regardless of the line-ending style of the source file. We restore on the
+  // way out if the original used CRLF.
+  const hasCrlf = xml.includes('\r\n');
+  const normalised = hasCrlf ? xml.replace(/\r\n/g, '\n') : xml;
+
+  const root = parseNodes(normalised);
+  if (!root) return { xml, changed: false, details: [] };
+
+  interface ControlFix {
+    node: XmlNode;
+    itype: string;
+    controlName: string;
+    depth: number;
+  }
+
+  const fixes: ControlFix[] = [];
+
+  function walk(node: XmlNode, depth: number): void {
+    for (const child of node.children) walk(child, depth + 1);
+
+    if (node.name !== 'AxFormControl' && node.name !== 'FormControl') return;
+    const openTag = normalised.slice(node.start, node.openEnd);
+    const itypeMatch = /i:type="([^"]+)"/.exec(openTag);
+    if (!itypeMatch) return;
+    const itype = itypeMatch[1];
+    const canonical = FORM_CONTROL_ELEMENT_ORDER[itype];
+    if (!canonical || node.children.length < 2) return;
+
+    const rank = new Map<string, number>();
+    canonical.forEach((el, i) => rank.set(el, i));
+
+    let prev = -1;
+    let needsReorder = false;
+    for (const child of node.children) {
+      const r = rank.get(child.name) ?? Infinity;
+      if (r < prev) { needsReorder = true; break; }
+      prev = r;
+    }
+    if (!needsReorder) return;
+
+    const nameNode = node.children.find(c => c.name === 'Name');
+    const controlName = nameNode
+      ? normalised.slice(nameNode.openEnd, nameNode.closeStart).trim()
+      : '(unnamed)';
+    fixes.push({ node, itype, controlName, depth });
+  }
+
+  walk(root, 0);
+  if (fixes.length === 0) return { xml, changed: false, details: [] };
+
+  // Deepest first; within same depth, later offset first so back-to-front
+  // splicing keeps earlier positions valid.
+  fixes.sort((a, b) => b.depth - a.depth || b.node.start - a.node.start);
+
+  let result = normalised;
+  const details: Array<{ controlType: string; controlName: string }> = [];
+
+  for (const { node, itype, controlName } of fixes) {
+    if (node.children.length === 0) continue;
+
+    const canonical = FORM_CONTROL_ELEMENT_ORDER[itype];
+    const rank = new Map<string, number>();
+    canonical.forEach((el, i) => rank.set(el, i));
+
+    // Sort children by canonical rank (stable — preserve original relative order
+    // for elements with equal ranks, including unknowns that all get Infinity).
+    const sortedChildren = [...node.children].sort((a, b) => {
+      const ra = rank.get(a.name) ?? Infinity;
+      const rb = rank.get(b.name) ?? Infinity;
+      if (ra !== rb) return ra - rb;
+      return a.start - b.start;
+    });
+
+    if (sortedChildren.every((c, i) => c === node.children[i])) continue;
+
+    // Compute line spans for all children in document order.
+    const spans = node.children.map(c => lineSpanOf(result, c));
+    const firstSpan = spans[0];
+    const lastSpan  = spans[spans.length - 1];
+
+    // Build gap-aware blocks so blank lines / whitespace between siblings are
+    // never discarded. Block 0 starts at firstSpan.from (prefix handles the
+    // openEnd→firstSpan.from gap). Block i (i > 0) starts at spans[i-1].to,
+    // capturing any inter-sibling whitespace as part of the following child.
+    // Because every byte in [firstSpan.from, lastSpan.to] belongs to exactly
+    // one block, the total byte count is preserved regardless of sort order.
+    const blocks = node.children.map((_, i) => {
+      const from = i === 0 ? firstSpan.from : spans[i - 1].to;
+      return result.slice(from, spans[i].to);
+    });
+
+    const prefix = result.slice(node.openEnd, firstSpan.from);
+    const suffix = result.slice(lastSpan.to, node.closeStart);
+
+    const sortedBlocks = sortedChildren.map(child => blocks[node.children.indexOf(child)]);
+
+    result =
+      result.slice(0, node.openEnd) +
+      prefix +
+      sortedBlocks.join('') +
+      suffix +
+      result.slice(node.closeStart);
+
+    details.push({ controlType: itype, controlName });
+  }
+
+  const finalXml = hasCrlf ? result.replace(/\n/g, '\r\n') : result;
+  return { xml: finalXml, changed: finalXml !== xml, details };
+}
+
 
 /**
  * Gate a form write on element order.

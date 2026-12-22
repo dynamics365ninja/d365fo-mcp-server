@@ -69,6 +69,12 @@ export const simpleListDetailsListGrid: FormPatternSpec = {
     'Tabular Grid and Tree variants share the SimpleListDetails xmlName in metadata — ' +
       'the variant is determined by the list panel content (tabular grid / tree control).',
     'Mining confirmed: newer forms serialize as SimpleListDetails-Grid; both forms resolve to this entry.',
+    'DetailsHeader sub-pattern: the allowed sub-patterns are FieldsFieldGroups, TabularFields, or ToolbarAndFields. ' +
+      '"SimpleListDetails_DetailsHeader" does NOT exist as a valid platform sub-pattern — applying it breaks the build. ' +
+      'Set the sub-pattern in Visual Studio after creating the form; d365fo_file cannot set it.',
+    'Standard top-level ActionPane: do NOT add New or DeleteRecord CommandButtons — the framework provides them ' +
+      'automatically. Only strip ActionPanes inside tab pages need explicit buttons, and those need DataSource on ' +
+      'the ButtonGroup (not on individual CommandButton children).',
   ],
 };
 
