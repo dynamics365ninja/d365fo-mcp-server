@@ -392,6 +392,12 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
+  `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
+  call runs on every path and the compiler accepts it, but the rule saw an `if` on the line
+  and reported an error. Shipped code uses this shape. `next` after a short-circuit
+  operand, in an `else if` condition or inside an `if` block is still reported.
+
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
