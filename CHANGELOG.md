@@ -29,6 +29,49 @@ those are called out explicitly below.
 ## [Unreleased]
 
 ### Fixed
+
+- **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
+  punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
+  the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
+  "post", and `Discount OR surcharge` every label with either word. `posting profile?` and
+  `Note: posting` raised an FTS5 syntax error and fell to the slower LIKE scan. Every word is
+  now quoted, so it is matched as text.
+
+- **`d365fo_file(action="undo")` undoes a created file after it was staged with `git add`.** Undo
+  counted any file in the git index as tracked and ran `git checkout HEAD -- <path>`, which fails
+  for a file HEAD does not have ("did not match any file(s) known to git"). Undo now asks whether
+  the file is in HEAD (`git cat-file -e HEAD:<path>`). A staged file that is not in HEAD is
+  handled like an untracked one: it is deleted only when this session created it, and its index
+  entry is removed with `git rm --cached`.
+
+- **`search` finds a word with letters outside ASCII.** The query cleaner kept only what `\w`
+  matches, which is ASCII, so `Přístup` became the words `P` and `stup`: the first was dropped
+  and the second searched as a prefix, which found words starting with "stup" and never the
+  description that holds "Přístup". The Czech stop words (`ukaž`, `třídy`) never matched for
+  the same reason. Letters of every script are now kept. No re-index needed.
+
+- **`update_symbol_index` takes the AOT folder from the file's own folder.** It took the first
+  folder in the whole path whose name starts with `Ax`, so a folder above the model named like
+  one (`C:\Users\axel\…`, `D:\AxDev\…`, or a model called `AxContosoTools`) won: the file was
+  indexed with a type made from that folder's name (`dev`) and the folder above it as its
+  model, and a model descriptor under such a folder was indexed as an object. The AOT folder is
+  now the file's parent (`AxLabelFile` for a label text file), and model re-index lists only
+  the XML files directly in an AOT folder. Run `update_symbol_index` on a file indexed under
+  the wrong model to correct it.
+
+- **Undo of a created object no longer removes a project entry the create did not add.** The
+  created-artifact ledger recorded the configured project for every create, so undo took the
+  object's `<Content Include>` out of a project that already listed it before the create. On the
+  bridge paths a create that registered in a project found in the solution recorded no project,
+  so undo left that entry behind. All three create paths now record the project only when
+  `addToProject` reported that it added the entry, and record the project it really used.
+
+- **Undoing two new objects of one type no longer leaves an empty project folder entry.** When a
+  create added a `<Folder Include>` (for example `Data Entities\`) and a second create put
+  another object in it, the undo of the first object read and dropped the "this session added
+  the folder" record even though the folder was still in use. The undo of the second object
+  then kept the empty folder entry. The record is now read only once no object uses the folder.
+
 - **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
   already cleaned.** When the active project and the model's project list named the same
   `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
@@ -4969,7 +5012,6 @@ several entries below take effect only then, and each of those says so.
   channel in stdio mode), and a failed build is reported by name rather than
   as "metadata path not accessible".
 
-
 ---
 
 ## [1.17.1] — 2026-09-04
@@ -5004,7 +5046,6 @@ several entries below take effect only then, and each of those says so.
   not authored and the one noted-but-unfixed defect moved to `docs/BACKLOG.md`
   rather than disappearing with it. This is the second plan file to go the same
   way; the v3 one was deleted 2026-09-01.
-
 
 ### Added
 - **`report-design` — the first write path an AxReport has ever had.**
@@ -5231,7 +5272,6 @@ several entries below take effect only then, and each of those says so.
   Windows had dropped the two Linux `@biomejs` optional-dependency entries from
   the lockfile, which broke `npm ci` on the Linux CI runners; they are restored.
   (PR #1007)
-
 
 ---
 
