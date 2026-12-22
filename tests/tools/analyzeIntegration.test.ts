@@ -75,7 +75,8 @@ describe('readEntity', () => {
     expect(e.findings).toEqual([
       '❌ DMF: enabled, but no DataManagementStagingTable',
       '❌ key field(s) not in the entity: RentNum',
-      '❌ PrimaryKey OtherKey is not one of the entity\'s keys',
+      // A warning: two shipped Foundation entities have this and compile and run.
+      '⚠️ PrimaryKey OtherKey names none of the entity\'s keys',
     ]);
   });
 

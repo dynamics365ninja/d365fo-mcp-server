@@ -96,7 +96,9 @@ export function readEntity(xml: string): EntityReadiness {
   const missing = keyFields.filter(f => !fields.has(f.toLowerCase()) && !SYSTEM_FIELDS.has(f.toLowerCase()));
   if (missing.length > 0) e.findings.push(`❌ key field(s) not in the entity: ${missing.join(', ')}`);
   if (primaryKey && keyBlocks.length > 0 && !keyBlocks.some(k => new RegExp(`<Name>${primaryKey}</Name>`, 'i').test(k))) {
-    e.findings.push(`❌ PrimaryKey ${primaryKey} is not one of the entity's keys`);
+    // A warning, not an error: shipped Microsoft entities that compile and serve OData carry
+    // such a PrimaryKey (PurchProductDescriptionVendorGroupEntity, SalesProductDescriptionCustomerGroupEntity).
+    e.findings.push(`⚠️ PrimaryKey ${primaryKey} names none of the entity's keys`);
   }
   return e;
 }
