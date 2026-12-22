@@ -11,6 +11,7 @@ import { scanFsExtensions } from '../../utils/fsExtensionScanner.js';
 import { tryBridgeCocExtensions } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
 import { canonicalSymbolName, subscribesToFtsMatch } from '../../utils/symbolLookup.js';
+import { describeHandlerKind, eventHandlersIndexed, queryEventHandlers } from './eventHandlerRows.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE, isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 
 /**
@@ -236,79 +237,104 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
     if (args.includeEventHandlers) {
       output += '\n';
 
-      // Look for SubscribesTo references in extension_metadata
-      let eventHandlerRows: any[] = [];
-      try {
-        eventHandlerRows = rdb.prepare(
-          `SELECT extension_name, model, event_subscriptions FROM extension_metadata
-           WHERE (event_subscriptions LIKE ? OR event_subscriptions LIKE ?)
-           ORDER BY model, extension_name`
-        ).all(`%classStr(${className}%`, `%tableStr(${className}%`) as any[];
-      } catch { /**/ }
-
-      // FTS5 search for SubscribesTo patterns (replaces LIKE full-table scan)
-      let ftsHandlers: any[] = [];
-      try {
-        ftsHandlers = rdb.prepare(
-          `SELECT s.name, s.parent_name, s.model, s.source_snippet
-           FROM symbols_fts fts JOIN symbols s ON s.id = fts.rowid
-           WHERE symbols_fts MATCH ?
-           AND s.type = 'method'
-           AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
-           ORDER BY s.model, s.parent_name, s.name
-           LIMIT 20`
-        ).all(subscribesToFtsMatch(className), `%classStr(${className}%`, `%tableStr(${className}%`) as any[];
-      } catch {
-        // FTS5 fallback — use LIKE on source_snippet
-        ftsHandlers = rdb.prepare(
-          `SELECT s.name, s.parent_name, s.model, s.source_snippet FROM symbols s
-           WHERE s.type = 'method'
-           AND s.source_snippet LIKE '%SubscribesTo%'
-           AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
-           ORDER BY s.model, s.parent_name, s.name
-           LIMIT 20`
-        ).all(`%classStr(${className}%`, `%tableStr(${className}%`) as any[];
-      }
-
       const handlerSeen = new Set<string>();
-      const allHandlers: Array<{ className: string; method: string; model: string; event?: string }> = [];
+      const allHandlers: Array<{ className: string; method: string; model: string; event?: string; kind?: string }> = [];
+      let handlerTotal = 0;
+      const HANDLER_LIMIT = 50;
+      let legacyNote = '';
 
-      for (const row of ftsHandlers) {
-        const key = `${row.parent_name}.${row.name}`;
-        if (!handlerSeen.has(key)) {
-          handlerSeen.add(key);
-          // Try to extract event name from SubscribesTo attribute
-          let event: string | undefined;
-          const match = (row.source_snippet || '').match(/delegateStr\([^,]+,\s*(\w+)\)/);
-          if (match) event = match[1];
-          allHandlers.push({ className: row.parent_name, method: row.name, model: row.model, event });
+      if (eventHandlersIndexed(rdb)) {
+        // Every attribute kind, parsed at index time (eventHandlerRows.ts).
+        const q = queryEventHandlers(rdb, className, { limit: HANDLER_LIMIT });
+        handlerTotal = q.total;
+        for (const r of q.rows) {
+          allHandlers.push({
+            className: r.handler_class, method: r.handler_method, model: r.model,
+            event: r.event ?? undefined, kind: describeHandlerKind(r),
+          });
         }
-      }
+      } else {
+        // Look for SubscribesTo references in extension_metadata
+        let eventHandlerRows: any[] = [];
+        try {
+          eventHandlerRows = rdb.prepare(
+            `SELECT extension_name, model, event_subscriptions FROM extension_metadata
+             WHERE (event_subscriptions LIKE ? OR event_subscriptions LIKE ?)
+             ORDER BY model, extension_name`
+          ).all(`%classStr(${className}%`, `%tableStr(${className}%`) as any[];
+        } catch { /**/ }
 
-      for (const row of eventHandlerRows) {
-        let subs: string[] = [];
-        try { subs = JSON.parse(row.event_subscriptions || '[]'); } catch { /**/ }
-        for (const sub of subs) {
-          if (sub.includes(className)) {
-            const key = `${row.extension_name}:${sub}`;
-            if (!handlerSeen.has(key)) {
-              handlerSeen.add(key);
-              allHandlers.push({ className: row.extension_name, method: sub, model: row.model });
+        // FTS5 search for SubscribesTo patterns (replaces LIKE full-table scan)
+        let ftsHandlers: any[] = [];
+        try {
+          ftsHandlers = rdb.prepare(
+            `SELECT s.name, s.parent_name, s.model, s.source_snippet
+             FROM symbols_fts fts JOIN symbols s ON s.id = fts.rowid
+             WHERE symbols_fts MATCH ?
+             AND s.type = 'method'
+             AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
+             ORDER BY s.model, s.parent_name, s.name
+             LIMIT 20`
+          ).all(subscribesToFtsMatch(className), `%classStr(${className}%`, `%tableStr(${className}%`) as any[];
+        } catch {
+          // FTS5 fallback — use LIKE on source_snippet
+          ftsHandlers = rdb.prepare(
+            `SELECT s.name, s.parent_name, s.model, s.source_snippet FROM symbols s
+             WHERE s.type = 'method'
+             AND s.source_snippet LIKE '%SubscribesTo%'
+             AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
+             ORDER BY s.model, s.parent_name, s.name
+             LIMIT 20`
+          ).all(`%classStr(${className}%`, `%tableStr(${className}%`) as any[];
+        }
+
+
+        for (const row of ftsHandlers) {
+          const key = `${row.parent_name}.${row.name}`;
+          if (!handlerSeen.has(key)) {
+            handlerSeen.add(key);
+            // Try to extract event name from SubscribesTo attribute
+            let event: string | undefined;
+            const match = (row.source_snippet || '').match(/delegateStr\([^,]+,\s*(\w+)\)/);
+            if (match) event = match[1];
+            allHandlers.push({ className: row.parent_name, method: row.name, model: row.model, event });
+          }
+        }
+
+        for (const row of eventHandlerRows) {
+          let subs: string[] = [];
+          try { subs = JSON.parse(row.event_subscriptions || '[]'); } catch { /**/ }
+          for (const sub of subs) {
+            if (sub.includes(className)) {
+              const key = `${row.extension_name}:${sub}`;
+              if (!handlerSeen.has(key)) {
+                handlerSeen.add(key);
+                allHandlers.push({ className: row.extension_name, method: sub, model: row.model });
+              }
             }
           }
         }
+        handlerTotal = allHandlers.length;
+        legacyNote = 'This index predates event handler attribute indexing, so only [SubscribesTo] handlers are listed' +
+          (ftsHandlers.length >= 20 ? ' (first 20 only)' : '') + '. Rebuild the index to see every attribute kind.';
       }
 
       if (allHandlers.length > 0) {
-        output += `Event Handlers subscribing to ${className} events (${allHandlers.length}):\n`;
+        output += `Event Handlers subscribing to ${className} events (${handlerTotal}):\n`;
         for (const h of allHandlers) {
           output += `  ${h.className}.${h.method} [${h.model}]`;
           if (h.event) output += ` — event: ${className}.${h.event}`;
+          if (h.kind) output += ` (${h.kind})`;
           output += '\n';
+        }
+        if (handlerTotal > allHandlers.length) {
+          output += `  Showing ${allHandlers.length} of ${handlerTotal} (custom models first). ` +
+            `Use extension_info(mode="events", target="${className}", method=<event>) to narrow.\n`;
         }
       } else {
         output += `Event Handlers subscribing to ${className} events: none found\n`;
       }
+      if (legacyNote) output += `  Note: ${legacyNote}\n`;
     }
 
     return { content: [{ type: 'text', text: output }] };
