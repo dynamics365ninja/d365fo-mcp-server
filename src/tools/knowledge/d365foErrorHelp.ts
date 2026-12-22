@@ -42,6 +42,8 @@ interface ErrorEntry {
   fix: string[];
   /** Optional code example showing the correct pattern */
   example?: string;
+  /** Language tag for the example fence — defaults to 'xpp' */
+  exampleLang?: string;
   /** Related knowledge base topic IDs */
   related?: string[];
 }
@@ -204,6 +206,31 @@ TransDate today = today();
 TransDate systemDate = DateTimeUtil::getSystemDate(
     DateTimeUtil::getUserPreferredTimeZone());`,
     related: ['deprecated', 'query-patterns'],
+  },
+  {
+    patterns: ['bperroredtnotmigrated', 'bpupgrademetadataedtrelation'],
+    title: 'BPErrorEDTNotMigrated — the EDT Still Carries Its Own Relation',
+    explanation:
+      'The EDT of a table field has a relation of its own (<Relations> in the EDT, from AX 2012) and the field does not ' +
+      'ignore it. A relation on the table alone does not settle it. BPUpgradeMetadataEDTRelation names the same field.',
+    fix: [
+      'Make sure the TABLE has the relation: d365fo_file(action="modify", operation="add-relation")',
+      'Then set IgnoreEDTRelation on the field: d365fo_file(action="modify", operation="modify-field", fieldName=…, fieldIgnoreEdtRelation=true)',
+      'Do not remove the relation from a Microsoft EDT',
+    ],
+    related: ['table-relations'],
+  },
+  {
+    patterns: ['is not declared'],
+    title: 'Name Is Not Declared',
+    explanation: 'The compiler found no local variable, parameter, class field, constant or type with this name at this place.',
+    fix: [
+      'Read the class as it is on disk: get_object_info(objectType="class", name=…). Is the field in its declaration?',
+      'Check the spelling, and the scope: a variable declared in a block { } ends with it',
+      'A field of a base class is visible only when it is not private',
+      'A name that should be a table, class or enum: search(query="<name>"); a misspelled one reads as an undeclared variable',
+    ],
+    related: [],
   },
   {
     patterns: ['bpnestedloop', 'bp nested loop', 'nested while', 'nested loop in code', 'bpchecknested'],
@@ -398,6 +425,30 @@ catch (Exception::CLRError)
     ],
     related: ['number-sequences'],
   },
+  {
+    // The whole prefix, not 'required to compile this module' alone: the compiler says that of
+    // any assembly, and only the X++ ones (Dynamics.AX.<Package>) are a module reference.
+    patterns: ["a reference to 'dynamics.ax."],
+    title: 'Missing Model Reference — Add to <ModuleReferences>',
+    explanation:
+      'The code uses a type of another X++ package that the model descriptor does not reference. ' +
+      'The assembly is named "Dynamics.AX.<Package>", so "Dynamics.AX.TaxEngine" means ' +
+      'the TaxEngine package must be listed in <ModuleReferences>.',
+    fix: [
+      // build_d365fo_project prints only this first step, so it carries the whole call.
+      'Reference the package named after "Dynamics.AX." in the error: d365fo_file(action="modify", ' +
+        'objectType="model-descriptor", modelName="<YourModel>", operation="add-module-reference", ' +
+        'params:{moduleReference:"<Package>"}), then rebuild',
+      'search finds X++ objects, not packages: no hit for the package name does not mean it is missing',
+    ],
+    example: `<!-- src/Metadata/ContosoExt/Descriptor/ContosoExt.xml -->
+<ModuleReferences xmlns:d2p1="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+  <d2p1:string>ApplicationSuite</d2p1:string>
+  <d2p1:string>TaxEngine</d2p1:string>  <!-- ← add the missing model here -->
+</ModuleReferences>`,
+    exampleLang: 'xml',
+    related: [],
+  },
 ];
 
 // Excluded from the word-level partial-match fallback below — filler/numeric tokens
@@ -458,7 +509,7 @@ function formatEntry(entry: ErrorEntry, context?: string): string {
   }
   if (entry.example) {
     lines.push('\n**Correct pattern:**');
-    lines.push('```xpp');
+    lines.push('```' + (entry.exampleLang ?? 'xpp'));
     lines.push(entry.example);
     lines.push('```');
   }

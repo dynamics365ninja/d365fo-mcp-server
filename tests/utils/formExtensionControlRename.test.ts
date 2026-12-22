@@ -180,7 +180,7 @@ describe('modify-property on a control Name points at rename-control', () => {
   it('names the real operation on an extension, and the replace route on a form', () => {
     const onExtension = upsertFormControlProperty(EXTENSION, 'ContosoNote', 'Name', 'Other');
     expect(onExtension && !onExtension.ok && onExtension.reason).toMatch(/operation="rename-control"/);
-    expect(onExtension && !onExtension.ok && onExtension.reason).toMatch(/controlName="ContosoNote"/);
+    expect(onExtension && !onExtension.ok && onExtension.reason).toMatch(/rename "ContosoNote".*as controlName/);
 
     const form = [
       '<AxForm><Name>X</Name><Design><Controls>',

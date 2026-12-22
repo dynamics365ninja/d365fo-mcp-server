@@ -139,6 +139,18 @@ vitest 10,358 passed, 0 failed, 6 skipped; coverage (before the fixes of the rev
 functions 85.25, lines 83.89 %; typecheck clean, now with scripts/ and eval/; lint 0 errors, 14 warnings. tools/list
 44,726 chars; process start to tools/list median 3,481 ms, first get_workspace_info 820 ms (5 runs). No eval run.
 
+### 2026-12-17, eval wave (server d1c57ca5, fixes on claude/eval-fixes-2026-12-17)
+
+All 12 tasks, claude-code / claude-opus-5-5: 11 pass, coc-events fail (TOOL_DEFECT). entity-security and integration
+passed on the second attempt, report on its second build. Vitest 10,413 passed, 6 skipped; typecheck clean, lint 0 errors,
+6 warnings. The fixed paths were then run against the sandbox with a server of the new build (table with its own
+AutoReport group, class constant with a bracket, business-event, scaffolded report): full build 0 errors, none of the
+best-practice findings of the failed runs. coc-events and integration are to be rerun as tasks once that server is
+the connected one.
+
+Rerun on 11de30e4 (merged build): coc-events and integration both pass on the first attempt with one build, the latter
+through objectType="business-event". 12 of 12 tasks now pass.
+
 ## Coverage matrix
 
 ✅ only where an eval task passed or a test named here proves the path. ❓ means nobody has checked
@@ -151,7 +163,7 @@ in a hardening run, not that it is broken.
 | Table relations | create / add-relation | ⚠️ | createSpecValues, relationParameterHonesty; create built on the VM in run 3, add-relation not |
 | Query, view, tile | create | ✅ | eval query-view-tile |
 | Maps, table inheritance, TempDB, aggregate entities | create / modify | ❓ | |
-| CoC, data event, delegate | extension_info → class | ✅ | eval coc-events |
+| CoC, data event, delegate | extension_info → class | ✅ | eval coc-events (2026-12-17 on 11de30e4, first attempt) |
 | Table, form, EDT, enum extensions | *-extension | ✅ | eval extensions |
 | X++ collections, strings, SysTest | class + run_systest_class | ✅ | eval xpp-logic |
 | Set-based operations, transactions and retry, .NET interop | knowledge + validate_code | ❓ | |
@@ -160,10 +172,10 @@ in a hardening run, not that it is broken.
 | Form patterns, controls, menu wiring | form create / modify | ✅ | eval forms |
 | Header/lines document with number sequence | table + form + security | ✅ | eval document-slice |
 | Workspaces, KPIs, lookups | create | ❓ | |
-| SSRS report with parameter | report | ✅ | eval report (passed, classed TOOL_DEFECT) |
+| SSRS report with parameter | report | ✅ | eval report (passed on the second build; its BP findings are fixed) |
 | Electronic Reporting, Office templates | | ❓ | |
 | Custom service, business event | create | ✅ | eval integration |
-| Data entity behind a security chain | data-entity + security-* | ⚠️ | eval entity-security failed on a duplicate label (H-006) |
+| Data entity behind a security chain | data-entity + security-* | ✅ | eval entity-security (2026-12-17, second attempt) |
 | OData actions, virtual entities, dual-write | knowledge | ❓ | |
 | XDS policy, license code, segregation of duties | create / security_info | ❓ | |
 | Labels | labels | ❓ | |
@@ -183,6 +195,11 @@ Totals: ✅ 11 / ⚠️ 3 / ❌ 0 / ❓ 11
 
 | ID | Sev | Commit subject | Test | Before → after |
 | --- | --- | --- | --- | --- |
+| H-082 | S2 | get_knowledge answers every topic, whole entries only, no chance matches | evalLeftovers.test.ts | 3 topics: 1 → 3 answered; "er" 12,081 → 3,083 chars |
+| H-083 | S3 | systest scaffold honours className and static methods | evalLeftovers.test.ts | ignored → used |
+| H-084 | S3 | report scaffold: label headers, a parameter does not hide a table | evalLeftovers.test.ts | field name → label |
+| H-085 | S4 | error help for BPErrorEDTNotMigrated and "is not declared" | evalLeftovers.test.ts | no match → fix |
+| H-086 | S4 | form scaffold: table order, one tab per field, Overview warning only when missing | evalLeftovers.test.ts | alphabetical, twice, always → fixed |
 | H-001 | S1 | modify-index writes AlternateKey in serializer order | directXmlModifyIndex | platform serializer read AlternateKey=No → element in front of Fields, read as Yes. Unreleased code |
 | H-002 | S2 | modify-index is accepted by the argument schema | modifyOperationRegistry (parity) | every call refused → works. Published, documented and validated operations now held equal. Unreleased code |
 | H-003 | S1 | add-index writes indexEnabled and refuses values it cannot write | indexParameterHonesty (17) | indexEnabled had 0 readers; bad flags meant "default" → written or refused |

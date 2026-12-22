@@ -12,8 +12,10 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { XppServerContext } from '../../types/context.js';
 import * as nodePath from 'path';
+import { existsSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { getConfigManager } from '../../utils/configManager.js';
+import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js';
 import { getStdioSessionInfo } from '../../utils/stdioSessionInfo.js';
 import { checkIndexStaleness } from '../../utils/indexStaleness.js';
 import {
@@ -177,6 +179,9 @@ export async function getWorkspaceInfoTool(
     ? otherModels.map(m => `${m.name} (${m.source === 'solution' ? 'in the solution' : 'workspace.models'})`).join(', ')
     : '';
 
+  // Other teams' repositories: their objects show up in reads, and every write there is refused.
+  const readOnlyRoots = additionalMetadataRoots();
+
   const lines: string[] = diagnostics
     ? [
         `## D365FO Workspace Configuration`,
@@ -184,6 +189,7 @@ export async function getWorkspaceInfoTool(
         `Model name      : ${modelName ?? '(not configured)'}  (source: ${modelSource})`,
         ...(otherModelsLine ? [`Also develops   : ${otherModelsLine}`] : []),
         `Custom write path: ${effectiveWritePath ?? '(not configured)'}  (custom metadata, source: ${effectiveWriteSource})`,
+        ...readOnlyRoots.map(r => `Read-only root  : ${r}  (environment.additionalMetadataPaths${existsSync(r) ? '' : ' — ⚠️ not found'})`),
         `Framework dir   : ${msFrameworkPath ?? '(not applicable — single-root setup)'}  (Microsoft metadata, read-only)`,
         `Project path    : ${projectDisplay}  (source: ${projectSource})`,
         `Env type        : ${envType}`,
@@ -197,6 +203,9 @@ export async function getWorkspaceInfoTool(
         ...(otherModelsLine ? [`Also models : ${otherModelsLine} — pass modelName to write there`] : []),
         ...prefixLines,
         `Write path  : ${effectiveWritePath ?? '(not configured)'}`,
+        ...(readOnlyRoots.length > 0
+          ? [`Read-only   : ${readOnlyRoots.map(r => (existsSync(r) ? r : `${r} (⚠️ not found)`)).join(', ')} — readable, extend from your own model`]
+          : []),
         `Project     : ${projectDisplay}`,
         `Env         : ${envType}`,
       ];

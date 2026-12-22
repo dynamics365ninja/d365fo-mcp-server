@@ -31,8 +31,15 @@ namespace D365MetadataBridge.Services
         // since the last refresh may be the one that finally resolves.
         private readonly Dictionary<string, string> _packageNameCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        public MetadataWriteService(IMetadataProvider provider, string packagesPath)
+        /// <summary>Roots the provider reads and no write may reach — see AssertNotReadOnly.</summary>
+        private readonly string[] _readOnlyPaths;
+
+        /// <summary>Model name -> the read-only root it lives in, or null. Cleared in UpdateProvider.</summary>
+        private readonly Dictionary<string, string?> _readOnlyRootCache = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+        public MetadataWriteService(IMetadataProvider provider, string packagesPath, IEnumerable<string>? readOnlyPaths = null)
         {
+            _readOnlyPaths = readOnlyPaths?.ToArray() ?? Array.Empty<string>();
             _provider = provider;
             _packagesPath = packagesPath;
         }
@@ -74,6 +81,7 @@ namespace D365MetadataBridge.Services
             _provider = newProvider;
             _modelCache.Clear();
             _microsoftModelCache.Clear();
+            _readOnlyRootCache.Clear();
             _objectModelCache.Clear();
             _packageNameCache.Clear();
         }
@@ -97,6 +105,7 @@ namespace D365MetadataBridge.Services
         /// </summary>
         public ModelSaveInfo? ResolveModelSaveInfo(string modelName)
         {
+            AssertNotReadOnly(modelName);
             if (_modelCache.TryGetValue(modelName, out var cached))
                 return cached;
 
@@ -267,6 +276,48 @@ namespace D365MetadataBridge.Services
             throw new InvalidOperationException(
                 $"Refusing {operation} on '{objectName}': it belongs to Microsoft-shipped model '{msi.Name}'. " +
                 $"Writing into the base application is not repeatable — the next platform update overwrites it. {alternative}");
+        }
+
+        /// <summary>
+        /// Refuses a write into a model of a read-only root (--additional-packages-path).
+        ///
+        /// The provider spans those roots so that objects there can be read and extended, and
+        /// it writes wherever a name lives. Both ways to a ModelSaveInfo come through here, so
+        /// no create or update can reach such a model, whatever the caller checked before.
+        /// </summary>
+        private void AssertNotReadOnly(string? modelName)
+        {
+            var root = ReadOnlyRootOf(modelName);
+            if (root == null) return;
+            throw new InvalidOperationException(
+                $"Refusing to write into model '{modelName}': it is in the read-only metadata root {root}. " +
+                "Create an extension in your own model instead.");
+        }
+
+        private string? ReadOnlyRootOf(string? modelName)
+        {
+            if (_readOnlyPaths.Length == 0 || string.IsNullOrWhiteSpace(modelName)) return null;
+            if (_readOnlyRootCache.TryGetValue(modelName!, out var cached)) return cached;
+
+            // The writable root wins when it holds the model too, but not through a linked
+            // package folder: with the model also in a read-only root, the link leads there.
+            var root = _readOnlyPaths.FirstOrDefault(p => RootDeclaresModel(p, modelName!, followLinks: true));
+            if (root != null && RootDeclaresModel(_packagesPath, modelName!, followLinks: false)) root = null;
+            return _readOnlyRootCache[modelName!] = root;
+        }
+
+        private static bool RootDeclaresModel(string root, string modelName, bool followLinks)
+        {
+            if (!Directory.Exists(root)) return false;
+            foreach (var packageDir in Directory.GetDirectories(root))
+            {
+                if (!followLinks && (File.GetAttributes(packageDir) & FileAttributes.ReparsePoint) != 0) continue;
+                var descriptorDir = Path.Combine(packageDir, "Descriptor");
+                if (Directory.Exists(descriptorDir)
+                    && Directory.GetFiles(descriptorDir, "*.xml").Any(f => DescriptorDeclaresModel(f, modelName)))
+                    return true;
+            }
+            return false;
         }
 
         // ========================
@@ -625,12 +676,17 @@ namespace D365MetadataBridge.Services
             // AutoBrowse
             axTable.AddFieldGroup(new AxTableFieldGroup { Name = "AutoBrowse" });
 
-            // Extra field groups from caller (beyond the standard 5)
+            // Field groups from the caller. One with the name of a standard group replaces the
+            // default made above: adding a second one throws, and the whole create then fell
+            // back to the XML writer (eval coc-events, AutoReport).
             if (extraFieldGroups != null)
             {
                 foreach (var fg in extraFieldGroups)
                 {
-                    var axFg = new AxTableFieldGroup { Name = fg.Name, Label = fg.Label };
+                    var standard = axTable.FieldGroups.FirstOrDefault(g => string.Equals(g.Name, fg.Name, StringComparison.OrdinalIgnoreCase));
+                    if (standard != null) axTable.FieldGroups.Remove(standard);
+                    var axFg = new AxTableFieldGroup { Name = standard?.Name ?? fg.Name, Label = fg.Label };
+                    if (standard != null) axFg.AutoPopulate = standard.AutoPopulate;
                     if (fg.Fields != null)
                     {
                         foreach (var fieldRef in fg.Fields)
@@ -696,7 +752,7 @@ namespace D365MetadataBridge.Services
                     titleField2 = axTable.TitleField2,
                     primaryIndex = axTable.PrimaryIndex,
                     clusteredIndex = axTable.ClusteredIndex,
-                    fieldGroupCount = 5 + (extraFieldGroups?.Count ?? 0),
+                    fieldGroupCount = axTable.FieldGroups.Count(),
                     deleteActionCount = relations?.Count ?? 0,
                 },
             };
@@ -2974,7 +3030,7 @@ namespace D365MetadataBridge.Services
                     ["indexes"] = RepointIndexFields(axTable.Indexes, oldName, newName),
                     ["fullTextIndexes"] = RepointFullTextIndexFields(axTable.FullTextIndexes, oldName, newName),
                     ["fieldGroups"] = RepointFieldGroupFields(axTable.FieldGroups, oldName, newName),
-                    ["relationConstraints"] = RepointRelationFields(axTable.Relations, oldName, newName),
+                    ["relationConstraints"] = RepointRelationFields(axTable.Relations, oldName, newName, axTable.Name),
                     ["mappingConnections"] = RepointMappingFields(axTable.Mappings, oldName, newName),
                 };
 
@@ -3014,7 +3070,9 @@ namespace D365MetadataBridge.Services
                     ["indexes"] = RepointIndexFields(axExt.Indexes, oldName, newName),
                     ["fullTextIndexes"] = RepointFullTextIndexFields(axExt.FullTextIndexes, oldName, newName),
                     ["fieldGroups"] = RepointFieldGroupFields(axExt.FieldGroups, oldName, newName),
-                    ["relationConstraints"] = RepointRelationFields(axExt.Relations, oldName, newName),
+                    // A table extension is named <BaseTable>.<Suffix>, and its fields belong to the
+                    // base table, so a relation of the extension to the base table is the self relation.
+                    ["relationConstraints"] = RepointRelationFields(axExt.Relations, oldName, newName, axExt.Name.Split('.')[0]),
                     ["mappingConnections"] = RepointMappingFields(axExt.Mappings, oldName, newName),
                 };
 
@@ -3092,11 +3150,38 @@ namespace D365MetadataBridge.Services
             return moved;
         }
 
-        private static int RepointRelationFields(IEnumerable<AxTableRelation> relations, string oldName, string newName)
+        /// <summary>
+        /// A relation whose RelatedTable is the table itself (a parent/child hierarchy such as
+        /// a ParentId pointing at the same table's Id) names this table's fields on BOTH sides,
+        /// so there the RelatedField moves too. Left alone, the rename pointed the related side
+        /// at a field that no longer exists and the table stopped compiling.
+        /// </summary>
+        private static int RepointRelationFields(IEnumerable<AxTableRelation> relations, string oldName, string newName, string selfTableName)
         {
             var moved = 0;
             foreach (AxTableRelation rel in relations)
+            {
                 moved += RepointConstraintFields(rel.Constraints, oldName, newName);
+                if (string.Equals(rel.RelatedTable, selfTableName, StringComparison.OrdinalIgnoreCase))
+                    moved += RepointSelfRelatedFields(rel.Constraints, oldName, newName);
+            }
+            return moved;
+        }
+
+        /// <summary>
+        /// The related side of a self relation: RelatedField of a …ConstraintField and of a
+        /// …ConstraintRelatedFixed names a field of this same table.
+        /// </summary>
+        private static int RepointSelfRelatedFields(IEnumerable<AxTableRelationConstraint> constraints, string oldName, string newName)
+        {
+            var moved = 0;
+            foreach (AxTableRelationConstraint c in constraints)
+            {
+                if (c is AxTableRelationConstraintField cf && string.Equals(cf.RelatedField, oldName, StringComparison.OrdinalIgnoreCase))
+                { cf.RelatedField = newName; moved++; }
+                else if (c is AxTableRelationConstraintRelatedFixed crx && string.Equals(crx.RelatedField, oldName, StringComparison.OrdinalIgnoreCase))
+                { crx.RelatedField = newName; moved++; }
+            }
             return moved;
         }
 
@@ -3245,6 +3330,8 @@ namespace D365MetadataBridge.Services
         /// </summary>
         public object AddEnumValue(string enumName, string valueName, int value, string? label, string? countryRegionCodes = null)
         {
+            AssertEnumValueNotReserved(value, "add-enum-value", valueName);
+
             var axVal = new AxEnumValue { Name = valueName, Value = value };
             if (!string.IsNullOrEmpty(label)) axVal.Label = label;
             if (!string.IsNullOrEmpty(countryRegionCodes)) axVal.CountryRegionCodes = countryRegionCodes;
@@ -3330,6 +3417,18 @@ namespace D365MetadataBridge.Services
             return null;
         }
 
+        /// <summary>
+        /// xppc refuses one number only: "Value '255' is reserved and cannot be used."
+        /// Mirrors assertEnumValueNotReserved in src/utils/axEnumProperties.ts.
+        /// </summary>
+        private static void AssertEnumValueNotReserved(int value, string operation, string valueName)
+        {
+            if (value != 255) return;
+            throw new ArgumentException(
+                $"{operation}: value 255 for '{valueName}' is reserved — nothing was written. " +
+                "Use another number, for example 256.");
+        }
+
         private static List<string> ApplyEnumValueProperties(AxEnumValue target, Dictionary<string, string>? properties)
         {
             var applied = new List<string>();
@@ -3341,7 +3440,13 @@ namespace D365MetadataBridge.Services
                 {
                     case "label": target.Label = kv.Value; applied.Add(kv.Key); break;
                     case "value":
-                        if (int.TryParse(kv.Value, out var iv)) { target.Value = iv; applied.Add(kv.Key); }
+                        // Skipping it would report success for the rest of the call.
+                        if (!int.TryParse(kv.Value, out var iv))
+                            throw new ArgumentException(
+                                $"modify-enum-value: value '{kv.Value}' is not an integer — nothing was written.");
+                        AssertEnumValueNotReserved(iv, "modify-enum-value", target.Name);
+                        target.Value = iv;
+                        applied.Add(kv.Key);
                         break;
                     case "name": target.Name = kv.Value; applied.Add(kv.Key); break;
                     case "countryregioncodes": target.CountryRegionCodes = kv.Value; applied.Add(kv.Key); break;
@@ -4980,6 +5085,7 @@ namespace D365MetadataBridge.Services
                 return cachedForObject;
 
             var resolved = ResolveModelSaveInfoForObjectUncached(collection, objectName);
+            AssertNotReadOnly(resolved?.Name);
             if (resolved != null) _objectModelCache[cacheKey] = resolved;
             return resolved!;
         }

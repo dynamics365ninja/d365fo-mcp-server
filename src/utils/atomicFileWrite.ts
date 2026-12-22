@@ -23,6 +23,7 @@
  * operationLocks.ts, which are far too heavy for a per-file edit.
  */
 
+import { readOnlyPathRefusal } from './additionalMetadataPaths.js';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
@@ -67,6 +68,9 @@ let tempCounter = 0;
  * different volume than the temp directory.
  */
 export async function writeFileAtomic(filePath: string, content: string): Promise<void> {
+  // The tools refuse this earlier with more context. Here it catches the writer that did not ask.
+  const readOnly = readOnlyPathRefusal(filePath);
+  if (readOnly) throw new Error(`Refusing to write: ${readOnly}`);
   const tempPath = `${filePath}.tmp-${process.pid}-${(tempCounter++).toString(36)}`;
   try {
     await fs.writeFile(tempPath, content, 'utf-8');

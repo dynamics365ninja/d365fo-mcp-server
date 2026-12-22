@@ -20,6 +20,7 @@ import * as fs from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { notUtf8Problem, readTextSync } from '../utils/textFile.js';
 import { SETTINGS, serializeValue } from './settings.js';
+import { PATH_LIST_SEPARATOR, splitPathList } from '../utils/additionalMetadataPaths.js';
 
 /** Bumped only when the on-disk shape changes in a way the loader must handle. */
 const CONFIG_VERSION = 1;
@@ -175,7 +176,9 @@ export function toEnvRecord(files: Pick<ResolvedConfigFiles, 'baseDir' | 'config
     const raw = getAtPath(source, setting.path);
     const value = serializeValue(setting, raw);
     if (value === null) continue;
-    out[setting.env] = setting.type === 'path' && !isAbsolute(value) ? resolve(files.baseDir, value) : value;
+    out[setting.env] = setting.type === 'pathList'
+      ? splitPathList(value).map(p => isAbsolute(p) ? p : resolve(files.baseDir, p)).join(PATH_LIST_SEPARATOR)
+      : setting.type === 'path' && !isAbsolute(value) ? resolve(files.baseDir, value) : value;
   }
   return out;
 }

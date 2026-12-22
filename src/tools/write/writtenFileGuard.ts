@@ -4,8 +4,11 @@
  */
 
 import * as fs from 'fs/promises';
+import * as path from 'path';
+import type { XppSymbolIndex } from '../../metadata/symbolIndex.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
+import { entityLabelNote } from './entityLabelNote.js';
 import { replacementKeyNote, setsTitleField, titleFieldNoteFor } from './titleFieldNote.js';
 import { readForMatching } from './ops/fileText.js';
 import { claimedMarkerFor, preserveDroppedProperties, renderClaimCheck, renderPreservationNote } from './preserveMetadataElements.js';
@@ -34,6 +37,9 @@ export async function guardWrittenFile(
     note += renderClaimCheck(claimedMarkerFor(operation, args), postImage);
     const batch = args.batchAdvice as { suppressTitleFieldNote?: boolean; setsReplacementKey?: boolean } | undefined;
     if (setsTitleField(operation, args.propertyPath) && !batch?.suppressTitleFieldNote) note += await titleFieldNoteFor(postImage, symbolIndex);
+    if (operation === 'modify-property' && /^label$/i.test(String(args.propertyPath ?? '').trim())) {
+      note += entityLabelNote(postImage, path.basename(filePath, '.xml'), symbolIndex as XppSymbolIndex | undefined);
+    }
     if (!batch?.setsReplacementKey) note += replacementKeyNote(operation, args, postImage);
   } catch (e) {
     // Advisory. A guard that turns a good write into a reported failure is a

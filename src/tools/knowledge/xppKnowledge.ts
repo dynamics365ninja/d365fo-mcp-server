@@ -876,7 +876,7 @@ class MyReportDP extends SrsReportDataProviderBase
   {
     id: 'extensible-enums',
     title: 'Enums & Extensible Enums (IsExtensible / UseEnumValue)',
-    keywords: ['enum', 'extensible enum', 'isextensible', 'useenumvalue', 'enum value', 'axenum', 'enum extension', 'axenumextension', 'enumvalues', '251'],
+    keywords: ['enum', 'extensible enum', 'isextensible', 'useenumvalue', 'enum value', 'axenum', 'enum extension', 'axenumextension', 'enumvalues', '255'],
     summary:
       'IsExtensible=true REQUIRES UseEnumValue=No — that combination is the only one xppc rejects. Explicit <Value> elements are legal either way, and a member WITHOUT one is 0, not the next ordinal. ' +
       'Other models add values through an enum extension, never by editing the base enum.',
@@ -887,7 +887,7 @@ class MyReportDP extends SrsReportDataProviderBase
       'Of the 8,055 shipped multi-member AxEnum files, seven omit <Value> everywhere and all seven are extensible — the all-zero shape is what you get by accident, never by design',
       'AxEnum element order is fixed: Name → ConfigurationKey → Label → UseEnumValue → EnumValues → IsExtensible. IsExtensible comes AFTER EnumValues and its value is lowercase true/false (not Yes/No)',
       'The <AxEnum> root needs xmlns:i="http://www.w3.org/2001/XMLSchema-instance" — a missing namespace makes the element unloadable in Visual Studio',
-      'HARD LIMIT: 251 enum elements (values 0–250). Past that, redesign as a class hierarchy or split the enum — the compiler rejects it',
+      'Value 255 is RESERVED: xppc refuses it with "Value \'255\' is reserved and cannot be used". Number past it (254, then 256). The limit of 251 elements (values 0–250) in Learn xpp-data-primitive is not enforced: enums with 300 values compile, extensible or not (xppc 7.0.8358.21)',
       'Do NOT pass raw xmlContent for an extensible enum. The C# metadata bridge does not write UseEnumValue=No, so d365fo_file(operation="create") deliberately routes every enum carrying values through the TypeScript XML generator instead',
       'NEVER add values to another model\'s enum by editing it — create an enum extension named <BaseEnum>.<Suffix> (AxEnumExtension) whose <EnumValues> lists ONLY the new values',
       'An enum can only be extended if the base declares IsExtensible=true. If it does not, you cannot add values — that is a design decision by the owning model, not a tooling limit',
@@ -1057,7 +1057,7 @@ str symbol = dictEnum.value2Symbol(value);  // AOT name`,
       'It is a subclass (extends), so override loadModule() and call super() at the top. ❌ NOT next() — next() is ONLY for [ExtensionOf] CoC classes, never for an extends subclass.',
       'loadModule() registers each reference with NumberSeqDatatype::construct(), then parmDatatypeId(extendedTypeNum(MyEdt)) + parmWizardIsContinuous/parmWizardIsManual/parmWizardIsChangeDownAllowed/… , then this.create(datatype). ❌ Do NOT assign fields on a NumberSeqReference/NumberSequenceReference buffer (DataTypeId, WizardContinuous, AllowManual… are parm*() methods on NumberSeqDatatype, NOT table fields) and there is NO this.addModuleEntry().',
       'Override numberSeqModule() to return your NumberSeqModule enum value.',
-      'A new module class is NOT auto-loaded: extend the NumberSeqModule enum and register the module via an event handler on NumberSeqGlobal (or CoC) so loadModule() runs.',
+      'A new module class is NOT auto-loaded: extend the NumberSeqModule enum and subscribe the class to the delegate NumberSeqGlobal.buildModulesMapDelegate, calling NumberSeqGlobal::addModuleToMap (last method of the example). Without it everything compiles and loadModule() never runs.',
       'Form auto-numbering: NumberSeqFormHandler::newForm(<ParametersTable>::numRef<Id>().NumberSequenceId, element, <datasource>, fieldNum(<Table>, <Id>)). First arg is a RefRecId via the .NumberSequenceId field. ❌ NOT .NumberSequence and ❌ NOT a string code.',
       'Runtime fetch: NumberSeqReference::findReference(extendedTypeNum(MyId)) → NumberSeq::newGetNum(ref) → .num(); call .abort() to release on rollback.',
       'Continuous (no gaps): perf cost — only when legally required. Non-continuous (default) allows gaps, faster for internal IDs.',
@@ -1087,6 +1087,12 @@ str symbol = dictEnum.value2Symbol(value);  // AOT name`,
     public NumberSeqModule numberSeqModule()
     {
         return NumberSeqModule::MyRent;  // your NumberSeqModule enum value
+    }
+
+    [SubscribesTo(classStr(NumberSeqGlobal), delegateStr(NumberSeqGlobal, buildModulesMapDelegate))]
+    public static void buildModulesMapSubscriber(Map _numberSeqModuleNamesMap)
+    {
+        NumberSeqGlobal::addModuleToMap(classNum(NumberSeqModuleMyRent), _numberSeqModuleNamesMap);
     }
 }`,
       },
@@ -2272,7 +2278,7 @@ rate = ExchangeRateHelper::getExchangeRate1_Static(Ledger::current(), fromCurren
       'and (2) Business Events (developer-defined, publishable to Azure Service Bus / Logic Apps / Power Automate). ' +
       'Use Business Events for integration scenarios, Alerts for user-defined notifications.',
     rules: [
-      'Business Events: create a class extending BusinessEventsBase with the [BusinessEvents(classStr(<Contract>), name, description, ModuleAxapta::…)] attribute — registration in the catalog is automatic from that attribute, do NOT hand-edit BusinessEventsCatalog',
+      'Business Events: create a class extending BusinessEventsBase with the [BusinessEvents(classStr(<Contract>), name, description, ModuleAxapta::…)] attribute — registration in the catalog is automatic from that attribute, do NOT hand-edit BusinessEventsCatalog. Name and description are label ids WITHOUT the @ (\'ContosoExt:RentCreatedName\')',
       'BusinessEventsContract: data contract class with [DataContract] + [DataMember(...), BusinessEventsDataMember(...)] parm methods for payload',
       'Constructor is private new(); expose a static newFrom<Buffer>() factory and override [Wrappable(false), Replaceable(false)] buildContract()',
       'Trigger the event: MyBusinessEvent::newFrom<Buffer>(buffer).send() — never call the private new() directly',
@@ -2317,31 +2323,33 @@ public final class MyBusinessEventContract extends BusinessEventsContract
 
 // 2. Business event class
 [BusinessEvents(classStr(MyBusinessEventContract),
-    'My Sales Confirmed Event',
-    'Raised when a sales order is confirmed',
+    'ContosoExt:SalesConfirmedEventName',          // label ids, no @
+    'ContosoExt:SalesConfirmedEventDescription',
     ModuleAxapta::SalesOrder)]
 public final class MySalesConfirmedBusinessEvent extends BusinessEventsBase
 {
-    private MyBusinessEventContract contract;
+    private SalesTable salesTable;
 
-    public static MySalesConfirmedBusinessEvent newFromContract(
-        MyBusinessEventContract _contract)
+    private void new()
     {
-        MySalesConfirmedBusinessEvent event = new MySalesConfirmedBusinessEvent();
-        event.contract = _contract;
-        return event;
+    }
+
+    public static MySalesConfirmedBusinessEvent newFromSalesTable(SalesTable _salesTable)
+    {
+        MySalesConfirmedBusinessEvent businessEvent = new MySalesConfirmedBusinessEvent();
+        businessEvent.salesTable = _salesTable;
+        return businessEvent;
     }
 
     [Wrappable(false), Replaceable(false)]
     public BusinessEventsContract buildContract()
     {
-        return contract;
+        return MyBusinessEventContract::newFromSalesTable(salesTable);
     }
 }
 
 // 3. Send the event (e.g. in postConfirm())
-MyBusinessEventContract contract = MyBusinessEventContract::newFromSalesTable(salesTable);
-MySalesConfirmedBusinessEvent::newFromContract(contract).send();`,
+MySalesConfirmedBusinessEvent::newFromSalesTable(salesTable).send();`,
       },
     ],
     related: ['coc', 'sysoperation', 'async-retryable-batch'],
@@ -3461,7 +3469,7 @@ else
       'crossCompany belongs on the OUTER (driving) buffer — never on a joined buffer. Optional container filter: select crossCompany : myContainer table …',
       'Each joined buffer gets its own order by / group by and "where" clause, in that order, right after it. The main table\'s where may come BEFORE the first join ("select t where t.c join u where u.d" compiles, xppc-verified)',
       '"in" operator is far narrower than it looks (xppc-verified): the LEFT side must be an ENUM field and the RIGHT side a container VARIABLE. A str, int64, real or date field answers "Types \'str(CustAccount)\' and \'container\' are not compatible with operator \'in\'", an inline list answers "Container literals in \'in\' expression are not supported. Declare container variable instead", and a Set or List is rejected outright. For a non-enum field write the OR chain or a QueryBuildRange',
-      'forceLiterals reveals the where-clause values to the optimiser: avoid it, and never use it with values that came from user input (SQL injection). It is not forbidden — xppc accepts it and standard code uses it where the plan measurably needs the literal; use forcePlaceholders (the default for non-join selects) or omit the hint',
+      'forceLiterals reveals the where-clause values to the optimiser: avoid it, and never use it with values that came from user input (SQL injection). It is not forbidden — xppc accepts it and standard code uses it where the plan measurably needs the literal; use forcePlaceholders (the default, joins included) or omit the hint',
       'The force* FindOptions are exactly forceLiterals, forcePlaceholders, forceNestedLoop, forceSelectOrder — "forceLaterals" is NOT a keyword (xppc-verified: parsed as a buffer name, "join expected")',
       'A function call in a where clause COMPILES (xppc-verified) — it is not a language rule. Prefer assigning the result to a local first anyway: it is evaluated once, readable, and the value is visible in the debugger',
       'outer join is LEFT OUTER only — no RIGHT outer, no "left" keyword; check joined buffer.RecId == 0 to detect "no match"',
@@ -6100,7 +6108,7 @@ final class MyRentalForm_Extension
       'To drop parents whose child does not match, test the child after the fetch (child.RecId != 0), or use a plain join or exists join. To keep only parents WITHOUT a child, use notexists join, not outer join plus a test',
       'doInsert / doUpdate / doDelete skip ALL table logic: the overridden insert()/update()/delete(), every Chain of Command wrapper on them, AND the data events (onInserting/onInserted, onUpdating/onUpdated, onDeleting/onDeleted). Learn (xpp-insert, xpp-update) calls them bad practice and says not to use them. They write the system fields (RecId and the rest) and nothing else, so an extension that validates or audits in a CoC wrapper or a data-event handler never sees the row',
       'DuplicateKeyException: a duplicate key from a single insert() inside a transaction CAN be caught there, with catch (the DuplicateKeyException value of the Exception enum) named explicitly — a catch-all does not catch it inside tts. A duplicate key raised by a SET-BASED statement such as insert_recordset can NOT be caught in the transaction (Learn xpp-insert, "Handling DuplicateKeyException exceptions"; xpp-exceptions, "Exceptions inside transactions")',
-      'ttsLevel check: a record selected with a pessimistic lock (pessimisticLock, or a table with OccEnabled=No) can be updated or deleted only in the SAME transaction scope that selected it; otherwise update() throws at run time although both blocks are balanced (Learn xpp-transaction, "Example of code that the ttsLevel check rejects"). Under optimistic concurrency, the default, it does not fail: a record selected forUpdate before the transaction, or in an earlier one, was updated without an error (SysTest probe on a shipped table; the same two shapes with pessimisticLock both threw). What guards it there is the UpdateConflict when somebody changed the row in between, so still select inside the transaction that writes',
+      'ttsLevel check: a record selected with a pessimistic lock (pessimisticLock, or a table with OccEnabled=No) can be updated or deleted only in the SAME transaction scope that selected it; otherwise update() throws at run time ("Cannot call NEXT, update(), or delete() on buffer where data is selected or inserted in another transaction scope") although both blocks are balanced (Learn xpp-transaction, "Example of code that the ttsLevel check rejects"). Under optimistic concurrency, the default, it does not fail: a record selected forUpdate before the transaction, or in an earlier one, was updated without an error (SysTest probe on a shipped table; the same two shapes with pessimisticLock both threw). What guards it there is the UpdateConflict when somebody changed the row in between, so still select inside the transaction that writes',
       'forUpdate check: update()/delete() on a buffer that was not selected forUpdate (or with selectForUpdate(true)) is rejected — the select and the write belong in the same transaction',
       'ttsAbort rolls back the WHOLE transaction, every nesting level, not only the innermost ttsbegin block (Learn xpp-transaction). A throw does the same automatically, which is why Learn prefers exception handling over an explicit ttsAbort',
       'SQL statement timeout: every statement has one, set by the session type — 30 minutes in an interactive session, 3 hours in non-interactive sessions (batch, services, OData). On expiry the kernel throws the Timeout value of the Exception enum with the message "A time-out occurred in the database while the query was executing." (Learn xpp-data-home-page, "SQL statement timeout"). Override it per buffer with the queryTimeout API (Common.queryTimeout) only after fixing the query or the blocking',
@@ -6202,7 +6210,7 @@ ttscommit;`,
       'static void TypeNew() is the static constructor. The compiler guarantees it runs exactly once per session, before the first static or instance call on the class. It takes no parameters and is never called explicitly (Learn xpp-static-classes, "Static constructors")',
       'A singleton built on a static field and TypeNew is a singleton PER SESSION. Every user, every batch task and every OData or service session builds its own instance',
       'For a value shared by all sessions on an AOS use SysGlobalObjectCache (with its scope and key), or a table with caching — see the caching topic. For data that must be consistent across AOS instances, use the database',
-      'Mark a class static (static class MyHelper) when it only has static members — it cannot be instantiated (Learn xpp-static-classes, "Static classes")',
+      'Mark a class static (static class MyHelper) when it only has static members. Learn xpp-static-classes says it cannot be instantiated, but new MyHelper() compiles and returns an object (run on xppc 7.0.8358.21), so do not rely on static to block it',
     ],
     related: ['caching', 'xpp-class-rules', 'feature-management'],
     sources: [
@@ -6226,7 +6234,7 @@ ttscommit;`,
       'real → int: Learn xpp-data-primitive says a real "is automatically converted" to int. xppc accepts the assignment with a precision WARNING, not an error, and the fraction is cut off at run time (xppc- and runtime-verified). Convert explicitly with real2int, round or decRound so the intent is visible and the warning goes away',
       'str N: a declared length truncates every assignment to that length without a run-time error — str 20 s = 25 characters keeps the first 20 (Learn xpp-data-primitive, "String truncation"). The compiler may report a possible loss of data, but nothing stops it at run time. EDT string sizes on table fields truncate the same way. Use subStr when truncation is intended',
       'str2Guid: Learn xpp-data-primitive defines a valid GUID string as 32 hex digits with dashes at 8-4-4-4-12, braces optional. A string with the dashes in other places does not raise an error: str2Guid returned the EMPTY GUID (all zeros) in the runtime probe. Test the result (an empty GUID is false) before using it as a key',
-      'as between two TABLE types: Learn xpp-operators says an invalid downcast among tables leaves "an unusable non-null entity" that stops the program when dereferenced, while the general rule (xpp-variables-data-types, as keyword) is that as returns null. The runtime probe on an EMPTY buffer returned null. Code against both: test with is first, then cast with as, and never rely on a null check alone for table buffers',
+      'as between two TABLE types: Learn xpp-operators says an invalid downcast among tables leaves "an unusable non-null entity" that stops the program when dereferenced, while the general rule (xpp-variables-data-types, as keyword) is that as returns null. The table sentence is wrong: the runtime probe returned null. Still test with is first, then cast with as: a table buffer also tests as null when its RecId is 0, so a null check alone does not prove that the cast failed',
       'X++ arrays are 1-based. Index [0] is not an element: assigning a value to arr[0] RESETS EVERY ELEMENT of the array to its default value (Learn xpp-data-composite, "Array"). Containers are 1-based too, and conPeek(c, 0) returns an empty value without an error (runtime-verified, see xpp-collections). .NET arrays created with new System.String[5]() are 0-based (Learn xpp-variables-data-types, ".NET arrays") — the index base changes at the interop boundary',
       'Assigning one X++ array to another copies the REFERENCE, not the values (Learn xpp-data-composite)',
       '.NET generics: X++ can declare and instantiate closed .NET generic types such as System.Collections.Generic.List<int> or Dictionary<str, int> (Learn xpp-variables-data-types, ".NET types"), but it cannot declare its own generic classes or methods, cannot call generic .NET METHODS and cannot derive an X++ class from a generic .NET class. The compiler does not check generic type arguments on method calls, so a wrong value fails at run time with a conversion exception',
@@ -6244,6 +6252,15 @@ ttscommit;`,
 
 // ─── Search Logic ───────────────────────────────────────────────────────────
 
+/** Shorter than this, a word counts only whole: `er` is not in `event-handlers`, nor `set` in `dataset`. */
+const MIN_PARTIAL_LENGTH = 4;
+
+/** Is `part` in `text`: anywhere for a long one, as a whole word for a short one? */
+function containsPart(text: string, part: string): boolean {
+  if (part.length >= MIN_PARTIAL_LENGTH) return text.includes(part);
+  return text.split(/[^a-z0-9áčďéěíňóřšťúůýž]+/).includes(part);
+}
+
 function scoreEntry(entry: KnowledgeEntry, queryTokens: string[]): number {
   let score = 0;
   const titleLower = entry.title.toLowerCase();
@@ -6253,11 +6270,11 @@ function scoreEntry(entry: KnowledgeEntry, queryTokens: string[]): number {
     // Exact keyword match (highest weight)
     if (entry.keywords.some(k => k === token)) score += 10;
     // Partial keyword match
-    else if (entry.keywords.some(k => k.includes(token) || token.includes(k))) score += 5;
+    else if (entry.keywords.some(k => containsPart(k, token) || containsPart(token, k))) score += 5;
     // Title match
-    if (titleLower.includes(token)) score += 3;
+    if (containsPart(titleLower, token)) score += 3;
     // Summary match
-    if (summaryLower.includes(token)) score += 1;
+    if (containsPart(summaryLower, token)) score += 1;
     // ID match
     if (entry.id === token) score += 15;
   }
@@ -6377,6 +6394,9 @@ function unknownTokenNotice(topic: string): string {
   );
 }
 
+/** Below this share of the best score an entry matched a stray word of the query, not the query. */
+const RELEVANT_SHARE = 1 / 3;
+
 function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: number } {
   const tokens = tokenize(topic);
 
@@ -6390,7 +6410,7 @@ function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: 
 
   const scored = KNOWLEDGE_BASE
     .map(entry => ({ entry, score: scoreEntry(entry, tokens) }))
-    .filter(item => item.score > 0)
+    .filter((item, _i, all) => item.score > 0 && item.score >= Math.max(...all.map(a => a.score)) * RELEVANT_SHARE)
     .sort((a, b) => b.score - a.score);
 
   return {
@@ -6401,98 +6421,81 @@ function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: 
 
 // ─── Formatters ─────────────────────────────────────────────────────────────
 
-function formatConcise(entries: KnowledgeEntry[]): string {
+/** Characters one answer spends on whole entries; the first is given whatever its length. */
+const ANSWER_BUDGET = 14_000;
+const MAX_ENTRIES = { concise: 5, detailed: 3 } as const;
+
+function renderConcise(entry: KnowledgeEntry): string {
+  const parts = [`## ${entry.title}\n`, `${entry.summary}\n`];
+  if (entry.migration) {
+    parts.push(`**AX2012:** ${entry.migration.ax2012}`, `**D365FO:** ${entry.migration.d365fo}\n`);
+  }
+  parts.push('**Rules:**', ...entry.rules.map(rule => `- ${rule}`));
+  if (entry.related && entry.related.length > 0) parts.push(`\n_Related: ${entry.related.join(', ')}_`);
+  parts.push('');
+  return parts.join('\n');
+}
+
+function renderDetailed(entry: KnowledgeEntry): string {
+  const parts = [`# ${entry.title}\n`, `${entry.summary}\n`];
+
+  if (entry.migration) {
+    parts.push('## AX2012 → D365FO Migration\n', '| AX2012 (legacy) | D365FO (correct) |', '|---|---|',
+      `| ${entry.migration.ax2012} | ${entry.migration.d365fo} |\n`);
+  }
+
+  parts.push('## Rules\n', ...entry.rules.map(rule => `- ${rule}`), '');
+
+  if (entry.examples && entry.examples.length > 0) {
+    parts.push('## Code Examples\n');
+    for (const ex of entry.examples) parts.push(`### ${ex.label}\n`, '```xpp', ex.code, '```\n');
+  }
+
+  if (entry.related && entry.related.length > 0) {
+    const relatedTitles = entry.related
+      .map(id => KNOWLEDGE_BASE.find(e => e.id === id))
+      .filter(Boolean)
+      .map(e => `\`${e!.id}\` (${e!.title})`);
+    parts.push(`**Related topics:** ${relatedTitles.join(', ')}\n`);
+  }
+
+  parts.push('---\n');
+  return parts.join('\n');
+}
+
+/** Whole entries up to the budget, best first, and the ids of those that matched and are not here. */
+function formatEntries(entries: KnowledgeEntry[], format: keyof typeof MAX_ENTRIES, budget: number): string {
   if (entries.length === 0) {
     return '❌ No matching knowledge entries found.\n\nAvailable topics:\n' +
       KNOWLEDGE_BASE.map(e => `- \`${e.id}\`: ${e.title}`).join('\n');
   }
 
-  const parts: string[] = [];
-
-  for (const entry of entries.slice(0, 5)) {
-    parts.push(`## ${entry.title}\n`);
-    parts.push(`${entry.summary}\n`);
-
-    if (entry.migration) {
-      parts.push(`**AX2012:** ${entry.migration.ax2012}`);
-      parts.push(`**D365FO:** ${entry.migration.d365fo}\n`);
+  const render = format === 'detailed' ? renderDetailed : renderConcise;
+  const shown: string[] = [];
+  const left: string[] = [];
+  let used = 0;
+  for (const entry of entries) {
+    const text = render(entry);
+    if (shown.length > 0 && (left.length > 0 || shown.length >= MAX_ENTRIES[format] || used + text.length > budget)) {
+      left.push(entry.id);
+      continue;
     }
-
-    parts.push('**Rules:**');
-    for (const rule of entry.rules) {
-      parts.push(`- ${rule}`);
-    }
-
-    if (entry.related && entry.related.length > 0) {
-      parts.push(`\n_Related: ${entry.related.join(', ')}_`);
-    }
-
-    parts.push('');
+    shown.push(text);
+    used += text.length;
   }
-
-  if (entries.length > 5) {
-    parts.push(`_...and ${entries.length - 5} more entries. Use a more specific query to narrow results._`);
-  }
-
-  return parts.join('\n');
+  if (left.length === 0) return shown.join('\n');
+  const named = left.slice(0, MAX_NAMED_LEFT).map(id => `\`${id}\``).join(', ');
+  const rest = left.length > MAX_NAMED_LEFT ? ` and ${left.length - MAX_NAMED_LEFT} more` : '';
+  return `${shown.join('\n')}\n_Also matched, not shown: ${named}${rest}. Ask for one by its id._`;
 }
 
-function formatDetailed(entries: KnowledgeEntry[]): string {
-  if (entries.length === 0) {
-    return '❌ No matching knowledge entries found.\n\nAvailable topics:\n' +
-      KNOWLEDGE_BASE.map(e => `- \`${e.id}\`: ${e.title}`).join('\n');
-  }
-
-  const parts: string[] = [];
-
-  for (const entry of entries.slice(0, 3)) {
-    parts.push(`# ${entry.title}\n`);
-    parts.push(`${entry.summary}\n`);
-
-    if (entry.migration) {
-      parts.push('## AX2012 → D365FO Migration\n');
-      parts.push(`| AX2012 (legacy) | D365FO (correct) |`);
-      parts.push(`|---|---|`);
-      parts.push(`| ${entry.migration.ax2012} | ${entry.migration.d365fo} |\n`);
-    }
-
-    parts.push('## Rules\n');
-    for (const rule of entry.rules) {
-      parts.push(`- ${rule}`);
-    }
-    parts.push('');
-
-    if (entry.examples && entry.examples.length > 0) {
-      parts.push('## Code Examples\n');
-      for (const ex of entry.examples) {
-        parts.push(`### ${ex.label}\n`);
-        parts.push('```xpp');
-        parts.push(ex.code);
-        parts.push('```\n');
-      }
-    }
-
-    if (entry.related && entry.related.length > 0) {
-      const relatedTitles = entry.related
-        .map(id => KNOWLEDGE_BASE.find(e => e.id === id))
-        .filter(Boolean)
-        .map(e => `\`${e!.id}\` (${e!.title})`);
-      parts.push(`**Related topics:** ${relatedTitles.join(', ')}\n`);
-    }
-
-    parts.push('---\n');
-  }
-
-  if (entries.length > 3) {
-    parts.push(`_${entries.length - 3} more entries matched. Use a more specific query._`);
-  }
-
-  return parts.join('\n');
-}
+/** Ids of unshown entries named before the rest is only counted. */
+const MAX_NAMED_LEFT = 6;
 
 // ─── Tool Handler ───────────────────────────────────────────────────────────
 
-export async function xppKnowledgeTool(request: CallToolRequest) {
+/** `budget`: the characters this answer may take, less than the default when it is one of several topics. */
+export async function xppKnowledgeTool(request: CallToolRequest, budget = ANSWER_BUDGET) {
   try {
     const args = XppKnowledgeArgsSchema.parse(request.params.arguments);
     const { entries, topScore } = searchKnowledge(args.topic);
@@ -6506,9 +6509,7 @@ export async function xppKnowledgeTool(request: CallToolRequest) {
         entries.map(e => `- \`${e.id}\`: **${e.title}**`).join('\n') +
         '\n\n_Query a specific topic with `get_knowledge(kind="knowledge")` for rules and code examples._';
     } else {
-      formatted = args.format === 'detailed'
-        ? formatDetailed(entries)
-        : formatConcise(entries);
+      formatted = formatEntries(entries, args.format === 'detailed' ? 'detailed' : 'concise', budget);
 
       // Two guards, and they answer different questions. The score one asks
       // whether ANYTHING matched well; the token one asks whether the specific

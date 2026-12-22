@@ -273,7 +273,12 @@ export async function indexAllLabels(
   symbolIndex: XppSymbolIndex,
   packagesPath: string,
   modelFilter?: (modelName: string) => boolean,
-  opts?: { ftsStrategy?: 'rebuild' | 'incremental'; skipFtsRebuild?: boolean },
+  opts?: {
+    ftsStrategy?: 'rebuild' | 'incremental';
+    skipFtsRebuild?: boolean;
+    /** Lowercase package names an earlier root holds: skipped here, and this root's are added. */
+    claimedPackages?: Set<string>;
+  },
 ): Promise<{ totalLabels: number; modelsIndexed: number; ftsRebuildPending: boolean }> {
   // 'incremental' keeps the labels_fts triggers live so only the scanned models' labels are
   // tokenised, instead of re-inserting every label in the database afterwards. Only
@@ -298,6 +303,11 @@ export async function indexAllLabels(
 
   for (const packageOrModel of models) {
     const packageDir = path.join(packagesPath, packageOrModel);
+    if (opts?.claimedPackages) {
+      const key = packageOrModel.toLowerCase();
+      if (opts.claimedPackages.has(key)) continue;
+      opts.claimedPackages.add(key);
+    }
 
     // A package dir can contain multiple model subdirectories, each with its own AxLabelFile.
     const modelDirs: { modelDir: string; modelName: string }[] = [];

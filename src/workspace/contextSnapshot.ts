@@ -17,6 +17,7 @@
  * value here is making a high-signal default context one cheap call away.
  */
 
+import * as path from 'node:path';
 import { execFile } from 'child_process';
 import util from 'util';
 import { getConfigManager } from '../utils/configManager.js';
@@ -121,6 +122,15 @@ async function gitSafe(args: string[], cwd: string): Promise<string | null> {
  * `workspacePath`. Best-effort: returns [] when git is unavailable or the
  * workspace is not a git repo.
  */
+/**
+ * Is this file metadata of a model? The opened folder can hold any other XML: a
+ * build file, a config, or the test data of a tool. `relPath` is below the folder.
+ */
+export function isModelMetadata(relPath: string): boolean {
+  const dirs = relPath.split(/[\\/]/).slice(0, -1);
+  return dirs.some(d => /^Ax[A-Z]/.test(d) || /^Descriptor$/i.test(d)) && !dirs.some(d => /^fixtures$/i.test(d));
+}
+
 async function getUncommittedXppFiles(workspacePath: string | null): Promise<string[]> {
   if (!workspacePath) return [];
   // diff HEAD covers staged+unstaged tracked changes; ls-files -o adds untracked files.
@@ -136,7 +146,7 @@ async function getUncommittedXppFiles(workspacePath: string | null): Promise<str
     if (!block) continue;
     for (const line of block.split('\n')) {
       const rel = line.trim();
-      if (rel && rel.toLowerCase().endsWith('.xml')) files.add(rel);
+      if (rel && rel.toLowerCase().endsWith('.xml') && isModelMetadata(rel)) files.add(rel);
     }
   }
   return Array.from(files).slice(0, UNCOMMITTED_LIMIT);
@@ -211,7 +221,7 @@ export async function buildContextSnapshot(
       // Not awaited: it memoizes itself, so the next snapshot has the number.
       void symbolIndex.getSymbolCounts().catch(() => { /* counts are best-effort */ });
     }
-    index.indexedModels = Array.from(symbolIndex.getIndexedModels()).sort();
+    index.indexedModels = symbolIndex.getModelNames();
     index.lastIndexedAt = symbolIndex.getLastIndexedAt?.() ?? null;
   } catch {
     /* index may not be built yet */
@@ -228,8 +238,9 @@ export async function buildContextSnapshot(
   let recentObjects: RecentObject[] = [];
   let recentPending = false;
   if (workspacePath) {
+    // The folder's own name counts: a workspace can be one AxClass folder.
     const toRecent = (files: WorkspaceFile[]): RecentObject[] => files
-      .slice()
+      .filter(f => isModelMetadata(`${path.basename(workspacePath)}/${path.relative(workspacePath, f.path)}`))
       .sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime())
       .slice(0, RECENT_OBJECTS_LIMIT)
       .map((f) => ({

@@ -101,6 +101,13 @@ describe('formatStructuredDiagnostics', () => {
     expect(text).toMatch(/TTS/i);
   });
 
+  it('the hint for a missing module reference is the call that adds it, not the step before it', () => {
+    const text = formatStructuredDiagnostics(parseXppcDiagnostics(
+      "Compile Error: A reference to 'Dynamics.AX.Directory, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null' is required to compile this module.",
+    ));
+    expect(text).toMatch(/💡.*add-module-reference.*moduleReference/);
+  });
+
   it('collapses duplicate diagnostics', () => {
     const line = "Compile Error: Class Method dynamics://M/ClassA/m1: [(10,5),(10,6)]: ';' expected.";
     const text = formatStructuredDiagnostics(parseXppcDiagnostics(`${line}\n${line}\n${line}`));

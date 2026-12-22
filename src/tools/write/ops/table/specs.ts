@@ -171,7 +171,8 @@ export const TABLE_OP_SPECS = {
     note:
       'objectType="table" only. deleteActionTable defaults to deleteActionName; deleteActionType ' +
       'defaults to Restricted. Re-sending the same deleteActionName with a DIFFERENT deleteActionType ' +
-      'rewrites the entry in place — it is a repair path, not a no-op. The delete action and a relation\'s ' +
+      'rewrites the entry in place — it is a repair path, not a no-op. The entry keeps its Table, Relation and ' +
+      'Tags unless deleteActionTable or deleteActionRelation is sent. The delete action and a relation\'s ' +
       'OnDelete are two spellings of one rule: name a relation only when its OnDelete is None (see ' +
       'deleteActionRelation); OnDelete on the relation alone needs no delete action.',
   },

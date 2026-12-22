@@ -10,6 +10,7 @@
 
 import * as path from 'path';
 import { getConfigManager, fallbackPackagePath } from '../../utils/configManager.js';
+import { readOnlyWriteRefusal } from '../../utils/metadataRoots.js';
 import { PackageResolver, type ResolvedPackage } from '../../utils/packageResolver.js';
 
 export interface WriteTargetRequest {
@@ -210,6 +211,11 @@ export async function resolveWriteTarget(request: WriteTargetRequest): Promise<W
       `Check modelName, packageName, objectName, and packagePath for path traversal sequences.`
     );
   }
+
+  // UDE ignores packagePath below an unresolved model, so it does not vouch for one here either.
+  const readOnly = await readOnlyWriteRefusal(
+    fullPath, actualModelName, envType === 'ude' ? undefined : request.packagePath);
+  if (readOnly) throw new Error(`⛔ Not created: ${readOnly}\nNothing was written.`);
 
   // Normalize path to Windows format (backslashes) for consistency
   const normalizedFullPath = fullPath.replace(/\//g, '\\');

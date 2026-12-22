@@ -59,7 +59,7 @@ export const GENERATE_OBJECT_PARAM_SPECS: Record<string, { type: string; descrip
   className: {
     type: 'string',
     description:
-      '[pattern] CoC patterns under a configured extension class name format: the full class name (ending in ' +
+      '[pattern] systest: the name of the test class (default <target>Test). CoC patterns under a configured extension class name format: the full class name (ending in ' +
       '_Extension) the user chose for a case no format covers (form data source/control, map …) — the reply asks for it.',
   },
   targetObject: {

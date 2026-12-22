@@ -1,3 +1,4 @@
+import { readOnlyPathRefusal } from '../../utils/additionalMetadataPaths.js';
 import { execFile } from 'child_process';
 import util from 'util';
 import fs from 'fs';
@@ -84,6 +85,11 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
       };
     }
 
+    const readOnly = readOnlyPathRefusal(filePath);
+    if (readOnly) {
+      return { content: [{ type: 'text', text: `⛔ Not undone: ${readOnly}` }], isError: true };
+    }
+
     // Use filePath as-is (already absolute); path.resolve() would add a Windows drive letter
     // to POSIX-style paths like /repo/src/a.ts → C:\repo\src\a.ts
     const absolutePath = filePath;
@@ -128,12 +134,26 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
       };
     }
 
+    // "Tracked" means git has an earlier version to go back to: the file is in HEAD.
+    // `ls-files --error-unmatch` also answers yes for a file that is only staged
+    // (git add after the create), and `git checkout HEAD -- <path>` then fails with
+    // "did not match any file(s) known to git", so undo of a staged create never worked.
     let tracked = false;
     try {
-      await git(['ls-files', '--error-unmatch', '--', relativePath], repoRoot);
+      await git(['cat-file', '-e', 'HEAD:' + relativePath], repoRoot);
       tracked = true;
     } catch {
-      tracked = false;
+      tracked = false; // not in HEAD, or no commit yet
+    }
+
+    let stagedOnly = false;
+    if (!tracked) {
+      try {
+        await git(['ls-files', '--error-unmatch', '--', relativePath], repoRoot);
+        stagedOnly = true;
+      } catch {
+        stagedOnly = false;
+      }
     }
 
     if (tracked) {
@@ -159,8 +179,8 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
       };
     }
 
-    let untracked = false;
-    try {
+    let untracked = stagedOnly;
+    if (!stagedOnly) try {
       const out = await git(['ls-files', '--others', '--exclude-standard', '--', relativePath], repoRoot);
       untracked = out.split('\n').map(s => s.trim()).includes(relativePath);
     } catch {
@@ -193,6 +213,12 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
     }
 
     const createdEntry = lookupCreatedArtifact(absolutePath);
+    // A staged create leaves an index entry behind once the file is gone; drop it
+    // too, so git status does not show a staged add of a file that no longer exists.
+    // --force: a file changed again after `git add` has staged content that differs
+    // from both the file and HEAD, and git rm refuses that without it. This session
+    // created the file, so there is nothing in the index worth keeping.
+    if (stagedOnly) await git(['rm', '--cached', '--force', '--quiet', '--', relativePath], repoRoot);
     fs.unlinkSync(absolutePath);
     // The create registered this file in a .rnrproj; deleting it without that
     // entry leaves a <Content Include> pointing at nothing, which nothing else in
@@ -202,7 +228,7 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
     const metaNote = compilerCopyNote(await removeCompilerMetadataFor(absolutePath)) + await modelTidyNote(createdEntry);
     await cleanupIndexAfterUndo(context, absolutePath, 'deleted');
     return {
-      content: [{ type: 'text', text: 'Successfully undid file creation (deleted untracked file): ' + absolutePath + projectNote + metaNote + '\nStale index entries cleaned up.' }],
+      content: [{ type: 'text', text: 'Successfully undid file creation (deleted ' + (stagedOnly ? 'staged new file and removed it from the git index' : 'untracked file') + '): ' + absolutePath + projectNote + metaNote + '\nStale index entries cleaned up.' }],
     };
   } catch (error: any) {
     return {

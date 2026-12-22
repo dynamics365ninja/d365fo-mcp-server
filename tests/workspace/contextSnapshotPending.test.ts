@@ -32,7 +32,7 @@ function buildContext(scan: () => Promise<any[]>, counts: { cached: any } = { ca
     symbolIndex: {
       getSymbolCounts,
       getCachedSymbolCounts: () => counts.cached,
-      getIndexedModels: () => ['Foundation'],
+      getModelNames: () => ['Foundation'],
       getLastIndexedAt: () => null,
     },
     workspaceScanner: { scanWorkspace },
@@ -41,7 +41,7 @@ function buildContext(scan: () => Promise<any[]>, counts: { cached: any } = { ca
 }
 
 const never = () => new Promise<any[]>(() => {});
-const file = (name: string) => ({ name, type: 'table', path: `K:\\ws\\${name}.xml`, lastModified: new Date('2026-08-25T10:00:00Z') });
+const file = (name: string) => ({ name, type: 'table', path: `K:\\ws\\AxTable\\${name}.xml`, lastModified: new Date('2026-08-25T10:00:00Z') });
 
 beforeEach(() => resetRecentObjectsCache());
 

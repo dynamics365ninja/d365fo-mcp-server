@@ -308,6 +308,16 @@ describe('SubscribesTo searches narrowed by target', () => {
     expect(text).not.toContain('ContosoRentReader');
   });
 
+  it('names the event whatever the case and spacing of delegateStr', async () => {
+    const index = makeIndex([
+      { name: 'onPosted', parent: 'ContosoPostHandler', snippet: '[SubscribesTo(classstr(ContosoPost), delegatestr( ContosoPost, posted ))]\npublic static void onPosted()\n{\n}' },
+    ]);
+    const result: any = await findEventHandlersTool(
+      call('find_event_handlers', { targetClass: 'ContosoPost', handlerType: 'static' }) as any, ctx(index));
+    expect(result.content[0].text).toContain('posted');
+    expect(result.content[0].text).not.toContain('(unknown event)');
+  });
+
   it('find_event_handlers passes the target into the full-text match', async () => {
     const index = makeIndex(SUBSCRIBERS);
     const { sql, ctx: recording } = recordingCtx(index);

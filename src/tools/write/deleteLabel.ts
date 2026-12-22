@@ -24,6 +24,7 @@ import { PackageResolver } from '../../utils/packageResolver.js';
 import { detectEol } from '../../utils/eolUtils.js';
 import { isExtensionLabelFile } from '../../metadata/labelParser.js';
 import { parseLabelReference } from '../../utils/labelReference.js';
+import { readOnlyWriteRefusal } from '../../utils/metadataRoots.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
 import { resolveAnchorModel } from './writeAnchorGuard.js';
 
@@ -172,6 +173,12 @@ export async function deleteLabelTool(request: CallToolRequest, context: XppServ
     } else {
       resolvedPackagePath = args.packagePath || configManager.getPackagePath() || defaultPackagesRoot();
       resolvedPackageName = model;
+    }
+
+    const readOnlyRefusal = await readOnlyWriteRefusal(
+      path.join(resolvedPackagePath, resolvedPackageName, model), model, args.packagePath);
+    if (readOnlyRefusal) {
+      return { content: [{ type: 'text', text: `⛔ Label not deleted: ${readOnlyRefusal}\nNothing was written.` }], isError: true };
     }
 
     let labelRef = `@${labelFileId}:${labelId}`;

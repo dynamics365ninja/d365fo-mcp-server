@@ -14,6 +14,7 @@
  * being spent on.
  */
 
+import { modifyTypeFor } from '../specs/modifyObjectTypes.js';
 import * as fs from 'fs/promises';
 import {
   resolveMembership, renderMembership, axFolderForObjectType, hasAxFolder, type Membership,
@@ -166,13 +167,14 @@ export async function runInlineBpCheck(
  *
  * `objectName` MUST be the name the object actually carries after prefix
  * normalization. Passing the requested name instead hands back a follow-up call
- * aimed at an object that does not exist.
+ * aimed at an object that does not exist. A type modify does not take gets no hint.
  */
 export function renderBatchEditHint(objectType: string, objectName: string, opts?: { afterCreate?: boolean }): string {
-  if (!objectName) return '';
+  const type = modifyTypeFor(objectType);
+  if (!objectName || !type) return '';
   return opts?.afterCreate
     ? `Further edits to "${objectName}" go in ONE call: d365fo_file(action="modify", ` +
-      `objectType="${objectType}", objectName="${objectName}", operations:[…]) — not one call per edit.\n`
+      `objectType="${type}", objectName="${objectName}", operations:[…]) — not one call per edit.\n`
     : `\nMore edits to "${objectName}"? Send them together: operations:[{operation:"…"}, …] in ONE modify call.`;
 }
 

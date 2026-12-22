@@ -173,7 +173,7 @@ export function upsertFormControlProperty(
   if (STRUCTURAL.has(property.toLowerCase())) {
     const renameHint = property.toLowerCase() === 'name'
       ? root.name === 'AxFormExtension'
-        ? `To rename it use operation="rename-control" with controlName="${name0(xml, control)}" and ` +
+        ? `To rename "${name0(xml, control)}" use operation="rename-control" with that name as controlName and ` +
           `newControlName (it updates the control name, its wrapper name and the references to it in this extension).`
         : `rename-control works on controls a form EXTENSION defines; on a form, X++ and other controls refer ` +
           `to a control by name, so replace it (remove-control, then add-control with the new name).`

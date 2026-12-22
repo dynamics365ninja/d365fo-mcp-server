@@ -29,6 +29,7 @@ import * as fsSync from 'fs';
 import { XppSymbolIndex } from '../src/metadata/symbolIndex.js';
 import { indexAllLabels } from '../src/metadata/labelParser.js';
 import { isCustomModel, isStandardModel } from '../src/utils/modelClassifier.js';
+import { labelFilterForRoot, metadataScanPlan, packageClaims } from '../src/utils/metadataRoots.js';
 import { defaultPackagesRoot } from '../src/utils/packagesRoot.js';
 
 
@@ -92,8 +93,13 @@ async function buildFts(): Promise<void> {
 
   // ── Label Indexing ─────────────────────────────────────────────────────────
   if (INCLUDE_LABELS) {
-    console.log(`\n🏷️  Indexing AxLabelFile labels from: ${PACKAGES_PATH}/{Model}/{Model}/AxLabelFile/...`);
-    if (!fsSync.existsSync(PACKAGES_PATH)) {
+    const scanPlan = metadataScanPlan(null, PACKAGES_PATH);
+    const labelRoots = scanPlan.roots.filter(root => fsSync.existsSync(root));
+    for (const root of scanPlan.roots) {
+      console.log(`\n🏷️  Indexing AxLabelFile labels from: ${root}/{Model}/{Model}/AxLabelFile/...`);
+      if (root !== PACKAGES_PATH && !labelRoots.includes(root)) console.log(`   ⚠️  Not found, skipped.`);
+    }
+    if (labelRoots.length === 0) {
       console.log(`   ⚠️  PackagesLocalDirectory not found at "${PACKAGES_PATH}" — skipping labels.`);
       console.log(`   ℹ️  Set D365FO_PACKAGE_PATH env var to the correct path, or INCLUDE_LABELS=false to suppress.`);
     } else {
@@ -117,12 +123,18 @@ async function buildFts(): Promise<void> {
       let ftsPending = false;
       let indexMs = 0;
       try {
-        ({ totalLabels, modelsIndexed, ftsRebuildPending: ftsPending } = await indexAllLabels(
-          symbolIndex,
-          PACKAGES_PATH,
-          labelModelFilter,
-          { skipFtsRebuild: true },
-        ));
+        const claimedPackages = packageClaims();
+        for (const root of labelRoots) {
+          const indexed = await indexAllLabels(
+            symbolIndex,
+            root,
+            labelFilterForRoot(scanPlan, root, EXTRACT_MODE) ?? labelModelFilter,
+            { skipFtsRebuild: true, claimedPackages },
+          );
+          totalLabels += indexed.totalLabels;
+          modelsIndexed += indexed.modelsIndexed;
+          ftsPending ||= indexed.ftsRebuildPending;
+        }
       } finally {
         // finally, not the happy path only: leaving the database without its label
         // indexes turns every later label lookup into a full-table scan, and nothing

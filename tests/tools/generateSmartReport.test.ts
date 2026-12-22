@@ -521,7 +521,9 @@ describe('report temp table index', () => {
     Object.defineProperty(process, 'platform', { value: originalPlatform });
   });
 
-  it('keys the unique index on RecId, not on the first data column', async () => {
+  // It used to ask for a unique index on RecId. xppbp reports that one
+  // (BPErrorTableNaturalKeyWithRecordID); shipped report tables mostly have no index.
+  it('makes nothing unique: no index on the first data column, none on RecId', async () => {
     const symbolIndex = createSymbolIndexStub();
 
     const result = await handleGenerateSmartReport(
@@ -535,11 +537,34 @@ describe('report temp table index', () => {
     );
 
     const text = result.content[0].text as string;
-    const indexBlock = /<Indexes>([\s\S]*?)<\/Indexes>/.exec(text)?.[1] ?? '';
+    expect(text).toContain('<TableType>TempDB</TableType>');
+    expect(text).toMatch(/<Indexes\s*\/>/);
+    expect(text).not.toContain('<AxTableIndex>');
+    expect(text).not.toMatch(/<(PrimaryIndex|ClusteredIndex|ReplacementKey)>/);
+  });
+});
 
-    expect(indexBlock, 'no <Indexes> block was emitted for the temp table').not.toBe('');
-    expect(indexBlock).toContain('RecId');
-    // The group column must not be made unique by accident.
-    expect(indexBlock).not.toContain('CustGroup');
+describe('what the report needs to run', () => {
+  // Off Windows the tool returns the XML; on it, it writes the files.
+  const originalPlatform = process.platform;
+  beforeEach(() => Object.defineProperty(process, 'platform', { value: 'linux' }));
+  afterEach(() => Object.defineProperty(process, 'platform', { value: originalPlatform }));
+
+  const report = async () => (await handleGenerateSmartReport(
+    {
+      name: 'ContosoParmReport', caption: '@SYS16445', fieldsHint: 'CustGroup',
+      contractParams: [{ name: 'CustGroup', type: 'CustGroupId' }], modelName: 'MyModel',
+    } as any, createSymbolIndexStub())).content[0].text as string;
+
+  it("names the parameter as the contract does, in the dataset, the report and the RDL", async () => {
+    const text = await report();
+    expect(text).not.toContain('_ds_');
+    expect(text).toMatch(/<AxReportDataSetParameter>\s*<Name>CustGroup<\/Name>\s*<Alias>CustGroup<\/Alias>/);
+    expect(text).toContain('<QueryParameter Name="CustGroup">');
+    expect(text).toContain('<ReportParameter Name="CustGroup">');
+  });
+
+  it('names the report, not a label id, in the doc comments', async () => {
+    expect(await report()).not.toMatch(/\/\/\/ .*@SYS16445/);
   });
 });

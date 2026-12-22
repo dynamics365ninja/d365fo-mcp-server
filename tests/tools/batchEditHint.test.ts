@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { renderEquivalentModifyCall } from '../../src/tools/write/createD365File';
 import { renderBatchEditHint } from '../../src/tools/write/inlineWriteVerification';
 
 describe('renderBatchEditHint', () => {
@@ -38,5 +39,19 @@ describe('renderBatchEditHint', () => {
   it('says nothing when there is no object to name', () => {
     expect(renderBatchEditHint('table', '')).toBe('');
     expect(renderBatchEditHint('table', '', { afterCreate: true })).toBe('');
+  });
+
+  it('names only a type modify takes: a business event is a class, a service group has no modify', () => {
+    const hint = (type: string) => renderBatchEditHint(type, 'ContosoThing', { afterCreate: true });
+    expect(hint('business-event')).toContain('objectType="class"');
+    for (const type of ['service-group', 'tile', 'kpi', 'macro', 'configuration-key', 'security-policy', 'workflow-type']) {
+      expect(hint(type), type).toBe('');
+    }
+  });
+
+  it('holds for the call offered when the object is already there', () => {
+    const sourceCode = 'public class ContosoThing\n{\n    void run()\n    {\n    }\n}';
+    expect(renderEquivalentModifyCall('business-event', 'ContosoThing', { sourceCode })).toContain('objectType="class"');
+    expect(renderEquivalentModifyCall('tile', 'ContosoThing', { properties: { label: '@SYS1' } })).not.toContain('action="modify"');
   });
 });

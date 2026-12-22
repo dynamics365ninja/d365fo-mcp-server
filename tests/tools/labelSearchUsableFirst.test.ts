@@ -11,7 +11,7 @@ vi.mock('../../src/utils/workspaceModelVisibility.js', () => ({ resolverModelVis
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { NOT_CONCLUSIVE_MARKER, REUSABLE_MARKER, searchLabelsTool } from '../../src/tools/analysis/searchLabels';
 import { labelsTool } from '../../src/tools/labels';
-import { resetLabelSearchHistory } from '../../src/tools/analysis/labelSearchHistory';
+import { resetLabelSearchHistory } from '../../src/utils/labelSearchHistory';
 
 let index: XppSymbolIndex;
 const add = (pkg: string, model: string, file: string, id: string, text: string) => ({

@@ -216,6 +216,12 @@ const CHARS_PER_TOKEN = 4;
 // leaving out `openWorldHint: false` on the two tools that do reach the cloud
 // (true is the spec default). Measured payload after: 45_083. The ceiling holds.
 //
+// get_object_info's objectType enum gained security-privilege, the new read path
+// for AxSecurityPrivilege: label, tags, entry-point permissions, and the duties
+// that reference it. The enum value appears once in objectType's enum array and
+// once in the tool description. No new tool, no new parameter. Measured payload
+// after: 45_117. Ceiling raised DELIBERATELY to the next round hundred: 45_200.
+//
 // d365fo_file's operation enum gained add-duty, remove-duty, add-privilege and
 // remove-privilege (+60). Paid for in `properties`, whose description listed example
 // properties the op-spec it points to returns, and said "creation" under a [create]

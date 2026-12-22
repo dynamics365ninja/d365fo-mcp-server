@@ -3,6 +3,7 @@
  * AI-driven form generation using indexed metadata patterns
  */
 
+import { readIndexedXml } from '../../utils/indexedXmlLookup.js';
 import { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { XppSymbolIndex } from '../../metadata/symbolIndex.js';
 import { SmartXmlBuilder, FormDataSourceSpec } from '../../utils/smartXmlBuilder.js';
@@ -482,6 +483,7 @@ export async function handleGenerateSmartForm(
   const isParentChild = !!formPattern && resolvePattern(formPattern)?.xmlName === 'TaskParentChild';
   const gridFieldCap = isParentChild ? 30 : 8;
 
+  // In the order the table declares them (the index reads the file top down).
   // Table fields minus system fields, capped for a sensible grid width.
   const collectGridFields = (db: any, table: string): string[] => {
     // Canonicalize first — `parent_name = ? COLLATE NOCASE` cannot use
@@ -490,7 +492,7 @@ export async function handleGenerateSmartForm(
     const dbFields = db.prepare(`
       SELECT name FROM symbols
       WHERE type = 'field' AND parent_name = ?
-      ORDER BY name
+      ORDER BY id
     `).all(canonical) as Array<{ name: string }>;
     return dbFields
       .map((f) => f.name)
@@ -812,6 +814,7 @@ export async function handleGenerateSmartForm(
     objectName: finalName,
     objectType: 'form',
     targetModel: resolvedModel,
+    packagePath,
   });
   if (anchorRefusal) return anchorRefusal;
 
@@ -1177,7 +1180,12 @@ export async function handleGenerateSmartForm(
   // add-field-group call did not reliably become visible to xppc's build —
   // suspected metadata-provider staleness, unconfirmed without a live VM
   // re-check) — surface the dependency loudly instead of failing silently.
-  if (/<DataGroup>Overview<\/DataGroup>/.test(xml)) {
+  const overviewTable = /<DataGroup>Overview<\/DataGroup>/.test(xml)
+    ? xml.match(/<AxFormDataSource[^>]*>\s*<Name>[^<]+<\/Name>\s*<Table>([^<]+)<\/Table>/)?.[1]
+    : undefined;
+  const overviewExists = overviewTable !== undefined && /<AxTableFieldGroup>\s*<Name>Overview<\/Name>/i.test(
+    (await readIndexedXml(symbolIndex.getReadDb(), overviewTable, ['table']).catch(() => null))?.xml ?? '');
+  if (/<DataGroup>Overview<\/DataGroup>/.test(xml) && !overviewExists) {
     const overviewDsTable =
       xml.match(/<AxFormDataSource[^>]*>\s*<Name>[^<]+<\/Name>\s*<Table>([^<]+)<\/Table>/)?.[1]
       ?? primaryDs?.table ?? primaryDs?.name ?? dataSources[0]?.table;

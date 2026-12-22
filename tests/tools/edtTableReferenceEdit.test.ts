@@ -168,7 +168,7 @@ describe('setEdtTableReference', () => {
     expect(r.xml).toBe(BOTH('ContosoRentTable', 'RentId'));
     expect(r.syncedLegacyRelation).toBe(true);
     expect(r.xml.match(/<AxEdtRelation>/g)).toHaveLength(1);
-    expect(edtRelationFromXml(r.xml)).toEqual({ table: 'ContosoRentTable', relatedField: 'RentId' });
+    expect(edtRelationFromXml(r.xml)).toEqual({ table: 'ContosoRentTable', relatedField: 'RentId', legacy: true });
 
     // Already in agreement: nothing to do, nothing claimed.
     const same = ok(setEdtTableReference(BOTH('CustTable', 'AccountNum'), 'AccountNum'));
@@ -370,7 +370,7 @@ describe('d365fo_file modify-property ReferenceField on an EDT', () => {
     expect(textOf(r)).not.toContain('Verification');
     const xml = files.get(filePath)!;
     expect(xml).toMatch(/<AxEdtRelation>\r?\n\t\t\t<RelatedField>RentId<\/RelatedField>\r?\n\t\t\t<Table>ContosoRentTable<\/Table>/);
-    expect(edtRelationFromXml(xml)).toEqual({ table: 'ContosoRentTable', relatedField: 'RentId' });
+    expect(edtRelationFromXml(xml)).toEqual({ table: 'ContosoRentTable', relatedField: 'RentId', legacy: true });
   });
 
   it('still hands ReferenceTable to the bridge', async () => {

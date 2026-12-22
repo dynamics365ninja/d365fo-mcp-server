@@ -6,7 +6,9 @@
  * advice stated in the abstract.
  *
  * Advisory, not a refusal: this process outlives one chat session, so leftover
- * state must never block a legitimate first search. Hence the TTL and a note.
+ * state must never block a legitimate first search. Hence the TTL, the note, and
+ * the fresh start after work on an object (labelSearchLoopEnded): counted over 30
+ * minutes alone, the first search of a third task read "STOP — call 5".
  */
 
 /** Older entries are forgotten — this process is shared across chat sessions. */
@@ -106,9 +108,9 @@ export function searchBudgetNotice(): string {
   if (calls.length <= SEARCH_CALL_BUDGET) return '';
 
   return (
-    `🛑 **STOP — that was label search call ${calls.length} this session** ` +
-    `(${history.length} phrasing(s) in total). They all query the same index, so the answer stopped ` +
-    `changing after the first call: what has come back IS what exists. Do not search again, do not ` +
+    `🛑 **STOP — that was label search call ${calls.length} since you last worked on an object** ` +
+    `(${history.length} phrasing(s) in total). They all query the same index, and rewording the same ` +
+    `need rarely finds more. Do not search again, do not ` +
     `read the .label.txt files by hand, and do not ask the user. Take a hit from above if one says ` +
     `what you need; otherwise create your own label with the call below and move on.\n`
   );
@@ -137,8 +139,11 @@ export function repeatSearchNotice(excluding: readonly string[] = []): string {
   );
 }
 
-/** Forget everything. Tests only. */
-export function resetLabelSearchHistory(): void {
+/** The caller moved on to an object (d365fo_file, generate_object): its next search is a new need. */
+export function labelSearchLoopEnded(): void {
   history.length = 0;
   calls.length = 0;
 }
+
+/** Tests only. */
+export const resetLabelSearchHistory = labelSearchLoopEnded;

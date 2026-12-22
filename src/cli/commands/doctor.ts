@@ -6,7 +6,7 @@
  * prevents the server from working at all), 0 otherwise.
  */
 import * as fs from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { p } from '../ui.js';
 import { serializeValue, settingByPath } from '../../config/settings.js';
 import { xrefSetupAdvice } from '../../config/xrefSetup.js';
@@ -20,8 +20,11 @@ import { isLegacyInstanceLayout, listInstances, type Instance } from '../instanc
 import { checkRelease } from '../npmRegistry.js';
 import { conflictingLegacyValues, readPath, readSetting, settingSource, type SettingsStore } from '../settingsStore.js';
 import { bridgeBinPath, instanceTarget, rootTarget, type Target } from '../target.js';
-import { isXppConfigStale, listXppConfigs, xppConfigDir } from '../xppConfig.js';
+import { isXppConfigStale, listXppConfigs, resolvePinnedXppConfig, xppConfigDir } from '../xppConfig.js';
 import { describePackagesRootScan, packagesRoots } from '../../utils/packagesRoot.js';
+import { sameRoot, splitPathList } from '../../utils/additionalMetadataPaths.js';
+import { lexicalNorm, realNorm, startsUnder } from '../../utils/pathForms.js';
+import { scanDescriptors } from '../../metadata/modelInventory.js';
 import { autoDetectD365Project } from '../../utils/workspaceDetector.js';
 import { describeWorkspaceDetection } from '../../utils/workspaceDetectionStatus.js';
 import { inferPrefixFromObjectNames } from '../../utils/modelPrefixInference.js';
@@ -499,6 +502,101 @@ function layoutChecks(inst: Instance): CheckResult[] {
   }];
 }
 
+/** Package folders with a descriptor directly under `root`, lowercase name to name. */
+function packagesOf(root: string): Map<string, string> {
+  const found = new Map<string, string>();
+  try {
+    for (const name of fs.readdirSync(root)) {
+      if (fs.existsSync(join(root, name, 'Descriptor'))) found.set(name.toLowerCase(), name);
+    }
+  } catch { /* reported by the caller as missing or empty */ }
+  return found;
+}
+
+/** True when one folder is the other or lies in it, with junctions followed. */
+function overlaps(a: string, b: string): boolean {
+  const forms = (p: string) => [lexicalNorm(p), realNorm(p)].filter(Boolean).map(f => f.toLowerCase());
+  return forms(a).some(x => forms(b).some(y => startsUnder(x, y) || startsUnder(y, x)));
+}
+
+/**
+ * The read-only roots of environment.additionalMetadataPaths: there, holding packages, and
+ * not the writable root itself. A root that covers the writable one makes every write fail,
+ * and a package in two roots is read from the first, so both are named here.
+ */
+export function checkAdditionalRoots(store: SettingsStore, label: string): CheckResult[] {
+  const setting = settingByPath('environment.additionalMetadataPaths')!;
+  // The server reads the real environment first.
+  const raw = process.env[setting.env]?.trim() || readSetting(store, setting);
+  const listed = Array.isArray(raw) ? raw.map(String) : splitPathList(raw === undefined ? undefined : String(raw));
+  const roots = listed.map(r => r.trim()).filter(Boolean).map(r => resolve(store.baseDir, r));
+  if (roots.length === 0) return [];
+
+  const xpp = resolvePinnedXppConfig(store);
+  const configured = (path: string) => readPath(store, settingByPath(path)!, '');
+  const packagePath = configured('environment.packagePath');
+  const writable = configured('environment.customPackagesPath') || xpp?.modelStoreFolder || packagePath;
+  const microsoft = configured('environment.microsoftPackagesPath') || xpp?.frameworkDirectory || packagePath;
+
+  const out: CheckResult[] = [];
+  const earlier: { root: string; packages: Map<string, string> }[] =
+    writable ? [{ root: writable, packages: packagesOf(writable) }] : [];
+  for (const root of roots) {
+    const name = `${label}: additional metadata root ${root}`;
+    if (!fs.existsSync(root)) {
+      out.push({
+        severity: 'fail',
+        message: `${name} does not exist — its models are not indexed`,
+        fix: `correct ${setting.path} (${setting.env}), then: d365fo-mcp index`,
+      });
+      continue;
+    }
+    if (writable && overlaps(root, writable)) {
+      out.push({
+        severity: 'fail',
+        message: `${name} overlaps the writable root ${writable} — writes in the shared folders are refused`,
+        fix: `list only folders outside the writable root in ${setting.path}`,
+      });
+      continue;
+    }
+    const clash = [microsoft, ...earlier.slice(writable ? 1 : 0).map(e => e.root)].find(o => o && overlaps(root, o));
+    if (clash) {
+      out.push({
+        severity: 'warn',
+        message: `${name} ${sameRoot(root, clash) ? 'repeats' : 'overlaps'} ${clash}`,
+        fix: `list every folder once in ${setting.path}`,
+      });
+      continue;
+    }
+    const packages = packagesOf(root);
+    if (packages.size === 0) {
+      out.push({
+        severity: 'warn',
+        message: `${name} holds no package (no <Package>\\Descriptor folder)`,
+        fix: `point ${setting.path} at the folder that contains the package folders`,
+      });
+      continue;
+    }
+    const doubles = [...packages].flatMap(([key, pkg]) => {
+      const holder = earlier.find(e => e.packages.has(key));
+      return holder ? [`${pkg} (used from ${holder.root})`] : [];
+    });
+    earlier.push({ root, packages });
+    if (doubles.length > 0) {
+      out.push({
+        severity: 'warn',
+        message: `${name}: ${doubles.length} package(s) also in an earlier root, which wins: ${doubles.slice(0, 5).join(', ')}` +
+          (doubles.length > 5 ? ', …' : ''),
+        fix: `remove one copy, or change the order in ${setting.path}`,
+      });
+      continue;
+    }
+    const models = scanDescriptors([root]).models.length;
+    out.push({ severity: 'ok', message: `${name} OK, read-only (${packages.size} package(s), ${models} model(s))` });
+  }
+  return out;
+}
+
 /**
  * A SQL server configured while SQL itself stays off.
  *
@@ -764,6 +862,7 @@ export async function doctorCommand(): Promise<void> {
   for (const r of checkPackagesRoot(root.store, 'Root')) emit(r);
   for (const r of checkPathSetting(root.store, 'Root', 'environment.customPackagesPath')) emit(r);
   for (const r of checkPathSetting(root.store, 'Root', 'environment.microsoftPackagesPath')) emit(r);
+  for (const r of checkAdditionalRoots(root.store, 'Root')) emit(r);
   const rootSql = checkSqlSwitch(root.store, 'Root');
   if (rootSql) emit(rootSql);
 
@@ -837,6 +936,7 @@ export async function doctorCommand(): Promise<void> {
       for (const r of checkPackagesRoot(target.store, `Instance '${inst.name}'`)) emit(r);
       for (const r of checkPathSetting(target.store, `Instance '${inst.name}'`, 'environment.customPackagesPath')) emit(r);
       for (const r of checkPathSetting(target.store, `Instance '${inst.name}'`, 'environment.microsoftPackagesPath')) emit(r);
+      for (const r of checkAdditionalRoots(target.store, `Instance '${inst.name}'`)) emit(r);
       const instanceSql = checkSqlSwitch(target.store, `Instance '${inst.name}'`);
       if (instanceSql) emit(instanceSql);
       emit(checkDb(target.store, resolve(inst.dir, 'data', 'xpp-metadata.db'), `Instance '${inst.name}'`));

@@ -177,6 +177,21 @@ describe('generate_code', () => {
     expect(result.isError).toBeFalsy();
     const text = result.content[0].text;
     expect(text).toMatch(/BusinessEventsBase|BusinessEventsContract/);
+    // The attribute's first argument is the contract, its label ids have no '@'.
+    expect(text).toContain('[BusinessEvents(classStr(MyModelOrderConfirmedBusinessEventContract),');
+    expect(text).not.toMatch(/'@MyModel:/);
+    expect(text).toContain('public BusinessEventsContract buildContract()');
+  });
+
+  it('generates a number sequence module the framework loads', async () => {
+    const text = (await codeGenTool(
+      req('generate_code', { pattern: 'number-seq-handler', name: 'ContosoRent', modelName: 'MyModel' }),
+    )).content[0].text;
+    expect(text).toContain('[SubscribesTo(classStr(NumberSeqGlobal), delegateStr(NumberSeqGlobal, buildModulesMapDelegate))]');
+    expect(text).toMatch(/NumberSeqGlobal::addModuleToMap\(classNum\(NumberSeqModule\w*ContosoRent\), /);
+    expect(text).not.toContain('initModules');
+    // newForm(RefRecId, ObjectRun, FormDataSource, FieldId)
+    expect(text).toMatch(/element,[^\n]*\n\/\/ +\w*ContosoRent_ds, /);
   });
 
   it('generates a custom-telemetry template', async () => {

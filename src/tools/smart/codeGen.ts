@@ -3,6 +3,7 @@
  * Generate X++ code templates for common patterns
  */
 
+import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { atlNodesForTable, atlArrangeLine } from '../../knowledge/atlNodes.generated.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -623,7 +624,8 @@ export function applyAtlArrange(code: string, targetTable: string | undefined): 
   return code.replace(/^([ \t]*\/\/ Arrange\b.*)$/gm, (_m, marker: string) => `${marker}\n${block}`);
 }
 
-function sysTestTemplate(targetClass: string, methods: string[]): string {
+function sysTestTemplate(targetClass: string, methods: string[], staticMethods: ReadonlySet<string> = new Set()): string {
+  const isStatic = (method: string): boolean => staticMethods.has(method.toLowerCase());
   const testFor = (method: string): string => {
     // (class targets — the table shape is sysTestTableTemplate below)
     const cap = method.charAt(0).toUpperCase() + method.slice(1);
@@ -634,11 +636,12 @@ function sysTestTemplate(targetClass: string, methods: string[]): string {
     [SysTestMethod]
     public void test${cap}()
     {
-        // Arrange
-        ${targetClass} instance = new ${targetClass}();
+        // Arrange${isStatic(method) ? `
+        // TODO: the arguments. ${method} is static, no instance is needed.` : `
+        ${targetClass} instance = new ${targetClass}();`}
 
         // Act
-        // TODO: call ${targetClass}.${method}(...) and capture the result.
+        // TODO: call ${isStatic(method) ? `${targetClass}::` : 'instance.'}${method}(...) and capture the result.
 
         // Assert
         // TODO: replace with the assertion this test exists for, e.g.
@@ -678,9 +681,9 @@ ${bodies}
     [SysTestMethod]
     public void testRejectsInvalidInput()
     {
-        ${targetClass} instance = new ${targetClass}();
+${methods.length > 0 && methods.every(isStatic) ? '' : `        ${targetClass} instance = new ${targetClass}();
 
-        this.parmExceptionExpected(true);
+`}        this.parmExceptionExpected(true);
 
         // TODO: call the method with input that must be rejected.
         this.fail('testRejectsInvalidInput is not implemented yet.');
@@ -1881,10 +1884,10 @@ function numberSeqHandlerTemplate(name: string): string {
 //     super();
 //     // Hook number sequence handler to the ${name}Id field
 //     numSeqFormHandler = NumberSeqFormHandler::newForm(
-//         ${name}Parameters::numRef${name}Id().NumberSequenceId,  // number sequence reference (RefRecId)
-//         element,                                              // FormRun
-//         tableNum(${name}),                                    // table
-//         fieldNum(${name}, ${name}Id));                        // field to fill
+//         CompanyInfo::numRef${name}Id().NumberSequenceId,  // RefRecId, see step 5
+//         element,                                          // ObjectRun
+//         ${name}_ds,                                       // FormDataSource
+//         fieldNum(${name}, ${name}Id));                    // field to fill
 // }
 
 // ── Step 3: datasource create() override ────────────────────────────────
@@ -1907,8 +1910,8 @@ function numberSeqHandlerTemplate(name: string): string {
 // ── Step 4: NumberSeqApplicationModule subclass (the module class) ────────
 /// <summary>
 /// Subclass of NumberSeqApplicationModule that registers the ${name}Id number sequence.
-/// Add a NumberSeqModule enum value for ${name} and register this class via an event
-/// handler on NumberSeqGlobal.initModules() so loadModule() is called at startup.
+/// Add a value ${name} to the NumberSeqModule enum (an enum extension). The subscriber below
+/// registers this class; without it loadModule() never runs.
 /// </summary>
 public class NumberSeqModule${name} extends NumberSeqApplicationModule
 {
@@ -1930,6 +1933,13 @@ public class NumberSeqModule${name} extends NumberSeqApplicationModule
     public NumberSeqModule numberSeqModule()
     {
         return NumberSeqModule::${name};
+    }
+
+    /// <summary>Adds this class to the modules whose number sequences the framework loads.</summary>
+    [SubscribesTo(classStr(NumberSeqGlobal), delegateStr(NumberSeqGlobal, buildModulesMapDelegate))]
+    public static void buildModulesMapSubscriber(Map _numberSeqModuleNamesMap)
+    {
+        NumberSeqGlobal::addModuleToMap(classNum(NumberSeqModule${name}), _numberSeqModuleNamesMap);
     }
 }
 
@@ -2331,12 +2341,17 @@ public final class ${name}BusinessEventContract extends BusinessEventsContract
 /// Business event triggered when ${name} occurs.
 /// Activate in: System Admin > Set up > Business events > Catalog.
 /// </summary>
-[BusinessEventsAttribute('${name}BusinessEvent',
-    '@MyModel:${name}BusinessEventDescription',
+[BusinessEvents(classStr(${name}BusinessEventContract),
+    'MyModel:${name}BusinessEventName',          // label ids, without the @
+    'MyModel:${name}BusinessEventDescription',
     ModuleAxapta::SalesOrder)]   // ← change to your module
 public final class ${name}BusinessEvent extends BusinessEventsBase
 {
     private /* SourceTable */ Common sourceRecord;
+
+    private void new()
+    {
+    }
 
     /// <summary>
     /// Constructs the business event from a source record.
@@ -2351,7 +2366,8 @@ public final class ${name}BusinessEvent extends BusinessEventsBase
     /// <summary>
     /// Builds the contract payload sent to subscribers.
     /// </summary>
-    protected BusinessEventsContract buildContract()
+    [Wrappable(false), Replaceable(false)]
+    public BusinessEventsContract buildContract()
     {
         return ${name}BusinessEventContract::newFromRecord(this.sourceRecord);
     }
@@ -2848,7 +2864,24 @@ const PATTERN_BASE_TYPE: Record<string, string> = {
   'form-control-extension': 'form-control',
 };
 
-export async function codeGenTool(request: CallToolRequest) {
+/** The static ones of `methods`, lower-cased, as the index has them. Empty when the class is not in it. */
+function staticMethodsOf(db: any, className: string, methods: string[]): Set<string> {
+  const out = new Set<string>();
+  if (!db) return out;
+  try {
+    const owner = lookupSymbolNocase(db, className, ['class'])?.name ?? className;
+    const rows = db.prepare(`SELECT name, source_snippet FROM symbols WHERE type = 'method' AND parent_name = ?`).all(owner) as Array<{ name: string; source_snippet?: string }>;
+    const wanted = new Set(methods.map(m => m.toLowerCase()));
+    for (const row of rows) {
+      // The declaration line: everything up to the parameter list, comments and attributes aside.
+      const head = /^[^(]*/.exec((row.source_snippet ?? '').replace(/^\s*\/\/.*$/gm, '').replace(/^\s*\[[\s\S]*?\]\s*$/gm, ''))?.[0] ?? '';
+      if (wanted.has(row.name.toLowerCase()) && /\bstatic\b/i.test(head)) out.add(row.name.toLowerCase());
+    }
+  } catch { /* the scaffold then assumes instance methods */ }
+  return out;
+}
+
+export async function codeGenTool(request: CallToolRequest, context?: { symbolIndex?: { getReadDb(): unknown } }) {
   try {
     const args = CodeGenArgsSchema.parse(request.params.arguments);
 
@@ -3096,7 +3129,8 @@ export async function codeGenTool(request: CallToolRequest) {
       // guess that invented it.
       const contractClass = (args.baseName ?? '').trim()
         || `${targetClass.replace(/Service$/i, '')}Contract`;
-      const testClassName = {
+      const requestedName = args.className?.trim();
+      const defaultName = {
         class: `${targetClass}Test`,
         table: `${targetClass}Test`,
         coc: `${targetClass}CocTest`,
@@ -3104,6 +3138,7 @@ export async function codeGenTool(request: CallToolRequest) {
         service: `${targetClass}Test`,
         'report-dp': `${targetClass}Test`,
       }[kind] ?? `${targetClass}Test`;
+      const testClassName = requestedName && /^[A-Za-z_]\w*$/.test(requestedName) ? requestedName : defaultName;
       // A report DP test needs two names the generator cannot derive: the dataset
       // getter (developer-written, and the platform ships a typo'd one) and the
       // temp-table type it returns. `datasetAccessor` already exists for the
@@ -3116,7 +3151,8 @@ export async function codeGenTool(request: CallToolRequest) {
         : kind === 'service' ? sysTestServiceTemplate(targetClass, contractClass, methods)
         : kind === 'report-dp'
           ? sysTestReportDpTemplate(targetClass, contractClass, accessor, tmpBuffer, methods)
-          : sysTestTemplate(targetClass, methods);
+          : sysTestTemplate(targetClass, methods, staticMethodsOf(context?.symbolIndex?.getReadDb(), targetClass, methods));
+      code = code.replace(`class ${defaultName} extends SysTestCase`, `class ${testClassName} extends SysTestCase`);
       // Attributes and the ATL arrange are post-processing on purpose: they apply
       // identically to all six shapes, and threading two more parameters through
       // six template signatures would put the placement rule in six places.
@@ -3206,7 +3242,7 @@ export async function codeGenTool(request: CallToolRequest) {
           type: 'text',
           text:
             `Generated ${args.pattern} template for "${displayName}":\n\n` +
-            `\`\`\`xpp${code}\n\`\`\`\n\n` +
+            `\`\`\`xpp\n${code.trim()}\n\`\`\`\n\n` +
             `---\n\n` +
             namingNote +
             // as-given (#1134): the server adds no token, so a name derived above is a

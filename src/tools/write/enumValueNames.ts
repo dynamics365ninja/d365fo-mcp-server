@@ -100,7 +100,7 @@ function packagesRootOf(file: string): string | null {
   return m ? m[1] : null;
 }
 
-/** Lower-cased contents of every `bin/*_AxEnumExtension.md` under a root, read once. */
+/** Contents of every `bin/*_AxEnumExtension.md` under a root (latin1), read once. */
 const compiledExtensionCache = new Map<string, string[]>();
 
 function compiledEnumExtensions(packagesRoot: string): string[] {
@@ -116,23 +116,56 @@ function compiledEnumExtensions(packagesRoot: string): string[] {
     // stay intact whatever the length prefixes around them decode to.
     const file = path.join(packagesRoot, pkg, 'bin', `${pkg}_AxEnumExtension.md`);
     try {
-      contents.push(fs.readFileSync(file, 'latin1').toLowerCase());
+      contents.push(fs.readFileSync(file, 'latin1'));
     } catch { /* package without compiled enum extensions */ }
   }
   compiledExtensionCache.set(packagesRoot.toLowerCase(), contents);
   return contents;
 }
 
+interface CompiledEntry {
+  /** `ModuleAxapta.ApplicationSuite`, lower-cased. */
+  name: string;
+  body: string;
+}
+
 /**
- * True when compiled metadata may add `value` to `enumName`: some package's
- * compiled enum extensions name an extension of that enum and contain the value.
- * Deliberately loose — it only ever suppresses an error.
+ * The extensions a compiled file holds. It opens with an index, per extension the name, a tag,
+ * and the offset and length of its body (int32 each); the bodies fill the rest of the file.
+ * Read this way, all 302 values of the shipped extensions whose XML is there as well lie in
+ * their own body. Null for a file that does not read like this.
+ */
+function compiledEntries(text: string): CompiledEntry[] | null {
+  const int32 = (at: number): number =>
+    (text.charCodeAt(at) | text.charCodeAt(at + 1) << 8 | text.charCodeAt(at + 2) << 16 | text.charCodeAt(at + 3) << 24);
+  const entries: { name: string; offset: number; length: number }[] = [];
+  for (const m of text.matchAll(/(\w+\.\w+)(?=[\s\S]\0\0\0[\s\S]{8})/g)) {
+    const at = m.index + m[0].length;
+    const offset = int32(at + 4);
+    const length = int32(at + 8);
+    if (offset >= 0 && length > 0 && offset + length <= text.length) entries.push({ name: m[1].toLowerCase(), offset, length });
+  }
+  if (entries.length === 0) return null;
+  const base = text.length - Math.max(...entries.map(e => e.offset + e.length));
+  return entries.map(e => ({ name: e.name, body: text.slice(base + e.offset, base + e.offset + e.length).toLowerCase() }));
+}
+
+/**
+ * True when compiled metadata may add `value` to `enumName`: an extension of that enum holds
+ * the value. Loose where the file cannot be read by its index — it only ever suppresses an
+ * error. Judged over the whole file, `ModuleAxapta::Other` passed, because some other enum in
+ * ApplicationSuite has a value Other, and the build refused it (integration eval).
  */
 export function compiledExtensionMayAddValue(set: EnumValueSet, value: string): boolean {
   const ext = `${set.enumName.toLowerCase()}.`;
   const wanted = value.toLowerCase();
   return set.packagesRoots.some(root =>
-    compiledEnumExtensions(root).some(text => text.includes(ext) && text.includes(wanted)),
+    compiledEnumExtensions(root).some(text => {
+      const entries = compiledEntries(text);
+      if (entries) return entries.some(e => e.name.startsWith(ext) && e.body.includes(wanted));
+      const all = text.toLowerCase();
+      return all.includes(ext) && all.includes(wanted);
+    }),
   );
 }
 

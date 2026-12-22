@@ -22,7 +22,7 @@ const { mockStat, mockReadFile } = vi.hoisted(() => ({
 vi.mock('fs/promises', () => ({ stat: mockStat, readFile: mockReadFile }));
 
 import { searchLabelsTool, REUSABLE_MARKER, STALE_MARKER } from '../../src/tools/analysis/searchLabels';
-import { resetLabelSearchHistory } from '../../src/tools/analysis/labelSearchHistory';
+import { resetLabelSearchHistory } from '../../src/utils/labelSearchHistory';
 import type { XppServerContext } from '../../src/types/context';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 

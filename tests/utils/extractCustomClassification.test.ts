@@ -148,3 +148,20 @@ describe('classifyCustom on traditional environments (no custom root)', () => {
       .toEqual({ isCustom: false, narrowedByConfig: false });
   });
 });
+
+describe('classifyCustom — additional read-only roots', () => {
+  const FOUNDATION = 'C:\\repos\\foundation';
+
+  it('classifies a model there as custom, with and without a UDE custom root', () => {
+    for (const customRoot of [CUSTOM_ROOT, null]) {
+      expect(classifyCustom(FOUNDATION, customRoot, 'ContosoFoundation', [], [FOUNDATION]))
+        .toEqual({ isCustom: true, narrowedByConfig: false });
+    }
+    expect(classifyCustom(MS_ROOT, CUSTOM_ROOT, 'ApplicationSuite', [], [FOUNDATION]).isCustom).toBe(false);
+  });
+
+  it('still lets CUSTOM_MODELS narrow it', () => {
+    process.env.CUSTOM_MODELS = 'ContosoLocal';
+    expect(classifyCustom(FOUNDATION, null, 'ContosoFoundation', ['ContosoLocal'], [FOUNDATION]).narrowedByConfig).toBe(true);
+  });
+});

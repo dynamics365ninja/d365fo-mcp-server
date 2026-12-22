@@ -61,6 +61,17 @@ describe('ProjectFileFinder.findProjectInSolution', () => {
     await expect(ProjectFileFinder.findProjectInSolution(root, 'ContosoCore')).resolves.toBe(only);
   });
 
+  it('finds the project whatever the case of its file name', async () => {
+    // Windows file names are case-insensitive. An exact-case match found nothing.
+    const lower = await project('Core', 'contosocore.rnrproj');
+    await expect(ProjectFileFinder.findProjectInSolution(root, 'ContosoCore')).resolves.toBe(lower);
+  });
+
+  it('accepts an upper-case .RNRPROJ extension', async () => {
+    const upper = await project('Core', 'ContosoCore.RNRPROJ');
+    await expect(ProjectFileFinder.findProjectInSolution(root, 'ContosoCore')).resolves.toBe(upper);
+  });
+
   it('refuses two projects with the exact name in different folders', async () => {
     await project('A', 'ContosoCore.rnrproj');
     await project('B', 'ContosoCore.rnrproj');

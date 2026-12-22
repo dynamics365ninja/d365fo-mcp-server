@@ -203,3 +203,14 @@ internal final class MyFeature
 }`)).toHaveLength(1);
   });
 });
+
+describe('attribute bracket scan', () => {
+  it('gives up at once on a long bracket that is no attribute list', () => {
+    // A nested repeat over the line breaks tried every way to split these lines:
+    // two shipped classes of 9 kB took 66 and 88 seconds, with the server blocked.
+    const code = `class ContosoFoo\n{\n    void run()\n    {\n[a,\n${'b,\n'.repeat(150)}c] = this.values(); // note\n    }\n}\n`;
+    const started = performance.now();
+    runRules(code, 'xpp');
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+});

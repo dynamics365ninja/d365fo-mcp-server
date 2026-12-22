@@ -107,7 +107,9 @@ export async function getKnowledgeTool(request: CallToolRequest) {
   const knowledgeArgs = { ...rest } as Record<string, unknown>;
   if (topics) {
     const answers = await Promise.all(
-      topics.map(t => xppKnowledgeTool(subRequest('get_xpp_knowledge', { ...knowledgeArgs, topic: t }))),
+      // An equal share each: the first topic used to take it all.
+      topics.map(t => xppKnowledgeTool(
+        subRequest('get_xpp_knowledge', { ...knowledgeArgs, topic: t }), Math.floor(TOPIC_BATCH_BUDGET / topics.length))),
     );
     return {
       content: [{
@@ -173,14 +175,15 @@ export function renderTopicBatch(
     used += cost;
   }
   if (dropped.length === 0) return kept.join(SPEC_SEPARATOR);
+  // First, not last: the response cap cuts the end, and took this note with it.
   return (
-    kept.join(SPEC_SEPARATOR) +
-    SPEC_SEPARATOR +
     `⚠️ ${dropped.length} topic${dropped.length === 1 ? '' : 's'} NOT included — the ` +
-    `${budget}-char budget for one call was spent on the ${kept.length} above (whole topics only, ` +
+    `${budget}-char budget for one call was spent on the ${kept.length} below (whole topics only, ` +
     'never a topic cut in half).\n' +
     `Not included: ${dropped.join(', ')}\n` +
-    `Fetch them with: get_knowledge(kind="${kind}", topics: [${dropped.map(t => `"${t}"`).join(', ')}])`
+    `Fetch them with: get_knowledge(kind="${kind}", topics: [${dropped.map(t => `"${t}"`).join(', ')}])` +
+    SPEC_SEPARATOR +
+    kept.join(SPEC_SEPARATOR)
   );
 }
 

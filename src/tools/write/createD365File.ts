@@ -31,6 +31,7 @@ import { ProjectFileManager, ProjectFileFinder, registerFileInActiveProject } fr
 import { bridgeSetsProperty } from '../xml/rootScalarWrite.js';
 import { unreadEntryKeys, unreadEntryKeysNote, unwrittenCreateKeys, unwrittenKeysNote } from './createKeyAccounting.js';
 import { unreadableScalars } from './serializerOmittedDefaults.js';
+import { modifyTypeFor } from '../specs/modifyObjectTypes.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyWriteIntent, createIntentFor } from './inlineWriteVerification.js';
 import { roundTripNote } from './roundTripDrops.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
@@ -40,6 +41,7 @@ import { labelPrefixNote } from '../../utils/labelPrefix.js';
 import { renameDisclosure, resolveCreateObjectName, applyRenameToContent } from './createObjectName.js';
 import { resolvePackageNameAsModel, resolveWriteTarget } from './resolveWriteTarget.js';
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
+import { readOnlyModelRefusal } from '../../utils/metadataRoots.js';
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
 import { xppMethodSourceForXml } from '../../utils/xppFormat.js';
 import { bridgeValidateAfterWrite, canBridgeCreate, bridgeCreateObject, bridgeCreateSmartTable, isBridgeFailure, describeBridgeFailure, rejectedBridgeInput } from '../../bridge/index.js';
@@ -298,9 +300,10 @@ export function renderEquivalentModifyCall(
       (ops.length > 0 ? ', so the call below has no add-method operations' : '') +
       `: ${splitError.detail}`
     : '';
-  if (ops.length === 0) return splitNote;
+  const modifyType = modifyTypeFor(objectType);
+  if (ops.length === 0 || !modifyType) return splitNote;
   return `${splitNote}\n\nApply what you passed to the object that is already there — ONE call:\n` +
-    `d365fo_file(action="modify", objectType="${objectType}", objectName="${objectName}", operations=${JSON.stringify(ops)})\n`;
+    `d365fo_file(action="modify", objectType="${modifyType}", objectName="${objectName}", operations=${JSON.stringify(ops)})\n`;
 }
 
 const CreateD365FileArgsSchema = z.object({
@@ -669,7 +672,7 @@ export function defaultObjectLabelText(
  * reference rather than the text. Returns one note per label it touched; a value
  * that is already an `@Ref` is left alone and produces no note.
  */
-async function autoResolveRawLabels(
+export async function autoResolveRawLabels(
   objectType: string,
   properties: Record<string, unknown> | undefined,
   target: AutoLabelTarget,
@@ -696,7 +699,9 @@ async function autoResolveRawLabels(
   };
 
   await resolveInto(properties, 'Label');
-  if (/^(edt|enum|menu-item-(display|action|output))(-extension)?$/.test(objectType)) await resolveInto(properties, 'Help text', undefined, 'helpText');
+  if (/^(edt|enum|business-event|menu-item-(display|action|output))(-extension)?$/.test(objectType)) await resolveInto(properties, 'Help text', undefined, 'helpText');
+  // xppbp holds DeveloperDocumentation to a label id too (BPErrorLabelIsText).
+  if (/^(table|data-entity|map)$/.test(objectType)) await resolveInto(properties, 'Developer documentation', undefined, 'developerDocumentation');
 
   for (const { key, singular } of LABELLED_COLLECTIONS) {
     const entries = properties[key];
@@ -1336,6 +1341,15 @@ async function runCreate(
       };
     }
 
+    // A model of a read-only root: refused first, because no setting makes it writable.
+    const readOnlyRefusal = await readOnlyModelRefusal(actualModelName, args.packagePath);
+    if (readOnlyRefusal) {
+      return {
+        content: [{ type: 'text', text: `⛔ Not created: ${readOnlyRefusal}\nNothing was written.` }],
+        isError: true,
+      };
+    }
+
     // Cross-model guard: creating INTO a custom model other than the one this
     // workspace targets is the same mistake as modifying one — the object lands
     // outside this project's version control and inside code other models inherit.
@@ -1885,16 +1899,19 @@ async function runCreate(
               const createTagsNote = await applyCreateTags(smartResult.filePath, args.properties);
 
               let projectMsg = '';
+              // Only a project this create added the entry to: undo removes what is recorded here,
+              // and an entry that was already there is not the create's to take away.
+              let addedToProject: string | undefined;
               if (args.addToProject !== false) {
                 if (projectPathToUse) {
                   try {
                     const projectManager = new ProjectFileManager({ withinSolutionRoots: true });
-                    await projectManager.addToProject(
+                    if (await projectManager.addToProject(
                       projectPathToUse,
                       args.objectType,
                       finalObjectName,
                       smartResult.filePath,
-                    );
+                    )) addedToProject = projectPathToUse;
                     projectMsg = `\n✅ Added to project: ${path.basename(projectPathToUse)}`;
                   } catch (projErr) {
                     projectMsg = `\n⚠️ Could not add to project: ${projErr}`;
@@ -1907,12 +1924,12 @@ async function runCreate(
                     );
                     if (detectedPath) {
                       const projectManager = new ProjectFileManager({ withinSolutionRoots: true });
-                      await projectManager.addToProject(
+                      if (await projectManager.addToProject(
                         detectedPath,
                         args.objectType,
                         finalObjectName,
                         smartResult.filePath,
-                      );
+                      )) addedToProject = detectedPath;
                       projectMsg = `\n✅ Added to project: ${path.basename(detectedPath)}`;
                     } else {
                       projectMsg = `\n⚠️ ${await ProjectFileFinder.describeNoProject(solutionPathToUse, actualModelName)}`;
@@ -1964,7 +1981,7 @@ async function runCreate(
                   filePath: smartResult.filePath,
                   objectType: args.objectType,
                   objectName: finalObjectName,
-                  projectPath: projectPathToUse,
+                  projectPath: addedToProject,
                 });
               }
 
@@ -1993,7 +2010,7 @@ async function runCreate(
                     text: `✅ Created ${args.objectType} '${finalObjectName}'${crossModelNotice}${renameNote}${targetNote}\n` +
                       `📁 ${smartResult.filePath}${projectMsg}` +
                       `${bpSummary}${honestyReport}${createTagsNote}${rawLabelWarning}${labelAutoNote}${verifyNote}${indexNote}${bpNote}` +
-                      validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName)),
+                      validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex),
                   },
                 ],
               };
@@ -2019,16 +2036,19 @@ async function runCreate(
 
           // Add to .rnrproj if requested
           let projectMsg = '';
+          // Only a project this create added the entry to: undo removes what is recorded here,
+          // and an entry that was already there is not the create's to take away.
+          let addedToProject: string | undefined;
           if (args.addToProject !== false) {
             if (projectPathToUse) {
               try {
                 const projectManager = new ProjectFileManager({ withinSolutionRoots: true });
-                await projectManager.addToProject(
+                if (await projectManager.addToProject(
                   projectPathToUse,
                   args.objectType,
                   finalObjectName,
                   bridgeResult.filePath,
-                );
+                )) addedToProject = projectPathToUse;
                 projectMsg = `\n✅ Added to project: ${path.basename(projectPathToUse)}`;
               } catch (projErr) {
                 projectMsg = `\n⚠️ Could not add to project: ${projErr}`;
@@ -2042,12 +2062,12 @@ async function runCreate(
                 );
                 if (detectedPath) {
                   const projectManager = new ProjectFileManager({ withinSolutionRoots: true });
-                  await projectManager.addToProject(
+                  if (await projectManager.addToProject(
                     detectedPath,
                     args.objectType,
                     finalObjectName,
                     bridgeResult.filePath,
-                  );
+                  )) addedToProject = detectedPath;
                   projectMsg = `\n✅ Added to project: ${path.basename(detectedPath)}`;
                 } else {
                   projectMsg = `\n⚠️ ${await ProjectFileFinder.describeNoProject(solutionPathToUse, actualModelName)}`;
@@ -2088,7 +2108,7 @@ async function runCreate(
               filePath: bridgeResult.filePath,
               objectType: args.objectType,
               objectName: finalObjectName,
-              projectPath: projectPathToUse,
+              projectPath: addedToProject,
             });
           }
 
@@ -2105,7 +2125,7 @@ async function runCreate(
           );
           const bpNote = await timer.time('inline BP check',
             () => runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context));
-          const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName));
+          const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex);
           // The scalar properties the caller passed, against the file. A table has
           // its own reconcile above, so createIntentFor returns nothing for one.
           const readBackNote = await timer.time('read-back comparison',
@@ -2488,6 +2508,8 @@ async function runCreate(
 
     // Add to Visual Studio project if requested
     let projectMessage = '';
+    // The project this create added the entry to (see the bridge paths), for undo.
+    let addedToProject: string | undefined;
     if (args.addToProject) {
       // Try to find project file if not explicitly specified
       // Use projectPathToUse which includes values from .mcp.json config
@@ -2519,9 +2541,7 @@ async function runCreate(
       } else if (!projectPath && otherModelProjectNote) {
         projectMessage = otherModelProjectNote;
       } else if (!projectPath) {
-        projectMessage = `\n⚠️ Cannot add to project: projectPath could not be resolved.\n` +
-          `Add projectPath to .mcp.json config, or pass it as a tool argument.\n` +
-          `Example .mcp.json: { "servers": { "context": { "projectPath": "K:\\\\VSProjects\\\\MySolution\\\\MyModel\\\\MyModel.rnrproj" } } }\n`;
+        projectMessage = buildNoProjectPathWarning();
       }
 
       if (projectPath) {
@@ -2544,6 +2564,7 @@ async function runCreate(
           ));
 
           if (wasAdded) {
+            addedToProject = projectPath;
             console.error(`[create_d365fo_file] Successfully added to project`);
             // No "right-click → Reload Project" line: ~110 chars of a human's VS
             // UI chore, repeated on EVERY create and re-billed on every later
@@ -2602,7 +2623,7 @@ async function runCreate(
         filePath: normalizedFullPath,
         objectType: args.objectType,
         objectName: finalObjectName,
-        projectPath: args.addToProject ? projectPathToUse : undefined,
+        projectPath: addedToProject,
       });
     }
 
@@ -2623,7 +2644,7 @@ async function runCreate(
     // Offline X++ rules on the source as written. A create hands over the whole
     // class, so the class-scoped rules (COC004, COC005) apply here — the cheap
     // moment to catch what xppbp does not and only a build would.
-    const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName));
+    const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex);
     // The scalar properties the caller passed, against the file (see the bridge
     // path). Keys the data-entity note below already names are left to that note.
     const readBackNote = await timer.time('read-back comparison', () =>

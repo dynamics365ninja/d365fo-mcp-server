@@ -2767,7 +2767,7 @@ export const directXmlDeleteAction = serializedOnFile(async (
   table: string | undefined,
   deleteAction: string | undefined,
   relation?: string | undefined,
-): Promise<{ success: boolean; message: string } | null> => {
+): Promise<{ success: boolean; message: string; skipped?: boolean } | null> => {
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
     const content = rawContent.replace(/^﻿/, '').replace(/\r\n/g, '\n');
@@ -2783,22 +2783,34 @@ export const directXmlDeleteAction = serializedOnFile(async (
 
     if (mode === 'remove') {
       if (!existing) {
-        return { success: true, message: `✅ Delete action '${name}' not present in ${filePath} — nothing to remove.` };
+        return { success: true, skipped: true, message: `✅ Delete action '${name}' not present in ${filePath} — nothing to remove.` };
       }
-      const updated = content.replace(blockRe, '');
+      // The last entry out leaves the collection empty, which the serializer writes as
+      // <DeleteActions />, not as an open and close tag with nothing between them.
+      const updated = content.replace(blockRe, '').replace(/<DeleteActions>\s*<\/DeleteActions>/, '<DeleteActions />');
       await writeFileAtomic(filePath, normalizeD365Xml(updated));
       return { success: true, message: `✅ Delete action '${name}' removed. File: ${filePath}` };
     }
 
-    // Canonical serialised order — see the header. Name first, then DeleteAction,
-    // then the optional Relation, then Table.
-    const renderEntry = (): string =>
-      `\t\t<AxTableDeleteAction>\n` +
-      `\t\t\t<Name>${name}</Name>\n` +
-      `\t\t\t<DeleteAction>${deleteAction ?? 'Restricted'}</DeleteAction>\n` +
-      (relation ? `\t\t\t<Relation>${relation}</Relation>\n` : '') +
-      `\t\t\t<Table>${table ?? name}</Table>\n` +
-      `\t\t</AxTableDeleteAction>`;
+    // Canonical serialised order, see the header: Name → DeleteAction → Relation →
+    // Table → Tags. On a rewrite of an existing entry the values the caller did not
+    // send are the entry's own: a change of type rebuilt the entry from the arguments
+    // alone, so it lost its Relation and its Tags, and its Table fell back to the
+    // entry name.
+    const childOf = (block: string, tag: string): string | undefined =>
+      new RegExp(`<${tag}>\\s*([^<]*?)\\s*</${tag}>`).exec(block)?.[1] || undefined;
+    const renderEntry = (keep?: string): string => {
+      const keptRelation = relation ?? (keep ? childOf(keep, 'Relation') : undefined);
+      const keptTable = table ?? (keep ? childOf(keep, 'Table') : undefined) ?? name;
+      const keptTags = keep ? childOf(keep, 'Tags') : undefined;
+      return `\t\t<AxTableDeleteAction>\n` +
+        `\t\t\t<Name>${name}</Name>\n` +
+        `\t\t\t<DeleteAction>${deleteAction ?? 'Restricted'}</DeleteAction>\n` +
+        (keptRelation ? `\t\t\t<Relation>${keptRelation}</Relation>\n` : '') +
+        `\t\t\t<Table>${keptTable}</Table>\n` +
+        (keptTags ? `\t\t\t<Tags>${keptTags}</Tags>\n` : '') +
+        `\t\t</AxTableDeleteAction>`;
+    };
 
     if (existing) {
       // Idempotency used to key on the NAME alone, so an entry whose DeleteAction
@@ -2810,15 +2822,18 @@ export const directXmlDeleteAction = serializedOnFile(async (
       const current = /<DeleteAction>\s*(\w+)\s*<\/DeleteAction>/.exec(existing[0])?.[1];
       const wanted = deleteAction ?? 'Restricted';
       if (current === wanted) {
-        return { success: true, message: `✅ Delete action '${name}' already present in ${filePath} — skipped (idempotent).` };
+        // skipped: nothing was written, so the caller does not report a change (or retag).
+        return { success: true, skipped: true, message: `✅ Delete action '${name}' already present in ${filePath} — skipped (idempotent).` };
       }
-      const rewritten = content.replace(blockRe, `${renderEntry()}\n`);
+      const rewrittenEntry = renderEntry(existing[0]);
+      const rewritten = content.replace(blockRe, () => `${rewrittenEntry}\n`);
       if (rewritten === content) return null;
       await writeFileAtomic(filePath, normalizeD365Xml(rewritten));
+      const target = /<Table>([^<]*)<\/Table>/.exec(rewrittenEntry)?.[1] ?? name;
       return {
         success: true,
         message:
-          `✅ Delete action '${name}' updated: ${current ?? '(none)'} → ${wanted} on ${table ?? name}. ` +
+          `✅ Delete action '${name}' updated: ${current ?? '(none)'} → ${wanted} on ${target}. ` +
           `File: ${filePath}`,
       };
     }

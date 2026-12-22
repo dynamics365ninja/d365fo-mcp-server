@@ -47,17 +47,21 @@ const EXTENSION_OF_INTRINSIC: Record<string, string> = {
   class: 'classStr', table: 'tableStr', form: 'formStr', view: 'viewStr', map: 'mapStr',
   query: 'queryStr', 'data-entity': 'dataEntityViewStr',
 };
+import { maskMacros, memberLength, reindentMembers } from './xppMemberSplit.js';
 import { readMethodCall } from '../../utils/methodBodyHint.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../../utils/xppDocGen.js';
 import { xppMethodSourceForXml, reindentXppSource } from '../../utils/xppFormat.js';
 import {
+  assertEnumValueNotReserved,
   assertKnownEnumValue,
-  resolveEnumValueMode,
   RELATED_TABLE_CARDINALITIES,
   RELATION_CARDINALITIES,
   RELATIONSHIP_TYPES,
+  RESERVED_ENUM_VALUE,
+  resolveEnumValueMode,
   SECURITY_POLICY_CONTEXT_TYPES,
+  skipReservedEnumValue,
 } from '../../utils/axEnumProperties.js';
 import { buildAxTableXml, buildAxTableFieldsXml, buildAxTableIndexesXml } from './tableXml.js';
 import { buildAxFormXml } from './formXml.js';
@@ -126,6 +130,42 @@ function matchingBraceIndex(masked: string, open: number): number {
     else if (masked[i] === '}' && --depth === 0) return i;
   }
   return -1;
+}
+
+/**
+ * Split the text of a class body, or the text after it, into the class's own lines (fields,
+ * macros, their comments; as written) and the methods. Nothing is left out: a block without a
+ * parameter list is no method, so it stays with the class for the compiler to judge.
+ */
+function splitMembers(
+  source: string, maskedSource: string, unclosed: (open: number) => Error,
+): { members: string; methods: Array<{ name: string; source: string }> } {
+  const masked = maskMacros(maskedSource);
+  const methods: Array<{ name: string; source: string }> = [];
+  const members: string[] = [];
+  let pos = 0;
+  while (pos < source.length) {
+    const brace = masked.indexOf('{', pos);
+    const segmentEnd = brace === -1 ? source.length : brace;
+    const own = pos + memberLength(source.slice(pos, segmentEnd), masked.slice(pos, segmentEnd));
+    if (brace === -1) {
+      members.push(source.slice(pos));
+      break;
+    }
+    const end = matchingBraceIndex(masked, brace);
+    if (end === -1) throw unclosed(brace);
+    // On the masked copy: a '(' in a comment after the signature is not the parameter list.
+    const paren = parameterListOpenIndex(masked.slice(own, brace));
+    if (paren === -1) {
+      members.push(source.slice(pos, end + 1));
+    } else {
+      members.push(source.slice(pos, own));
+      const name = /(\w+)\s*$/.exec(source.slice(own, own + paren))?.[1] ?? `method${methods.length + 1}`;
+      methods.push({ name, source: source.slice(own, end + 1).trim() });
+    }
+    pos = end + 1;
+  }
+  return { members: members.filter(m => m.trim()).map(m => reindentMembers(m)).join('\n'), methods };
 }
 
 /**
@@ -231,54 +271,11 @@ export class XmlTemplateGenerator {
       return { declaration, methods: [] };
     }
 
-    // D365FO requires member-variable declarations inside <Declaration>, so rescue any that
-    // appear outside the class {} but before the first method.
-    const nextBraceInRest = maskedRest.indexOf('{');
-    if (nextBraceInRest !== -1) {
-      const preMethodText = rest.substring(0, nextBraceInRest);
-      const varLines = preMethodText
-        .split('\n')
-        .filter(l => {
-          const t = l.trim();
-          // A variable declaration ends with ';' and does NOT contain '(' (not a method call/signature)
-          return t.endsWith(';') && !t.includes('(');
-        });
-      if (varLines.length > 0) {
-        // Inject the rescued declarations into the class body, just before the closing '}'
-        const injected = varLines.map(l => '    ' + l.trim()).join('\n');
-        declaration = declaration.replace(/}(\s*)$/, `\n${injected}\n\n}`);
-        console.error(
-          `[splitXppClassSource] Rescued ${varLines.length} member variable declaration(s) ` +
-          'found outside the class {} block — injected into <Declaration>.'
-        );
-      }
-    }
-
-    // Parse each method block from the remaining source
-    const methods: Array<{ name: string; source: string }> = [];
-    let pos = 0;
-    while (pos < rest.length) {
-      const nextBrace = maskedRest.indexOf('{', pos);
-      if (nextBrace === -1) break;
-
-      const sigText = rest.substring(pos, nextBrace);
-
-      // Find the matching '}' for this method body
-      const bodyEnd = matchingBraceIndex(maskedRest, nextBrace);
-      if (bodyEnd === -1) throw unclosedBlockError(fullSource, classEndIdx + 1 + nextBrace);
-
-      const methodSource = rest.substring(pos, bodyEnd + 1).trim();
-
-      // Extract method name: last identifier before the parameter list's '(',
-      // found on the masked copy so a '(' in a comment after the signature does not count.
-      const parenIdx = parameterListOpenIndex(maskedRest.substring(pos, nextBrace));
-      const nameMatch =
-        parenIdx !== -1 ? sigText.substring(0, parenIdx).match(/(\w+)\s*$/) : null;
-      const methodName = nameMatch ? nameMatch[1] : `method${methods.length + 1}`;
-
-      methods.push({ name: methodName, source: methodSource });
-      pos = bodyEnd + 1;
-    }
+    // D365FO requires member-variable declarations inside <Declaration>, so any that stand
+    // between the methods, outside the class {}, move there.
+    const { members, methods } = splitMembers(rest, maskedRest, (problem) =>
+      unclosedBlockError(fullSource, classEndIdx + 1 + problem));
+    if (members) declaration = declaration.replace(/\s*}(\s*)$/, () => `\n${members}\n\n}`);
 
     // Fallback: if the source had no methods after the class body, they may be
     // nested at depth-1 inside the class body instead — extract them there.
@@ -321,141 +318,13 @@ export class XmlTemplateGenerator {
     const classBody = classDeclaration.substring(classOpenIdx + 1, classCloseIdx);
     const maskedBody = maskedDeclaration.substring(classOpenIdx + 1, classCloseIdx);
 
-    const methods: Array<{ name: string; source: string }> = [];
-    const memberVarLines: string[] = [];
-    // Macro directives (#Library include, #define, #localmacro/#endmacro) live in the
-    // class declaration but have no trailing ';', so the member-var rule below would
-    // drop them — leaving the class referencing an undefined macro and failing to
-    // compile. Collected separately and emitted FIRST, before the member vars that
-    // may use them. Regression: eval/corpus/runs/2026-07-23T18__L1-macro-library-flight.
-    const macroDirectiveLines: string[] = [];
-
-    let pos = 0;
-    while (pos < classBody.length) {
-      const nextBrace = maskedBody.indexOf('{', pos);
-      if (nextBrace === -1) {
-        // No more braces — collect any trailing member-variable declarations
-        for (const line of classBody.substring(pos).split('\n')) {
-          const t = line.trim();
-          if (t.startsWith('#')) {
-            macroDirectiveLines.push(t);
-          } else if (t.length > 0 && t.endsWith(';') && !t.includes('(') &&
-              !t.startsWith('//') && !t.startsWith('*')) {
-            memberVarLines.push(t);
-          }
-        }
-        break;
-      }
-
-      const sigText = classBody.substring(pos, nextBrace);
-
-      // Find the matching '}' for this block
-      const bodyEnd = matchingBraceIndex(maskedBody, nextBrace);
-      if (bodyEnd === -1) throw unclosedBlockError(classDeclaration, classOpenIdx + 1 + nextBrace);
-
-      // On the masked copy: a '(' in a comment after the signature is not the parameter list.
-      const parenIdx = parameterListOpenIndex(maskedBody.substring(pos, nextBrace));
-      if (parenIdx !== -1) {
-        // The block is a method (sigText contains a '(' — it's a parameter list).
-        // Collect member-variable lines that appeared before the method signature.
-        for (const line of sigText.split('\n')) {
-          const t = line.trim();
-          if (t.startsWith('#')) {
-            macroDirectiveLines.push(t);
-          } else if (t.length > 0 && t.endsWith(';') && !t.includes('(') &&
-              !t.startsWith('//') && !t.startsWith('*') && !t.startsWith('[')) {
-            memberVarLines.push(t);
-          }
-        }
-
-        // Find where the actual method signature starts within sigText:
-        // walk backward from the parameter list's '(' to include attribute annotations ('[…]').
-        const beforeLastParen = sigText.substring(0, parenIdx);
-        const lastNewlineBeforeLastParen = beforeLastParen.lastIndexOf('\n');
-        let methodStartInSig = lastNewlineBeforeLastParen !== -1
-          ? lastNewlineBeforeLastParen + 1
-          : 0;
-
-        // Include any leading [Attribute] and doc-comment (///) lines that belong to this method.
-        // Walking BACKWARDS through the lines that appear above the method signature:
-        // we stop as soon as we hit a line that is neither empty, nor an attribute, nor a comment.
-        //
-        // An attribute block may SPAN LINES, and only the first line starts with a bracket:
-        //
-        //     [DataMemberAttribute('Query'),
-        //      AifQueryTypeAttribute('_packedQuery', queryStr(MyQuery))]
-        //     public str parmQuery(str _packedQuery = '')
-        //
-        // Testing each line in isolation stopped this walk at the continuation
-        // line, so BOTH lines were left behind — and the member-variable
-        // collector above skips anything starting with '[' or not ending in ';',
-        // so they were dropped silently. The class then compiled clean without
-        // its attributes, which are syntactically optional: a green build, a
-        // contract with no data members, and no message anywhere. It reached a
-        // committed golden that way (L3-sysoperation-dialog-attributes lost all
-        // five of the attributes its own README says it demonstrates).
-        //
-        // So the walk tracks bracket depth: once a ']' is seen, every line above
-        // belongs to the block until the '[' that opened it.
-        const sigBeforeMethod = sigText.substring(0, methodStartInSig);
-        const sigBeforeLines = sigBeforeMethod.split('\n').reverse();
-        let droppedChars = 0;
-        let pendingClose = 0;
-        for (const line of sigBeforeLines) {
-          const t = line.trim();
-          const opens = (t.match(/\[/g) ?? []).length;
-          const closes = (t.match(/\]/g) ?? []).length;
-          const insideAttribute = pendingClose > 0;
-          const isAttributeLine = t.startsWith('[') || closes > opens;
-          const isCommentOrBlank =
-            t.length === 0 || t.startsWith('//') || t.startsWith('*') || t.startsWith('/*');
-
-          if (insideAttribute || isAttributeLine || isCommentOrBlank) {
-            droppedChars += line.length + 1; // +1 for '\n'
-            pendingClose = Math.max(0, pendingClose + closes - opens);
-          } else {
-            break;
-          }
-        }
-        methodStartInSig = Math.max(0, methodStartInSig - droppedChars);
-
-        const methodSource = classBody
-          .substring(pos + methodStartInSig, bodyEnd + 1)
-          .trim();
-
-        const nameMatch = sigText.substring(0, parenIdx).match(/(\w+)\s*$/);
-        const methodName = nameMatch ? nameMatch[1] : `method${methods.length + 1}`;
-
-        methods.push({ name: methodName, source: methodSource });
-      } else {
-        // Not a method (no '(' in sigText) — collect member-variable declarations
-        for (const line of sigText.split('\n')) {
-          const t = line.trim();
-          if (t.startsWith('#')) {
-            macroDirectiveLines.push(t);
-          } else if (t.length > 0 && t.endsWith(';') && !t.includes('(') &&
-              !t.startsWith('//') && !t.startsWith('*')) {
-            memberVarLines.push(t);
-          }
-        }
-        // Skip the block (e.g. object initialiser)
-      }
-
-      pos = bodyEnd + 1;
-    }
-
+    const { members, methods } = splitMembers(classBody, maskedBody, (problem) =>
+      unclosedBlockError(classDeclaration, classOpenIdx + 1 + problem));
     if (methods.length === 0) return null;
 
-    // Rebuild the declaration as: class header + macro directives + member variables.
-    // Macro includes/#define must precede any member var that references them.
     const classHeader = classDeclaration.substring(0, classOpenIdx + 1);
-    const declLines = [...macroDirectiveLines, ...memberVarLines];
-    const declBodyXpp = declLines.length > 0
-      ? '\n' + declLines.map(v => '    ' + v).join('\n') + '\n\n'
-      : '\n';
-
     return {
-      declaration: classHeader + declBodyXpp + '}',
+      declaration: `${classHeader}\n${members ? `${members}\n\n` : ''}}`,
       methods,
     };
   }
@@ -655,13 +524,7 @@ ${methodsXml}\t</SourceCode>
     const enumValueSpecs: Array<{ name: string; value?: number; label?: string; countryRegionCodes?: string }> =
       Array.isArray(properties?.enumValues) ? properties.enumValues : [];
 
-    // D365FO hard limit: max 251 elements (0–250). Warn early — compiler rejects beyond this.
-    if (enumValueSpecs.length > 251) {
-      throw new Error(
-        `Enum '${enumName}' has ${enumValueSpecs.length} values but D365FO supports a maximum of 251 (0–250). ` +
-        `Consider redesigning as a class hierarchy or splitting into multiple enums.`
-      );
-    }
+    for (const v of enumValueSpecs) assertEnumValueNotReserved(v.value, enumName, v.name);
 
     const { useEnumValue } = resolveEnumValueMode(enumName, properties, enumValueSpecs);
 
@@ -672,7 +535,7 @@ ${methodsXml}\t</SourceCode>
       enumValuesXml = '\t<EnumValues>\n';
       let autoValue = 0;
       for (const v of enumValueSpecs) {
-        const intValue = v.value ?? autoValue;
+        const intValue = v.value ?? skipReservedEnumValue(autoValue);
         autoValue = intValue + 1;
         enumValuesXml += `\t\t<AxEnumValue>\n`;
         enumValuesXml += `\t\t\t<Name>${v.name}</Name>\n`;
@@ -867,7 +730,9 @@ ${enumValuesXml}${isExtensibleXml}</AxEnum>
     const buildDatasetXml = (ds: DatasetDef): string => {
       const dpParamName = `${ds.dpClassName.toUpperCase()}_DynamicParameter`;
       const contractDatasetParamsXml = (ds.contractParams || []).map(cp => {
-        const pn = `${ds.name}_ds_${cp.name}`;
+        // The contract's member name: 8,339 of the 8,342 dataset parameters of shipped data
+        // provider reports are named so. `<dataset>_ds_<param>` occurs in none.
+        const pn = cp.name;
         const dt = cp.dataType || 'System.String';
         return `\t\t\t\t<AxReportDataSetParameter>\n\t\t\t\t\t<Name>${pn}</Name>\n\t\t\t\t\t<Alias>${pn}</Alias>\n\t\t\t\t\t<DataType>${dt}</DataType>\n\t\t\t\t\t<Parameter>${pn}</Parameter>\n\t\t\t\t</AxReportDataSetParameter>`;
       }).join('\n');
@@ -956,12 +821,14 @@ ${contractDatasetParamsXml ? contractDatasetParamsXml + '\n' : ''}\t\t\t\t<AxRep
     const aotQueryLine = firstDs.aotQuery ? `\n\t\t\t\t<AOTQuery>${firstDs.aotQuery}</AOTQuery>` : '';
 
     // Contract parameters (from DataContract class with [DataMember] attributes)
-    const contractParamsXml = (firstDs.contractParams || []).map(cp => {
+    // One report parameter per name, whichever dataset asks for it.
+    const reportParams = [...new Map(datasets.flatMap(d => d.contractParams ?? []).map(cp => [cp.name.toLowerCase(), cp])).values()];
+    const contractParamsXml = reportParams.map(cp => {
       const dataTypeLine = cp.dataType ? `\n\t\t\t\t<DataType>${cp.dataType}</DataType>` : '';
       const promptLine = cp.label ? `\n\t\t\t\t<PromptString>${cp.label}</PromptString>` : '';
       return `\t\t\t<AxReportParameterBase xmlns=""
 \t\t\t\t\ti:type="AxReportParameter">
-\t\t\t\t<Name>${firstDs.name}_ds_${cp.name}</Name>${dataTypeLine}${promptLine}
+\t\t\t\t<Name>${cp.name}</Name>${dataTypeLine}${promptLine}
 \t\t\t\t<DefaultValue />
 \t\t\t\t<Values />
 \t\t\t</AxReportParameterBase>`;
@@ -1057,7 +924,7 @@ ${contractParamsXml}${contractParamsXml ? '\n' : ''}\t\t\t<AxReportParameterBase
       // Build one RDL DataSet per AxReportDataSet
       const buildRdlDataset = (ds: DatasetDef): string => {
         const dsDpParam   = `${ds.dpClassName.toUpperCase()}_DynamicParameter`;
-        const contractParamNamesRdl = (ds.contractParams || []).map(cp => `${ds.name}_ds_${cp.name}`);
+        const contractParamNamesRdl = (ds.contractParams || []).map(cp => cp.name);
         const paramNames  = [
           'AX_PartitionKey', 'AX_CompanyName', 'AX_UserContext',
           'AX_RenderingCulture', 'AX_ReportContext', 'AX_RdpPreProcessedId',
@@ -1111,7 +978,7 @@ ${rdlFields}      <rd:DataSetInfo>
         const hCells = ds.fields.map(f => [
           `            <TablixCell><CellContents>`,
           `              <Textbox Name="Textbox_${f.name}_H">`,
-          `                <CanGrow>true</CanGrow><Value>${f.name}</Value>`,
+          `                <CanGrow>true</CanGrow><Value>${/^@[A-Za-z_]\w*(?::\w+)?$/.test(f.caption ?? '') ? `=Labels!${f.caption}` : escapeXml(f.caption || f.name)}</Value>`,
           `                <Style><FontWeight>Bold</FontWeight>`,
           `                  <BackgroundColor>LightGrey</BackgroundColor>`,
           `                  <Border><Style>Solid</Style></Border>`,
@@ -1169,8 +1036,8 @@ ${rdlFields}      <rd:DataSetInfo>
         : `        <ReportItems />`;
 
       // ReportParameters — 6 AX system params + DynamicParameter + contract params (all hidden)
-      const contractRdlParams = (firstDs.contractParams || []).map(cp => ({
-        name: `${firstDs.name}_ds_${cp.name}`,
+      const contractRdlParams = reportParams.map(cp => ({
+        name: cp.name,
         nullable: true, blank: true, usedInQuery: true,
       }));
       const rdlParamDefs = [
@@ -1376,7 +1243,7 @@ ${defaultParamGroupXml}
       case 'security-role-extension':
         return this.generateAxSecurityRoleExtensionXml(objectName, properties);
       case 'business-event':
-        return XmlTemplateGenerator.generateBusinessEventXml(objectName, properties);
+        return XmlTemplateGenerator.generateBusinessEventXml(objectName, properties, sourceCode);
       case 'tile':
         return XmlTemplateGenerator.generateAxTileXml(objectName, properties);
       case 'kpi':
@@ -1449,7 +1316,7 @@ ${defaultParamGroupXml}
    *  2. <AxEnum> without xmlns:i="http://www.w3.org/2001/XMLSchema-instance"
    *     The attribute is required for the i:type resolution inside the file.
    *
-   *  3. More than 251 <AxEnumValue> elements — D365FO compiler hard limit.
+   *  3. A member with the value 255, which xppc reserves (warning only, the XML is the caller's).
    */
   static sanitizeEnumXml(xml: string): string {
     // 1. Rename <Values> container to <EnumValues>
@@ -1467,12 +1334,11 @@ ${defaultParamGroupXml}
       console.error('[sanitizeEnumXml] Added xmlns:i to <AxEnum>');
     }
 
-    // 3. Validate max 251 enum values (D365FO compiler hard limit, MS Learn confirmed)
-    const valueCount = (xml.match(/<AxEnumValue>/g) ?? []).length;
-    if (valueCount > 251) {
+    // 3. Warn about the one value xppc refuses
+    if (new RegExp(`<Value>\\s*${RESERVED_ENUM_VALUE}\\s*</Value>`).test(xml)) {
       console.error(
-        `[sanitizeEnumXml] ⚠️ WARNING: ${valueCount} enum values detected — D365FO supports max 251 (0–250). ` +
-        `The compiler will reject this file. Consider splitting into multiple enums or using a class hierarchy.`
+        `[sanitizeEnumXml] ⚠️ WARNING: enum value ${RESERVED_ENUM_VALUE} is reserved — the compiler will reject this file. ` +
+        `Use another number, for example 256.`
       );
     }
 
@@ -2292,6 +2158,7 @@ ${defaultParamGroupXml}
     const enumValueSpecs: Array<{
       name: string; label?: string; value?: number; countryRegionCodes?: string;
     }> = Array.isArray(properties?.enumValues) ? properties.enumValues : [];
+    for (const v of enumValueSpecs) assertEnumValueNotReserved(v.value, name, v.name);
 
     let enumValuesXml: string;
     if (enumValueSpecs.length === 0) {
@@ -2538,49 +2405,40 @@ ${relationsXml}
    * Generate BusinessEventsContract class XML (AxClass) for a Business Event.
    * The class extends BusinessEventsBase and includes a companion contract class.
    */
-  static generateBusinessEventXml(name: string, properties?: Record<string, any>): string {
-    const label      = properties?.label     || `@TODO:${name}Label`;
-    const helpText   = properties?.helpText  || `@TODO:${name}HelpText`;
-    const module     = properties?.module    || 'ModuleAxapta::Other';
-    const contractName = `${name}Contract`;
+  static generateBusinessEventXml(name: string, properties?: Record<string, any>, sourceCode?: string): string {
+    // The caller's class is the event. It used to be dropped for the template below, with a success reply.
+    if (sourceCode?.trim()) return XmlTemplateGenerator.generateAxClassXml(name, sourceCode, properties);
 
+    // The attribute takes a label without its '@': BusinessEventsAttribute resolves 'File:Id' itself.
+    const text = (value: unknown): string => String(value ?? name).replace(/^@/, '').replace(/(['\\])/g, '\\$1');
+    const module = properties?.module || 'ModuleAxapta::General';
+    const contractName = `${name}Contract`;
     const source =
-`[BusinessEvents(classStr(${contractName}),
-    '${name}',
-    '${name}',
-    ${module})]
+`[BusinessEvents(classStr(${contractName}), '${text(properties?.label)}', '${text(properties?.helpText ?? properties?.label)}', ${/::/.test(module) ? module : `ModuleAxapta::${module}`})]
 public final class ${name} extends BusinessEventsBase
 {
     private ${contractName} contract;
 
-    public static ${name} newFromContract(${contractName} _contract)
+    private void new()
     {
-        ${name} event = new ${name}();
-        event.contract = _contract;
-        return event;
     }
 
-    [Hookable(false)]
+    public static ${name} newFromContract(${contractName} _contract)
+    {
+        ${name} businessEvent = new ${name}();
+        businessEvent.contract = _contract;
+
+        return businessEvent;
+    }
+
+    [Wrappable(false), Replaceable(false)]
     public BusinessEventsContract buildContract()
     {
         return contract;
     }
-}
-
-// ── Contract class ──────────────────────────────────────────────────────────
-[DataContractAttribute]
-public final class ${contractName} extends BusinessEventsContract
-{
-    // TODO: add private fields and parmXxx() methods for the event payload
-
-    public static ${contractName} newDefault()
-    {
-        ${contractName} c = new ${contractName}();
-        return c;
-    }
 }`;
 
-    return XmlTemplateGenerator.generateAxClassXml(name, source, { label, helpText });
+    return XmlTemplateGenerator.generateAxClassXml(name, source);
   }
 
   /**
@@ -2641,7 +2499,7 @@ public final class ${contractName} extends BusinessEventsContract
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxConfigurationKey xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>${name}</Name>
-\t<Label>${escapeXml(label)}</Label>${parentKey ? `\n\t<ParentKey>${parentKey}</ParentKey>` : ''}${licenseCode ? `\n\t<LicenseCode>${licenseCode}</LicenseCode>` : ''}${tags ? `\n\t<Tags>${escapeXml(tags)}</Tags>` : ''}
+\t<Label>${escapeXml(label)}</Label>${licenseCode ? `\n\t<LicenseCode>${licenseCode}</LicenseCode>` : ''}${parentKey ? `\n\t<ParentKey>${parentKey}</ParentKey>` : ''}${tags ? `\n\t<Tags>${escapeXml(tags)}</Tags>` : ''}
 </AxConfigurationKey>`;
   }
 
@@ -2665,12 +2523,18 @@ public final class ${contractName} extends BusinessEventsContract
 
     const constrainedXml = buildConstrainedTablesXml(properties?.constrainedTables, '\t\t');
 
+    // Serializer order, as every shipped policy has it: Name, ConstrainedTable,
+    // ContextString, ContextType, Enabled, Label, Operation, PrimaryTable, Query,
+    // RoleName, ConstrainedTables. The reader drops an element that comes after one
+    // it has already passed, without an error. ContextType was written after Label
+    // and RoleName before PrimaryTable, so a Role policy came back with its context
+    // at the default and without its PrimaryTable and Query.
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxSecurityPolicy xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>${name}</Name>
-\t<ConstrainedTable>${constrainedTable}</ConstrainedTable>
+\t<ConstrainedTable>${constrainedTable}</ConstrainedTable>${contextType ? `\n\t<ContextType>${contextType}</ContextType>` : ''}
 \t<Enabled>${enabled}</Enabled>
-\t<Label>${escapeXml(label)}</Label>${contextType ? `\n\t<ContextType>${contextType}</ContextType>` : ''}${roleName ? `\n\t<RoleName>${roleName}</RoleName>` : ''}${primaryTable ? `\n\t<PrimaryTable>${primaryTable}</PrimaryTable>` : ''}${query ? `\n\t<Query>${query}</Query>` : ''}
+\t<Label>${escapeXml(label)}</Label>${primaryTable ? `\n\t<PrimaryTable>${primaryTable}</PrimaryTable>` : ''}${query ? `\n\t<Query>${query}</Query>` : ''}${roleName ? `\n\t<RoleName>${roleName}</RoleName>` : ''}
 \t<ConstrainedTables>${constrainedXml ? `\n${constrainedXml}\n\t` : ''}</ConstrainedTables>
 </AxSecurityPolicy>`;
   }

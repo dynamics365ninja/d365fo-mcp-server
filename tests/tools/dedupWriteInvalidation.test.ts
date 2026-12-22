@@ -18,6 +18,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { labelSearchCallCount, recordLabelSearchCall, resetLabelSearchHistory, searchBudgetNotice } from '../../src/utils/labelSearchHistory';
 import { clearAllInFlight, clearDedupCache } from '../../src/utils/callDedup';
 
 /** What the fake object reader currently "sees on disk". Mutated by the fake writer. */
@@ -123,5 +124,22 @@ describe('dedup cache is invalidated by writes (dispatcher wiring)', () => {
     // (extensions, references, search hits, the symbol index), so scoping the
     // blast radius would be a guess about it.
     expect(readCalls.n).toBe(2);
+  });
+});
+
+describe('the label search count ends with work on an object', () => {
+  it('the first search of the next task is not "call 5", a read between searches does not reset it', async () => {
+    const handler = await buildHandler();
+    resetLabelSearchHistory();
+    for (let i = 0; i < 4; i++) recordLabelSearchCall();
+
+    await handler(READ, {});
+    expect(labelSearchCallCount()).toBe(4);
+    expect(searchBudgetNotice()).toContain('label search call 4 since you last worked on an object');
+
+    await handler(WRITE, {});
+    recordLabelSearchCall();
+    expect(labelSearchCallCount()).toBe(1);
+    expect(searchBudgetNotice()).toBe('');
   });
 });

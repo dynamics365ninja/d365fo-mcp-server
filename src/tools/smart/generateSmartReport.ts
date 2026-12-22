@@ -50,23 +50,6 @@ import { fieldEdtNames, resolveEdtRelations } from '../xml/edtRelationResolver.j
 import { applyMenuItemBpDefaults } from '../xml/menuItemBpDefaults.js';
 import { menuItemKindOf } from '../../utils/bpCreateDefaults.js';
 
-/**
- * The field a report temp table's unique index is built on.
- *
- * `buildPrimaryKeyIndex` always emits a UNIQUE index, and this scaffold used to
- * hand it the table's FIRST field. A report temp table has no natural key — it is
- * a bag of rows produced by processReport() — so that made the first column
- * unique by accident, and under `designStyle="GroupedWithTotals"` the first
- * column is by construction the GROUP key: the table could then hold exactly one
- * row per group, and the second customer in a group failed on a duplicate key.
- * At RUN time. The metadata builds clean and nothing else notices, which is why
- * an eval run had to find it.
- *
- * RecId is the honest answer: every table has one, it is always unique, and it
- * asserts nothing false about the data.
- */
-const REPORT_TMP_KEY_FIELD = 'RecId';
-
 interface ReportFieldSpec {
   /** Field name on the TmpTable (e.g. "ItemId", "Amount") */
   name: string;
@@ -375,6 +358,7 @@ export async function handleGenerateSmartReport(
     objectName: finalName,
     objectType: 'report',
     targetModel: resolvedModel,
+    packagePath: pkgPath,
   });
   if (anchorRefusal) return anchorRefusal;
 
@@ -385,6 +369,8 @@ export async function handleGenerateSmartReport(
   const controllerClassName = `${finalName}Controller`;
   const uiBuilderClassName = `${finalName}UIBuilder`;
   const reportCaption = caption || finalName;
+  // A doc comment names the report, not the id of its label.
+  const docCaption = reportCaption.startsWith('@') ? finalName : reportCaption;
 
   // A Label property holds a label ID or nothing: prose there is a
   // BPErrorLabelIsText, and shipped metadata omits the Label freely (39 of 200
@@ -570,7 +556,9 @@ export async function handleGenerateSmartReport(
     tableGroup: 'Main',
     tableType: 'TempDB',
     fields: tableFields,
-    indexes: [builder.buildPrimaryKeyIndex(tmpTableName, [REPORT_TMP_KEY_FIELD])],
+    // No index: the table is a bag of rows with no natural key. A unique one on the first field
+    // allowed one row per group, at run time; one on RecId is BPErrorTableNaturalKeyWithRecordID.
+    // 430 of the 798 shipped TempDB *Tmp tables have none.
   });
 
   generatedObjects.push({
@@ -593,7 +581,6 @@ export async function handleGenerateSmartReport(
       tableGroup: 'Main',
       tableType: 'TempDB',
       fields: ds.tableFields,
-      indexes: [builder.buildPrimaryKeyIndex(ds.tmpTableName, [REPORT_TMP_KEY_FIELD])],
     });
     generatedObjects.push({
       objectType: 'table',
@@ -682,7 +669,7 @@ export async function handleGenerateSmartReport(
 
   const contractSourceCode = [
     `/// <summary>`,
-    `/// Data contract for the ${reportCaption} report.`,
+    `/// Data contract for the ${docCaption} report.`,
     `/// Defines dialog parameters shown to the user before report execution.`,
     `/// </summary>`,
     contractClassAttr,
@@ -716,7 +703,7 @@ export async function handleGenerateSmartReport(
       : 'parmMyParameter';
     const uiBuilderSourceCode = [
       `/// <summary>`,
-      `/// UI builder for the ${reportCaption} report dialog.`,
+      `/// UI builder for the ${docCaption} report dialog.`,
       `/// Customizes dialog fields (lookups, dependent fields, events).`,
       `/// </summary>`,
       `public class ${uiBuilderClassName} extends SrsReportDataContractUIBuilder`,
@@ -775,13 +762,17 @@ export async function handleGenerateSmartReport(
     ? `[\n${dpAttrLines.join(',\n')}\n]`
     : '';
 
+  // X++ ignores case: a local `CustGroup` hides the table of that name in the query to be written.
+  const localNameOf = (name: string): string =>
+    (lookupSymbolNocase(rdb, name, ['table']) ? `${name.charAt(0).toLowerCase()}${name.slice(1)}Filter` : name);
+
   // Contract parameter fetch — identical for the pre-processed variant
   const contractFetchLines = (contractParms.length > 0)
     ? [
         `        ${contractClassName} ${contractVarName} = this.parmDataContract() as ${contractClassName};`,
         ...contractParms.map(p => {
           const methodName = `parm${p.name.charAt(0).toUpperCase()}${p.name.slice(1)}`;
-          return `        ${p.type} ${p.name} = ${contractVarName}.${methodName}();`;
+          return `        ${p.type} ${localNameOf(p.name)} = ${contractVarName}.${methodName}();`;
         }),
         ``,
       ]
@@ -868,7 +859,7 @@ export async function handleGenerateSmartReport(
 
   const dpSourceCode = [
     `/// <summary>`,
-    `/// Data provider for the ${reportCaption} report.`,
+    `/// Data provider for the ${docCaption} report.`,
     `/// Extends <c>${dpBaseClass}</c> and populates the <c>${tmpTableName}</c> temporary table.`,
     `/// </summary>`,
     dpClassAttr,
@@ -1031,7 +1022,7 @@ export async function handleGenerateSmartReport(
 
     const controllerSourceCode = [
       `/// <summary>`,
-      `/// Controller for the ${reportCaption} report.`,
+      `/// Controller for the ${docCaption} report.`,
       `/// Extends <c>${ctrlBaseClass}</c> to provide menu item integration`,
       `/// and pre-prompt contract initialization.`,
       `/// </summary>`,
@@ -1080,11 +1071,23 @@ export async function handleGenerateSmartReport(
   // ──────────────────────────────────────────────────────────────────────────
   // 6. AxReport XML + RDL (multi-dataset, page header, optional grouped tablix)
   // ──────────────────────────────────────────────────────────────────────────
+  // The column header is the label of the field: the caller's, else the one of its EDT.
+  const headerOf = (f: ReportFieldSpec): string | undefined => {
+    if (f.label) return f.label;
+    let edt = f.edt;
+    for (let depth = 0; edt && depth < 10; depth++) {
+      const row = rdb.prepare('SELECT label, extends FROM edt_metadata WHERE edt_name = ? COLLATE NOCASE LIMIT 1')
+        .get(edt) as { label?: string; extends?: string } | undefined;
+      if (row?.label?.startsWith('@')) return row.label;
+      edt = row?.extends;
+    }
+    return undefined;
+  };
   const reportFieldDefs = reportFields.map(f => ({
     name: f.name,
     alias: `${tmpTableName}.1.${f.name}`,
     dataType: f.dataType || 'System.String',
-    caption: f.label,
+    caption: headerOf(f),
   }));
 
   const reportContractParams = contractParms.map(p => ({
@@ -1118,7 +1121,7 @@ export async function handleGenerateSmartReport(
           name: f.name,
           alias: `${ds.tmpTableName}.1.${f.name}`,
           dataType: f.dataType || 'System.String',
-          caption: f.label,
+          caption: headerOf(f),
         })),
       })),
     ];
@@ -1303,7 +1306,9 @@ export async function handleGenerateSmartReport(
         ...(labelAdvisory ? ['', labelAdvisory] : []),
         ``,
         `⛔ DO NOT call \`d365fo_file(action="create")\` — all files are already written to disk.`,
-        `⛔ DO NOT call \`generate\` again — task is COMPLETE.`,
+        `⛔ DO NOT call \`generate\` again.`,
+        ``,
+        `⚠️ processReport() in the data provider is a stub (TODO): until it fills the table, and applies the contract's parameters, the report is empty.`,
         ``,
         `Next steps:`,
         `1. Open Visual Studio and reload the project (close/reopen solution)`,

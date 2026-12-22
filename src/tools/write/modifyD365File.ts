@@ -59,6 +59,7 @@ import { edtExtensionRefusal } from '../xml/edtExtensionGuard.js';
 import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
 import { securityReferenceTypeRefusal } from './securityReferences.js';
 import { missingExtensionVerdict, renderCreateWithOperations } from './missingExtension.js';
+import { MODIFY_OBJECT_TYPES } from '../specs/modifyObjectTypes.js';
 import { verifyWrittenFile, renderWriteVerification, runInlineBpCheck, membershipOf, bridgeMessageNote, renderBatchEditHint, verifyFormElementOrder, readBackAfterModify } from './inlineWriteVerification.js';
 import { lintXppSelect } from '../../utils/xppSelectLint.js';
 import { validateWrittenXpp } from './inlineXppValidation.js';
@@ -246,18 +247,7 @@ function unresolvedObjectError(
 }
 
 export const ModifyD365FileArgsSchema = z.object({
-  objectType: z.enum([
-    'class', 'table', 'form', 'enum', 'query', 'view', 'edt', 'data-entity', 'report',
-    'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-    'data-entity-extension', 'query-extension', 'map',
-    'menu-item-display', 'menu-item-action', 'menu-item-output',
-    'menu-item-display-extension', 'menu-item-action-extension', 'menu-item-output-extension',
-    'menu', 'menu-extension',
-    'security-privilege', 'security-duty', 'security-role', 'security-duty-extension', 'security-role-extension',
-    'ignore-diagnostic-list',
-    'model-descriptor',
-    'service',
-  ]).describe('Type of D365FO object'),
+  objectType: z.enum(MODIFY_OBJECT_TYPES).describe('Type of D365FO object'),
   objectName: z.string().optional().describe(
     'Name of the object to modify. Optional when filePath is provided — it is then ' +
     'derived from the file basename (the bridge resolves objects by name, which the ' +
@@ -2292,7 +2282,7 @@ async function runModify(
 
     // The offline rule set on the same text. The object's <Declaration> supplies
     // the class header a method snippet lacks; without it, fewer rules apply.
-    const xppRuleNote = writtenXpp ? validateWrittenXpp(writtenXpp, afterContent, operation === 'replace-code' ? args.oldCode : undefined) : '';
+    const xppRuleNote = writtenXpp ? validateWrittenXpp(writtenXpp, afterContent, operation === 'replace-code' ? args.oldCode : undefined, context.symbolIndex) : '';
 
     const changedLinesNote = replaceCodeBefore !== null && afterContent !== null
       ? renderChangedLines(replaceCodeBefore, afterContent)

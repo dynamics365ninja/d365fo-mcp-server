@@ -686,6 +686,7 @@ export async function handleGenerateSmartTable(
     objectName: finalName,
     objectType: 'table',
     targetModel: resolvedModel,
+    packagePath,
   });
   if (anchorRefusal) return anchorRefusal;
 
