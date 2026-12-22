@@ -9,9 +9,11 @@ import {
   directXmlAddDataEntityDataSource, directXmlAddDataEntityField, directXmlSetTableFieldProperties,
   directXmlMakeEntityFieldComputed, directXmlRemoveDataEntityField, directXmlAddDataEntityUnmappedField, viaXmlFallback,
   directXmlAddDataEntityRelation, directXmlRemoveDataEntityRelation, directXmlSetEntityExtensionFieldProps,
+  directXmlAddQueryField,
 } from './directXmlWriters.js';
 import * as path from 'path';
 import { hasTagsToWrite } from './tagsApply.js';
+import { normalizeTagsInput } from '../xml/tagsEdit.js';
 import { entityFieldNames } from '../xml/dataEntityRelationEdit.js';
 import { renderOpSpec } from '../specs/d365foFileOpSpecs.js';
 import { z } from 'zod';
@@ -87,6 +89,7 @@ export async function entityAddDataSource(filePath: string, args: Args): Promise
   // The form vocabulary (ExistJoin/NotExistJoin) is accepted for the query's ExistsJoin/NoExistsJoin.
   const joinMode = /^exist(s)?join$/i.test(mode) ? 'ExistsJoin'
     : /^notexist(s)?join$/i.test(mode) ? 'NoExistsJoin' : (mode || undefined);
+  const dynamicFieldsOff = args.dynamicFields === false || args.dynamicFields === 'false' || args.dynamicFields === 'No';
   const r = await directXmlAddDataEntityDataSource(filePath, {
     name: args.dataSourceName,
     table: args.dataSourceTable,
@@ -95,7 +98,12 @@ export async function entityAddDataSource(filePath: string, args: Args): Promise
     joinField: args.joinField,
     relatedField: args.relatedField,
     readOnly: args.dataSourceReadOnly === true,
+    dynamicFields: dynamicFieldsOff ? false : undefined,
   });
+  if (r?.success && dynamicFieldsOff) {
+    r.message += `\nDynamicFields is off: it selects no columns yet. Select them with add-query-field ` +
+      `(objectType="data-entity", dataSource="${args.dataSourceName}"), or by add-field (dataField + dataSource), which adds the entry itself.`;
+  }
   return r ? viaXmlFallback(r) : null;
 }
 
@@ -163,28 +171,48 @@ export async function entityAddField(filePath: string, args: Args): Promise<OpRe
     label: args.fieldLabel,
     mandatory: args.fieldMandatory === undefined ? undefined : String(args.fieldMandatory),
   });
+  if (r?.success) {
+    // A data source with DynamicFields=No selects only what its <Fields> list names: without the entry the
+    // mapped field fails at build. DynamicFields=Yes is reported by the writer and left alone.
+    const tags = normalizeTagsInput(args.tags) || undefined;
+    const q = await directXmlAddQueryField(filePath, [{ dataSource: String(args.dataSource), fieldName: String(args.dataField), tags }]);
+    if (!q) r.message += `\n⚠️ Could not check whether data source '${args.dataSource}' selects '${args.dataField}'; verify with add-query-field.`;
+    else if (!q.success) {
+      // The entity field is already written: say so, and fail, so the build break is not hidden behind a ✅.
+      return viaXmlFallback({
+        success: false,
+        message: `${r.message}\n❌ The entity field was written, but its query field was not: ${q.message}\n` +
+          `Fix it with add-query-field (objectType="data-entity", dataSource="${args.dataSource}", fieldName="${args.dataField}", fieldAlias=<free name>).`,
+      });
+    }
+    else if (q.message.includes('✅')) r.message += `\n${q.message.split('\n')[0]}`;
+  }
   return r ? viaXmlFallback(r) : null;
 }
 
 /**
- * modify-field on a data-entity-extension: Label / HelpText / Mandatory / AllowEdit of a mapped
- * field already in the file, edited in place. Anything else is refused by name. Returns null when
- * the file is not an extension (the caller then falls through to the bridge).
+ * modify-field on a data-entity or data-entity-extension: Label / HelpText / Mandatory / AllowEdit /
+ * AllowEditOnCreate of a mapped field already in the file, edited in place (the bridge's ModifyField
+ * only looks up tables). An empty fieldLabel / fieldHelpText removes the element. Anything else is
+ * refused by name. Returns null when the file is neither (the caller then falls through to the bridge).
  */
-export async function modifyExtensionFieldOp(filePath: string, args: Args): Promise<OpResult> {
+export async function modifyEntityFieldOp(filePath: string, args: Args, kind: 'data-entity' | 'data-entity-extension' = 'data-entity-extension'): Promise<OpResult> {
   const unsupported = ['fieldType', 'fieldEnumType', 'fieldStringSize', 'fieldIgnoreEdtRelation', 'fieldGroupPrompt', 'dataField', 'dataSource']
     .filter(k => args[k] !== undefined && args[k] !== '');
   if (unsupported.length) {
     return {
       success: false,
       message:
-        `❌ modify-field on a data-entity-extension supports fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit and fieldAllowEditOnCreate only; ` +
-        `${unsupported.join(', ')} not supported — nothing was written.`,
+        `❌ modify-field on a ${kind} supports fieldLabel, fieldHelpText, fieldMandatory, fieldAllowEdit and fieldAllowEditOnCreate only; ` +
+        `${unsupported.join(', ')} not supported — nothing was written.` +
+        (kind === 'data-entity' ? ' To change the binding or type of a mapped field, remove-field and add-field it again.' : ''),
     };
   }
   const props: Record<string, string> = {};
-  if (args.fieldLabel) props.Label = String(args.fieldLabel);
-  if (args.fieldHelpText) props.HelpText = String(args.fieldHelpText);
+  // Blank (empty or whitespace-only) text clears the property.
+  const text = (v: unknown) => (String(v).trim() === '' ? '' : String(v));
+  if (args.fieldLabel !== undefined && args.fieldLabel !== null) props.Label = text(args.fieldLabel);
+  if (args.fieldHelpText !== undefined && args.fieldHelpText !== null) props.HelpText = text(args.fieldHelpText);
   if (args.fieldMandatory !== undefined) props.Mandatory = args.fieldMandatory ? 'Yes' : 'No';
   if (args.fieldAllowEdit !== undefined) props.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
   if (args.fieldAllowEditOnCreate !== undefined) props.AllowEditOnCreate = args.fieldAllowEditOnCreate ? 'Yes' : 'No';
@@ -194,7 +222,7 @@ export async function modifyExtensionFieldOp(filePath: string, args: Args): Prom
   return directXmlSetEntityExtensionFieldProps(filePath, String(args.fieldName), props);
 }
 
-/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt), as XML property → value. */
+/** modify-field properties written to the XML (AllowEdit / IgnoreEDTRelation / GroupPrompt / Label / HelpText when clearing), as XML property → value. */
 export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   const out: Record<string, string> = {};
   if (args.fieldAllowEdit !== undefined) out.AllowEdit = args.fieldAllowEdit ? 'Yes' : 'No';
@@ -202,6 +230,10 @@ export function xmlOnlyFieldProps(args: Args): Record<string, string> {
   if (args.fieldIgnoreEdtRelation !== undefined) out.IgnoreEDTRelation = args.fieldIgnoreEdtRelation ? 'Yes' : 'No';
   // An empty string is a value here: it removes the element.
   if (args.fieldGroupPrompt !== undefined && args.fieldGroupPrompt !== null) out.GroupPrompt = String(args.fieldGroupPrompt);
+  // An explicit empty string means "remove the <Label> / <HelpText> element". Non-empty values
+  // go through the bridge (fieldProps.label / .helpText), so only the removal case lands here.
+  if (args.fieldLabel === '') out.Label = '';
+  if (args.fieldHelpText === '') out.HelpText = '';
   return out;
 }
 
@@ -289,6 +321,17 @@ export async function modifyFieldOp(
   if (args.fieldEnumType) fieldProps.enumType = args.fieldEnumType;
   if (args.fieldStringSize) fieldProps.stringSize = String(args.fieldStringSize);
   const xmlOnly = xmlOnlyFieldProps(args);
+  // Label/HelpText clearing only works on AxTable(Extension) XML. Catch non-table object types
+  // early: directXmlSetTableFieldProperties returns null for them and the caller would see a
+  // confusing "object not in metadata" error rather than a clear refusal.
+  if (xmlOnly.Label === '' || xmlOnly.HelpText === '') {
+    let xml = '';
+    try { xml = await fs.readFile(filePath, 'utf-8'); } catch {}
+    if (xml && !/<AxTable(?:Extension)?\b/.test(xml)) {
+      const props = (['Label', 'HelpText'] as const).filter(k => xmlOnly[k] === '').join('/');
+      return viaXmlFallback({ success: false, message: `❌ modify-field: clearing ${props} applies to table and table-extension fields only — nothing was written.` });
+    }
+  }
   const hasXmlOnly = Object.keys(xmlOnly).length > 0;
   const bridgeHasWork = Object.keys(fieldProps).length > 0;
   let result: OpResult = null;
@@ -365,5 +408,5 @@ export const ENTITY_AND_FIELD_ZOD_PARAMS = {
   dataSources: z.array(z.string()).optional().describe('add-query-field: several data sources of ONE query, all-or-nothing (e.g. every union branch).'),
   fieldAlias: z.string().optional().describe('add-query-field: <Name> of the new field entry; defaults to fieldName.'),
   useRelations: z.boolean().optional().describe('add-data-source on a query-extension: true writes UseRelations=Yes and no relation (instead of joinField + relatedField or relationName).'),
-  dynamicFields: z.boolean().optional().describe('add-data-source on a query-extension: false selects no fields (list them with add-query-field); default DynamicFields=Yes.'),
+  dynamicFields: z.boolean().optional().describe('add-data-source on a query-extension or data-entity: false selects no fields (list them with add-query-field); default DynamicFields=Yes.'),
 };

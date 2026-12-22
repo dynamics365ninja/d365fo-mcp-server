@@ -163,7 +163,8 @@ export function readEntityForStaging(entityXml: string): StagingEntityInfo | und
 const opt = (indent: string, name: string, value: string | undefined): string =>
   value ? `${indent}<${name}>${value}</${name}>\n` : '';
 
-function fieldXml(f: StagingTableField, locked = false): string {
+/** One <AxTableField> of a staging table, indented for its place in the table's <Fields>. */
+export function stagingFieldXml(f: StagingTableField, locked = false): string {
   const t = '\t\t\t';
   return (
     `\t\t<AxTableField xmlns=""\n${t}i:type="${f.fieldType}">\n` +
@@ -211,10 +212,10 @@ export function buildStagingTableXml(spec: StagingTableSpec): string {
   const title2 = fields.find(f => f.name !== title1)?.name;
 
   const dmfFields =
-    fieldXml({ name: 'DefinitionGroup', fieldType: 'AxTableFieldString', extendedDataType: 'DMFDefinitionGroupName', stringSize: '60' }, true) +
-    fieldXml({ name: 'ExecutionId', fieldType: 'AxTableFieldString', extendedDataType: 'DMFExecutionId', stringSize: '90' }, true) +
-    fieldXml({ name: 'IsSelected', fieldType: 'AxTableFieldEnum', extendedDataType: 'DMFIsSelected', enumType: 'NoYes' }) +
-    fieldXml({ name: 'TransferStatus', fieldType: 'AxTableFieldEnum', enumType: 'DMFTransferStatus' });
+    stagingFieldXml({ name: 'DefinitionGroup', fieldType: 'AxTableFieldString', extendedDataType: 'DMFDefinitionGroupName', stringSize: '60' }, true) +
+    stagingFieldXml({ name: 'ExecutionId', fieldType: 'AxTableFieldString', extendedDataType: 'DMFExecutionId', stringSize: '90' }, true) +
+    stagingFieldXml({ name: 'IsSelected', fieldType: 'AxTableFieldEnum', extendedDataType: 'DMFIsSelected', enumType: 'NoYes' }) +
+    stagingFieldXml({ name: 'TransferStatus', fieldType: 'AxTableFieldEnum', enumType: 'DMFTransferStatus' });
 
   const indexFields = ['DefinitionGroup', 'ExecutionId', ...keyFields]
     .map(f => `\t\t\t\t<AxTableIndexField>\n\t\t\t\t\t<DataField>${f}</DataField>\n\t\t\t\t</AxTableIndexField>\n`)
@@ -256,7 +257,7 @@ export function buildStagingTableXml(spec: StagingTableSpec): string {
     `\t</FieldGroups>\n` +
     `\t<Fields>\n` +
     dmfFields +
-    fields.map(f => fieldXml(f, isKey.has(f.name))).join('') +
+    fields.map(f => stagingFieldXml(f, isKey.has(f.name))).join('') +
     `\t</Fields>\n` +
     `\t<FullTextIndexes />\n` +
     `\t<Indexes>\n\t\t<AxTableIndex>\n\t\t\t<Name>StagingIdx</Name>\n\t\t\t<AlternateKey>Yes</AlternateKey>\n` +

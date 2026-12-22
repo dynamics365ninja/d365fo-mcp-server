@@ -182,7 +182,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'string',
     description:
       'add-field on a data-entity(-extension) or a view: the data source the field reads from — a data ' +
-      'source NAME of the entity or view, not necessarily its table (e.g. "MyTable"). Required.',
+      'source NAME of the entity or view, not necessarily its table (e.g. "MyTable"). Required. ' +
+      'add-part: the form data source the part follows (optional).',
   },
   fields: {
     type: 'array of { name, edt?, type?, mandatory?, label? }',
@@ -260,7 +261,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   },
   newControlName: { type: 'string', description: 'rename-control: the new name of the control (controlName is the current one).' },
   newObjectName: { type: 'string', description: 'rename-object: the new name of the object (objectName is the current one), as written: no prefix is added.' },
-  dryRun: { type: 'boolean', description: 'rename-object: true (default) only lists the planned edits, false applies them.' },
+  dryRun: { type: 'boolean', description: 'rename-object, move-object: true (default) only lists the planned edits, false applies them.' },
+  targetModel: { type: 'string', description: 'move-object: the custom model to move the object into.' },
   positionType: {
     type: 'string',
     description:
@@ -418,8 +420,8 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   dynamicFields: {
     type: 'boolean',
     description:
-      'add-data-source on a query-extension: false selects no fields (list them with add-query-field); ' +
-      'default true writes <DynamicFields>Yes</DynamicFields>.',
+      'add-data-source on a query-extension or data-entity: false selects no fields (list them with ' +
+      'add-query-field); default true writes <DynamicFields>Yes</DynamicFields>.',
   },
   insertIfEmpty: {
     type: 'boolean',
@@ -558,6 +560,39 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     description:
       'add-data-entity-permission: REQUIRED — AOT name of the data entity to grant access to ' +
       '(e.g. "ContosoVendReceiptLineV2Entity"). Matched case-insensitively for idempotency.',
+  },
+  entityMethods: {
+    type: 'string[]',
+    description:
+      'add-data-entity-permission: methods of the data entity (OData actions) the privilege may invoke. Each ' +
+      'becomes an <AxSecurityDataEntityMethodPermission> with the full grant every shipped one carries ' +
+      '(Invoke with Correct+Create+Delete+Read+Update). On an entity the privilege already grants, only the ' +
+      'methods it does not list yet are added; its own grant changes only when a different accessLevel is sent.',
+  },
+  // form parts
+  partName: {
+    type: 'string',
+    description: 'add-part: REQUIRED — the <Name> of the part reference on the form (usually the menu item name).',
+  },
+  menuItemName: {
+    type: 'string',
+    description: 'add-part: the DISPLAY menu item that opens the part (FactBox, info part, form part). Defaults to partName.',
+  },
+  dataSourceRelation: {
+    type: 'string',
+    description: 'add-part: the relation the part follows from dataSource, e.g. "CustTable.DirPartyTable_FK" or "SelfLink".',
+  },
+  isLinked: {
+    type: 'string',
+    description: 'add-part: Yes | No | Auto (default Auto, not written).',
+  },
+  runMode: {
+    type: 'string',
+    description: 'add-part: Remote | Local (default Local, not written).',
+  },
+  partLocation: {
+    type: 'string',
+    description: 'add-part: Auto | PreviewPane (default Auto, not written).',
   },
   // service operations
   operationName: {
@@ -800,7 +835,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       '(default: the root), linkType is the join mode (default InnerJoin; OuterJoin for optional ' +
       'lookups), and joinField + relatedField are REQUIRED (joinField on the parent datasource, ' +
       'relatedField on the new table — DefaultDimension → DimensionSetEntity.RecId). dataSourceReadOnly=true ' +
-      'writes IsReadOnly. Map its fields afterwards with add-field (dataField + dataSource). ' +
+      'writes IsReadOnly. dynamicFields=false omits DynamicFields (= No): the joined table then selects only ' +
+      'the columns you name — add-field (dataField + dataSource) adds the matching query field itself, or use ' +
+      'add-query-field. Map its fields afterwards with add-field (dataField + dataSource). ' +
       'query-extension: joins a data source to joinSource — a data source of the base query (default: its ' +
       'only root) or one the extension adds (nested inside it); linkType is the join mode (default ' +
       'InnerJoin). The join is ONE of joinField + relatedField, relationName (a relation of the two tables, ' +
@@ -849,7 +886,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
     required: ['fieldName'],
     optional: ['dataSource', 'dataSources', 'fieldAlias', 'tags'],
     note:
-      'objectType="query" (AxQuery), or "query-extension" (below). Appends <AxQuerySimpleDataSourceField> (<Name>, <Field>) as the ' +
+      'objectType="query" (AxQuery), "data-entity" (the data sources of its ViewMetadata query) or "query-extension" (below). Appends <AxQuerySimpleDataSourceField> (<Name>, <Field>) as the ' +
       'LAST entry of the <Fields> list that the named data source OWNS. Pass dataSource (<Name> of a root ' +
       'or embedded data source at any depth, e.g. "MyTable") or dataSources (several, one all-or-nothing ' +
       'call — use it for a union query, whose branches must keep identical field lists, so the new column ' +
@@ -861,7 +898,9 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'index. tags writes <Tags> on the new entry (D365FO_DEFAULT_TAG is not applied to it). ' +
       'objectType="query-extension": dataSource is a data source of the base query (the entry goes into ' +
       'the extension\'s root <Fields> with its <Parent>) or one the extension adds; tags is not taken. ' +
-      'A data entity ViewMetadata query is not covered by this operation.',
+      'objectType="data-entity": dataSource is the root or a joined data source of the entity; pair it with ' +
+      'add-data-source dynamicFields=false so only the named columns of the joined table are selected. ' +
+      'add-field on an entity does this step itself.',
   },
   'remove-query-range': {
     required: ['dataSourceName', 'rangeName'],
@@ -978,6 +1017,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   },
   'move-control': FORM_OP_SPECS['move-control'],
   'wrap-controls': FORM_OP_SPECS['wrap-controls'],
+  'add-part': FORM_OP_SPECS['add-part'],
   'modify-property': {
     required: ['propertyPath', 'propertyValue'],
     optional: ['controlName', 'dataSourceName', 'tagsMode'],
@@ -1035,6 +1075,18 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'the same name) are listed, not changed. Labels are not touched. Refused for standard objects, for ' +
       'objects extended from a model the workspace does not develop, and for objects with a metadata ' +
       'extension (Name.Suffix). Single operation, not in operations[] with others. Build afterwards.',
+  },
+  'move-object': {
+    required: ['targetModel'],
+    optional: ['dryRun'],
+    note:
+      'Moves an object of a model this workspace develops into another custom model: the file, its entry in the ' +
+      'projects of the source model, and an entry in the project of the target model when it has one. A DRY RUN ' +
+      'unless dryRun:false. Checked first, from the files: types and label files the object uses from custom ' +
+      'packages the target does not reference, and code in other custom models that uses the object and does not ' +
+      'reference the target package (adding that reference may close a cycle). Any problem refuses the move. ' +
+      'Refused for Microsoft models on either side and for models the workspace does not develop. Types from ' +
+      'Microsoft packages are not read: build both packages afterwards. Single operation, not in operations[].',
   },
 };
 
@@ -1113,7 +1165,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   'security-privilege':
     'label, targetObject, objectType (MenuItemDisplay|MenuItemAction|MenuItemOutput|ServiceOperation), ' +
     'accessLevel (view|read = Read only, maintain = Correct+Create+Delete+Read+Update, plus Invoke on a ServiceOperation — nothing else is accepted; "full"/"edit" ' +
-    'used to degrade silently to Read-only), dataEntity (grants perms), entryPoints?[{objectName,objectType?,name?,accessLevel?}] for more than one',
+    'used to degrade silently to Read-only), dataEntity (grants perms), entityMethods?[] (methods of dataEntity it may invoke), entryPoints?[{objectName,objectType?,name?,accessLevel?}] for more than one',
   'security-policy':
     'label, primaryTable, query (the policy query), contextType?, roleName?, enabled? (default true), constrainedTable? ' +
     '(default true: the primary table itself), constrainedTables[{name,tableRelation? (default the name),constrained? (default true; false: ' +
