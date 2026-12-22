@@ -22,6 +22,7 @@
  */
 
 import { STRUCTURED_LIST_CAP } from '../utils/structuredOutput.js';
+import { applyModelScope, modelScopeNote } from '../utils/modelScope.js';
 import type { BridgeClient } from './bridgeClient.js';
 import { recordBridgeFailure } from './bridgeFailure.js';
 import { markRefreshStarted } from './debouncedRefresh.js';
@@ -1189,10 +1190,12 @@ export async function tryBridgeSearch(
         custom: customKeys.has(key(r.name, r.type)),
       })),
     ];
-    if (merged.length === 0) return null;
+    // MODEL_SCOPE: hits in custom models outside the scope are counted, not listed.
+    const scoped = applyModelScope(merged, r => r.model);
+    if (scoped.kept.length === 0 && scoped.hidden === 0) return null;
 
     // Exact name matches first — the bridge itself returns provider order (#15).
-    const ranked = rankCustomFirst(query, merged, r => r.name, r => !!r.custom)
+    const ranked = rankCustomFirst(query, scoped.kept, r => r.name, r => !!r.custom)
       .slice(0, Math.max(maxResults, spliced.length + splicedCustom));
 
     let out = `# Search: "${query}"${objectType ? ` (type: ${objectType})` : ''}\n\n`;
@@ -1223,6 +1226,7 @@ export async function tryBridgeSearch(
         `SQLite symbol index and prioritized (bridge window maxResults=${maxResults} had truncated them)._\n`;
     }
 
+    out += modelScopeNote(scoped);
     return { content: [{ type: 'text', text: out }] };
   } catch (e) {
     recordBridgeFailure(`searchObjects(${query})`, e);
@@ -3303,10 +3307,16 @@ export async function tryBridgeCocExtensions(
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.xrefAvailable) return null;
   try {
-    const result = await bridge.findExtensionClasses(baseClassName);
-    if (!result) return null;
+    const found = await bridge.findExtensionClasses(baseClassName);
+    if (!found) return null;
+    // MODEL_SCOPE: classes in custom modules outside the scope are counted, not listed.
+    const scoped = applyModelScope(found.extensions, e => e.module);
+    const result = scoped.hidden > 0
+      ? { ...found, extensions: scoped.kept, count: scoped.kept.length }
+      : found;
     const binary = binaryIsvClasses?.(result.extensions.map(e => e.className)) ?? new Set<string>();
-    return { content: [{ type: 'text', text: formatCocExtensions(result, methodName, xrefSourceLabel(bridge), binary) }] };
+    const text = formatCocExtensions(result, methodName, xrefSourceLabel(bridge), binary) + modelScopeNote(scoped);
+    return { content: [{ type: 'text', text }] };
   } catch (e) {
     recordBridgeFailure(`findExtensionClasses(${baseClassName})`, e);
     return null;

@@ -5,6 +5,7 @@
  */
 
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
+import { isOutOfScope, modelScopeNote } from '../../utils/modelScope.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeEventHandlers } from '../../bridge/index.js';
@@ -172,7 +173,14 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
 
     const byEvent = new Map<string, HandlerEntry[]>();
 
+    // MODEL_SCOPE: handlers in custom models outside the scope are counted, not listed.
+    const scopeHidden = { hidden: 0, hiddenModels: [] as string[] };
     const addHandler = (entry: HandlerEntry) => {
+      if (isOutOfScope(entry.model)) {
+        scopeHidden.hidden++;
+        if (!scopeHidden.hiddenModels.includes(entry.model)) scopeHidden.hiddenModels.push(entry.model);
+        return;
+      }
       const key = entry.event || '(unknown event)';
       if (!byEvent.has(key)) byEvent.set(key, []);
       // Deduplicate
@@ -259,6 +267,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       }
     }
 
+    output += modelScopeNote(scopeHidden);
     return { content: [{ type: 'text', text: output }] };
   } catch (error) {
     return {

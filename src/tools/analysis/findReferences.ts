@@ -5,6 +5,7 @@
  */
 
 import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
+import { applyModelScope, modelScopeNote } from '../../utils/modelScope.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
@@ -830,6 +831,10 @@ async function findReferencesCore(
       : [];
     references.push(...intraTypeRefs);
 
+    // MODEL_SCOPE: references in custom models outside the scope are counted, not listed.
+    const scopedRefs = applyModelScope(references, r => r.model);
+    references.splice(0, references.length, ...scopedRefs.kept);
+
     totalReferences = references.length;
     const limitedReferences = references.slice(0, limit);
     const summary = generateReferenceSummary(limitedReferences);
@@ -879,6 +884,7 @@ async function findReferencesCore(
           : ` Its form data sources are not available from this index.`) +
         `\n`;
     }
+    output += modelScopeNote(scopedRefs);
     output += `\n`;
     if (formsUsingTable) output += renderFormsUsingTable(ftsName, formsUsingTable);
 

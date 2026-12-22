@@ -68,6 +68,7 @@ Which developer box this is and where its X++ packages live.
 | `environment.packagePath` | setup | `D365FO_PACKAGE_PATH` | — | AOT packages folder (PackagesLocalDirectory) used as the read-only source for indexing. Machine-wide on a traditional VM; UDE resolves it from the XPP config instead. Left empty, the server scans the machine's drives for AosService\\PackagesLocalDirectory — which volume that is depends on the VM image (K:, C:, J:, …). |
 | `environment.scanDrives` | advanced | `D365FO_SCAN_DRIVES` | — | Comma-separated letters the packages-root scan probes when no packagePath is configured, e.g. "C,K". Empty probes C: to Z: — the letters that have ever held AosService first, the rest inside a 2 s budget. Set it on a machine with a disconnected mapped network drive: one stat on such a drive stalls for the SMB timeout, and the scan runs on the first tool call of a session. |
 | `environment.customModels` | setup | `CUSTOM_MODELS` | — | Your own (non-Microsoft) models, comma-separated. They are indexed with priority and treated as writable. Find them in VS → Dynamics 365 → Model Management → View models. UDE detects these automatically. Re-read from the config file (or `.env`) while the server runs, so an edit applies without a restart. |
+| `environment.modelScope` | advanced | `MODEL_SCOPE` | — | The custom models (or packages) one project uses, comma-separated. When set, search, find_references and extension_info leave out results from custom models outside this list and say how many they left out. Microsoft and other standard models are never filtered. For a server that reads several custom repositories: set it per project, in that project's MCP server env. Empty = every model counts. |
 | `environment.xppConfigName` | setup | `XPP_CONFIG_NAME` | — | Name of a config file in %LOCALAPPDATA%\\Microsoft\\Dynamics365\\XPPConfig. Pinning one keeps the server on a specific environment/version; leave empty to always use the newest config. |
 | `environment.customPackagesPath` | advanced | `D365FO_CUSTOM_PACKAGES_PATH` | — | Where custom model XML is written and tracked by git. Normally read from the XPP config — override only when your working tree lives somewhere else. |
 | `environment.additionalMetadataPaths` | advanced | `D365FO_ADDITIONAL_METADATA_PATHS` | — | Folders with other teams' models, for example a foundation repo and a regional repo. Their models are indexed and readable, and every write into them is refused. Order matters: after the writable root, the first folder that holds a package wins. Separated by ; in the environment variable. Re-index after changing it. |
@@ -255,6 +256,7 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "packagePath": "C:\\AOSService\\PackagesLocalDirectory",
     "scanDrives": "C,K",
     "customModels": "ContosoRobotics,ContosoBank",
+    "modelScope": "ContosoExt,ContosoCore",
     "xppConfigName": "",
     "customPackagesPath": "",
     "additionalMetadataPaths": [],
