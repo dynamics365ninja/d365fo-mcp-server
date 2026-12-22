@@ -60,6 +60,7 @@ export const addDataEntityPermission: ModifyOperation = {
       bridgeResult = viaXmlFallback(await directXmlAddDataEntityPermission(actualFilePath, {
         entityName,
         accessLevel: (args as any).accessLevel,
+        methods: (args as any).entityMethods,
       }));
     }
     return { bridgeResult };
