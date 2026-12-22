@@ -35,8 +35,21 @@ those are called out explicitly below.
   `<AxSecurityDataEntityMethodPermission>` with the grant 529 of the 562 shipped ones carry
   (Invoke with Correct, Create, Delete, Read and Update). Before, `<Methods />` was always
   written empty, so an OData action on an entity stayed out of reach without hand-written XML.
-  On an entity the privilege already grants, only the methods it does not list yet are added
-  and the entity's own grant is left as it is. A name that is not an X++ identifier is refused.
+  On an entity the privilege already grants, only the methods it does not list yet are added;
+  the entity's own grant changes only when a different `accessLevel` is sent. A name that is
+  not an X++ identifier is refused.
+
+### Fixed
+- **`add-entry-point` and `add-data-entity-permission` change or refuse a different grant
+  instead of reporting "already present".** Both answered "already present, nothing written"
+  for any entry with the same name, so asking for `accessLevel="maintain"` on a Read
+  permission reported success and left Read, and an entry point for another object under the
+  same `entryPointName` was taken for the existing one. Now a different `accessLevel` on the
+  same entry replaces its `<Grant>` (the reply names the old and new rights), an entry point of
+  that name for another object or type is refused with nothing written, and a call without
+  `accessLevel` still leaves an existing entry as it is. Only the entry's own `<Grant>` is
+  changed, never one of a form data source or field nested in it, and an entry without a
+  `<Grant>` of its own gets one.
 
 ## [1.28.0] — 2026-12-17
 

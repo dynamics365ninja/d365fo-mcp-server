@@ -565,7 +565,7 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
       'add-data-entity-permission: methods of the data entity (OData actions) the privilege may invoke. Each ' +
       'becomes an <AxSecurityDataEntityMethodPermission> with the full grant every shipped one carries ' +
       '(Invoke with Correct+Create+Delete+Read+Update). On an entity the privilege already grants, only the ' +
-      'methods it does not list yet are added, and its own grant is left as it is.',
+      'methods it does not list yet are added; its own grant changes only when a different accessLevel is sent.',
   },
   // service operations
   operationName: {

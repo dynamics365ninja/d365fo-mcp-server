@@ -93,6 +93,26 @@ describe('addDataEntityPermission: methods', () => {
     expect(r.xml).toMatch(/<\/AxSecurityDataEntityMethodPermission>\n\t\t\t<\/Methods>\n\t\t<\/AxSecurityDataEntityPermission>/);
   });
 
+  it('changes the entity grant and adds the methods in one call when accessLevel differs', () => {
+    const xml = buildAxSecurityPrivilegeXml('ContosoRentView', { dataEntity: 'ContosoRentEntity' });
+    const r = addDataEntityPermission(xml, { entityName: 'ContosoRentEntity', accessLevel: 'maintain', methods: ['postRental'] });
+    expect(r.kind).toBe('methods-added');
+    if (r.kind !== 'methods-added') return;
+    expect(r.grant).toEqual({ from: 'Read', to: 'Correct+Create+Delete+Read+Update' });
+    expect(r.xml).toContain(`<Fields />\n${SHIPPED_METHOD}`);
+    expect(r.xml).toMatch(/<AxSecurityDataEntityPermission>\s*<Grant>\s*<Correct>Allow<\/Correct>/);
+    // The method permission keeps its own full grant.
+    expect(r.xml.match(/<Invoke>Allow<\/Invoke>/g)).toHaveLength(1);
+  });
+
+  it('changes only the entity grant when every method is already there', () => {
+    const xml = buildAxSecurityPrivilegeXml('ContosoRentView', { dataEntity: 'ContosoRentEntity', entityMethods: ['postRental'] });
+    const r = addDataEntityPermission(xml, { entityName: 'ContosoRentEntity', accessLevel: 'maintain', methods: ['postRental'] });
+    expect(r.kind).toBe('grant-updated');
+    if (r.kind !== 'grant-updated') return;
+    expect(r.xml).toContain(SHIPPED_METHOD);
+  });
+
   it('is a no-op when every method is already granted', () => {
     const xml = buildAxSecurityPrivilegeXml('ContosoRentView', { dataEntity: 'ContosoRentEntity', entityMethods: ['postRental'] });
     const r = addDataEntityPermission(xml, { entityName: 'ContosoRentEntity', methods: ['postRental'] });
