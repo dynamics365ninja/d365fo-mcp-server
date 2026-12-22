@@ -23,6 +23,7 @@ import {
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
+import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 export const FindReferencesArgsSchema = z.object({
   // "name" is accepted as an alias for "targetName"
@@ -720,7 +721,7 @@ async function findReferencesCore(
     // intra-type calls are where that bites hardest. Recover them from the
     // declaring type's own source — one indexed lookup and up to three files.
     const intraTypeRefs = wantsMethod
-      ? scanDeclaringTypeSource(symbolIndex, ftsName, limit).filter(
+      ? scanDeclaringTypeSource(symbolIndex, ftsName, limit, owner).filter(
           // Same call site already reported from the index. The two paths cut
           // different windows around it (±1 line here, ±2 there), so equal
           // contexts never matched and every call both found was listed twice.
@@ -936,7 +937,12 @@ function bodyOf(row: { source?: string | null; source_snippet?: string | null })
  * reads that file and returns the real call sites, rather than telling the
  * caller to go and do it by hand.
  */
-function scanDeclaringTypeSource(symbolIndex: any, methodName: string, limit: number): Reference[] {
+function scanDeclaringTypeSource(
+  symbolIndex: any,
+  methodName: string,
+  limit: number,
+  ownerName?: string | null,
+): Reference[] {
   const found: Reference[] = [];
   if (!methodName) return found;
   try {
@@ -945,13 +951,28 @@ function scanDeclaringTypeSource(symbolIndex: any, methodName: string, limit: nu
     // Declaring types for this member — indexed by name, never a scan. Bounded:
     // a name shared by many types is exactly the unscoped case, and reading
     // every one of their files would cost more than the answer is worth.
-    const owners = db
-      .prepare(
+    //
+    // With an owner, only the owner is read. Without this, "find, owned by
+    // ContosoTable" read the first three of the thousands of types declaring
+    // `find` (never ContosoTable, as often as not) and listed THEIR calls.
+    // parent_name is compared BINARY, on idx_parent_type_name, so the owner is
+    // canonicalised to its indexed spelling first.
+    let owner: string | undefined;
+    if (ownerName?.trim()) {
+      try { owner = canonicalSymbolName(db, ownerName.trim()); } catch { /* not resolvable: use as given */ }
+      owner ??= ownerName.trim();
+    }
+    const owners = (owner
+      ? db.prepare(
+        `SELECT DISTINCT parent_name, file_path FROM symbols
+         WHERE name = ? AND type = 'method' AND parent_name = ? AND file_path IS NOT NULL
+         LIMIT 3`,
+      ).all(methodName, owner)
+      : db.prepare(
         `SELECT DISTINCT parent_name, file_path FROM symbols
          WHERE name = ? AND type = 'method' AND parent_name IS NOT NULL AND file_path IS NOT NULL
          LIMIT 3`,
-      )
-      .all(methodName) as Array<{ parent_name: string; file_path: string }>;
+      ).all(methodName)) as Array<{ parent_name: string; file_path: string }>;
 
     for (const owner of owners) {
       let source: string | undefined;
