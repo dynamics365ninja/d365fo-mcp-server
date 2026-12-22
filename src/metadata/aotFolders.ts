@@ -28,6 +28,7 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   query: 'AxQuery',
   'query-extension': 'AxQuerySimpleExtension',
   view: 'AxView',
+  'view-extension': 'AxViewExtension',
   map: 'AxMap',
   'data-entity': 'AxDataEntityView',
   'data-entity-extension': 'AxDataEntityViewExtension',
@@ -59,6 +60,10 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   // Visual Studio calls it "Workflow Type"; the AOT folder and root element are AxWorkflowTemplate.
   'workflow-type': 'AxWorkflowTemplate',
   'workflow-approval': 'AxWorkflowApproval',
+  'form-part': 'AxFormPart',
+  cue: 'AxPartCue',
+  'cue-group': 'AxPartCueGroup',
+  resource: 'AxResource',
   'workflow-task': 'AxWorkflowTask',
   'workflow-automated-task': 'AxWorkflowAutomatedTask',
 };

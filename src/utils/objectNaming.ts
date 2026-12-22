@@ -47,7 +47,7 @@ import {
 export const DOT_NOTATION_EXTENSION_TYPES: ReadonlySet<string> = new Set([
   'table-extension', 'form-extension', 'enum-extension', 'edt-extension',
   'data-entity-extension', 'menu-item-display-extension', 'menu-item-action-extension',
-  'menu-item-output-extension', 'menu-extension', 'query-extension',
+  'menu-item-output-extension', 'menu-extension', 'query-extension', 'view-extension',
   'security-duty-extension', 'security-role-extension',
 ]);
 

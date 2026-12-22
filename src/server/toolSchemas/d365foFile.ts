@@ -39,7 +39,7 @@ export const d365foFileTool = {
           enum: [
             'class', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report', 'edt',
             'table-extension', 'class-extension', 'form-extension', 'enum-extension', 'edt-extension',
-            'data-entity-extension', 'query-extension', 'menu-item-display-extension',
+            'data-entity-extension', 'query-extension', 'view-extension', 'menu-item-display-extension',
             'menu-item-action-extension', 'menu-item-output-extension', 'menu-extension',
             'menu-item-display', 'menu-item-action', 'menu-item-output', 'menu',
             'security-privilege', 'security-duty', 'security-role',
@@ -48,7 +48,7 @@ export const d365foFileTool = {
             'business-event', 'tile', 'kpi', 'map',
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
-            'workflow-category', 'workflow-type', 'workflow-approval', 'workflow-task', 'workflow-automated-task',
+            'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task',
           ],
           description:
             'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
@@ -60,7 +60,7 @@ export const d365foFileTool = {
         },
         modelName: {
           type: 'string',
-          description: 'Target model — auto-detected. NEVER from search results (source models).'
+          description: 'Target model — auto-detected. NEVER from search results.'
         },
         sourceCode: {
           type: 'string',
@@ -76,8 +76,8 @@ export const d365foFileTool = {
           type: 'string',
           description: 'Path to .rnrproj; auto-detected if omitted.',
         },
-        xmlContent: { type: 'string', description: 'Complete XML written verbatim (+overwrite=true rewrites an object).' },
-        overwrite: { type: 'boolean', description: 'Allow overwriting.', default: false },
+        xmlContent: { type: 'string', description: 'Complete XML written verbatim (overwrite=true to replace).' },
+        overwrite: { type: 'boolean', default: false },
         groundingToken: {
           type: 'string',
           description: 'From prepare(change/create). Required for *-extension when GROUNDING_ENFORCE=true; object-bound.',
@@ -96,7 +96,7 @@ export const d365foFileTool = {
             'add-delete-action', 'remove-delete-action',
             'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
             'add-field-modification',
-            'add-data-source', 'add-control', 'remove-control', 'rename-control',
+            'add-data-source', 'add-control', 'remove-control', 'rename-control', 'add-part',
             'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
             'add-service-operation', 'remove-service-operation',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
@@ -106,11 +106,11 @@ export const d365foFileTool = {
             'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
             'modify-property',
             'add-query-range', 'remove-query-range', 'add-query-field',
-            'report-design', 'rename-object',
+            'report-design', 'rename-object', 'move-object',
           ],
           description:
-            '[modify] REQUIRED unless using operations[]. add-method also UPDATES in place; ' +
-            'replace-code: surgical oldCode→newCode.'
+            '[modify] REQUIRED unless operations[]. add-method also UPDATES in place; ' +
+            'replace-code: oldCode→newCode.'
         },
         operations: {
           type: 'array',
@@ -129,8 +129,8 @@ export const d365foFileTool = {
             '[modify|project] Operation-specific parameters as ONE nested object, per the op-spec lookup above. ' +
             'A missing/wrong one returns the COMPLETE spec.',
         },
-        createBackup: { type: 'boolean', description: '[modify] Back up first.', default: false },
-        filePath: { type: 'string', description: '[modify|delete] Absolute XML path — bypasses symbol-DB lookup. Use for objects just created. [undo] REQUIRED: the file to roll back.' },
+        createBackup: { type: 'boolean', description: '[modify]', default: false },
+        filePath: { type: 'string', description: '[modify|delete] Absolute XML path, no index lookup (objects just created). [undo] REQUIRED: the file to roll back.' },
       },
       required: ['action'],
     },

@@ -874,6 +874,8 @@ async function main() {
       // Files changed while the server was down (git pull, branch switch, VS) are
       // re-indexed once in the background, so reads do not miss them.
       void import('./tools/sdlc/modelReindex.js').then(m => m.scheduleStartupReindex(stubContext, line => log.detail(line)));
+      // Opt-in (WATCH_CUSTOM_MODELS=true): re-index custom-model files as they change.
+      void import('./tools/sdlc/reindexOnRead.js').then(m => m.scheduleCustomModelWatcher(stubContext, line => log.detail(line)));
 
       // The in-memory stub symbol index is also unreachable once swapped.
       try { stubIndex.close(); } catch { /* ignore */ }
@@ -1031,6 +1033,7 @@ async function main() {
         if (status.detail) log.detail(status.detail);
         logXrefSqlite(context);
         void import('./tools/sdlc/modelReindex.js').then(m => m.scheduleStartupReindex(context, line => log.detail(line)));
+        void import('./tools/sdlc/reindexOnRead.js').then(m => m.scheduleCustomModelWatcher(context, line => log.detail(line)));
       }
       console.log('');
 

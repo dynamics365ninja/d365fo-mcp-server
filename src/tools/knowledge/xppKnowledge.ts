@@ -671,7 +671,7 @@ final class SalesFormLetter_MyModel_Extension
       'Five metadata shapes that build clean, pass BP and fail only when data is imported through DMF or '
       + 'OData, usually with a misleading "The record already exists" or a silent partial write. Each is '
       + 'visible in the XML. validate_code reports the first and the staging half of the third as warnings '
-      + '(ENT001, XML011); the rest are judgement calls a tool cannot decide, so they live here.',
+      + '(ENT001, XML011, XML012); the rest are judgement calls a tool cannot decide, so they live here.',
     rules: [
       'CHILD DATA SOURCE WITHOUT A RELATION (validate_code ENT001): a child data source of an entity view with '
         + 'UseRelations = Yes and an empty Relations list gives the compiler no static path to the parent, and '
@@ -685,12 +685,12 @@ final class SalesFormLetter_MyModel_Extension
         + '(or look the row up with it) before the write; get_knowledge("data-entity-methods") has the '
         + 'signatures. Nothing can detect this statically: two copies of a table with ranges are also the '
         + 'correct shape for a read-only entity',
-      'STAGING TABLE ALTERNATE KEY (validate_code XML011 checks the first half): the alternate key of a staging '
+      'STAGING TABLE ALTERNATE KEY (validate_code XML011 on the staging table, XML012 on the entity): the alternate key of a staging '
         + 'table must be DefinitionGroup, ExecutionId and then the entity key fields. A key of ExecutionId alone '
         + 'allows one staging row per execution, and every row after the first fails with "The record already '
         + 'exists" with no duplicates in the source. A key that stops after DefinitionGroup and ExecutionId is '
-        + 'only right for a single-row (parameter) entity. Whether the key lists ALL the entity key fields '
-        + 'needs the entity and its staging table together, so it is not checked; compare the two by hand',
+        + 'only right for a single-row (parameter) entity. XML012 reads the staging table the entity names and '
+        + 'warns when no alternate key there holds every entity key field',
       'CHANGED ALTERNATE KEY ON A TABLE BEHIND A SET-BASED ENTITY: the entity sync is built against the '
         + 'alternate key that existed when the entity was generated. Add, remove or reorder fields of that '
         + 'key (or move the AlternateKey flag to another index) and the sync breaks after deployment, not at '

@@ -45,7 +45,7 @@ async function resolveRepoRoot(candidates: Array<string | null | undefined>): Pr
 }
 
 /** Directories worth probing when the caller named none. */
-async function defaultCandidates(): Promise<Array<string | null | undefined>> {
+export async function defaultCandidates(): Promise<Array<string | null | undefined>> {
   const configManager = getConfigManager();
   let projectDir: string | null = null;
   try {
