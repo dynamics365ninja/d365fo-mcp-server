@@ -232,3 +232,57 @@ describe('add-data-entity-permission through the modify surface', () => {
     expect(written('AxSecurityRole')).toBeUndefined();
   });
 });
+
+describe('add-data-entity-permission entityMethods', () => {
+  it('keeps entityMethods through the schema', () => {
+    expect(ModifyD365FileArgsSchema.parse({
+      objectType: 'security-privilege', operation: 'add-data-entity-permission',
+      dataEntityName: 'ContosoRentEntity', entityMethods: ['postRental'],
+    })).toMatchObject({ entityMethods: ['postRental'] });
+    expect(D365FO_FILE_OP_SPECS['add-data-entity-permission'].optional).toContain('entityMethods');
+  });
+
+  it('writes the entity with an Invoke grant per method', async () => {
+    const r = await modifyD365FileTool(req({
+      objectType: 'security-privilege', objectName: 'ContosoRentMaintain', filePath: PRIV_PATH,
+      operation: 'add-data-entity-permission', dataEntityName: 'ContosoRentEntity',
+      entityMethods: ['postRental', 'cancelRental'],
+    }), ctx);
+
+    expect(r.isError).toBeFalsy();
+    expect(text(r)).toContain('Invoke on postRental, cancelRental');
+    const xml = written('AxSecurityPrivilege') ?? '';
+    expect(xml.match(/<AxSecurityDataEntityMethodPermission>/g)).toHaveLength(2);
+    expect(xml).toContain('<Invoke>Allow</Invoke>');
+  });
+
+  it('adds only the missing methods to an entity the privilege already grants', async () => {
+    files.value.AxSecurityPrivilege = buildAxSecurityPrivilegeXml('ContosoRentMaintain', {
+      dataEntity: 'ContosoRentEntity', entityMethods: ['postRental'],
+    });
+    const r = await modifyD365FileTool(req({
+      objectType: 'security-privilege', objectName: 'ContosoRentMaintain', filePath: PRIV_PATH,
+      operation: 'add-data-entity-permission', dataEntityName: 'ContosoRentEntity',
+      entityMethods: ['PostRental', 'cancelRental'],
+    }), ctx);
+
+    expect(r.isError).toBeFalsy();
+    expect(text(r)).toContain('Already granted: PostRental');
+    const xml = written('AxSecurityPrivilege') ?? '';
+    expect(xml.match(/<AxSecurityDataEntityPermission>/g)).toHaveLength(1);
+    expect(xml.match(/<AxSecurityDataEntityMethodPermission>/g)).toHaveLength(2);
+    expect(xml).toContain('<Name>cancelRental</Name>');
+  });
+
+  it('refuses a method name that is not an identifier and writes nothing', async () => {
+    const r = await modifyD365FileTool(req({
+      objectType: 'security-privilege', objectName: 'ContosoRentMaintain', filePath: PRIV_PATH,
+      operation: 'add-data-entity-permission', dataEntityName: 'ContosoRentEntity',
+      entityMethods: ['post Rental'],
+    }), ctx);
+
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain('not a method name');
+    expect(written('AxSecurityPrivilege')).toBeUndefined();
+  });
+});

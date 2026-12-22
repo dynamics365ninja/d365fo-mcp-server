@@ -3206,7 +3206,7 @@ export const directXmlAddEntryPoint = serializedOnFile(async (
  */
 export const directXmlAddDataEntityPermission = serializedOnFile(async (
   filePath: string,
-  spec: { entityName: string; accessLevel?: string },
+  spec: { entityName: string; accessLevel?: string; methods?: unknown },
 ): Promise<{ success: boolean; message: string } | null> => {
   try {
     const rawContent = await fs.readFile(filePath, 'utf-8');
@@ -3237,13 +3237,20 @@ export const directXmlAddDataEntityPermission = serializedOnFile(async (
             `${filePath} has no <DataEntityPermissions> collection to add to — nothing was written. ` +
             `A privilege written by this tool always has one; a hand-edited file may not.`,
         };
+      case 'bad-method-name':
+        return {
+          success: false,
+          message:
+            `entityMethods entry "${outcome.given}" is not a method name — nothing was written. ` +
+            `Pass the names of the data entity's methods, e.g. ["validateLines", "postJournal"].`,
+        };
       case 'already-present': {
-        const { entityName } = outcome.existing;
+        const { entityName, methods } = outcome.existing;
         return {
           success: true,
           message:
-            `ℹ️ Data entity permission for '${entityName}' is already on the privilege — ` +
-            `nothing written (idempotent). File: ${filePath}`,
+            `ℹ️ Data entity permission for '${entityName}'${methods.length ? ` (methods: ${methods.join(', ')})` : ''} ` +
+            `is already on the privilege — nothing written (idempotent). File: ${filePath}`,
         };
       }
       case 'grant-updated': {
@@ -3259,13 +3266,25 @@ export const directXmlAddDataEntityPermission = serializedOnFile(async (
     }
 
     await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
-    const { entityName } = outcome.added;
-    console.error(`[modify_d365fo_file] ✅ directXmlAddDataEntityPermission: added '${entityName}' to ${filePath}`);
+    const { entityName, methods } = outcome.added;
+    console.error(`[modify_d365fo_file] ✅ directXmlAddDataEntityPermission: '${entityName}' in ${filePath}`);
+    if (outcome.kind === 'methods-added') {
+      const { skipped } = outcome.added;
+      return {
+        success: true,
+        message:
+          `✅ Invoke granted on ${methods.join(', ')} of '${entityName}', which the privilege already granted ` +
+          (outcome.grant
+            ? `(its own grant changed from ${outcome.grant.from} to ${outcome.grant.to}).`
+            : `(its own grant is unchanged).`) +
+          `${skipped.length ? ` Already granted: ${skipped.join(', ')}.` : ''} File: ${filePath}`,
+      };
+    }
     return {
       success: true,
       message:
-        `✅ Data entity permission for '${entityName}' added to the privilege. ` +
-        `File: ${filePath}`,
+        `✅ Data entity permission for '${entityName}' added to the privilege` +
+        `${methods.length ? `, with Invoke on ${methods.join(', ')}` : ''}. File: ${filePath}`,
     };
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlAddDataEntityPermission failed: ${err}`);

@@ -41,6 +41,16 @@ those are called out explicitly below.
   and `remove-field` already removes it again. Before, a hand edit of the XML was the only
   way to get this. The op-spec text for `add-data-source` and `add-query-field` says so.
 
+- **A security privilege can grant Invoke on a data entity's methods.** New `entityMethods`
+  param on `add-data-entity-permission`, and `properties.entityMethods` next to
+  `properties.dataEntity` on `create(objectType="security-privilege")`. Each method gets an
+  `<AxSecurityDataEntityMethodPermission>` with the grant 529 of the 562 shipped ones carry
+  (Invoke with Correct, Create, Delete, Read and Update). Before, `<Methods />` was always
+  written empty, so an OData action on an entity stayed out of reach without hand-written XML.
+  On an entity the privilege already grants, only the methods it does not list yet are added;
+  the entity's own grant changes only when a different `accessLevel` is sent. A name that is
+  not an X++ identifier is refused.
+
 ### Fixed
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps

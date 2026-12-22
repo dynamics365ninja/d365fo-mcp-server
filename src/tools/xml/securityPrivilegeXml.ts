@@ -18,6 +18,7 @@
  * properties.accessLevel   – 'view' | 'read' (Read only) | 'maintain' (full CRUD).
  *                            Default 'view'.
  * properties.dataEntity    – Name of the data entity to grant permissions on (optional)
+ * properties.entityMethods – Methods of that data entity the privilege may invoke (optional)
  */
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { assertKnownEnumValue, SECURITY_ENTRY_POINT_TYPES } from '../../utils/axEnumProperties.js';
@@ -193,8 +194,20 @@ function buildPrivilegeXml(name: string, properties?: Record<string, any>): stri
   if (dataEntity) {
     const grantXml = buildGrantXml(al);
     // Grant comes before Name for data-entity permissions.
-    dataEntityPermissionsXml = `\n\t\t<AxSecurityDataEntityPermission>\n\t\t\t<Grant>\n${grantXml}\n\t\t\t</Grant>\n\t\t\t<Name>${dataEntity}</Name>\n\t\t\t<Fields />\n\t\t\t<Methods />\n\t\t</AxSecurityDataEntityPermission>\n\t`;
+    const normalized = normalizeEntityMethods(properties?.entityMethods);
+    if ('bad' in normalized) {
+      throw new Error(
+        `Security privilege '${name}': entityMethods entry "${normalized.bad}" is not a method name — nothing was written.`,
+      );
+    }
+    dataEntityPermissionsXml = `\n\t\t<AxSecurityDataEntityPermission>\n\t\t\t<Grant>\n${grantXml}\n\t\t\t</Grant>\n\t\t\t<Name>${dataEntity}</Name>\n\t\t\t<Fields />\n${entityMethodsXml(normalized.methods)}\t\t</AxSecurityDataEntityPermission>\n\t`;
   } else {
+    const stray = normalizeEntityMethods(properties?.entityMethods);
+    if (!('methods' in stray) || stray.methods.length) {
+      throw new Error(
+        `Security privilege '${name}': entityMethods needs properties.dataEntity, the entity the methods belong to — nothing was written.`,
+      );
+    }
     dataEntityPermissionsXml = '';
   }
 
@@ -332,10 +345,17 @@ export function removeSecurityEntryPoint(
 }
 
 export type AddDataEntityPermissionResult =
-  | { kind: 'added'; xml: string; added: { entityName: string } }
-  /** An AxSecurityDataEntityPermission for that entity name is already there, with this grant — idempotent no-op. */
-  | { kind: 'already-present'; existing: { entityName: string } }
-  /** It was there with a different grant, and accessLevel was given: the grant is replaced. */
+  | { kind: 'added'; xml: string; added: { entityName: string; methods: string[] } }
+  /**
+   * The entity was already granted: the methods it did not list yet were added to it, and its
+   * grant was changed too when accessLevel was given and differs (`grant`).
+   */
+  | { kind: 'methods-added'; xml: string; added: { entityName: string; methods: string[]; skipped: string[] }; grant?: { from: string; to: string } }
+  /** A method name that is not an X++ identifier — refused, nothing written. */
+  | { kind: 'bad-method-name'; given: string }
+  /** An AxSecurityDataEntityPermission for that entity name is already there, with this grant and every method asked — idempotent no-op. */
+  | { kind: 'already-present'; existing: { entityName: string; methods: string[] } }
+  /** It was there with a different grant, and accessLevel was given: the grant is replaced (no method was added). */
   | { kind: 'grant-updated'; xml: string; existing: { entityName: string }; from: string; to: string }
   /** No <DataEntityPermissions> collection to insert into. */
   | { kind: 'no-collection' }
@@ -374,6 +394,53 @@ export function listDataEntityPermissions(xml: string): Array<{ name: string; al
 }
 
 /**
+ * The <Grant> of an <AxSecurityDataEntityMethodPermission>. Of the 562 method permissions
+ * shipped in PackagesLocalDirectory, 529 carry this full block and 33 Invoke alone, on View
+ * privileges as much as on Maintain ones: what the platform checks for a method call is
+ * Invoke, and the AOT designer writes the rest with it. So the privilege's accessLevel
+ * does not narrow it.
+ */
+const ENTITY_METHOD_GRANT = ['Correct', 'Create', 'Delete', 'Invoke', 'Read', 'Update'] as const;
+
+const XPP_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The method list of add-data-entity-permission / create's entityMethods: names, trimmed, deduplicated. */
+export function normalizeEntityMethods(raw: unknown): { methods: string[] } | { bad: string } {
+  if (raw === undefined || raw === null || raw === '') return { methods: [] };
+  const list = Array.isArray(raw) ? raw : String(raw).split(',');
+  const methods: string[] = [];
+  for (const entry of list) {
+    const name = String(entry ?? '').trim();
+    if (!XPP_IDENTIFIER.test(name)) return { bad: String(entry) };
+    if (!methods.some(m => m.toLowerCase() === name.toLowerCase())) methods.push(name);
+  }
+  return { methods };
+}
+
+/** One <AxSecurityDataEntityMethodPermission>, indented for its place inside <Methods>. */
+function entityMethodPermissionXml(method: string): string {
+  const grant = ENTITY_METHOD_GRANT.map(op => `\t\t\t\t\t\t<${op}>Allow</${op}>\n`).join('');
+  return (
+    `\t\t\t\t<AxSecurityDataEntityMethodPermission>\n` +
+    `\t\t\t\t\t<Grant>\n${grant}\t\t\t\t\t</Grant>\n` +
+    `\t\t\t\t\t<Name>${escapeXml(method)}</Name>\n` +
+    `\t\t\t\t</AxSecurityDataEntityMethodPermission>\n`
+  );
+}
+
+/** The <Methods> element of a data entity permission: self-closing when there are none. */
+export function entityMethodsXml(methods: readonly string[]): string {
+  return methods.length
+    ? `\t\t\t<Methods>\n${methods.map(entityMethodPermissionXml).join('')}\t\t\t</Methods>\n`
+    : `\t\t\t<Methods />\n`;
+}
+
+/** The method names an <AxSecurityDataEntityPermission> block already grants. */
+function grantedEntityMethods(block: string): string[] {
+  return [...block.matchAll(/<AxSecurityDataEntityMethodPermission>[\s\S]*?<Name>([^<]*)<\/Name>/g)].map(m => m[1].trim());
+}
+
+/**
  * Add one <AxSecurityDataEntityPermission> to an AxSecurityPrivilege.
  *
  * The `create` path takes only ONE data entity (the scalar `properties.dataEntity`),
@@ -394,11 +461,14 @@ export function listDataEntityPermissions(xml: string): Array<{ name: string; al
  */
 export function addDataEntityPermission(
   xml: string,
-  spec: { entityName: string; accessLevel?: string },
+  spec: { entityName: string; accessLevel?: string; methods?: unknown },
 ): AddDataEntityPermissionResult {
   if (!/<AxSecurityPrivilege\b/.test(xml)) return { kind: 'unsupported' };
 
   const entityName = String(spec.entityName).trim();
+  const normalized = normalizeEntityMethods(spec.methods);
+  if ('bad' in normalized) return { kind: 'bad-method-name', given: normalized.bad };
+  const { methods } = normalized;
 
   // Closed enum, like create's accessLevel: 'full'/'edit' must not degrade silently to Read.
   const rawAccess = String(spec.accessLevel ?? 'view').trim().toLowerCase();
@@ -416,18 +486,23 @@ export function addDataEntityPermission(
     // "already present" and left the old grant: asking for maintain on a Read
     // permission reported success and changed nothing. Without accessLevel the
     // call names no grant, so the entry stays as it is.
+    // entityMethods are added to the entry as well; the two are independent.
     const block = xml.slice(existing.from, existing.to);
     const had = grantOf(block);
     const wanted = grantOf(`<Grant>${grantXml}</Grant>`);
-    if (spec.accessLevel === undefined || sameGrant(had, wanted)) {
-      return { kind: 'already-present', existing: { entityName: existing.entityName } };
+    const regrant = spec.accessLevel !== undefined && !sameGrant(had, wanted);
+    const m = addMethodsToPermission(regrant ? replaceGrant(block, grantXml, 'open') : block, methods);
+    if (!regrant && !m.added.length) {
+      return { kind: 'already-present', existing: { entityName: existing.entityName, methods: m.granted } };
     }
+    const updated = xml.slice(0, existing.from) + m.block + xml.slice(existing.to);
+    const grant = { from: describeGrant(had), to: describeGrant(wanted) };
+    if (!m.added.length) return { kind: 'grant-updated', xml: updated, existing: { entityName: existing.entityName }, ...grant };
     return {
-      kind: 'grant-updated',
-      xml: xml.slice(0, existing.from) + replaceGrant(block, grantXml, 'open') + xml.slice(existing.to),
-      existing: { entityName: existing.entityName },
-      from: describeGrant(had),
-      to: describeGrant(wanted),
+      kind: 'methods-added',
+      xml: updated,
+      added: { entityName: existing.entityName, methods: m.added, skipped: m.skipped },
+      ...(regrant ? { grant } : {}),
     };
   }
 
@@ -437,7 +512,7 @@ export function addDataEntityPermission(
     `\t\t\t<Grant>\n${grantXml}\n\t\t\t</Grant>\n` +
     `\t\t\t<Name>${escapeXml(entityName)}</Name>\n` +
     `\t\t\t<Fields />\n` +
-    `\t\t\t<Methods />\n` +
+    entityMethodsXml(methods) +
     `\t\t</AxSecurityDataEntityPermission>\n`;
 
   // Handle both empty spellings: the builder emits the paired form for a privilege
@@ -447,7 +522,7 @@ export function addDataEntityPermission(
     return {
       kind: 'added',
       xml: xml.replace(empty, `<DataEntityPermissions>\n${block}\t</DataEntityPermissions>`),
-      added: { entityName },
+      added: { entityName, methods },
     };
   }
 
@@ -461,8 +536,39 @@ export function addDataEntityPermission(
   return {
     kind: 'added',
     xml: `${xml.slice(0, from)}\n${block}\t${xml.slice(close)}`,
-    added: { entityName },
+    added: { entityName, methods },
   };
+}
+
+/**
+ * The entity is already on the privilege: grant the asked methods that it does not
+ * list yet, inside its existing <Methods>. Its own <Grant> is not touched here (only
+ * an accessLevel that differs changes it, see addDataEntityPermission).
+ */
+function addMethodsToPermission(
+  block: string,
+  methods: string[],
+): { block: string; added: string[]; skipped: string[]; granted: string[] } {
+  const granted = grantedEntityMethods(block);
+  const has = (m: string) => granted.some(g => g.toLowerCase() === m.toLowerCase());
+  const toAdd = methods.filter(m => !has(m));
+  if (!toAdd.length) return { block, added: [], skipped: methods, granted };
+
+  const added = toAdd.map(entityMethodPermissionXml).join('');
+  let updated: string;
+  if (/<Methods\s*\/>/.test(block)) {
+    updated = block.replace(/[\t ]*<Methods\s*\/>\n?/, entityMethodsXml(toAdd));
+  } else if (/<Methods>\s*<\/Methods>/.test(block)) {
+    updated = block.replace(/[\t ]*<Methods>\s*<\/Methods>\n?/, entityMethodsXml(toAdd));
+  } else if (block.includes('</Methods>')) {
+    updated = block.replace(/[\t ]*<\/Methods>/, m => `${added}${m}`);
+  } else {
+    // A hand-written permission without <Methods>: it goes after <Fields>, or last.
+    updated = /<Fields\s*\/>\n?|<\/Fields>\n?/.test(block)
+      ? block.replace(/(<Fields\s*\/>|<\/Fields>)\n?/, m => `${m.endsWith('\n') ? m : `${m}\n`}${entityMethodsXml(toAdd)}`)
+      : block.replace(/[\t ]*<\/AxSecurityDataEntityPermission>/, m => `${entityMethodsXml(toAdd)}${m}`);
+  }
+  return { block: updated, added: toAdd, skipped: methods.filter(has), granted };
 }
 
 export type AddEntryPointResult =
