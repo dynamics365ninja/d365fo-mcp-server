@@ -215,7 +215,10 @@ export const undoLastModificationTool = async (params: any, context: XppServerCo
     const createdEntry = lookupCreatedArtifact(absolutePath);
     // A staged create leaves an index entry behind once the file is gone; drop it
     // too, so git status does not show a staged add of a file that no longer exists.
-    if (stagedOnly) await git(['rm', '--cached', '--quiet', '--', relativePath], repoRoot);
+    // --force: a file changed again after `git add` has staged content that differs
+    // from both the file and HEAD, and git rm refuses that without it. This session
+    // created the file, so there is nothing in the index worth keeping.
+    if (stagedOnly) await git(['rm', '--cached', '--force', '--quiet', '--', relativePath], repoRoot);
     fs.unlinkSync(absolutePath);
     // The create registered this file in a .rnrproj; deleting it without that
     // entry leaves a <Content Include> pointing at nothing, which nothing else in

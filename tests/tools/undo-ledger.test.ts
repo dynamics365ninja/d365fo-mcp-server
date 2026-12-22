@@ -194,6 +194,24 @@ describe('undo_last_modification — non-git ledger fallback', () => {
     expect(staged.trim()).toBe('');
   });
 
+  it('undoes a staged created file that was changed again after git add', async () => {
+    // The index then differs from both the file and HEAD, and a plain
+    // `git rm --cached` refuses it ("staged content different from both").
+    const repoDir = gitRepoIn(tmpDir);
+    const filePath = path.join(repoDir, 'ContosoStagedChanged.xml');
+    fs.writeFileSync(filePath, '<AxClass>v1</AxClass>', 'utf-8');
+    execFileSync('git', ['add', 'ContosoStagedChanged.xml'], { cwd: repoDir, windowsHide: true });
+    fs.writeFileSync(filePath, '<AxClass>v2</AxClass>', 'utf-8');
+    recordCreatedArtifact({ filePath, objectType: 'class', objectName: 'ContosoStagedChanged' });
+
+    const result = await undoLastModificationTool({ filePath }, {} as any);
+
+    expect(result.isError).toBeFalsy();
+    expect(fs.existsSync(filePath)).toBe(false);
+    const staged = execFileSync('git', ['ls-files', '--', 'ContosoStagedChanged.xml'], { cwd: repoDir, windowsHide: true }).toString();
+    expect(staged.trim()).toBe('');
+  });
+
   it('refuses a staged file this session did not create', async () => {
     const repoDir = gitRepoIn(tmpDir);
     const filePath = path.join(repoDir, 'ContosoStagedOther.xml');
