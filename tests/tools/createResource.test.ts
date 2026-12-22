@@ -226,13 +226,20 @@ describe('resource create through d365fo_file writes the descriptor and its cont
   });
 
   it('does not record a content file that was there before (overwrite)', async () => {
-    _clearCreatedArtifactLedger();
-    const target = 'K:\\PackagesLocalDirectory\\Contoso\\Contoso\\AxResource\\ResourceContent\\Scripts\\ContosoRentalScript.js';
-    files.set(target, 'old');
-    const r = await handleCreateD365File(req({
+    const args = {
       objectType: 'resource', objectName: 'ContosoRentalScript', modelName: 'Contoso', packageName: 'Contoso',
       packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, overwrite: true,
-      properties: { content: 'new', fileName: 'ContosoRentalScript.js' },
+    };
+    // A first create puts the content file where this platform's path join puts it (a fixed
+    // Windows path is never the key the create writes on Linux CI); the second one overwrites it.
+    await handleCreateD365File(req({ ...args, properties: { content: 'seed', fileName: 'ContosoRentalScript.js' } }), undefined as any);
+    const target = contentPath('Scripts', 'ContosoRentalScript.js')!;
+    files.set(target, 'old');
+    // Only the content file was there before: the descriptor itself is new.
+    for (const p of [...files.keys()]) if (/[\\/]AxResource[\\/]ContosoRentalScript\.xml$/.test(p)) files.delete(p);
+    _clearCreatedArtifactLedger();
+    const r = await handleCreateD365File(req({
+      ...args, properties: { content: 'new', fileName: 'ContosoRentalScript.js' },
     }), undefined as any);
     expect(r.isError, r.content[0].text as string).toBeFalsy();
     expect(files.get(target)).toBe('new');
