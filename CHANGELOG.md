@@ -392,6 +392,11 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **A license code shows its license type.** `get_object_info` and `search` showed the text
+  `license-code` instead, for example `Module / license-code`, because the extractor overwrote
+  the type it had read from the file. They now show `Access / Number`, or only the group when
+  the file states no type. Extract the metadata and rebuild the index to correct existing entries.
+
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
