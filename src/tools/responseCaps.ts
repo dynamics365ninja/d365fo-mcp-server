@@ -46,9 +46,10 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   // The 5,000 default cut CustTable's default limit-50 reply (~7,900 chars) after
   // ~34 rows, under a Total line that still counted 50. The xref reply sizes its
   // own rows to stay under this (findReferencesTool reads it through
-  // getCapForTool), so the cap is a backstop for the other paths (fallback with
-  // includeContext, label where-used).
-  find_references:                  12000,
+  // getCapForTool), so the cap is a backstop for the fallback without xref. It is
+  // sized on structuredContent, about twice the text for the same rows: a default
+  // limit-50 reply with long names is ~14,200.
+  find_references:                  16000,
   extension_info:                   6000,
   prepare:                          12000,
   get_knowledge:                    16000,
