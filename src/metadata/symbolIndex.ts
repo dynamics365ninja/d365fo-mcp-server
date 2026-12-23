@@ -12,6 +12,8 @@ import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
+import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
+import { upgradeReferenceTables } from './schemaUpgrades.js';
 import { isStandardModel } from '../utils/modelClassifier.js';
 import { labelIdSpellings, parseLabelReference } from '../utils/labelReference.js';
 import { normalizeLabelText } from '../utils/labelText.js';
@@ -173,6 +175,8 @@ export interface XppSymbolIndexOptions {
    * writeObjectSource() stores nothing, in the build and in update_symbol_index alike.
    */
   storeObjectSource?: boolean;
+  /** How long opening waits for another process that is writing to the file (default 30 s). */
+  lockWaitMs?: number;
 }
 
 /**
@@ -452,44 +456,7 @@ export class XppSymbolIndex {
     this.labelsDbPath = labelPath;
     this.labelsDb = new Database(labelPath);
 
-    // journal_mode should be set by caller (MEMORY for build, WAL for production).
-    // pragma() returns a string like "wal"/"delete" — always truthy, so compare the value, not !pragma(...).
-    const currentJournalMode = this.db.pragma('journal_mode', { simple: true }) as string;
-    if (currentJournalMode !== 'wal') {
-      this.db.pragma('journal_mode = WAL'); // Write-Ahead Logging for better concurrency
-    }
-    this.db.pragma('synchronous = NORMAL'); // Faster writes, still crash-safe
-    this.db.pragma('cache_size = -64000'); // 64MB cache (negative = kibibytes)
-    this.db.pragma('temp_store = MEMORY'); // Store temp tables in memory
-    // 1 GiB. The shipped symbol DB is ~2.3 GB and the labels DB ~0.9 GB, so the
-    // previous 256 MB / 128 MB mapped roughly a tenth of each file and every read
-    // outside that window paid a page copy through the regular pager. SQLite maps
-    // min(mmap_size, file size) and the mapping is virtual — pages fault in on
-    // demand — so a larger window costs address space, not resident memory.
-    this.db.pragma('mmap_size = 1073741824'); // 1 GiB memory-mapped I/O
-    // Without a busy_timeout the writer fails immediately (SQLITE_BUSY) whenever
-    // a WAL checkpoint races with an active reader; retry for up to 5s instead.
-    this.db.pragma('busy_timeout = 5000');
-    // Raise checkpoint threshold (default 1000 WAL frames) to reduce checkpoint
-    // frequency and reader/checkpoint contention; production DB is read-mostly.
-    this.db.pragma('wal_autocheckpoint = 4000');
-
-    // Configure labels DB similarly
-    const labelsJournalMode = this.labelsDb.pragma('journal_mode', { simple: true }) as string;
-    if (labelsJournalMode !== 'wal') {
-      this.labelsDb.pragma('journal_mode = WAL');
-    }
-    this.labelsDb.pragma('synchronous = NORMAL');
-    this.labelsDb.pragma('cache_size = -32000'); // 32MB cache for labels
-    this.labelsDb.pragma('temp_store = MEMORY');
-    this.labelsDb.pragma('mmap_size = 536870912'); // 512 MiB — see the note above
-    this.labelsDb.pragma('busy_timeout = 5000');
-    this.labelsDb.pragma('wal_autocheckpoint = 4000');
-    // page_size is a no-op on an existing database (only applies to new DBs).
-    // optimize/ANALYZE intentionally NOT run here (slow on 500K+ rows) — the
-    // pre-built DB already has persisted stats; use runPostBuildTasks() instead.
-
-    this.initializeDatabase();
+    this.initializeWithLockWait(options.lockWaitMs ?? 30_000);
 
     // Skip pool for :memory: — each new connection would be a separate empty DB.
     if (dbPath !== ':memory:') {
@@ -635,6 +602,62 @@ export class XppSymbolIndex {
       relatedMethods: row.related_methods || undefined,
       apiPatterns: row.api_patterns || undefined,
     };
+  }
+
+  /**
+   * Set up the connections and the schema, waiting up to `lockWaitMs` for a server that is
+   * writing to the same file. A failure closes the files and names the likely cause.
+   */
+  private initializeWithLockWait(lockWaitMs: number): void {
+    const connections = [this.db, this.labelsDb];
+    try {
+      for (const c of connections) c.pragma(`busy_timeout = ${lockWaitMs}`);
+      this.configureConnections();
+      this.initializeDatabase();
+      // Everyday writes wait up to 5 s, e.g. for a WAL checkpoint that races with a reader.
+      for (const c of connections) c.pragma('busy_timeout = 5000');
+    } catch (e) {
+      for (const c of connections) c.close();
+      if (!/database is locked/i.test(String(e))) throw e;
+      throw new Error(
+        `The symbol index is locked (${this.dbPath} or ${this.labelsDbPath}): another server or an index build has been ` +
+        `writing to it for more than ${Math.round(lockWaitMs / 1000)} s. Restart this server when that is done.`, { cause: e });
+    }
+  }
+
+  private configureConnections(): void {
+    // journal_mode should be set by caller (MEMORY for build, WAL for production).
+    // pragma() returns a string like "wal"/"delete" — always truthy, so compare the value, not !pragma(...).
+    const currentJournalMode = this.db.pragma('journal_mode', { simple: true }) as string;
+    if (currentJournalMode !== 'wal') {
+      this.db.pragma('journal_mode = WAL'); // Write-Ahead Logging for better concurrency
+    }
+    this.db.pragma('synchronous = NORMAL'); // Faster writes, still crash-safe
+    this.db.pragma('cache_size = -64000'); // 64MB cache (negative = kibibytes)
+    this.db.pragma('temp_store = MEMORY'); // Store temp tables in memory
+    // 1 GiB. The shipped symbol DB is ~2.3 GB and the labels DB ~0.9 GB, so the
+    // previous 256 MB / 128 MB mapped roughly a tenth of each file and every read
+    // outside that window paid a page copy through the regular pager. SQLite maps
+    // min(mmap_size, file size) and the mapping is virtual — pages fault in on
+    // demand — so a larger window costs address space, not resident memory.
+    this.db.pragma('mmap_size = 1073741824'); // 1 GiB memory-mapped I/O
+    // Raise checkpoint threshold (default 1000 WAL frames) to reduce checkpoint
+    // frequency and reader/checkpoint contention; production DB is read-mostly.
+    this.db.pragma('wal_autocheckpoint = 4000');
+
+    // Configure labels DB similarly
+    const labelsJournalMode = this.labelsDb.pragma('journal_mode', { simple: true }) as string;
+    if (labelsJournalMode !== 'wal') {
+      this.labelsDb.pragma('journal_mode = WAL');
+    }
+    this.labelsDb.pragma('synchronous = NORMAL');
+    this.labelsDb.pragma('cache_size = -32000'); // 32MB cache for labels
+    this.labelsDb.pragma('temp_store = MEMORY');
+    this.labelsDb.pragma('mmap_size = 536870912'); // 512 MiB — see the note above
+    this.labelsDb.pragma('wal_autocheckpoint = 4000');
+    // page_size is a no-op on an existing database (only applies to new DBs).
+    // optimize/ANALYZE intentionally NOT run here (slow on 500K+ rows) — the
+    // pre-built DB already has persisted stats; use runPostBuildTasks() instead.
   }
 
   private initializeDatabase(): void {
@@ -860,60 +883,10 @@ export class XppSymbolIndex {
 
     // Extended metadata tables for smart generation
 
-    // Table Relations - for analyzing table relationships
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS table_relations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        source_table TEXT NOT NULL,
-        target_table TEXT NOT NULL,
-        relation_name TEXT NOT NULL,
-        constraint_fields TEXT,
-        model TEXT NOT NULL
-      );
-    `);
-
-    this.db.exec(`
-      CREATE INDEX IF NOT EXISTS idx_table_relations_source ON table_relations(source_table);
-      CREATE INDEX IF NOT EXISTS idx_table_relations_target ON table_relations(target_table);
-      CREATE INDEX IF NOT EXISTS idx_table_relations_model ON table_relations(model);
-    `);
-
-    // Table indexes - so get_object_info can list them without the bridge. The binary-ISV
-    // JSON and the extracted source JSON both carry them; before this nothing stored them.
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS table_indexes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        table_name TEXT NOT NULL,
-        index_name TEXT NOT NULL,
-        fields TEXT,
-        is_unique INTEGER NOT NULL DEFAULT 0,
-        is_primary INTEGER NOT NULL DEFAULT 0,
-        is_clustered INTEGER NOT NULL DEFAULT 0,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_table_indexes_table ON table_indexes(table_name);
-      CREATE INDEX IF NOT EXISTS idx_table_indexes_model ON table_indexes(model);
-    `);
-
-    // Form DataSources - for analyzing form patterns
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS form_datasources (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        form_name TEXT NOT NULL,
-        datasource_name TEXT NOT NULL,
-        table_name TEXT NOT NULL,
-        allow_edit INTEGER DEFAULT 1,
-        allow_create INTEGER DEFAULT 1,
-        allow_delete INTEGER DEFAULT 1,
-        model TEXT NOT NULL
-      );
-    `);
-
-    this.db.exec(`
-      CREATE INDEX IF NOT EXISTS idx_form_datasources_form ON form_datasources(form_name);
-      CREATE INDEX IF NOT EXISTS idx_form_datasources_table ON form_datasources(table_name);
-      CREATE INDEX IF NOT EXISTS idx_form_datasources_model ON form_datasources(model);
-    `);
+    // Which object names which other object: relations, data sources, extensions, security…
+    createReferenceTables(this.db);
+    upgradeReferenceTables(this.db);
+    createReferenceIndexes(this.db);
 
     // Form Patterns — mined Pattern/PatternVersion per Design node and
     // sub-patterned container (node_path 'Design' = the form's top-level pattern).
@@ -953,104 +926,6 @@ export class XppSymbolIndex {
       );
     `);
 
-    // EDT Metadata - for EDT suggestion and validation
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS edt_metadata (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        edt_name TEXT NOT NULL,
-        extends TEXT,
-        enum_type TEXT,
-        reference_table TEXT,
-        relation_type TEXT,
-        string_size TEXT,
-        database_string_size TEXT,
-        display_length TEXT,
-        label TEXT,
-        model TEXT NOT NULL
-      );
-    `);
-
-    // Migrate existing edt_metadata table: add database_string_size column when missing
-    {
-      const existingCols = new Set(
-        (this.db.pragma('table_info(edt_metadata)') as Array<{ name: string }>).map(r => r.name)
-      );
-      if (!existingCols.has('database_string_size')) {
-        this.db.exec(`ALTER TABLE edt_metadata ADD COLUMN database_string_size TEXT;`);
-      }
-    }
-
-    this.db.exec(`
-      CREATE INDEX IF NOT EXISTS idx_edt_metadata_name ON edt_metadata(edt_name);
-      CREATE INDEX IF NOT EXISTS idx_edt_metadata_extends ON edt_metadata(extends);
-      CREATE INDEX IF NOT EXISTS idx_edt_metadata_enum ON edt_metadata(enum_type);
-      CREATE INDEX IF NOT EXISTS idx_edt_metadata_ref_table ON edt_metadata(reference_table);
-      CREATE INDEX IF NOT EXISTS idx_edt_metadata_model ON edt_metadata(model);
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_edt_metadata_unique ON edt_metadata(edt_name, model);
-    `);
-
-    // Security tables
-
-    // Security Privilege Entry Points
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS security_privilege_entries (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        privilege_name TEXT NOT NULL,
-        entry_point_name TEXT NOT NULL,
-        object_type TEXT NOT NULL,
-        access_level TEXT NOT NULL,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_spe_privilege ON security_privilege_entries(privilege_name);
-      CREATE INDEX IF NOT EXISTS idx_spe_entry ON security_privilege_entries(entry_point_name);
-      CREATE INDEX IF NOT EXISTS idx_spe_entry_nocase ON security_privilege_entries(entry_point_name COLLATE NOCASE);
-      CREATE INDEX IF NOT EXISTS idx_spe_model ON security_privilege_entries(model);
-    `);
-
-    // Security Duty → Privilege references
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS security_duty_privileges (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        duty_name TEXT NOT NULL,
-        privilege_name TEXT NOT NULL,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_sdp_duty ON security_duty_privileges(duty_name);
-      CREATE INDEX IF NOT EXISTS idx_sdp_privilege ON security_duty_privileges(privilege_name);
-      CREATE INDEX IF NOT EXISTS idx_sdp_model ON security_duty_privileges(model);
-    `);
-
-    // Security Role → Duty references
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS security_role_duties (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        role_name TEXT NOT NULL,
-        duty_name TEXT NOT NULL,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_srd_role ON security_role_duties(role_name);
-      CREATE INDEX IF NOT EXISTS idx_srd_duty ON security_role_duties(duty_name);
-      CREATE INDEX IF NOT EXISTS idx_srd_model ON security_role_duties(model);
-    `);
-
-    // Menu item targets
-
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS menu_item_targets (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        menu_item_name TEXT NOT NULL,
-        menu_item_type TEXT NOT NULL,
-        target_object TEXT,
-        target_type TEXT,
-        security_privilege TEXT,
-        label TEXT,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_mit_name ON menu_item_targets(menu_item_name);
-      CREATE INDEX IF NOT EXISTS idx_mit_target ON menu_item_targets(target_object);
-      CREATE INDEX IF NOT EXISTS idx_mit_model ON menu_item_targets(model);
-    `);
-
     // Index metadata (key-value); e.g. last_indexed_at drives staleness detection in get_workspace_info.
 
     this.db.exec(`
@@ -1088,101 +963,6 @@ export class XppSymbolIndex {
         PRIMARY KEY (node_type, property, value, model)
       );
       CREATE INDEX IF NOT EXISTS idx_ps_node_prop ON property_stats(node_type, property);
-    `);
-
-    // Extension metadata
-
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS extension_metadata (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        extension_name TEXT NOT NULL,
-        extension_type TEXT NOT NULL,
-        base_object_name TEXT NOT NULL,
-        added_fields TEXT,
-        added_methods TEXT,
-        added_indexes TEXT,
-        coc_methods TEXT,
-        event_subscriptions TEXT,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_em_base ON extension_metadata(base_object_name);
-      CREATE INDEX IF NOT EXISTS idx_em_type ON extension_metadata(extension_type);
-      CREATE INDEX IF NOT EXISTS idx_em_name ON extension_metadata(extension_name);
-      CREATE INDEX IF NOT EXISTS idx_em_model ON extension_metadata(model);
-    `);
-
-    // Service operations & service group membership
-    // AxService → exposed operations (each maps to a public method on the class).
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS service_operations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        service_name TEXT NOT NULL,
-        operation_name TEXT NOT NULL,
-        method_name TEXT NOT NULL,
-        idempotent INTEGER NOT NULL DEFAULT 0,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_so_service ON service_operations(service_name);
-      CREATE INDEX IF NOT EXISTS idx_so_model ON service_operations(model);
-    `);
-
-    // AxServiceGroup → member services. Enables the service→group reverse lookup
-    // used to compute the /api/services/<group>/<service>/<operation> endpoint.
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS service_group_members (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        group_name TEXT NOT NULL,
-        service_name TEXT NOT NULL,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_sgm_group ON service_group_members(group_name);
-      CREATE INDEX IF NOT EXISTS idx_sgm_service ON service_group_members(service_name);
-      CREATE INDEX IF NOT EXISTS idx_sgm_model ON service_group_members(model);
-    `);
-
-    // Map mappings
-    // AxMap → tables it maps onto (with field-connection counts).
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS map_mappings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        map_name TEXT NOT NULL,
-        mapping_table TEXT NOT NULL,
-        field_connections INTEGER NOT NULL DEFAULT 0,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_mm_map ON map_mappings(map_name);
-      CREATE INDEX IF NOT EXISTS idx_mm_table ON map_mappings(mapping_table);
-      CREATE INDEX IF NOT EXISTS idx_mm_model ON map_mappings(model);
-    `);
-    // Migrate old indexes once: retain the latest duplicate binding.
-    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_mm_binding'").get()) {
-      this.db.transaction(() => {
-        this.db.exec(`
-          DELETE FROM map_mappings WHERE id NOT IN (
-            SELECT MAX(id) FROM map_mappings GROUP BY map_name, mapping_table, model
-          );
-          CREATE UNIQUE INDEX idx_mm_binding ON map_mappings(map_name, mapping_table, model);
-        `);
-      })();
-    }
-
-    // Security policies (row-level / OLS)
-    // Indexed by primary table so get_security_coverage_for_object can report
-    // which OLS policies constrain a given table.
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS security_policies (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        policy_name TEXT NOT NULL,
-        primary_table TEXT,
-        query_name TEXT,
-        operation TEXT,
-        constrained_table INTEGER NOT NULL DEFAULT 0,
-        label TEXT,
-        model TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_sp_policy ON security_policies(policy_name);
-      CREATE INDEX IF NOT EXISTS idx_sp_table ON security_policies(primary_table);
-      CREATE INDEX IF NOT EXISTS idx_sp_model ON security_policies(model);
     `);
 
     // Macro defines

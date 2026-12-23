@@ -92,9 +92,9 @@ describe('indexSecurityPrivileges stores the entry point by ObjectName', () => {
 
     const plan = db.prepare(
       `EXPLAIN QUERY PLAN SELECT privilege_name FROM security_privilege_entries
-       WHERE entry_point_name COLLATE NOCASE IN (?)`,
+       WHERE entry_point_name IN (?)`,
     ).all('ContosoCalendarBuilder') as Array<{ detail: string }>;
-    expect(plan.map(r => r.detail).join(' ')).toContain('idx_spe_entry_nocase');
+    expect(plan.map(r => r.detail).join(' ')).toMatch(/\bidx_spe_entry\b/);
     index.close?.();
   });
 

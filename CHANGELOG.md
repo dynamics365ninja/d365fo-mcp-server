@@ -392,6 +392,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **References that spell an object's name in another case are found.** X++ ignores case in
+  names, the index did not: 2 of 11 extensions of `SalesFormLetter` were missing, forms with a
+  menu item got "No menu items found", and the X++ checks rejected methods an extension adds.
+  The name columns of 13 index tables now ignore case. An existing index is upgraded once at
+  server start (no re-index; about 12 s on a 2.9 GB index), and older versions can still open
+  it. If another process keeps the index locked for 30 s, the start fails and says why.
+
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain

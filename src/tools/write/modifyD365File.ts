@@ -2585,7 +2585,7 @@ function findExtensionsInModel(
     const rows = rdb.prepare(
       `SELECT extension_name AS name, extension_type AS type
          FROM extension_metadata
-        WHERE base_object_name = ? COLLATE NOCASE
+        WHERE base_object_name = ?
           AND model = ? COLLATE NOCASE
         LIMIT 5`,
     ).all(baseObject, model) as ExistingExtension[];

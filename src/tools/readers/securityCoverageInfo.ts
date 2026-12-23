@@ -7,6 +7,7 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
+import { groupByName } from '../../utils/groupByName.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const SecurityCoverageInfoArgsSchema = z.object({
@@ -64,26 +65,17 @@ export function securityChainFromIndex(
   dutiesByPrivilege: Map<string, string[]>;
   rolesByDuty: Map<string, string[]>;
 } {
-  const privilegesByEntryPoint = new Map<string, any[]>();
-  const dutiesByPrivilege = new Map<string, string[]>();
-  const rolesByDuty = new Map<string, string[]>();
-
   // X++ names are case-insensitive, and a privilege's ObjectName is not always spelled like
   // the menu item (bicalendarBuilder for BICalendarBuilder). Match without case, key by the
-  // caller's spelling.
-  const asAsked = new Map(entryPointNames.map(n => [String(n).toLowerCase(), n]));
+  // caller's spelling. The same goes for the privileges a duty names and the duties a role names.
   const miPH = entryPointNames.map(() => '?').join(',');
   const allPrivEntries = entryPointNames.length === 0 ? [] : db.prepare(
     `SELECT DISTINCT entry_point_name, privilege_name, object_type, access_level
      FROM security_privilege_entries
-     WHERE entry_point_name COLLATE NOCASE IN (${miPH})
+     WHERE entry_point_name IN (${miPH})
      ORDER BY entry_point_name, privilege_name`
   ).all(...entryPointNames) as any[];
-  for (const pe of allPrivEntries) {
-    const key = asAsked.get(String(pe.entry_point_name).toLowerCase()) ?? pe.entry_point_name;
-    if (!privilegesByEntryPoint.has(key)) privilegesByEntryPoint.set(key, []);
-    privilegesByEntryPoint.get(key)!.push(pe);
-  }
+  const privilegesByEntryPoint = groupByName(entryPointNames, allPrivEntries, pe => pe.entry_point_name, pe => pe);
 
   const allPrivNames = [...new Set([...allPrivEntries.map(pe => pe.privilege_name as string), ...(also.privileges ?? [])])];
   const privPH = allPrivNames.map(() => '?').join(',');
@@ -92,23 +84,16 @@ export function securityChainFromIndex(
      WHERE privilege_name IN (${privPH})
      ORDER BY duty_name`
   ).all(...allPrivNames) as any[];
-  for (const d of allDutyRows) {
-    if (!dutiesByPrivilege.has(d.privilege_name)) dutiesByPrivilege.set(d.privilege_name, []);
-    dutiesByPrivilege.get(d.privilege_name)!.push(d.duty_name);
-  }
+  const dutiesByPrivilege = groupByName<any, string>(allPrivNames, allDutyRows, d => d.privilege_name, d => d.duty_name);
 
   const allDutyNames = [...new Set([...allDutyRows.map(d => d.duty_name as string), ...(also.duties ?? [])])];
-  if (allDutyNames.length === 0) return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty };
   const dutyPH = allDutyNames.map(() => '?').join(',');
-  const allRoleRows = db.prepare(
+  const allRoleRows = allDutyNames.length === 0 ? [] : db.prepare(
     `SELECT duty_name, role_name FROM security_role_duties
      WHERE duty_name IN (${dutyPH})
      ORDER BY role_name`
   ).all(...allDutyNames) as any[];
-  for (const r of allRoleRows) {
-    if (!rolesByDuty.has(r.duty_name)) rolesByDuty.set(r.duty_name, []);
-    rolesByDuty.get(r.duty_name)!.push(r.role_name);
-  }
+  const rolesByDuty = groupByName<any, string>(allDutyNames, allRoleRows, r => r.duty_name, r => r.role_name);
   return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty };
 }
 

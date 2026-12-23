@@ -33,10 +33,9 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
     const rdb = context.symbolIndex.getReadDb();
     const methodName = args.methodName;
 
-    // Canonicalize the caller's name once, up front: every probe below matches
-    // base_object_name/extends_class BINARY (so it stays on-index), and the
-    // bridge's IMetadataProvider matches by exact AOT name too — so a mis-cased
-    // name must be resolved before either is consulted, not after.
+    // Canonicalize the caller's name once, up front: `symbols.extends_class` below and the
+    // bridge's IMetadataProvider match the exact AOT name, so a mis-cased name must be
+    // resolved before either is consulted, not after.
     const canonical = canonicalSymbolName(rdb, args.className, COC_BASE_TYPES);
     const className = canonical ?? args.className;
 
@@ -61,18 +60,6 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
          WHERE base_object_name = ? AND extension_type = 'class-extension'
          ORDER BY model, extension_name`
       ).all(className) as any[];
-      // Base object not in symbols under any casing, so it could not be
-      // canonicalized above and a mis-cased argument would miss. Same bounded
-      // nocase re-probe resolveReferences uses: extension_metadata is small
-      // (single-digit thousands of rows), unlike symbols.
-      if (extensionRows.length === 0 && !canonical) {
-        extensionRows = rdb.prepare(
-          `SELECT extension_name, model, base_object_name, coc_methods, added_methods, event_subscriptions
-           FROM extension_metadata
-           WHERE base_object_name = ? COLLATE NOCASE AND extension_type = 'class-extension'
-           ORDER BY model, extension_name`
-        ).all(args.className) as any[];
-      }
     } catch {
       // extension_metadata table may not exist yet
     }

@@ -7,6 +7,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeSecurityArtifact } from '../../bridge/index.js';
+import { groupByName } from '../../utils/groupByName.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const SecurityArtifactInfoArgsSchema = z.object({
@@ -146,11 +147,7 @@ function getDutyInfo(db: any, name: string, includeChain: boolean) {
          ORDER BY privilege_name, entry_point_name`
       ).all(...privNames) as any[];
 
-      const epsByPriv = new Map<string, any[]>();
-      for (const ep of allEps) {
-        if (!epsByPriv.has(ep.privilege_name)) epsByPriv.set(ep.privilege_name, []);
-        epsByPriv.get(ep.privilege_name)!.push(ep);
-      }
+      const epsByPriv = groupByName(privNames, allEps, ep => ep.privilege_name, ep => ep);
 
       for (const priv of privileges) {
         const eps = epsByPriv.get(priv.privilege_name) || [];
@@ -212,11 +209,7 @@ function getRoleInfo(db: any, name: string, includeChain: boolean) {
          WHERE duty_name IN (${ph}) ORDER BY duty_name, privilege_name`
       ).all(...dutyNames) as any[];
 
-      const privsByDuty = new Map<string, string[]>();
-      for (const p of allPrivs) {
-        if (!privsByDuty.has(p.duty_name)) privsByDuty.set(p.duty_name, []);
-        privsByDuty.get(p.duty_name)!.push(p.privilege_name);
-      }
+      const privsByDuty = groupByName(dutyNames, allPrivs, p => p.duty_name, p => p.privilege_name);
 
       for (const duty of duties) {
         const privs = privsByDuty.get(duty.duty_name) || [];

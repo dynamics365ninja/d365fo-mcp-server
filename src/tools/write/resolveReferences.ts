@@ -336,13 +336,8 @@ function symbolTypes(deps: ResolverDeps, name: string): string[] {
 
 function menuItemExists(deps: ResolverDeps, name: string): boolean {
   try {
-    const exact = deps.db
-      .prepare('SELECT 1 AS x FROM menu_item_targets WHERE menu_item_name = ? LIMIT 1')
-      .get(name);
-    if (exact !== undefined) return true;
-    // Rare differently-cased fallback: bounded covering-index scan (~18k rows).
     const row = deps.db
-      .prepare('SELECT 1 AS x FROM menu_item_targets WHERE menu_item_name = ? COLLATE NOCASE LIMIT 1')
+      .prepare('SELECT 1 AS x FROM menu_item_targets WHERE menu_item_name = ? LIMIT 1')
       .get(name);
     return row !== undefined;
   } catch {
@@ -365,8 +360,8 @@ function findMethod(
 ): MethodRow | undefined {
   if (depth > 10) return undefined;
   try {
-    // Canonicalize the owner once (exact probe + FTS fallback) so every probe
-    // below stays BINARY on idx_parent_type_name / idx_em_base — the former
+    // Canonicalize the owner once (exact probe + FTS fallback) so the probe of
+    // `symbols` stays BINARY on idx_parent_type_name — the former
     // `parent_name = ? COLLATE NOCASE` shape scanned all 627k method rows.
     const ownerHit = lookupSymbolNocase(deps.db, ownerName);
     const owner = ownerHit?.name ?? ownerName;
@@ -377,24 +372,10 @@ function findMethod(
     ).get(owner, methodName) as MethodRow | undefined;
     if (row) return row;
     // Extension-added methods (CoC wrappers, augmentation classes)
-    let extRows = deps.db.prepare(
+    const extRows = deps.db.prepare(
       `SELECT added_methods, coc_methods FROM extension_metadata
        WHERE base_object_name = ?`,
     ).all(owner) as Array<{ added_methods: string | null; coc_methods: string | null }>;
-    if (extRows.length === 0) {
-      // An extension spells its base object however its own name spells it, and
-      // that need not match the object's own casing — see the note on
-      // extensionAddedFields below for the shipped metadata that proves it.
-      // This used to be gated on `!ownerHit`, which skipped the re-probe in
-      // exactly the case that needs it: the owner IS indexed, under the other
-      // casing. The nocase scan is bounded by extension_metadata, which is small
-      // (single-digit thousands of rows) and reached only after the binary probe
-      // came back empty.
-      extRows = deps.db.prepare(
-        `SELECT added_methods, coc_methods FROM extension_metadata
-         WHERE base_object_name = ? COLLATE NOCASE`,
-      ).all(ownerName) as Array<{ added_methods: string | null; coc_methods: string | null }>;
-    }
     const target = methodName.toLowerCase();
     for (const ext of extRows) {
       for (const col of [ext.added_methods, ext.coc_methods]) {
@@ -491,31 +472,10 @@ const FIELD_ADDING_EXTENSION_PLACEHOLDERS =
 
 /** Every field name the indexed extensions contribute to one table-like object. */
 function extensionAddedFields(deps: ResolverDeps, tableName: string): string[] {
-  let rows = deps.db.prepare(
+  const rows = deps.db.prepare(
     `SELECT added_fields FROM extension_metadata
      WHERE base_object_name = ? AND extension_type IN (${FIELD_ADDING_EXTENSION_PLACEHOLDERS})`,
   ).all(tableName, ...FIELD_ADDING_EXTENSION_TYPES) as Array<{ added_fields: string | null }>;
-
-  if (rows.length === 0) {
-    // An extension spells its base object the way its OWN name spells it, and
-    // that need not match the object's own casing. This is not hypothetical:
-    // `vendVendorParametersStaging.*Extension` (4 models), `MarkUpTransTmp.*`
-    // and `HCMWorkerActionTerminate.*` all ship against tables the AOT spells
-    // `VendVendorParametersStaging`, `MarkupTransTmp`, `HcmWorkerActionTerminate`.
-    // The re-probe used to be gated on "the base object is not in the index",
-    // which skipped it in exactly the case that hits — the table IS indexed,
-    // under the other casing — and every field those extensions add came back
-    // `unknown-field`, an ERROR that refuses the write under GROUNDING_ENFORCE.
-    //
-    // NOCASE cannot use idx_em_base, so this is a scan; it is bounded by
-    // extension_metadata (~8k rows, ~0.8 ms) and runs only after the binary
-    // probe came back empty.
-    rows = deps.db.prepare(
-      `SELECT added_fields FROM extension_metadata
-       WHERE base_object_name = ? COLLATE NOCASE
-         AND extension_type IN (${FIELD_ADDING_EXTENSION_PLACEHOLDERS})`,
-    ).all(tableName, ...FIELD_ADDING_EXTENSION_TYPES) as Array<{ added_fields: string | null }>;
-  }
 
   const names: string[] = [];
   for (const ext of rows) {
