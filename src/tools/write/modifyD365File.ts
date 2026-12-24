@@ -2757,8 +2757,8 @@ async function resolveD365FileByName(
     // returns false for Windows paths on POSIX hosts, causing spurious fallback loops).
     const isAbsoluteXPlat = (p: string) =>
       path.isAbsolute(p) || /^[a-zA-Z]:[\\/]/.test(p) || /^\\\\/.test(p);
-    // Guard against a poisoned file_path: index* functions (e.g. indexEnums,
-    // indexEdts) fall back to the pre-extracted JSON cache file's own path when the
+    // Guard against a poisoned file_path: the build (indexForms,
+    // indexObjects) falls back to the pre-extracted JSON cache file's own path when the
     // cached object has no `sourcePath` (this is the documented, legacy shape for
     // enums/EDTs — `{ raw: "<xml>..." }`, no sourcePath at all). That cache file is
     // itself a real, accessible file on disk, so the plain existence check below

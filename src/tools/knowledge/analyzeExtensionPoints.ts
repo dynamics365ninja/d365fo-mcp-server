@@ -331,7 +331,7 @@ export async function analyzeExtensionPointsTool(request: CallToolRequest, conte
             //
             // This used to test `sig.includes('public ')`, but the indexed
             // signature is built as `returnType name(params)` with NO access
-            // modifier (see symbolIndex.indexClasses), so that test could never
+            // modifier (see writeMethods in objectRows.ts), so that test could never
             // be true and the tool reported ZERO eligible methods for every
             // class in the AOT. X++ methods default to public, so "not private"
             // is both correct and the only thing the index can actually answer.

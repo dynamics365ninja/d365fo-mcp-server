@@ -392,6 +392,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **Re-indexing a file now stores the same as a full index build.** It runs after every create
+  and modify, in `update_symbol_index`, at start-up and in the file watcher, and it stored less:
+  a class extension disappeared from `search(type="class-extension")`, an edited table kept its
+  old relations and indexes, a menu item lost its target, and a map its methods. Deleting an
+  object also left its details behind, such as a privilege's entry points. Objects re-indexed by
+  an earlier version stay incomplete until they are re-indexed again or the index is rebuilt.
+
 - **A license code shows its license type.** `get_object_info` and `search` showed the text
   `license-code` instead, for example `Module / license-code`, because the extractor overwrote
   the type it had read from the file. They now show `Access / Number`, or only the group when
