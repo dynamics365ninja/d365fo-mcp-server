@@ -35,7 +35,7 @@ function makeContext() {
     bridge: { isReady: true, metadataAvailable: true },
     workspaceScanner: { invalidate: vi.fn() },
     symbolIndex: {
-      db: { transaction: (fn: () => void) => fn },
+      db: { transaction: (fn: () => void) => fn, prepare: () => ({ run: () => ({ changes: 0 }) }) },
       addSymbol: (s: any) => { added.push(s); },
       removeSymbolsByFile: () => ({ deletedCount: 0, objectNames: [] }),
       removeLabelsByFile: () => 0,

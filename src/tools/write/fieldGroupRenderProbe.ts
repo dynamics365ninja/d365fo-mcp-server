@@ -28,15 +28,11 @@ const rendersFor = (row: FormProbeRow, dataSource: string | undefined): boolean 
  * much of that was actually looked at instead of claiming "no form".
  */
 function probeFormsForTable(rdb: any, baseTableName: string): { rows: FormProbeRow[]; total: number } {
-  const order = `ORDER BY (LOWER(form_name) = LOWER(?)) DESC, (LOWER(datasource_name) = LOWER(?)) DESC, form_name`;
-  const sql = (collate: string) =>
-    `SELECT DISTINCT form_name, datasource_name FROM form_datasources ` +
-    `WHERE table_name = ?${collate} ${order}`;
-  type Raw = { form_name: string; datasource_name: string };
-  let all = rdb.prepare(sql('')).all(baseTableName, baseTableName, baseTableName) as Raw[];
-  if (all.length === 0) {
-    all = rdb.prepare(sql(' COLLATE NOCASE')).all(baseTableName, baseTableName, baseTableName) as Raw[];
-  }
+  const all = rdb.prepare(
+    `SELECT DISTINCT form_name, datasource_name FROM form_datasources
+     WHERE table_name = ?
+     ORDER BY (form_name = ?) DESC, (LOWER(datasource_name) = LOWER(?)) DESC, form_name`,
+  ).all(baseTableName, baseTableName, baseTableName) as Array<{ form_name: string; datasource_name: string }>;
   // One entry per form (a form can bind the table through several data sources), in the order above;
   // the limit counts forms, and each form is opened once.
   const byForm = new Map<string, FormProbeRow>();

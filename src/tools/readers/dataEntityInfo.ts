@@ -14,9 +14,12 @@ import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeDataEntity } from '../../bridge/bridgeAdapter.js';
 import { getViewInfoTool } from './viewInfo.js';
+import { TABLE_FIELD_PAGE_SIZE } from '../../utils/payloadBudget.js';
 
 const DataEntityInfoArgsSchema = z.object({
   entityName: z.string().describe('Name of the data entity (AxDataEntityView)'),
+  fieldsOffset: z.number().optional().default(0).describe(`Offset for paginating fields (use multiples of ${TABLE_FIELD_PAGE_SIZE})`),
+  fieldFilter: z.string().optional().describe('Case-insensitive substring on the field name'),
 });
 
 export async function dataEntityInfoTool(request: CallToolRequest, context: XppServerContext) {
@@ -24,7 +27,7 @@ export async function dataEntityInfoTool(request: CallToolRequest, context: XppS
     const args = DataEntityInfoArgsSchema.parse(request.params.arguments);
 
     // C# bridge (IMetadataProvider — live D365FO metadata, always available)
-    const bridgeResult = await tryBridgeDataEntity(context.bridge, args.entityName);
+    const bridgeResult = await tryBridgeDataEntity(context.bridge, args.entityName, args.fieldsOffset, args.fieldFilter);
     if (bridgeResult) return bridgeResult;
 
     // Bridge silent — reuse the view reader's symbol-index/XML/disk chain.

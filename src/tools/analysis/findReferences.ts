@@ -146,7 +146,7 @@ function extensionClassesDeclaring(db: any, ownerName: string, memberName: strin
   try {
     rows = db.prepare(
       `SELECT extension_name, added_methods FROM extension_metadata
-       WHERE base_object_name = ? COLLATE NOCASE AND extension_type = 'class-extension'`,
+       WHERE base_object_name = ? AND extension_type = 'class-extension'`,
     ).all(ownerName);
   } catch {
     return []; // extension_metadata not built
@@ -878,7 +878,7 @@ async function findReferencesCore(
         `database, and ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}.` +
         (formsUsingTable?.indexed
           ? ` Its form data sources are listed below from the index (base forms only: form extensions, ` +
-            `views, maps and code inside forms are not covered).`
+            `views and maps are not covered).`
           : ` Its form data sources are not available from this index.`) +
         `\n`;
     }
@@ -901,7 +901,7 @@ async function findReferencesCore(
       if (fullSource) {
         output += `⚠️ Because ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}, call sites were matched by name ` +
           `against the complete source of every indexed method (index.methodSourceFts). Code that is not in the ` +
-          `index (an unindexed model, or form methods) and references made only from metadata cannot be seen.\n\n`;
+          `index (an unindexed model, form extensions) and references made only from metadata cannot be seen.\n\n`;
       } else {
         output += `⚠️ Because ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}, call sites are matched against each method's indexed ` +
           `\`source_snippet\`, which holds only its FIRST TEN LINES. A call on line 11 or later of its ` +
@@ -1013,7 +1013,7 @@ function ftsMethodSearch(db: any, term: string, limit: number, extraColumns?: st
     const stmt = db.prepare(`
       SELECT s.name, s.parent_name, s.file_path, s.model, s.source_snippet, s.source
       FROM symbols s
-      WHERE s.type = 'method'
+      WHERE s.type IN ('method', 'form-method')
         AND (s.id IN (SELECT rowid FROM symbols_fts WHERE symbols_fts MATCH ?)${fullSource
           ? `\n             OR s.id IN (SELECT rowid FROM ${METHOD_SOURCE_FTS_TABLE} WHERE ${METHOD_SOURCE_FTS_TABLE} MATCH ?)`
           : ''})
@@ -1509,10 +1509,8 @@ interface FormsUsingTable {
 /**
  * Forms with a datasource on `tableName`, from the index's form_datasources.
  *
- * COLLATE NOCASE on purpose: some rows store a mis-cased table_name (a form's XML names
- * the table as the author typed it), and a BINARY match on the canonical name misses
- * them. Any failure — an old database, a stub DB — reads as "not indexed", never as a
- * confident zero.
+ * Any failure — an old database, a stub DB — reads as "not indexed", never as a confident
+ * zero.
  */
 function findFormsUsingTable(db: any, tableName: string, limit: number): FormsUsingTable {
   const none: FormsUsingTable = { indexed: false, total: 0, rows: [] };
@@ -1522,14 +1520,14 @@ function findFormsUsingTable(db: any, tableName: string, limit: number): FormsUs
     const rows = db.prepare(
       `SELECT form_name, model, group_concat(datasource_name) AS datasources
          FROM form_datasources
-        WHERE table_name = ? COLLATE NOCASE
+        WHERE table_name = ?
         GROUP BY form_name, model
         ORDER BY form_name
         LIMIT ?`,
     ).all(tableName, limit) as FormsUsingTable['rows'];
     const count = db.prepare(
       `SELECT COUNT(*) AS n FROM (
-         SELECT 1 FROM form_datasources WHERE table_name = ? COLLATE NOCASE GROUP BY form_name, model)`,
+         SELECT 1 FROM form_datasources WHERE table_name = ? GROUP BY form_name, model)`,
     ).get(tableName) as { n?: number } | undefined;
     return { indexed: true, total: count?.n ?? rows.length, rows };
   } catch {
