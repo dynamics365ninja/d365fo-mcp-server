@@ -509,6 +509,14 @@ those are called out explicitly below.
   `structuredContent` fits the 16,000-character cap: the default 50 fit, a large `limit`
   lists fewer than before.
 
+- **`find_references` lists each caller once in `structuredContent`, with all its lines.**
+  With the cross-reference database every reference was a row of its own, so a method that
+  reads a field on five lines repeated its caller, path and model five times. An entry of
+  `references` now has `uses`, the lines by reference type (`{"field-access": [42, 57],
+  "call": [88]}`), instead of `line` and `referenceType`; references without a line (metadata)
+  keep `referenceType`. `limit`, `total` and `listed` still count references. The rows take
+  fewer characters, so a large `limit` lists more of them; the text keeps its form.
+
 - **`find_references` reports the real total for a label with more than 500 references.** It
   gave the 500 rows the lookup returns as the total. With `referencedFrom` it now gives a
   range, because the lookup does not count code and metadata apart for a label.
