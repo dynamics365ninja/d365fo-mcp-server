@@ -398,6 +398,27 @@ those are called out explicitly below.
   and reported an error. Shipped code uses this shape. `next` after a short-circuit
   operand, in an `else if` condition or inside an `if` block is still reported.
 
+- **`add-relation` on `d365fo_file` no longer drops `constraints` when callers use the
+  spelling the C# bridge error message suggests.** The bridge error says "pass 'constraints'
+  as [{field, relatedField}]"; callers who followed that hint sent `constraints` with
+  `{field, relatedField}` elements, but the parameter normalizer's auto-correction was
+  blocked (Zod stripped unknown keys first), so the bridge always received null and threw
+  the same error on retry. Fixed by: (1) adding `constraints` as an alias for
+  `relationConstraints` so it is renamed before schema parsing; (2) expanding the
+  `relationConstraints` element schema to also accept `{field, relatedField}` keys — both
+  `{fieldName, relatedFieldName}` (documented) and `{field, relatedField}` (bridge error
+  spelling) are now valid, with a schema-level guard requiring at least one complete pair
+  (the writer already resolved both spellings). No caller changes needed.
+
+- **`get_object_info` on a data entity lists its data sources, nested joins included.**
+  The bridge asked `AxDataEntityView` for `DataSources`, a property it does not have (an
+  entity keeps them on `ViewMetadata`, like a view). Every entity read threw, the
+  "Data Sources" line was always empty and the bridge log warned
+  `'AxDataEntityView' does not contain a definition for 'DataSources'`. Entities and views
+  now share one reader that walks the query tree depth first and records each joined data
+  source's parent and join mode, so `CustCustomerV3Entity` shows its 19 data sources instead
+  of none. Restart the server to load the new bridge. No reindex needed.
+
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
@@ -634,6 +655,7 @@ those are called out explicitly below.
   elsewhere names the parameters that ask for less.
 
 ### Dependencies
+
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
   installed versions.** Runtime: `@modelcontextprotocol/sdk` 1.32.3, `@azure/msal-node` 7.2.5,
   `@azure/storage-blob` 12.34.0, `@clack/prompts` 1.9.0, `commander` 15.1.0, `compression`
@@ -641,6 +663,7 @@ those are called out explicitly below.
   transitive updates. Dev: `typescript` 7.1.2, `@biomejs/biome` 2.6.11 (config schema
   migrated), `@types/node` 26.6.12, `esbuild` 0.28.2, `tsx` 4.23.16. `npm audit`: 0
   vulnerabilities. No code change was needed.
+
 - **C# bridge: `System.Text.Json` 8.0.5 → 11.0.1 (bridge and binary model extractor) and
   `Microsoft.SqlServer.TransactSql.ScriptDom` 161.8901.0 → 180.154.0.** Built with 0 warnings
   and 0 errors; checked against a live devbox (metadata reads, the AxDB SQL policy that refuses a
