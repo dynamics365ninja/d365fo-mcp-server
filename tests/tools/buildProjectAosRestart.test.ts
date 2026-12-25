@@ -409,7 +409,11 @@ describe('optional AOS restart build workflow', () => {
     expect(snapshot.content[0].text).toContain('restarting the AOS and waiting until it answers');
     // wait:true that runs out of its window, with progress along the way
     const progress: string[] = [];
-    const timedOut = await buildProjectTool({ ...opts, wait: true, waitTimeoutMs: 1 }, {}, async (message: string) => { progress.push(message); });
+    // Every look at the clock takes longer than the window, so it is over before the first poll.
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 5));
+    const timedOut = await buildProjectTool({ ...opts, wait: true, waitTimeoutMs: 1 }, {}, async (message: string) => { progress.push(message); })
+      .finally(() => clock.mockRestore());
     expect(timedOut.content[0].text).toContain('compiled and is now restarting the AOS');
     expect(timedOut.content[0].text).toContain('does not restart the AOS again');
     expect(timedOut.content[0].text).not.toContain('keeps compiling');
