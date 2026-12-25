@@ -482,6 +482,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
+  uses.** It made one from the name of the table or enum, or from `properties.label`, even
+  when the XML had a label, and could add that label file to the project. Now a new table or
+  enum without a label gets one made from its name, also with `xmlContent`, and it is written
+  to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
+  `properties.label` is used when the XML of a table or enum has no label.
+
 - **`find_references` no longer has its reply cut short under a count of rows it never
   sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
   and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`
