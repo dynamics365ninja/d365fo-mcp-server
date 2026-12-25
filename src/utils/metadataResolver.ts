@@ -208,7 +208,7 @@ export function detectObjectTypeInDb(
       SELECT DISTINCT type, model
       FROM symbols
       WHERE name = ?
-        AND type NOT IN ('method', 'field')
+        AND type NOT IN ('method', 'form-method', 'field')
       ORDER BY type
       LIMIT 10
     `);

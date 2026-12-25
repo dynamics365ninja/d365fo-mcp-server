@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeMenuItem } from '../../bridge/index.js';
 import { findMenuItemPlacements, renderPlacements } from './menuPlacement.js';
+import { groupByName } from '../../utils/groupByName.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const MenuItemInfoArgsSchema = z.object({
@@ -102,23 +103,16 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
     const allPrivEntries = db.prepare(
       `SELECT DISTINCT entry_point_name, privilege_name, object_type, access_level
        FROM security_privilege_entries
-       WHERE entry_point_name COLLATE NOCASE IN (${symPH})
+       WHERE entry_point_name IN (${symPH})
        ORDER BY entry_point_name, privilege_name`
     ).all(...symNames) as any[];
 
-    // Matched without case (see securityChainFromIndex), keyed by the menu item's spelling.
-    const symByLower = new Map(symNames.map(n => [n.toLowerCase(), n]));
-    const privilegesBySymbol = new Map<string, any[]>();
-    for (const pe of allPrivEntries) {
-      const key = symByLower.get(String(pe.entry_point_name).toLowerCase()) ?? pe.entry_point_name;
-      if (!privilegesBySymbol.has(key)) privilegesBySymbol.set(key, []);
-      privilegesBySymbol.get(key)!.push(pe);
-    }
+    const privilegesBySymbol = groupByName(symNames, allPrivEntries, pe => pe.entry_point_name, pe => pe);
 
     const allPrivNames = [...new Set(allPrivEntries.map(pe => pe.privilege_name))];
-    const dutiesByPriv = new Map<string, string[]>();
+    let dutiesByPriv = new Map<string, string[]>();
     const dutiesCountByPriv = new Map<string, number>();
-    const rolesByDutyName = new Map<string, string[]>();
+    let rolesByDutyName = new Map<string, string[]>();
     const rolesCountByDuty = new Map<string, number>();
 
     if (allPrivNames.length > 0) {
@@ -128,10 +122,7 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
          WHERE privilege_name IN (${privPH}) ORDER BY duty_name`
       ).all(...allPrivNames) as any[];
 
-      for (const d of allDutyRows) {
-        if (!dutiesByPriv.has(d.privilege_name)) dutiesByPriv.set(d.privilege_name, []);
-        dutiesByPriv.get(d.privilege_name)!.push(d.duty_name);
-      }
+      dutiesByPriv = groupByName(allPrivNames, allDutyRows, d => d.privilege_name, d => d.duty_name);
       for (const [k, v] of dutiesByPriv) {
         dutiesCountByPriv.set(k, v.length);
         dutiesByPriv.set(k, v.slice(0, 5));
@@ -145,10 +136,7 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
            WHERE duty_name IN (${dutyPH}) ORDER BY role_name`
         ).all(...allDutyNames) as any[];
 
-        for (const r of allRoleRows) {
-          if (!rolesByDutyName.has(r.duty_name)) rolesByDutyName.set(r.duty_name, []);
-          rolesByDutyName.get(r.duty_name)!.push(r.role_name);
-        }
+        rolesByDutyName = groupByName(allDutyNames, allRoleRows, r => r.duty_name, r => r.role_name);
         for (const [k, v] of rolesByDutyName) {
           rolesCountByDuty.set(k, v.length);
           rolesByDutyName.set(k, v.slice(0, 5));
