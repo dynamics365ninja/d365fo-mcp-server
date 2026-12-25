@@ -637,6 +637,7 @@ those are called out explicitly below.
   elsewhere names the parameters that ask for less.
 
 ### Dependencies
+
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
   installed versions.** Runtime: `@modelcontextprotocol/sdk` 1.32.3, `@azure/msal-node` 7.2.5,
   `@azure/storage-blob` 12.34.0, `@clack/prompts` 1.9.0, `commander` 15.1.0, `compression`
@@ -644,6 +645,7 @@ those are called out explicitly below.
   transitive updates. Dev: `typescript` 7.1.2, `@biomejs/biome` 2.6.11 (config schema
   migrated), `@types/node` 26.6.12, `esbuild` 0.28.2, `tsx` 4.23.16. `npm audit`: 0
   vulnerabilities. No code change was needed.
+
 - **C# bridge: `System.Text.Json` 8.0.5 → 11.0.1 (bridge and binary model extractor) and
   `Microsoft.SqlServer.TransactSql.ScriptDom` 161.8901.0 → 180.154.0.** Built with 0 warnings
   and 0 errors; checked against a live devbox (metadata reads, the AxDB SQL policy that refuses a
