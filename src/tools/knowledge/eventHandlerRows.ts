@@ -8,6 +8,7 @@
  */
 
 import { isCustomModel } from '../../utils/modelClassifier.js';
+import { applyModelScope } from '../../utils/modelScope.js';
 
 export interface EventHandlerRow {
   handler_class: string;
@@ -42,6 +43,9 @@ export function eventKey(event: string | null | undefined): string {
 export interface EventHandlerQuery {
   rows: EventHandlerRow[];
   total: number;
+  /** Rows MODEL_SCOPE left out, and their models. Not in `total`. */
+  hidden: number;
+  hiddenModels: string[];
 }
 
 /**
@@ -51,7 +55,7 @@ export interface EventHandlerQuery {
 export function queryEventHandlers(
   rdb: any,
   target: string,
-  opts: { event?: string; limit: number },
+  opts: { event?: string; limit: number; everyModel?: boolean },
 ): EventHandlerQuery {
   let rows: EventHandlerRow[] = [];
   try {
@@ -62,18 +66,21 @@ export function queryEventHandlers(
         ORDER BY model, handler_class, handler_method`,
     ).all(target) as EventHandlerRow[];
   } catch {
-    return { rows: [], total: 0 };
+    return { rows: [], total: 0, hidden: 0, hiddenModels: [] };
   }
   if (opts.event) {
     const want = eventKey(opts.event);
     rows = rows.filter(r => eventKey(r.event) === want);
   }
+  // Before the limit, so rows out of scope take no place of the ones listed.
+  const scoped = opts.everyModel ? { kept: rows, hidden: 0, hiddenModels: [] } : applyModelScope(rows, r => r.model);
+  rows = scoped.kept;
   const custom = (r: EventHandlerRow) => (isCustomModel(r.model) ? 0 : 1);
   rows = rows
     .map((r, i) => ({ r, i }))
     .sort((a, b) => (custom(a.r) - custom(b.r)) || (a.i - b.i))
     .map(x => x.r);
-  return { rows: rows.slice(0, opts.limit), total: rows.length };
+  return { rows: rows.slice(0, opts.limit), total: rows.length, hidden: scoped.hidden, hiddenModels: scoped.hiddenModels };
 }
 
 /** `DataEventHandler, SalesLine.ItemId` style tag for one row. */
@@ -110,7 +117,8 @@ export function confirmXrefCandidates(
   event?: string,
 ): XrefConfirmation {
   const handlerKeys = new Set(
-    queryEventHandlers(rdb, target, { limit: Number.MAX_SAFE_INTEGER }).rows
+    // Every model: a handler out of scope is still a handler, not a plain reference.
+    queryEventHandlers(rdb, target, { limit: Number.MAX_SAFE_INTEGER, everyModel: true }).rows
       .map(r => `${r.handler_class}.${r.handler_method}`.toLowerCase()),
   );
   const indexedClasses = new Set<string>();

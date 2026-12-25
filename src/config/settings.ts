@@ -216,6 +216,21 @@ export const SETTINGS: Setting[] = [
     placeholder: 'ContosoRobotics,ContosoBank',
   },
   {
+    path: 'environment.modelScope',
+    env: 'MODEL_SCOPE',
+    section: 'environment',
+    tier: 'advanced',
+    type: 'list',
+    label: 'Model scope for analysis answers',
+    description:
+      'The custom models (or packages) one project uses, comma-separated. When set, search, find_references and ' +
+      'extension_info leave out results from custom models outside this list and say how many they left out. ' +
+      'find_references does so only when it reads the symbol index: with a cross-reference database it lists every model. ' +
+      'Microsoft and other standard models are never filtered. For a server that reads several custom ' +
+      'repositories: set it per project, in that project\'s MCP server env. Empty = every model counts.',
+    placeholder: 'ContosoExt,ContosoCore',
+  },
+  {
     path: 'environment.xppConfigName',
     env: 'XPP_CONFIG_NAME',
     section: 'environment',

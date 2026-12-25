@@ -6,6 +6,7 @@
  */
 
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
+import { applyModelScope, isOutOfScope, modelScopeNote } from '../../utils/modelScope.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { bridgeEventSubscriberCandidates, tryBridgeEventHandlers } from '../../bridge/index.js';
@@ -123,7 +124,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
     // SubscribesTo-only search below and says so.
     const notes: string[] = [];
     const attributeIndex = args.handlerType !== 'delegate' && attributesIndexed;
-    let indexedStatic: ReturnType<typeof queryEventHandlers> = { rows: [], total: 0 };
+    let indexedStatic: ReturnType<typeof queryEventHandlers> = { rows: [], total: 0, hidden: 0, hiddenModels: [] };
     if (attributeIndex) {
       indexedStatic = queryEventHandlers(rdb, targetName, { event: args.eventName, limit: STATIC_LIMIT });
       if (indexedStatic.total > indexedStatic.rows.length) {
@@ -223,7 +224,14 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
 
     const byEvent = new Map<string, HandlerEntry[]>();
 
+    // MODEL_SCOPE: handlers in custom models outside the scope are counted, not listed.
+    const scopeHidden = { hidden: indexedStatic.hidden, hiddenModels: [...indexedStatic.hiddenModels] };
     const addHandler = (entry: HandlerEntry) => {
+      if (isOutOfScope(entry.model)) {
+        scopeHidden.hidden++;
+        if (!scopeHidden.hiddenModels.includes(entry.model)) scopeHidden.hiddenModels.push(entry.model);
+        return;
+      }
       const key = entry.event || '(unknown event)';
       if (!byEvent.has(key)) byEvent.set(key, []);
       // Deduplicate
@@ -325,6 +333,10 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       const c = confirmXrefCandidates(rdb, targetName, xrefCandidates.result.handlers, args.eventName);
       output += `\nCross-reference check (${xrefCandidates.source}): ${xrefCandidates.result.handlers.length} candidate(s), ` +
         `${c.confirmed} confirmed by attribute, ${c.dropped} plain reference(s) dropped.\n`;
+      const unindexed = applyModelScope(c.unindexed, h => h.module);
+      scopeHidden.hidden += unindexed.hidden;
+      scopeHidden.hiddenModels = [...new Set([...scopeHidden.hiddenModels, ...unindexed.hiddenModels])];
+      c.unindexed = unindexed.kept;
       if (c.unindexed.length > 0) {
         output += `Unconfirmed: these classes reference ${targetName} but are not in the symbol index, so their attribute cannot be read:\n`;
         for (const h of c.unindexed.slice(0, DELEGATE_LIMIT)) {
@@ -339,6 +351,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
 
     if (notes.length > 0) output += `\n${notes.map(n => `Note: ${n}`).join('\n')}\n`;
 
+    output += modelScopeNote(scopeHidden);
     return { content: [{ type: 'text', text: output }] };
   } catch (error) {
     return {
