@@ -22,7 +22,7 @@ describe('AxMap indexing regressions', () => {
       { name: 'run', returnType: 'void', parameters: [], source, sourceSnippet: source },
     ] }));
     const index = new XppSymbolIndex(':memory:', ':memory:'); indexes.push(index);
-    (index as any).indexMaps(dir, 'Test');
+    (index as any).indexObjects(dir, 'Test', 'map');
     expect(readIndexedMethodSource(index.getReadDb() as any, 'TestMap', 'run')?.source).toBe(source);
   });
 
@@ -53,7 +53,7 @@ describe('AxMap indexing regressions', () => {
     const tablePath = path.join(tables, 'Table.xml');
     const write = (mappings: string) => fs.writeFileSync(tablePath, `<AxTable><Name>Table</Name>${mappings}</AxTable>`);
     write('<Mappings><AxTableMapping><MappingTable>TestMap</MappingTable><Connections><AxTableMappingConnection><MapField>A</MapField><MapFieldTo>B</MapFieldTo></AxTableMappingConnection></Connections></AxTableMapping></Mappings>');
-    // A binding the MAP declares, in the same model as the table, as indexMaps stores it.
+    // A binding the MAP declares, in the same model as the table, as the build stores it.
     // 86 of 147 shipped map-side bindings are shaped like this one.
     const maps = path.join(packages, 'DifferentPackage', 'TestModel', 'AxMap');
     fs.mkdirSync(maps, { recursive: true });

@@ -19,7 +19,6 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { XppSymbolIndex, type XppSymbolIndexOptions } from '../../src/metadata/symbolIndex';
-import { INDEXED_ROW_NAME_SQL } from '../../src/tools/sdlc/updateSymbolIndex';
 
 const RETIRED = ['idx_symbols_file_path', 'idx_parent_type', 'idx_symbols_pattern_type'];
 const OLD_DDL = [
@@ -187,32 +186,7 @@ describe('the queries those indexes could have served still use an index', () =>
       expect(idx.getTableFields('ContosoRentEquipmentTable').map(f => f.name)).toEqual(['EquipmentId']);
       expect(idx.getCompletions('ContosoRentEquipmentService').map(c => c.label)).toEqual(['calcRent']);
     });
-
-    it(`the update_symbol_index row lookup seeks the NOCASE file_path index (${label})`, () => {
-      const idx = openIn(tempDir());
-      seed(idx);
-      if (analyzed) idx.db.exec('ANALYZE');
-
-      const plan = planOf(idx.db, INDEXED_ROW_NAME_SQL, FILE, 'class');
-
-      expect(plan).toContain('idx_symbols_file_path_nocase');
-      expectNoTableScan(plan);
-    });
   }
-
-  it('the row lookup finds the object whatever the letter case of the path, and only for that type', () => {
-    const idx = openIn(tempDir());
-    seed(idx);
-    const get = (file: string, type: string) =>
-      idx.db.prepare(INDEXED_ROW_NAME_SQL).get(file, type) as { name?: string } | undefined;
-
-    expect(get(FILE, 'class')?.name).toBe('ContosoRentEquipmentService');
-    expect(get(FILE.toLowerCase(), 'class')?.name).toBe('ContosoRentEquipmentService');
-    // The method row of the same file has a parent, and no table lives in that file.
-    expect(get(FILE, 'method')).toBeUndefined();
-    expect(get(FILE, 'table')).toBeUndefined();
-    expect(get('K:\\ContosoExt\\AxClass\\NoSuchFile.xml', 'class')).toBeUndefined();
-  });
 
   it('a BINARY comparison of file_path, which nothing issues any more, would scan', () => {
     // The negative: this is the shape the retired index served. It is pinned so

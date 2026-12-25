@@ -417,6 +417,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **Re-indexing a file now stores the same as a full index build.** It runs after every create
+  and modify, in `update_symbol_index`, at start-up and in the file watcher, and it stored less:
+  a class extension disappeared from `search(type="class-extension")`, an edited table kept its
+  old relations and indexes, a menu item lost its target, and a map its methods. Deleting an
+  object also left its details behind, such as a privilege's entry points. Objects re-indexed by
+  an earlier version stay incomplete until they are re-indexed again or the index is rebuilt.
+
 - **References that spell an object's name in another case are found.** X++ ignores case in
   names, the index did not: 2 of 11 extensions of `SalesFormLetter` were missing, forms with a
   menu item got "No menu items found", and the X++ checks rejected methods an extension adds.

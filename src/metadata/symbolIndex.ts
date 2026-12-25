@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { gzipSync } from 'node:zlib';
 import type { XppSymbol } from './types.js';
-import { renderMethodSignature } from './xppDeclaration.js';
+import { clearObjectRows, writeObjectRows } from './objectRows.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
@@ -17,7 +17,6 @@ import { upgradeReferenceTables } from './schemaUpgrades.js';
 import { isStandardModel } from '../utils/modelClassifier.js';
 import { labelIdSpellings, parseLabelReference } from '../utils/labelReference.js';
 import { normalizeLabelText } from '../utils/labelText.js';
-import { integerText } from '../utils/integerText.js';
 import { c, log } from '../utils/terminalUi.js';
 
 /**
@@ -82,19 +81,6 @@ export function queryTokens(query: string): string[] {
 export interface SymbolCounts {
   total: number;
   byType: Record<string, number>;
-}
-
-/** One extension_metadata row, as both the full build and a reindex write it. */
-export interface ExtensionMetadataRecord {
-  extensionName: string;
-  extensionType: string;
-  baseObjectName: string;
-  addedFields?: string[];
-  addedMethods?: string[];
-  addedIndexes?: string[];
-  cocMethods?: string[];
-  eventSubscriptions?: string[];
-  model: string;
 }
 
 /**
@@ -221,6 +207,48 @@ export const STORED_SOURCE_TYPES: ReadonlySet<string> = new Set([
   'service', 'service-group', 'configuration-key', 'license-code',
   ...SIMPLE_OBJECT_KINDS.map(k => k.type),
 ]);
+
+/** The folders extract-metadata writes under a model, with the type of the objects in them. */
+const EXTRACTED_DIRS: ReadonlyArray<readonly [dir: string, type: XppSymbol['type']]> = [
+  ['classes', 'class'],
+  ['tables', 'table'],
+  ['forms', 'form'],
+  ['queries', 'query'],
+  ['views', 'view'],
+  ['enums', 'enum'],
+  ['edts', 'edt'],
+  ['reports', 'report'],
+  ['security-privileges', 'security-privilege'],
+  ['security-duties', 'security-duty'],
+  ['security-roles', 'security-role'],
+  ['menu-item-displays', 'menu-item-display'],
+  ['menu-item-actions', 'menu-item-action'],
+  ['menu-item-outputs', 'menu-item-output'],
+  ['table-extensions', 'table-extension'],
+  ['class-extensions', 'class-extension'],
+  ['form-extensions', 'form-extension'],
+  ['enum-extensions', 'enum-extension'],
+  ['edt-extensions', 'edt-extension'],
+  ['data-entity-extensions', 'data-entity-extension'],
+  ['view-extensions', 'view-extension'],
+  ['query-extensions', 'query-extension'],
+  ['map-extensions', 'map-extension'],
+  ['menu-extensions', 'menu-extension'],
+  ['security-duty-extensions', 'security-duty-extension'],
+  ['security-role-extensions', 'security-role-extension'],
+  ['menu-item-display-extensions', 'menu-item-display-extension'],
+  ['menu-item-action-extensions', 'menu-item-action-extension'],
+  ['menu-item-output-extensions', 'menu-item-output-extension'],
+  ['services', 'service'],
+  ['service-groups', 'service-group'],
+  ['maps', 'map'],
+  ['configuration-keys', 'configuration-key'],
+  ['license-codes', 'license-code'],
+  ['security-policies', 'security-policy'],
+  ['macros', 'macro'],
+  // Tiles, KPIs, resources, form parts, composite entities, workflow kinds.
+  ...SIMPLE_OBJECT_KINDS.map(k => [k.outDir, k.type as XppSymbol['type']] as const),
+];
 
 /** The little of a database handle this read needs, so a CLI can pass its own. */
 export interface ModelNameReadDb {
@@ -1606,7 +1634,7 @@ export class XppSymbolIndex {
     return readModelObjectNames(this.getReadDb(), model, limit);
   }
 
-  removeSymbolsByFile(filePath: string): { deletedCount: number; objectNames: string[] } {
+  removeSymbolsByFile(filePath: string): { deletedCount: number; detailCount: number; objectNames: string[] } {
     const forms = this.filePathForms(filePath);
     const placeholders = forms.map(() => '?').join(', ');
 
@@ -1616,20 +1644,28 @@ export class XppSymbolIndex {
     ).all(...forms) as Array<{ name: string }>;
     const objectNames = rows.map(r => r.name);
 
-    // Removed objects also own rows no symbols row points at: the stored source, and for
-    // a form its datasources and patterns. Keyed by type, so a table file named like a
-    // form cannot wipe the form's rows.
+    // Removed objects also own rows no symbols row points at: the stored source and the
+    // detail tables (a form's datasources, a table's relations, …). Keyed by type, so a
+    // table file named like a form cannot wipe the form's rows. An extension's own row has
+    // a parent, its base object.
     const ownerRows = this.db.prepare(
-      `SELECT DISTINCT type, name, model FROM symbols WHERE file_path COLLATE NOCASE IN (${placeholders}) AND parent_name IS NULL`
+      `SELECT DISTINCT type, name, model FROM symbols
+       WHERE file_path COLLATE NOCASE IN (${placeholders}) AND (parent_name IS NULL OR type LIKE '%-extension')`
     ).all(...forms) as Array<{ type: string; name: string; model: string }>;
 
+    let detailCount = 0;
     // The FTS trigger (symbols_fts AFTER DELETE) handles FTS cleanup automatically
     const removeAll = this.db.transaction(() => {
       const result = this.db.prepare(`DELETE FROM symbols WHERE file_path COLLATE NOCASE IN (${placeholders})`).run(...forms);
       const deleteSource = this.db.prepare('DELETE FROM object_source WHERE object_type = ? AND name = ? AND model = ?');
       for (const o of ownerRows) {
-        if (o.type === 'form') this.deleteFormSideRows(o.name, o.model);
-        else deleteSource.run(o.type, o.name, o.model);
+        if (o.type === 'form') {
+          this.deleteFormSideRows(o.name, o.model);
+          continue;
+        }
+        // Before the stored source goes: clearObjectRows reads it.
+        detailCount += clearObjectRows(this.db, o.type, o.name, o.model);
+        deleteSource.run(o.type, o.name, o.model);
       }
       return result;
     });
@@ -1637,7 +1673,7 @@ export class XppSymbolIndex {
     // Else the next re-index of the model reports the file as deleted from disk once more.
     for (const form of forms) this.forgetIndexedFile(form);
     this.invalidateSymbolCounts();
-    return { deletedCount: result.changes, objectNames };
+    return { deletedCount: result.changes, detailCount, objectNames };
   }
 
   /** The tables keyed by a form's name and model, its stored source included (see writeFormSymbols). */
@@ -2421,123 +2457,11 @@ export class XppSymbolIndex {
       }
 
       const tx = this.db.transaction(() => {
-        const classesPath = path.join(modelPath, 'classes');
-        if (fs.existsSync(classesPath)) this.indexClasses(classesPath, model);
-
-        const tablesPath = path.join(modelPath, 'tables');
-        if (fs.existsSync(tablesPath)) this.indexTables(tablesPath, model);
-
-        const formsPath = path.join(modelPath, 'forms');
-        if (fs.existsSync(formsPath)) this.indexForms(formsPath, model);
-
-        const queriesPath = path.join(modelPath, 'queries');
-        if (fs.existsSync(queriesPath)) this.indexQueries(queriesPath, model);
-
-        const viewsPath = path.join(modelPath, 'views');
-        if (fs.existsSync(viewsPath)) this.indexViews(viewsPath, model);
-
-        const enumsPath = path.join(modelPath, 'enums');
-        if (fs.existsSync(enumsPath)) this.indexEnums(enumsPath, model);
-
-        const edtsPath = path.join(modelPath, 'edts');
-        if (fs.existsSync(edtsPath)) this.indexEdts(edtsPath, model);
-
-        const reportsPath = path.join(modelPath, 'reports');
-        if (fs.existsSync(reportsPath)) this.indexReports(reportsPath, model);
-
-        // Security artifacts
-        const secPrivPath = path.join(modelPath, 'security-privileges');
-        if (fs.existsSync(secPrivPath)) this.indexSecurityPrivileges(secPrivPath, model);
-
-        const secDutyPath = path.join(modelPath, 'security-duties');
-        if (fs.existsSync(secDutyPath)) this.indexSecurityDuties(secDutyPath, model);
-
-        const secRolePath = path.join(modelPath, 'security-roles');
-        if (fs.existsSync(secRolePath)) this.indexSecurityRoles(secRolePath, model);
-
-        // Menu items
-        const menuDisplayPath = path.join(modelPath, 'menu-item-displays');
-        if (fs.existsSync(menuDisplayPath)) this.indexMenuItems(menuDisplayPath, model, 'display');
-
-        const menuActionPath = path.join(modelPath, 'menu-item-actions');
-        if (fs.existsSync(menuActionPath)) this.indexMenuItems(menuActionPath, model, 'action');
-
-        const menuOutputPath = path.join(modelPath, 'menu-item-outputs');
-        if (fs.existsSync(menuOutputPath)) this.indexMenuItems(menuOutputPath, model, 'output');
-
-        // Extensions
-        const tableExtPath = path.join(modelPath, 'table-extensions');
-        if (fs.existsSync(tableExtPath)) this.indexExtensions(tableExtPath, model, 'table-extension');
-
-        const classExtPath = path.join(modelPath, 'class-extensions');
-        if (fs.existsSync(classExtPath)) this.indexExtensions(classExtPath, model, 'class-extension');
-
-        const formExtPath = path.join(modelPath, 'form-extensions');
-        if (fs.existsSync(formExtPath)) this.indexExtensions(formExtPath, model, 'form-extension');
-
-        const enumExtPath = path.join(modelPath, 'enum-extensions');
-        if (fs.existsSync(enumExtPath)) this.indexExtensions(enumExtPath, model, 'enum-extension');
-
-        const edtExtPath = path.join(modelPath, 'edt-extensions');
-        if (fs.existsSync(edtExtPath)) this.indexExtensions(edtExtPath, model, 'edt-extension');
-
-        const deExtPath = path.join(modelPath, 'data-entity-extensions');
-        if (fs.existsSync(deExtPath)) this.indexExtensions(deExtPath, model, 'data-entity-extension');
-
-        const viewExtPath = path.join(modelPath, 'view-extensions');
-        if (fs.existsSync(viewExtPath)) this.indexExtensions(viewExtPath, model, 'view-extension');
-
-        const queryExtPath = path.join(modelPath, 'query-extensions');
-        if (fs.existsSync(queryExtPath)) this.indexExtensions(queryExtPath, model, 'query-extension');
-
-        const mapExtPath = path.join(modelPath, 'map-extensions');
-        if (fs.existsSync(mapExtPath)) this.indexExtensions(mapExtPath, model, 'map-extension');
-
-        const menuExtPath = path.join(modelPath, 'menu-extensions');
-        if (fs.existsSync(menuExtPath)) this.indexExtensions(menuExtPath, model, 'menu-extension');
-
-        const secDutyExtPath = path.join(modelPath, 'security-duty-extensions');
-        if (fs.existsSync(secDutyExtPath)) this.indexExtensions(secDutyExtPath, model, 'security-duty-extension');
-
-        const secRoleExtPath = path.join(modelPath, 'security-role-extensions');
-        if (fs.existsSync(secRoleExtPath)) this.indexExtensions(secRoleExtPath, model, 'security-role-extension');
-
-        const miDisplayExtPath = path.join(modelPath, 'menu-item-display-extensions');
-        if (fs.existsSync(miDisplayExtPath)) this.indexExtensions(miDisplayExtPath, model, 'menu-item-display-extension');
-
-        const miActionExtPath = path.join(modelPath, 'menu-item-action-extensions');
-        if (fs.existsSync(miActionExtPath)) this.indexExtensions(miActionExtPath, model, 'menu-item-action-extension');
-
-        const miOutputExtPath = path.join(modelPath, 'menu-item-output-extensions');
-        if (fs.existsSync(miOutputExtPath)) this.indexExtensions(miOutputExtPath, model, 'menu-item-output-extension');
-
-        // Services + service groups
-        const servicesPath = path.join(modelPath, 'services');
-        if (fs.existsSync(servicesPath)) this.indexServices(servicesPath, model);
-
-        const serviceGroupsPath = path.join(modelPath, 'service-groups');
-        if (fs.existsSync(serviceGroupsPath)) this.indexServiceGroups(serviceGroupsPath, model);
-
-        // Maps, feature gating, security policies, macros
-        const mapsPath = path.join(modelPath, 'maps');
-        if (fs.existsSync(mapsPath)) this.indexMaps(mapsPath, model);
-
-        const configKeysPath = path.join(modelPath, 'configuration-keys');
-        if (fs.existsSync(configKeysPath)) this.indexConfigurationKeys(configKeysPath, model);
-
-        const licenseCodesPath = path.join(modelPath, 'license-codes');
-        if (fs.existsSync(licenseCodesPath)) this.indexLicenseCodes(licenseCodesPath, model);
-
-        const securityPoliciesPath = path.join(modelPath, 'security-policies');
-        if (fs.existsSync(securityPoliciesPath)) this.indexSecurityPolicies(securityPoliciesPath, model);
-
-        const macrosPath = path.join(modelPath, 'macros');
-        if (fs.existsSync(macrosPath)) this.indexMacros(macrosPath, model);
-
-        // Tiles, KPIs, resources, form parts, composite entities, workflow kinds.
-        for (const kind of SIMPLE_OBJECT_KINDS) {
-          const kindPath = path.join(modelPath, kind.outDir);
-          if (fs.existsSync(kindPath)) this.indexSimpleObjects(kindPath, model, kind.type);
+        for (const [dir, type] of EXTRACTED_DIRS) {
+          const dirPath = path.join(modelPath, dir);
+          if (!fs.existsSync(dirPath)) continue;
+          if (type === 'form') this.indexForms(dirPath, model);
+          else this.indexObjects(dirPath, model, type);
         }
 
         // Flush buffered property_stats observations (batch write — much faster than
@@ -2671,317 +2595,27 @@ export class XppSymbolIndex {
       .map(entry => entry.name);
   }
 
-  private indexClasses(classesPath: string, model: string): void {
-    const files = fs.readdirSync(classesPath).filter(f => f.endsWith('.json'));
-    
-    for (const file of files) {
-      try {
-        const filePath = path.join(classesPath, file);
-        const content = fs.readFileSync(filePath, 'utf-8');
-        const classData = JSON.parse(content);
-
-        // Use sourcePath from metadata (original XML file) instead of JSON file path
-        const sourceFilePath = classData.sourcePath || filePath;
-
-        // Add class symbol with enhanced metadata
-        this.addSymbol({
-          name: classData.name,
-          type: 'class',
-          signature: classData.extends ? `extends ${classData.extends}` : undefined,
-          filePath: sourceFilePath,
-          model,
-          description: classData.description || classData.documentation,
-          tags: classData.tags?.join(', '),
-          extendsClass: classData.extends,
-          implementsInterfaces: classData.implements?.join(', '),
-          visibility: classData.visibility,
-          usedTypes: classData.usedTypes?.join(', '),
-          // Pattern analysis fields
-          patternType: classData.patternType,
-          typicalUsages: classData.typicalUsages ? JSON.stringify(classData.typicalUsages) : undefined,
-          relatedMethods: classData.relatedMethods ? JSON.stringify(classData.relatedMethods) : undefined,
-          apiPatterns: classData.apiPatterns ? JSON.stringify(classData.apiPatterns) : undefined,
-        });
-        this.writeObjectSource('class', classData.name, model, classData.raw);
-
-        // Add method symbols with enhanced metadata
-        if (classData.methods && Array.isArray(classData.methods)) {
-          for (const method of classData.methods) {
-            
-            this.addSymbol({
-              name: method.name,
-              type: 'method',
-              parentName: classData.name,
-              signature: renderMethodSignature(method),
-              filePath: sourceFilePath,
-              model,
-              description: method.documentation,
-              tags: method.tags?.join(', '),
-              sourceSnippet: method.sourceSnippet,
-              source: method.source,
-              complexity: method.complexity,
-              usedTypes: method.usedTypes?.join(', '),
-              methodCalls: method.methodCalls?.join(', '),
-              inlineComments: method.inlineComments,
-              usageExample: method.usageExample,
-              // Pattern analysis fields
-              typicalUsages: method.typicalUsages ? JSON.stringify(method.typicalUsages) : undefined,
-              relatedMethods: method.relatedMethods ? JSON.stringify(method.relatedMethods) : undefined,
-            });
-          }
-        }
-      } catch (error) {
-        log.warn(`Skipped ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexTables(tablesPath: string, model: string): void {
-    const files = fs.readdirSync(tablesPath).filter(f => f.endsWith('.json'));
+  /** Index every extracted object of one type: a folder of JSON files under the model. */
+  private indexObjects(dirPath: string, model: string, type: XppSymbol['type']): void {
+    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
 
     for (const file of files) {
       try {
-        const filePath = path.join(tablesPath, file);
-        const content = fs.readFileSync(filePath, 'utf-8');
-        const tableData = JSON.parse(content);
-
-        // Use sourcePath from metadata (original XML file) instead of JSON file path
-        const sourceFilePath = tableData.sourcePath || filePath;
-
-        this.addSymbol({
-          name: tableData.name,
-          type: 'table',
-          signature: tableData.label || undefined,
-          filePath: sourceFilePath,
+        const jsonPath = path.join(dirPath, file);
+        const data = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
+        writeObjectRows(this, {
+          type,
+          name: data.name || path.basename(file, '.json'),
           model,
+          // The original XML file, not the JSON it was extracted to.
+          filePath: data.sourcePath || jsonPath,
+          data,
+          xml: data.raw,
         });
-        this.writeObjectSource('table', tableData.name, model, tableData.raw);
-
         // Mine property distribution for data-driven BP rules (standard models only)
-        this.recordTablePropertyStats(tableData, model);
-
-        // Add field symbols. The signature is the field's EDT/EnumType, falling back to the
-        // base type only when it has neither -- the same value update_symbol_index writes.
-        // Storing the bare base type here threw the EDT away, and with it the only route to
-        // the field's length when the bridge is absent: DirPartyTable.Name indexed as
-        // "String" instead of DirPartyName (160).
-        if (tableData.fields && Array.isArray(tableData.fields)) {
-          for (const field of tableData.fields) {
-            this.addSymbol({
-              name: field.name,
-              type: 'field',
-              parentName: tableData.name,
-              signature: field.extendedDataType || field.enumType || field.type,
-              filePath: sourceFilePath,
-              model,
-            });
-          }
-        }
-
-        // Add method symbols (parallel to indexClasses)
-        if (tableData.methods && Array.isArray(tableData.methods)) {
-          for (const method of tableData.methods) {
-            this.addSymbol({
-              name: method.name,
-              type: 'method',
-              parentName: tableData.name,
-              signature: renderMethodSignature(method),
-              filePath: sourceFilePath,
-              model,
-              description: method.documentation,
-              tags: method.tags?.join(', '),
-              sourceSnippet: method.sourceSnippet,
-              source: method.source,
-              complexity: method.complexity,
-              usedTypes: method.usedTypes?.join(', '),
-              methodCalls: method.methodCalls?.join(', '),
-              inlineComments: method.inlineComments,
-            });
-          }
-        }
-
-        // Index table relations to new table
-        if (tableData.relations && Array.isArray(tableData.relations)) {
-          const stmt = this.db.prepare(`
-            INSERT OR IGNORE INTO table_relations (
-              source_table, target_table, relation_name, constraint_fields, model
-            ) VALUES (?, ?, ?, ?, ?)
-          `);
-
-          for (const relation of tableData.relations) {
-            if (relation.name && relation.relatedTable) {
-              // Serialize constraints as JSON
-              const constraintFields = relation.constraints 
-                ? JSON.stringify(relation.constraints)
-                : null;
-              
-              stmt.run(
-                tableData.name,
-                relation.relatedTable,
-                relation.name,
-                constraintFields,
-                model
-              );
-            }
-          }
-        }
-        // Indexes, with the primary and clustered one marked. Both are table-level
-        // properties, and the binary dump only sets an index's own `clustered` by name.
-        if (tableData.indexes && Array.isArray(tableData.indexes)) {
-          const stmt = this.db.prepare(`
-            INSERT INTO table_indexes (
-              table_name, index_name, fields, is_unique, is_primary, is_clustered, model
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-          `);
-          for (const idx of tableData.indexes) {
-            if (!idx?.name) continue;
-            stmt.run(
-              tableData.name,
-              idx.name,
-              JSON.stringify(Array.isArray(idx.fields) ? idx.fields : []),
-              idx.unique ? 1 : 0,
-              tableData.primaryIndex && idx.name === tableData.primaryIndex ? 1 : 0,
-              idx.clustered || (tableData.clusteredIndex && idx.name === tableData.clusteredIndex) ? 1 : 0,
-              model,
-            );
-          }
-        }
-        // Index table→map bindings into map_mappings. Most bindings are declared
-        // on the table's side (1,913 shipped, against 147 in maps' own XML, which
-        // indexMaps stores), so without this most maps listed no tables.
-        if (tableData.mapMappings && Array.isArray(tableData.mapMappings)) {
-          const stmt = this.db.prepare(`
-            INSERT INTO map_mappings (map_name, mapping_table, field_connections, model)
-            VALUES (?, ?, ?, ?) ON CONFLICT(map_name, mapping_table, model) DO UPDATE SET field_connections = excluded.field_connections
-          `);
-          for (const mapping of tableData.mapMappings) {
-            if (mapping.map) {
-              stmt.run(mapping.map, tableData.name, mapping.fieldConnections || 0, model);
-            }
-          }
-        }
+        if (type === 'table') this.recordTablePropertyStats(data, model);
       } catch (error) {
-        log.warn(`Skipped table ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexEnums(enumsPath: string, model: string): void {
-    const files = fs.readdirSync(enumsPath).filter(f => f.endsWith('.json'));
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(enumsPath, file);
-        const content = fs.readFileSync(filePath, 'utf-8');
-        const enumData = JSON.parse(content);
-
-        // Use sourcePath from metadata (original XML file) instead of JSON file path
-        const sourceFilePath = enumData.sourcePath || filePath;
-        const enumName = enumData.name || path.basename(file, '.json');
-
-        this.addSymbol({
-          name: enumName,
-          type: 'enum',
-          filePath: sourceFilePath,
-          model,
-        });
-        this.writeObjectSource('enum', enumName, model, enumData.raw);
-      
-      } catch (error) {
-        log.warn(`Skipped enum ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexEdts(edtsPath: string, model: string): void {
-    const files = fs.readdirSync(edtsPath).filter(f => f.endsWith('.json'));
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(edtsPath, file);
-        const content = fs.readFileSync(filePath, 'utf-8');
-        const edtData = JSON.parse(content);
-
-        const sourceFilePath = edtData.sourcePath || filePath;
-        const edtName = edtData.name || path.basename(file, '.json');
-
-        let signature: string | undefined;
-        
-        // Enhanced metadata extraction from parsed EDT info
-        if (edtData.extends) {
-          signature = edtData.extends;
-        } else if (edtData.enumType) {
-          signature = edtData.enumType;
-        } else if (typeof edtData.raw === 'string') {
-          // Fallback to raw XML parsing for old metadata
-          const extendsMatch = edtData.raw.match(/<Extends>([^<]+)<\/Extends>/i);
-          const enumTypeMatch = edtData.raw.match(/<EnumType>([^<]+)<\/EnumType>/i);
-          signature = extendsMatch?.[1]?.trim() || enumTypeMatch?.[1]?.trim();
-        }
-
-        // Add symbol
-        this.addSymbol({
-          name: edtName,
-          type: 'edt',
-          signature,
-          filePath: sourceFilePath,
-          model,
-        });
-        this.writeObjectSource('edt', edtName, model, edtData.raw);
-
-        // Add extended EDT metadata to new table — always insert when any property is present
-        if (edtData.extends || edtData.enumType || edtData.referenceTable ||
-            edtData.stringSize || edtData.displayLength || edtData.label ||
-            edtData.databaseStringSize) {
-          const stmt = this.db.prepare(`
-            INSERT OR REPLACE INTO edt_metadata (
-              edt_name, extends, enum_type, reference_table, relation_type,
-              string_size, database_string_size, display_length, label, model
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `);
-          
-          stmt.run(
-            edtName,
-            edtData.extends || null,
-            edtData.enumType || null,
-            edtData.referenceTable || null,
-            edtData.relationType || null,
-            // As text: a binary ISV import wrote numbers here, which SQLite stored as '15.0'.
-            integerText(edtData.stringSize),
-            integerText(edtData.databaseStringSize),
-            integerText(edtData.displayLength),
-            edtData.label || null,
-            model
-          );
-        }
-      } catch (error) {
-        log.warn(`Skipped edt ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexReports(reportsPath: string, model: string): void {
-    const files = fs.readdirSync(reportsPath).filter(f => f.endsWith('.json'));
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(reportsPath, file);
-        const content = fs.readFileSync(filePath, 'utf-8');
-        const reportData = JSON.parse(content);
-
-        // sourcePath points to the live AxReport XML on disk (set by extractReports)
-        const sourceFilePath = reportData.sourcePath || filePath;
-        const reportName = reportData.name || path.basename(file, '.json');
-
-        this.addSymbol({
-          name: reportName,
-          type: 'report',
-          filePath: sourceFilePath,
-          model,
-        });
-        this.writeObjectSource('report', reportName, model, reportData.raw);
-      } catch (error) {
-        log.warn(`Skipped report ${file}: ${error instanceof Error ? error.message : error}`);
+        log.warn(`Skipped ${type} ${file}: ${error instanceof Error ? error.message : error}`);
       }
     }
   }
@@ -3129,615 +2763,6 @@ export class XppSymbolIndex {
       this.stmtCache.set('writeObjectSource', stmt);
     }
     stmt.run(objectType, name, model, gzipSync(Buffer.from(xml, 'utf-8')), new Date().toISOString());
-  }
-
-  private indexQueries(queriesPath: string, model: string): void {
-    const files = fs.readdirSync(queriesPath).filter(f => f.endsWith('.json'));
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(queriesPath, file);
-        const content = fs.readFileSync(filePath, 'utf-8');
-        const queryData = JSON.parse(content);
-
-        // Use sourcePath from metadata (original XML file) instead of JSON file path
-        const sourceFilePath = queryData.sourcePath || filePath;
-        const queryName = queryData.name || path.basename(file, '.json');
-
-        this.addSymbol({
-          name: queryName,
-          type: 'query',
-          filePath: sourceFilePath,
-          model,
-          description: queryData.title || queryData.label,
-        });
-        this.writeObjectSource('query', queryName, model, queryData.raw);
-      
-      } catch (error) {
-        log.warn(`Skipped query ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexViews(viewsPath: string, model: string): void {
-    const files = fs.readdirSync(viewsPath).filter(f => f.endsWith('.json'));
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(viewsPath, file);
-        const content = fs.readFileSync(filePath, 'utf-8');
-        const viewData = JSON.parse(content);
-
-        // Use sourcePath from metadata (original XML file) instead of JSON file path
-        const sourceFilePath = viewData.sourcePath || filePath;
-        const viewName = viewData.name || path.basename(file, '.json');
-
-        this.addSymbol({
-          name: viewName,
-          type: 'view',
-          signature: viewData.type || undefined,
-          filePath: sourceFilePath,
-          model,
-          description: viewData.label || viewData.type,
-        });
-        this.writeObjectSource('view', viewName, model, viewData.raw);
-
-        // Add field symbols (same pattern as tables)
-        if (viewData.fields && Array.isArray(viewData.fields)) {
-          for (const field of viewData.fields) {
-            this.addSymbol({
-              name: field.name,
-              type: 'field',
-              parentName: viewName,
-              signature: field.dataMethod || field.dataField || undefined,
-              filePath: sourceFilePath,
-              model,
-            });
-          }
-        }
-
-        // Add method symbols (views and data-entities can have display/computed methods)
-        if (viewData.methods && Array.isArray(viewData.methods)) {
-          for (const method of viewData.methods) {
-            this.addSymbol({
-              name: method.name,
-              type: 'method',
-              parentName: viewName,
-              signature: renderMethodSignature(method),
-              filePath: sourceFilePath,
-              model,
-              description: method.documentation,
-              tags: method.tags?.join(', '),
-              sourceSnippet: method.sourceSnippet,
-              source: method.source,
-              complexity: method.complexity,
-              usedTypes: method.usedTypes?.join(', '),
-              methodCalls: method.methodCalls?.join(', '),
-              inlineComments: method.inlineComments,
-            });
-          }
-        }
-
-      } catch (error) {
-        log.warn(`Skipped view ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexSecurityPrivileges(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertEntry = this.db.prepare(`
-      INSERT OR IGNORE INTO security_privilege_entries
-        (privilege_name, entry_point_name, object_type, access_level, model)
-      VALUES (?, ?, ?, ?, ?)
-    `);
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const sourceFilePath = data.sourcePath || filePath;
-        const name = data.name || path.basename(file, '.json');
-        const entryPoints: Array<{ name: string; objectName?: string; objectType: string; accessLevel: string }> =
-          data.entryPoints || [];
-
-        this.addSymbol({
-          name,
-          type: 'security-privilege',
-          filePath: sourceFilePath,
-          model,
-          description: data.label || undefined,
-          signature: entryPoints.length > 0 ? `${entryPoints.length} entry point(s)` : undefined,
-        });
-        this.writeObjectSource('security-privilege', name, model, data.raw);
-
-        for (const ep of entryPoints) {
-          // The grant belongs to the object the reference points at (ObjectName), not to
-          // the reference's own Name, which can differ. A JSON without objectName keeps Name.
-          const target = ep.objectName || ep.name;
-          // Skip malformed entry points — missing name causes a bind error in node:sqlite
-          if (!target) continue;
-          // Safeguard: accessLevel may be an object in older JSONs extracted before
-          // xmlParser normalisation was added. Serialize to string.
-          const accessLevelStr = ep.accessLevel == null
-            ? null
-            : typeof ep.accessLevel === 'object'
-              ? Object.entries(ep.accessLevel as Record<string, string>).map(([k, v]) => `${k}:${v}`).join(',')
-              : String(ep.accessLevel);
-          insertEntry.run(
-            name,
-            target,
-            ep.objectType ?? null,
-            accessLevelStr,
-            model
-          );
-        }
-      } catch (error) {
-        log.warn(`Skipped security-privilege ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexSecurityDuties(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertPriv = this.db.prepare(`
-      INSERT OR IGNORE INTO security_duty_privileges (duty_name, privilege_name, model)
-      VALUES (?, ?, ?)
-    `);
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const sourceFilePath = data.sourcePath || filePath;
-        const name = data.name || path.basename(file, '.json');
-        const privileges: string[] = data.privileges || [];
-
-        this.addSymbol({
-          name,
-          type: 'security-duty',
-          filePath: sourceFilePath,
-          model,
-          description: data.label || undefined,
-          signature: privileges.length > 0 ? `${privileges.length} privilege(s)` : undefined,
-        });
-        this.writeObjectSource('security-duty', name, model, data.raw);
-
-        for (const priv of privileges) {
-          insertPriv.run(name, priv, model);
-        }
-      } catch (error) {
-        log.warn(`Skipped security-duty ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexSecurityRoles(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertDuty = this.db.prepare(`
-      INSERT OR IGNORE INTO security_role_duties (role_name, duty_name, model)
-      VALUES (?, ?, ?)
-    `);
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const sourceFilePath = data.sourcePath || filePath;
-        const name = data.name || path.basename(file, '.json');
-        const duties: string[] = data.duties || [];
-
-        this.addSymbol({
-          name,
-          type: 'security-role',
-          filePath: sourceFilePath,
-          model,
-          description: data.description || data.label || undefined,
-          signature: duties.length > 0 ? `${duties.length} duty(ies)` : undefined,
-        });
-        this.writeObjectSource('security-role', name, model, data.raw);
-
-        for (const duty of duties) {
-          insertDuty.run(name, duty, model);
-        }
-      } catch (error) {
-        log.warn(`Skipped security-role ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexMenuItems(dirPath: string, model: string, menuItemType: 'display' | 'action' | 'output'): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const symbolType = `menu-item-${menuItemType}` as const;
-    const insertTarget = this.db.prepare(`
-      INSERT OR REPLACE INTO menu_item_targets
-        (menu_item_name, menu_item_type, target_object, target_type, security_privilege, label, model)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const sourceFilePath = data.sourcePath || filePath;
-        const name = data.name || path.basename(file, '.json');
-
-        this.addSymbol({
-          name,
-          type: symbolType,
-          filePath: sourceFilePath,
-          model,
-          description: data.label || undefined,
-          signature: data.targetObject || data.object || undefined,
-        });
-        this.writeObjectSource(symbolType, name, model, data.raw);
-
-        insertTarget.run(
-          name,
-          menuItemType,
-          data.targetObject || data.object || null,
-          data.targetType || data.objectType || null,
-          data.securityPrivilege || null,
-          data.label || null,
-          model
-        );
-      } catch (error) {
-        log.warn(`Skipped menu-item-${menuItemType} ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexServices(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertOp = this.db.prepare(`
-      INSERT INTO service_operations
-        (service_name, operation_name, method_name, idempotent, model)
-      VALUES (?, ?, ?, ?, ?)
-    `);
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const sourceFilePath = data.sourcePath || filePath;
-        const name = data.name || path.basename(file, '.json');
-
-        // signature carries the backing class; description carries the external name
-        // so both surface in search/FTS without an extra lookup.
-        this.addSymbol({
-          name,
-          type: 'service',
-          filePath: sourceFilePath,
-          model,
-          signature: data.serviceClass || undefined,
-          description: data.externalName || undefined,
-        });
-        this.writeObjectSource('service', name, model, data.raw);
-
-        if (Array.isArray(data.operations)) {
-          for (const op of data.operations) {
-            if (!op?.name) continue;
-            insertOp.run(name, op.name, op.method || op.name, op.idempotent ? 1 : 0, model);
-          }
-        }
-      } catch (error) {
-        log.warn(`Skipped service ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexServiceGroups(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertMember = this.db.prepare(`
-      INSERT INTO service_group_members (group_name, service_name, model)
-      VALUES (?, ?, ?)
-    `);
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const sourceFilePath = data.sourcePath || filePath;
-        const name = data.name || path.basename(file, '.json');
-
-        this.addSymbol({
-          name,
-          type: 'service-group',
-          filePath: sourceFilePath,
-          model,
-          description: data.description || undefined,
-        });
-        this.writeObjectSource('service-group', name, model, data.raw);
-
-        if (Array.isArray(data.services)) {
-          for (const svc of data.services) {
-            if (!svc) continue;
-            insertMember.run(name, svc, model);
-          }
-        }
-      } catch (error) {
-        log.warn(`Skipped service-group ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexMaps(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertMapping = this.db.prepare(`
-      INSERT INTO map_mappings (map_name, mapping_table, field_connections, model)
-      VALUES (?, ?, ?, ?) ON CONFLICT(map_name, mapping_table, model) DO UPDATE SET field_connections = excluded.field_connections
-    `);
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const name = data.name || path.basename(file, '.json');
-        this.addSymbol({
-          name,
-          type: 'map',
-          filePath: data.sourcePath || filePath,
-          model,
-          extendsClass: data.extends || undefined,
-        });
-        this.writeObjectSource('map', name, model, data.raw);
-        // Map methods are indexed like class methods (type 'method', parent =
-        // the map) so search and the index-fallback method reader see them.
-        if (Array.isArray(data.methods)) {
-          for (const method of data.methods) {
-            if (!method?.name) continue;
-            this.addSymbol({
-              name: method.name,
-              type: 'method',
-              parentName: name,
-              signature: renderMethodSignature(method),
-              filePath: data.sourcePath || filePath,
-              model,
-              description: method.documentation,
-              sourceSnippet: method.sourceSnippet,
-              source: method.source,
-            });
-          }
-        }
-        if (Array.isArray(data.mappings)) {
-          for (const m of data.mappings) {
-            if (!m?.table) continue;
-            insertMapping.run(name, m.table, m.fieldConnections || 0, model);
-          }
-        }
-      } catch (error) {
-        log.warn(`Skipped map ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexConfigurationKeys(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const name = data.name || path.basename(file, '.json');
-        // signature carries the parent key so the gating tree is queryable from search.
-        this.addSymbol({
-          name,
-          type: 'configuration-key',
-          filePath: data.sourcePath || filePath,
-          model,
-          description: data.label || undefined,
-          signature: data.parentKey || undefined,
-        });
-        this.writeObjectSource('configuration-key', name, model, data.raw);
-      } catch (error) {
-        log.warn(`Skipped configuration-key ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexLicenseCodes(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const name = data.name || path.basename(file, '.json');
-        // signature: "Group/Type" compact descriptor for search hits.
-        const sig = [data.group, data.licenseType].filter(Boolean).join(' / ') || undefined;
-        this.addSymbol({
-          name,
-          type: 'license-code',
-          filePath: data.sourcePath || filePath,
-          model,
-          description: data.label || undefined,
-          signature: sig,
-        });
-        this.writeObjectSource('license-code', name, model, data.raw);
-      } catch (error) {
-        log.warn(`Skipped license-code ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexSecurityPolicies(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertPolicy = this.db.prepare(`
-      INSERT INTO security_policies
-        (policy_name, primary_table, query_name, operation, constrained_table, label, model)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const name = data.name || path.basename(file, '.json');
-        this.addSymbol({
-          name,
-          type: 'security-policy',
-          filePath: data.sourcePath || filePath,
-          model,
-          description: data.label || undefined,
-          signature: data.primaryTable || undefined,
-        });
-        this.writeObjectSource('security-policy', name, model, data.raw);
-        insertPolicy.run(
-          name,
-          data.primaryTable || null,
-          data.query || null,
-          data.operation || null,
-          data.constrainedTable ? 1 : 0,
-          data.label || null,
-          model,
-        );
-      } catch (error) {
-        log.warn(`Skipped security-policy ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  /** One row per extracted object of a SIMPLE_OBJECT_KINDS kind, with its label and signature. */
-  private indexSimpleObjects(dirPath: string, model: string, type: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    for (const file of files) {
-      try {
-        const data = JSON.parse(fs.readFileSync(path.join(dirPath, file), 'utf-8'));
-        const name = data.name || path.basename(file, '.json');
-        this.addSymbol({
-          name,
-          type: type as XppSymbol['type'],
-          filePath: data.sourcePath || path.join(dirPath, file),
-          model,
-          description: data.label || undefined,
-          signature: data.signature || undefined,
-        });
-        this.writeObjectSource(type, name, model, data.raw);
-      } catch (error) {
-        log.warn(`Skipped ${type} ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexMacros(dirPath: string, model: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertDefine = this.db.prepare(`
-      INSERT INTO macro_defines (macro_name, define_name, define_value, model)
-      VALUES (?, ?, ?, ?)
-    `);
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const name = data.name || path.basename(file, '.json');
-        this.addSymbol({
-          name,
-          type: 'macro',
-          filePath: data.sourcePath || filePath,
-          model,
-        });
-        this.writeObjectSource('macro', name, model, data.raw);
-        if (Array.isArray(data.defines)) {
-          for (const d of data.defines) {
-            if (!d?.name) continue;
-            insertDefine.run(name, d.name, d.value ?? '', model);
-          }
-        }
-      } catch (error) {
-        log.warn(`Skipped macro ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  private indexExtensions(dirPath: string, model: string, extensionType: string): void {
-    const files = fs.readdirSync(dirPath).filter(f => f.endsWith('.json'));
-    const insertMeta = this.db.prepare(`
-      INSERT OR REPLACE INTO extension_metadata
-        (extension_name, extension_type, base_object_name, added_fields, added_methods,
-         added_indexes, coc_methods, event_subscriptions, model)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    for (const file of files) {
-      try {
-        const filePath = path.join(dirPath, file);
-        const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        const sourceFilePath = data.sourcePath || filePath;
-        const name = data.name || path.basename(file, '.json');
-        const baseObjectName = data.baseObjectName || data.extends || '';
-
-        this.addSymbol({
-          name,
-          type: extensionType as any,
-          filePath: sourceFilePath,
-          model,
-          parentName: baseObjectName || undefined,
-          extendsClass: baseObjectName || undefined,
-          signature: baseObjectName || undefined,
-        });
-
-        insertMeta.run(
-          name,
-          extensionType,
-          baseObjectName,
-          data.addedFields ? JSON.stringify(data.addedFields) : null,
-          data.addedMethods ? JSON.stringify(data.addedMethods) : null,
-          data.addedIndexes ? JSON.stringify(data.addedIndexes) : null,
-          data.cocMethods ? JSON.stringify(data.cocMethods) : null,
-          data.eventSubscriptions ? JSON.stringify(data.eventSubscriptions) : null,
-          model
-        );
-      } catch (error) {
-        log.warn(`Skipped ${extensionType} ${file}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  }
-
-  /**
-   * Replace the extension_metadata row for a single extension.
-   *
-   * indexExtensions above is the full build's path and reads the extracted JSON;
-   * an incremental reindex has only the AOT file, and until it could write here
-   * an extension changed in-session was invisible to every reader keyed on
-   * base_object_name — resolve_references' field and method checks above all,
-   * which report an unknown identifier as an ERROR and, under
-   * GROUNDING_ENFORCE, refuse the write carrying it.
-   *
-   * Delete-then-insert: the table has no unique constraint, so the INSERT OR
-   * REPLACE the full build uses only ever appends. Keyed by name + type + model,
-   * which is what identifies one extension across a rebuild.
-   */
-  upsertExtensionMetadata(record: ExtensionMetadataRecord): void {
-    const json = (values: string[] | undefined): string | null =>
-      values && values.length > 0 ? JSON.stringify(values) : null;
-
-    this.db.transaction(() => {
-      this.removeExtensionMetadata(record.extensionName, record.extensionType, record.model);
-      this.db.prepare(`
-        INSERT INTO extension_metadata
-          (extension_name, extension_type, base_object_name, added_fields, added_methods,
-           added_indexes, coc_methods, event_subscriptions, model)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        record.extensionName,
-        record.extensionType,
-        record.baseObjectName,
-        json(record.addedFields),
-        json(record.addedMethods),
-        json(record.addedIndexes),
-        json(record.cocMethods),
-        json(record.eventSubscriptions),
-        record.model,
-      );
-    })();
-  }
-
-  /** Drop the extension_metadata row(s) for one extension. Returns rows removed. */
-  removeExtensionMetadata(extensionName: string, extensionType: string, model: string): number {
-    try {
-      return this.db.prepare(
-        `DELETE FROM extension_metadata
-         WHERE extension_name = ? AND extension_type = ? AND model = ?`,
-      ).run(extensionName, extensionType, model).changes;
-    } catch {
-      return 0;
-    }
   }
 
   // Index freshness bookkeeping

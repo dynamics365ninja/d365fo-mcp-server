@@ -1116,7 +1116,7 @@ async function extractClasses(
 
 /**
  * Write the class-extension record for an AxClass carrying [ExtensionOf(...)]
- * into the `class-extensions/` folder symbolIndex.indexExtensions already
+ * into the `class-extensions/` folder the index build already
  * reads, so both the symbols row and the extension_metadata row come out of
  * the existing pipeline unchanged.
  */
