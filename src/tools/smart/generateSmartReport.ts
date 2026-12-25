@@ -1076,7 +1076,7 @@ export async function handleGenerateSmartReport(
     if (f.label) return f.label;
     let edt = f.edt;
     for (let depth = 0; edt && depth < 10; depth++) {
-      const row = rdb.prepare('SELECT label, extends FROM edt_metadata WHERE edt_name = ? COLLATE NOCASE LIMIT 1')
+      const row = rdb.prepare('SELECT label, extends FROM edt_metadata WHERE edt_name = ? LIMIT 1')
         .get(edt) as { label?: string; extends?: string } | undefined;
       if (row?.label?.startsWith('@')) return row.label;
       edt = row?.extends;
