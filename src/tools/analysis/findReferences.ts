@@ -875,7 +875,7 @@ async function findReferencesCore(
         `database, and ${bridgeFallbackReason(bridgeOutcome.status, context, xref)}.` +
         (formsUsingTable?.indexed
           ? ` Its form data sources are listed below from the index (base forms only: form extensions, ` +
-            `views, maps and code inside forms are not covered).`
+            `views and maps are not covered).`
           : ` Its form data sources are not available from this index.`) +
         `\n`;
     }
@@ -998,7 +998,7 @@ function ftsMethodSearch(db: any, term: string, limit: number, extraColumns?: st
     const stmt = db.prepare(`
       SELECT s.name, s.parent_name, s.file_path, s.model, s.source_snippet, s.source
       FROM symbols s
-      WHERE s.type = 'method'
+      WHERE s.type IN ('method', 'form-method')
         AND s.id IN (SELECT rowid FROM symbols_fts WHERE symbols_fts MATCH ?)
       LIMIT ?
     `);

@@ -61,6 +61,12 @@ const tableField = (name: string, edt: string) =>
 const viewField = (name: string) =>
   `<AxViewField i:type="AxViewFieldBound"><Name>${name}</Name><DataField>${name}</DataField><DataSource>Main</DataSource></AxViewField>`;
 
+/** Code of a form: its own methods, those of a data source and its field, and of a control. */
+const formCode = (form: string[], dataSource: string, field: string, control: string) =>
+  `<SourceCode><Methods xmlns="">${form.join('')}</Methods><DataSources xmlns=""><DataSource><Name>${dataSource}</Name><Methods>${RUN}</Methods>` +
+  `<Fields><Field><DataField>${field}</DataField><Methods>${STOP}</Methods></Field></Fields></DataSource></DataSources>` +
+  `<DataControls xmlns=""><Control><Name>${control}</Name><Type>Button</Type><Methods>${STOP}</Methods></Control></DataControls></SourceCode>`;
+
 const formDataSource = (name: string, table: string) =>
   `<AxFormDataSource xmlns=""><Name>${name}</Name><Table>${table}</Table><AllowEdit>Yes</AllowEdit><AllowCreate>Yes</AllowCreate><AllowDelete>Yes</AllowDelete></AxFormDataSource>`;
 
@@ -128,8 +134,8 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   both(
     'AxForm',
     'ContosoRentOrder',
-    `<DataSources>${formDataSource('Orders', 'ContosoRentOrderTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:Order</Caption><Pattern xmlns="">SimpleList</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Filter', 'CustomAndQuickFilters')}</Design>`,
-    `<DataSources>${formDataSource('Customers', 'CustTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:RentOrder</Caption><Pattern xmlns="">ListPage</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Fields', 'FieldsFieldGroups')}</Design>`,
+    `${formCode([RUN], 'Orders', 'OrderId', 'PostButton')}<DataSources>${formDataSource('Orders', 'ContosoRentOrderTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:Order</Caption><Pattern xmlns="">SimpleList</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Filter', 'CustomAndQuickFilters')}</Design>`,
+    `${formCode([RUN, STOP], 'Customers', 'AccountNum', 'CloseButton')}<DataSources>${formDataSource('Customers', 'CustTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:RentOrder</Caption><Pattern xmlns="">ListPage</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Fields', 'FieldsFieldGroups')}</Design>`,
   ),
   both('AxQuery', 'ContosoRentQuery', '<Title>@ContosoExt:Order</Title>', '<Title>@ContosoExt:RentOrder</Title>'),
   both(
