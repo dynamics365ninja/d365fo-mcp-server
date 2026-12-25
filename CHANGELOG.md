@@ -417,6 +417,22 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`extension_info(mode="events")` finds every kind of static event handler, not only
+  `[SubscribesTo]`. Rebuild the index to get it.** Without a cross-reference database the
+  tool matched `SubscribesTo(` in the 10-line source snippet, so handlers written with
+  `DataEventHandler`, `FormEventHandler`, `FormDataSourceEventHandler`,
+  `FormDataFieldEventHandler`, `FormControlEventHandler`, `PreHandlerFor` and
+  `PostHandlerFor` were never returned. On an installation with several custom repositories
+  8 of 47 handler classes came back, and the answer read as "no handlers". The indexer now
+  parses all eight attributes once (any casing, spaces and line breaks allowed, several per
+  method) into a new `event_handlers` table with handler class, method, kind, target, form
+  member and event. `mode="events"` and `mode="coc"` with `includeEventHandlers` both read
+  it, list custom models first, tag each handler with its attribute kind, match `onInserted`
+  to `DataEventType::Inserted`, and say "Showing N of M" when a list is cut (100 static,
+  50 delegate, 50 in `coc`) instead of stopping silently at 50 or 20. An index built before
+  this change still answers from the old `SubscribesTo` search and says a rebuild is needed.
+  Extension rows' `event_subscriptions` now hold every attribute kind as well.
+
 - **Re-indexing a file now stores the same as a full index build.** It runs after every create
   and modify, in `update_symbol_index`, at start-up and in the file watcher, and it stored less:
   a class extension disappeared from `search(type="class-extension")`, an edited table kept its

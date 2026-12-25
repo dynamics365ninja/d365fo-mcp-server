@@ -15,8 +15,8 @@ import { AOT_OBJECT_VERSIONS, type AotObjectVersions } from '../fixtures/aotObje
 const MODEL = 'ContosoExt';
 /** Not facts about one object: a tally over the standard models, and the file dates. */
 const NOT_COMPARED = new Set(['property_stats', 'indexed_files']);
-/** Row number, time of writing, and the path (relative or absolute, by design). */
-const VOLATILE = new Set(['id', 'indexed_at', 'file_path']);
+/** Row numbers, time of writing, and the path (relative or absolute, by design). */
+const VOLATILE = new Set(['id', 'symbol_id', 'indexed_at', 'file_path']);
 /** Tables that hold nothing about one object, so they have no model column to compare by. */
 const NOT_PER_OBJECT = new Set(['sqlite_sequence', '_index_meta', 'code_patterns']);
 /**
