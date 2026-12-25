@@ -45,7 +45,7 @@ import {
   sameSubscriberAccessLevel,
 } from '../../utils/subscriberAccessLevel.js';
 import { expectedTableBpDefaults, tableBpInputsFromXml } from '../../utils/bpCreateDefaults.js';
-import { applyTableBpDefaults, type TableBpDefaultsOptions } from './tableBpDefaults.js';
+import { applyNewMemberDefaults, applyTableBpDefaults, type TableBpDefaultsOptions } from './tableBpDefaults.js';
 import { checkScalarValue } from './metamodelScalars.js';
 import { firstLeafText } from '../../utils/xmlScan.js';
 
@@ -256,11 +256,16 @@ function elementPresent(xml: string, element: string): boolean {
  * Reconcile the properties the caller asked for against the AxTable XML that was
  * actually written. Only scalar values are considered — collections travel as their
  * own bridge parameters and are checked elsewhere.
+ *
+ * A new table then gets the best-practice defaults. With `previousXml` the table already
+ * existed, and only its new fields and relations are completed (applyNewMemberDefaults).
  */
 export function reconcileTableCreateProperties(
   xml: string,
   properties: Record<string, unknown> | undefined,
   bpOptions: TableBpDefaultsOptions = {},
+  /** The file being overwritten; '' when it could not be read, and nothing is completed then. */
+  previousXml?: string,
 ): TableCreateReconcileResult {
   const result: TableCreateReconcileResult = { xml, patched: [], unhonoured: [], droppedCollections: [], bpDefaults: [] };
   if (!/<AxTable[\s>]/.test(xml)) return result;
@@ -268,10 +273,13 @@ export function reconcileTableCreateProperties(
   if (properties) reconcileScalarProperties(result, xml, properties);
 
   // After the caller's scalars, because TableType, TableGroup and SaveDataPerCompany decide the defaults.
-  reconcileSubscriberAccessLevel(result, properties);
-  reconcileOperationalDomain(result, properties);
+  const isNew = previousXml === undefined;
+  reconcileSubscriberAccessLevel(result, properties, isNew);
+  if (isNew) reconcileOperationalDomain(result, properties);
 
-  const structural = applyTableBpDefaults(result.xml, bpOptions);
+  const structural = isNew
+    ? applyTableBpDefaults(result.xml, bpOptions)
+    : applyNewMemberDefaults(previousXml, result.xml, bpOptions.relationOnDelete);
   result.xml = structural.xml;
   result.bpDefaults.push(...structural.notes);
   return result;
@@ -380,16 +388,19 @@ function propertyBlockEnd(xml: string): number {
  * lands for every writer: the caller's value when one was passed, otherwise what
  * xppbp expects (bpCreateDefaults.ts): No Access on a TempDB, InMemory or Staging
  * table, Read=Allow on any other. A default is listed with the BP defaults.
+ * Without `withDefault` (an existing table) only a value the caller passed is written.
  */
 function reconcileSubscriberAccessLevel(
   result: TableCreateReconcileResult,
   properties: Record<string, unknown> | undefined,
+  withDefault: boolean,
 ): void {
   const key = properties && Object.keys(properties).find(k => k.toLowerCase() === 'subscriberaccesslevel');
   const raw = key ? properties![key] : undefined;
   const current = readSubscriberAccessLevel(result.xml);
 
   if (raw === undefined || raw === null) {
+    if (!withDefault) return;
     // A writer's Visual Studio default (Read=Allow) is replaced when xppbp expects
     // something else. Any other value already in the document was chosen and is kept.
     const expected = expectedTableBpDefaults(tableBpInputsFromXml(result.xml));

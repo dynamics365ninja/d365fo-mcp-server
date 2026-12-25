@@ -76,7 +76,7 @@ export const d365foFileTool = {
           type: 'string',
           description: '.rnrproj path, auto-detected.',
         },
-        xmlContent: { type: 'string', description: 'Complete XML written verbatim (overwrite=true to replace).' },
+        xmlContent: { type: 'string', description: 'Complete XML to write (overwrite=true to replace).' },
         overwrite: { type: 'boolean', default: false },
         groundingToken: {
           type: 'string',
