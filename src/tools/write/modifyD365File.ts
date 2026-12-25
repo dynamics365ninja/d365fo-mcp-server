@@ -738,7 +738,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'from state the server holds) instead of failing the call — reported as a "Note:" line in the result. ' +
     'Set false for strict behaviour: every such case becomes an error again (eval harness / deterministic callers).'
   ),
-  createBackup: z.boolean().optional().default(false).describe('Create a .bak backup of the file before modifying it (default: false). Changes can also be reverted with d365fo_file(action="undo") (git checkout) without a backup. When the file is NOT inside a git repository, a backup is created automatically even with false, since that undo would not work there.'),
+  createBackup: z.boolean().optional().default(false).describe('Keep a copy of the file as it was before the change, in the backups folder beside the index database, for 30 days (default: false). Changes can also be reverted with d365fo_file(action="undo") (git checkout) without a backup. When the file is NOT inside a git repository, a backup is created automatically even with false, since that undo would not work there.'),
   modelName: z.string().optional().describe('Model name (auto-detected if not provided). Pass this if the file was just created and is not yet indexed.'),
   packageName: z.string().optional().describe('Package name. Auto-resolved if omitted.'),
   packagePath: z.string().optional().describe(

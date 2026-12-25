@@ -842,6 +842,15 @@ those are called out explicitly below.
   number of rows listed, and the footer says how many of the returned rows are listed and
   how far `limit` can usefully go.
 
+- **`d365fo_file(action="modify")` no longer leaves `.xml.backup-…` files in the packages
+  folder.** Outside git, where `undo` cannot revert a modify, the server copies the file
+  before each operation. The copy lay next to the metadata file, so TFVC listed every one as
+  a pending add and they had to be deleted before a check-in. Copies, also those asked for
+  with `createBackup=true`, now go to `backups/<Package>/<Model>/Ax<Type>` beside the index
+  database (`index.dbPath`), and the reply still gives the path. The server deletes copies
+  there that are older than 30 days. Files that earlier versions left in the packages folder
+  are not touched: delete them yourself when you no longer need them.
+
 ### Dependencies
 
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
