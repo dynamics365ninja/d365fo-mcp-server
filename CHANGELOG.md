@@ -392,6 +392,15 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **Overwriting an existing table or menu item with `xmlContent` no longer changes
+  properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
+  the best-practice defaults of a new object: `OperationalDomain`, a
+  `SubscriberAccessLevel` that denies all six rights on a staging table, key field and
+  relation properties. Now it writes the XML and the `properties` passed with it, and
+  completes only what is new in the table: a relation gets `OnDelete` and its cardinality,
+  and a field that is in no field group joins `AutoReport`. New objects still get all
+  defaults.
+
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
   the query was FTS5 syntax: `Do NOT post` returned the labels with "do" that do not contain
