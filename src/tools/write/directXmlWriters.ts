@@ -63,7 +63,7 @@ import {
 } from '../xml/dataEntityViewEdit.js';
 import { addDataEntityRelation, removeDataEntityRelation, type EntityRelationSpec } from '../xml/dataEntityRelationEdit.js';
 import { addServiceOperation, removeServiceOperation } from '../xml/serviceXml.js';
-import { addFormPartReference, type FormPartSpec } from '../xml/formPartReferenceXml.js';
+import { addFormPartReference, removeFormPartReference, type FormPartSpec } from '../xml/formPartReferenceXml.js';
 import { escapeXml } from '../../utils/xmlEscape.js';
 import { methodSourceSpans, occurrencesInSpans } from '../../utils/methodSourceSpans.js';
 import { upsertTableFieldProperty } from '../xml/tableFieldPropertyEdit.js';
@@ -4829,6 +4829,41 @@ export const directXmlAddFormPart = serializedOnFile(async (
     };
   } catch (err) {
     console.error(`[modify_d365fo_file] directXmlAddFormPart failed: ${err}`);
+    return null;
+  }
+});
+
+/**
+ * remove-part on an AxForm or AxFormExtension, written straight to the XML: the counterpart of
+ * add-part. The shape lives in formPartReferenceXml.ts.
+ */
+export const directXmlRemoveFormPart = serializedOnFile(async (
+  filePath: string,
+  partName: string,
+): Promise<{ success: boolean; message: string } | null> => {
+  try {
+    const rawContent = await fs.readFile(filePath, 'utf-8');
+    const content = rawContent.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    const outcome = removeFormPartReference(content, partName);
+    switch (outcome.kind) {
+      case 'unsupported':
+        return {
+          success: false,
+          message: `${filePath} is not a form or a form extension. remove-part applies to objectType="form" and "form-extension" only.`,
+        };
+      case 'refused':
+        return { success: false, message: `❌ remove-part '${partName}': ${outcome.reason} Nothing was written. File: ${filePath}` };
+    }
+    await writeFileAtomic(filePath, normalizeD365Xml(outcome.xml));
+    console.error(`[modify_d365fo_file] ✅ directXmlRemoveFormPart: removed '${partName}' from ${filePath}`);
+    return {
+      success: true,
+      message:
+        `✅ Part '${partName}'${outcome.menuItemName ? ` (menu item ${outcome.menuItemName})` : ''} removed from <Parts>, ` +
+        `${outcome.left} part(s) left. The menu item itself is unchanged. File: ${filePath}`,
+    };
+  } catch (err) {
+    console.error(`[modify_d365fo_file] directXmlRemoveFormPart failed: ${err}`);
     return null;
   }
 });

@@ -275,17 +275,9 @@ async function renderRecommendation(symbolIndex: any, input: RecommendInput): Pr
   // Existing forms on the same table — strong cloning candidates
   if (enriched.tableName) {
     try {
-      // BINARY probe on idx_form_datasources_table first; table_name casing
-      // comes from form XML, so fall back to NOCASE only when the probe misses
-      // (form_datasources is small — that scan is cheap).
-      let sameTable = rdb.prepare(`
+      const sameTable = rdb.prepare(`
         SELECT DISTINCT form_name FROM form_datasources WHERE table_name = ? LIMIT 5
       `).all(canonicalTable) as Array<{ form_name: string }>;
-      if (sameTable.length === 0) {
-        sameTable = rdb.prepare(`
-          SELECT DISTINCT form_name FROM form_datasources WHERE table_name = ? COLLATE NOCASE LIMIT 5
-        `).all(enriched.tableName) as Array<{ form_name: string }>;
-      }
       if (sameTable.length > 0) {
         lines.push('');
         lines.push(`**Forms already using \`${enriched.tableName}\`:** ${sameTable.map((f) => `\`${f.form_name}\``).join(', ')}`);
