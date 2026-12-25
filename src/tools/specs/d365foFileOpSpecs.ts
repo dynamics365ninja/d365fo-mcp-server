@@ -578,7 +578,7 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   // form parts
   partName: {
     type: 'string',
-    description: 'add-part: REQUIRED — the <Name> of the part reference on the form (usually the menu item name).',
+    description: 'add-part / remove-part: REQUIRED — the <Name> of the part reference on the form (usually the menu item name).',
   },
   menuItemName: {
     type: 'string',
@@ -1028,6 +1028,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   'move-control': FORM_OP_SPECS['move-control'],
   'wrap-controls': FORM_OP_SPECS['wrap-controls'],
   'add-part': FORM_OP_SPECS['add-part'],
+  'remove-part': FORM_OP_SPECS['remove-part'],
   'modify-property': {
     required: ['propertyPath', 'propertyValue'],
     optional: ['controlName', 'dataSourceName', 'tagsMode'],

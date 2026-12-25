@@ -30,6 +30,14 @@ those are called out explicitly below.
 
 ### Added
 
+- **New `d365fo_file` modify operation `remove-part` takes a part (FactBox, info part or form
+  part) out of a form's or form extension's `<Parts>`.** It is the counterpart of `add-part`:
+  until now a part could be added but removing one meant hand-editing XML. `partName` names
+  the part. The menu item it opened is left alone. On a form extension only the parts the
+  extension adds can be removed, and a base-form part is refused with that reason. A name
+  that is not there is refused with the parts that are. A `<Parts>` left empty is written as
+  `<Parts />`.
+
 - **A data entity's joined data source can select just the columns you name.**
   `add-data-source` on a `data-entity` now takes `dynamicFields=false`, which leaves
   `DynamicFields` out (= No) instead of always writing `Yes`, so the joined table no longer
