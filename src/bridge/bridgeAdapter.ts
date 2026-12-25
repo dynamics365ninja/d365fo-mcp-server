@@ -33,6 +33,7 @@ import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../utils
 import { parseXppDeclaration, parseXppClassHeader } from '../metadata/xppDeclaration.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE } from '../metadata/binaryModelImport.js';
 import { rankCustomFirst, isExactNameMatch } from '../utils/exactMatchRanking.js';
+import { compactNameList, customFirst } from '../utils/customFirstList.js';
 import { COMPACT_METHODS_HINT, fullBodyHint } from '../utils/methodBodyHint.js';
 import { subscriberAccessLevelValue } from '../utils/subscriberAccessLevel.js';
 import { extensibleText, sharedEnumNumbersNote } from '../utils/axEnumProperties.js';
@@ -3336,10 +3337,14 @@ function formatCocExtensionList(
   for (const ext of r.extensions) {
     if (!byClassName.has(ext.className)) byClassName.set(ext.className, ext);
   }
+  // Custom models first (in the compact list, and within each element's group below):
+  // the reply is capped (extension_info, 6,000 chars), and the custom extensions are
+  // usually what the question is about. The groups keep the bridge's element order.
   const unique = [...byClassName.values()];
 
   if (!methodNameFilter) {
-    out += `Found ${unique.length} extension class(es):\n\n`;
+    out += `Found ${unique.length} extension class(es):\n`;
+    out += compactNameList(unique, e => e.className, e => e.module);
     return out + formatCocGroups(unique, binaryIsv);
   }
 
@@ -3391,7 +3396,8 @@ function formatCocGroups(extensions: CocExtensionEntry[], binaryIsv: ReadonlySet
     groups.set(key, bucket);
   }
 
-  for (const [element, exts] of groups) {
+  for (const [element, group] of groups) {
+    const exts = customFirst(group, e => e.className, e => e.module);
     // Elements sort with the requested object first and its nested members after (the bridge
     // orders by path); the heading names the element so the reader never has to infer it.
     if (element) out += `### ${describeXrefElement(element)} — ${exts.length}\n\n`;
