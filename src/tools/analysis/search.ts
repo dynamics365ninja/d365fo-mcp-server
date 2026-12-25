@@ -606,13 +606,16 @@ interface SearchProbes {
  * Exact name matches stay on top (objects, then members), and the custom-first order
  * inside each band is kept (the sort is stable).
  */
-export function objectsBeforeMembers<T extends { name?: unknown; parentName?: unknown; parent_name?: unknown }>(
+export function objectsBeforeMembers<
+  T extends { name?: unknown; type?: unknown; parentName?: unknown; parent_name?: unknown },
+>(
   query: string,
   rows: T[],
   untyped: boolean,
 ): T[] {
   if (!untyped) return rows;
-  const isMember = (r: T) => !!(r.parentName ?? r.parent_name);
+  // An extension is an object too: its parent is the object it extends (see ownerPrefix).
+  const isMember = (r: T) => !!(r.parentName ?? r.parent_name) && !String(r.type ?? '').endsWith('-extension');
   const band = (r: T) => (isExactNameMatch(query, String(r.name)) ? 0 : 2) + (isMember(r) ? 1 : 0);
   return rows
     .map((r, i) => ({ r, i, b: band(r) }))

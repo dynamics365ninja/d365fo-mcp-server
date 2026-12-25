@@ -69,6 +69,10 @@ describe('untyped search: objects before members', () => {
       'edt:CustAccount', 'field:CustAccount', 'class:CustAccountHelper', 'field:CustAccountField', 'method:custAccountLookup',
     ]);
   });
+  it('counts an extension as an object, although its parent is the object it extends', () => {
+    const ext = { name: 'CustAccountTable.ContosoExt', type: 'table-extension', parentName: 'CustAccountTable' };
+    expect(objectsBeforeMembers('CustAccount', [rows[0], ext], true)[0]).toBe(ext);
+  });
   it('leaves a typed search alone', () => {
     expect(objectsBeforeMembers('CustAccount', rows, false)).toBe(rows);
   });
