@@ -21,7 +21,6 @@
  * the truthiness check.
  */
 
-import { STRUCTURED_LIST_CAP } from '../utils/structuredOutput.js';
 import type { BridgeClient } from './bridgeClient.js';
 import { recordBridgeFailure } from './bridgeFailure.js';
 import { markRefreshStarted } from './debouncedRefresh.js';
@@ -69,6 +68,7 @@ import type {
 } from './bridgeTypes.js';
 import { xrefSourceLabel, isSqliteXref, type XrefSource } from '../xref/xrefSource.js';
 import { XREF_SQLITE_COUNT_CAP } from '../xref/sqliteXrefProvider.js';
+import { fitAnswer, labelCounts, labelFooter, targetFooter, xrefData, type Fit, type LabelCounts, type XrefRow } from './xrefAnswer.js';
 
 /** Standard MCP tool response shape */
 export interface ToolResult {
@@ -733,16 +733,19 @@ export async function tryBridgeReferences(
   // groups by source object type and surfaces the referencing property.
   if (formatAs === 'label') {
     const kept = from === 'all' ? merged : merged.filter(r => isMetadataSource(r.sourcePath) === (from === 'metadata'));
+    const metadata = merged.filter(r => isMetadataSource(r.sourcePath)).length;
+    const counts = labelCounts({ code: merged.length - metadata, metadata }, from, exact ? exactTotal : merged.length, capped || totalCapped);
     if (kept.length === 0) {
-      const other = merged.length;
+      const unseen = counts.partialNote
+        ? ` Only ${merged.length} of the label's ${counts.labelTotalText} references were returned, so there may be some.`
+        : '';
       return { status: 'ok', result: { content: [{ type: 'text', text:
-        `# References to label \`${label}\`\n\n**Total:** 0 reference(s) found\n` +
+        `# References to label \`${label}\`\n\n**Total:** ${counts.totalLine}\n` +
         `_Source: ${xrefSourceLabel(bridge)}_\n\n` +
-        `${other} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).\n` }] } };
+        `${counts.leftOutNote}${unseen}\n` }] } };
     }
-    const note = from === 'all' ? undefined
-      : `${merged.length - kept.length} ${from === 'code' ? 'from declarative metadata' : 'from X++ code'} not listed (referencedFrom: ${from}).`;
-    return { status: 'ok', result: formatLabelReferences(kept, label, limit, xrefSourceLabel(bridge), note) };
+    const answer = (rows: number, fit: Fit) => formatLabelReferences(kept, label, rows, xrefSourceLabel(bridge), counts, fit);
+    return { status: 'ok', result: fitAnswer(answer, limit, kept.length, budget) };
   }
 
   {
@@ -794,7 +797,7 @@ export async function tryBridgeReferences(
     // The reply for `n` rows. "showing", the headings and the footer count the
     // rows listed in THIS text: "(showing 1000)" above a list of 5 read as three
     // row counts, and a reply cut by the response cap promised rows it never sent.
-    const render = (n: number, fitted: boolean): string => {
+    const render = (n: number, fit: Fit): string => {
       const [codeShare, metadataShare] = sharesOf(n);
       const listed = codeShare + metadataShare;
       let out = `# References to \`${label}\`\n\n`;
@@ -828,7 +831,7 @@ export async function tryBridgeReferences(
 
       // Top callers
       if (sortedCallers.length > 0) {
-        out += `## 🔝 Top Callers\n\n`;
+        out += `## 🔝 Top Callers${sampled ? ' (in the rows returned)' : ''}\n\n`;
         for (const [caller, count] of sortedCallers) {
           out += `- **${caller}** (${count} call(s))\n`;
         }
@@ -848,53 +851,20 @@ export async function tryBridgeReferences(
         out += `\n`;
       }
 
-      if (fitted) {
-        out += `> ⚠️ ${listed} of the ${refs.count} rows returned fit in this reply. There is no paging: to see ` +
-          `others, pass \`referencedFrom\` ("code" or "metadata") or narrow the target (\`Owner.member\`). ` +
-          `A lower \`limit\` only shortens this list.\n`;
-      } else if (listed < refs.count) {
-        out += `> ⚠️ ${listed} of the ${refs.count} rows returned are listed. Raise \`limit\` (up to ${refs.count} here) to list more.\n`;
-      }
+      out += targetFooter(listed, { code: codeRows.length, metadata: metadataRows.length }, fit);
       return out;
     };
 
-    // As many rows as `limit` asks for, unless the reply would pass its budget:
-    // then the most rows that fit, split the same way.
-    const [code0, metadata0] = sharesOf(limit);
-    const wanted = code0 + metadata0;
-    let out = render(wanted, false);
-    let listedRows = wanted;
-    // `budget`: the characters the caller has for this reply (find_references:
-    // its reply cap less what it appends), so the cap never cuts the list. Rows
-    // are left out to stay under it, and counted as left out.
-    if (out.length > budget) {
-      let lo = 0;
-      let hi = wanted - 1;
-      while (lo < hi) {
-        const mid = Math.ceil((lo + hi) / 2);
-        if (render(mid, true).length <= budget) lo = mid;
-        else hi = mid - 1;
-      }
-      out = render(lo, true);
-      listedRows = lo;
-    }
-
-    // The rows the text lists, split as render() split them.
-    const [codeShare, metadataShare] = sharesOf(listedRows);
-    const shown = [...metadataRows.slice(0, metadataShare), ...codeRows.slice(0, codeShare)];
-    return { status: 'ok', result: {
-      content: [{ type: 'text', text: out }],
-      structuredContent: {
-        source: 'xref',
-        references: shown.slice(0, STRUCTURED_LIST_CAP).map(r => ({
-          caller: referenceCaller(r),
-          path: r.sourcePath,
-          ...(r.line > 0 ? { line: r.line } : {}),
-          ...(r.sourceModule ? { model: r.sourceModule } : {}),
-          ...(r.referenceType ? { referenceType: r.referenceType } : {}),
-        })),
-      },
-    } };
+    // The answer for `n` rows, as text and as data: both list the same rows.
+    const answer = (n: number, fit: Fit): ToolResult => {
+      const [codeShare, metadataShare] = sharesOf(n);
+      const shown = [...metadataRows.slice(0, metadataShare), ...codeRows.slice(0, codeShare)];
+      return {
+        content: [{ type: 'text', text: render(n, fit) }],
+        structuredContent: xrefData(label, shown.map(toXrefRow), from, { total, metadataTotal, lowerBound: more }, { byType, topCallers: sortedCallers }),
+      };
+    };
+    return { status: 'ok', result: fitAnswer(answer, limit, refs.count, budget) };
   }
 }
 
@@ -925,6 +895,18 @@ function referenceCaller(r: BridgeReferenceInfo): string {
   }
   if (r.callerClass) return r.callerMethod ? `${r.callerClass}.${r.callerMethod}` : r.callerClass;
   return r.sourcePath;
+}
+
+/** A reference as `structuredContent.references` carries it. */
+function toXrefRow(r: BridgeReferenceInfo): XrefRow {
+  return {
+    from: isMetadataSource(r.sourcePath) ? 'metadata' : 'code',
+    caller: referenceCaller(r),
+    path: r.sourcePath,
+    ...(r.line > 0 ? { line: r.line } : {}),
+    ...(r.sourceModule ? { model: r.sourceModule } : {}),
+    ...(r.referenceType ? { referenceType: r.referenceType } : {}),
+  };
 }
 
 // LABEL REFERENCES (formatting)
@@ -1018,28 +1000,30 @@ function parseLabelSource(sourcePath: string): ParsedLabelSource {
  * captions, field/EDT labels, menu-item captions, …) than from X++ code.
  */
 function formatLabelReferences(
-  references: BridgeReferenceInfo[], label: string, limit: number, source: string, filterNote?: string,
+  references: BridgeReferenceInfo[], label: string, limit: number, source: string, counts: LabelCounts, fit: Fit,
 ): ToolResult {
-  type LabelRefRow = ParsedLabelSource & { module?: string; line: number };
+  type LabelRefRow = ParsedLabelSource & { module?: string; line: number; data: XrefRow };
   const parsed: LabelRefRow[] = references.map(r => ({
     ...parseLabelSource(r.sourcePath),
     module: r.sourceModule,
     line: r.line,
+    data: toXrefRow(r),
   }));
 
   let out = `# References to label \`${label}\`\n\n`;
-  out += `**Total:** ${references.length} reference(s) found\n`;
-  out += filterNote
-    ? `_Source: ${source}_\n\n> ${filterNote}\n\n`
+  out += `**Total:** ${counts.totalLine}\n`;
+  out += counts.leftOutNote
+    ? `_Source: ${source}_\n\n> ${counts.leftOutNote}\n\n`
     : `_Source: ${source} — includes both X++ code and declarative metadata references_\n\n`;
+  if (counts.partialNote) out += `> ${counts.partialNote}\n\n`;
 
   // Summary: count by source object type (most-referenced first). This counts
-  // ALL references, whereas the detail section below is capped at `limit` — so
+  // ALL rows returned, whereas the detail section below is capped at `limit` — so
   // each truncated group carries a "showing X of Y" marker to keep the two
   // sections reconcilable.
   const byType = new Map<string, number>();
   for (const p of parsed) byType.set(p.type, (byType.get(p.type) || 0) + 1);
-  out += `## 📊 By source object type\n\n`;
+  out += `## 📊 By source object type${counts.partialNote ? ' (in the rows returned)' : ''}\n\n`;
   for (const [type, count] of [...byType.entries()].sort((a, b) => b[1] - a[1])) {
     out += `- **${type}**: ${count} reference(s)\n`;
   }
@@ -1048,6 +1032,7 @@ function formatLabelReferences(
   // Detail: grouped by type, capped at `limit` total rows
   out += `## 📍 References\n\n`;
   const visible = parsed.slice(0, limit);
+  const shown: XrefRow[] = [];
   const groups = new Map<string, LabelRefRow[]>();
   for (const p of visible) {
     const bucket = groups.get(p.type) ?? [];
@@ -1061,6 +1046,7 @@ function formatLabelReferences(
     const heading = refs.length < total ? `${refs.length} of ${total}` : `${refs.length}`;
     out += `### ${type} (${heading})\n\n`;
     for (const r of refs) {
+      shown.push(r.data);
       const loc = r.line > 0 ? `:${r.line}` : '';
       const mod = r.module ? ` [${r.module}]` : '';
       const det = r.detail ? ` › ${r.detail}` : '';
@@ -1069,11 +1055,9 @@ function formatLabelReferences(
     out += `\n`;
   }
 
-  if (references.length > limit) {
-    out += `> ⚠️ Showing first ${limit} of ${references.length} references. Raise \`limit\` to see more.\n`;
-  }
+  out += labelFooter(limit, references.length, counts, fit);
 
-  return { content: [{ type: 'text', text: out }] };
+  return { content: [{ type: 'text', text: out }], structuredContent: xrefData(label, shown, counts.from, counts.totals, { byType }) };
 }
 
 // SEARCH

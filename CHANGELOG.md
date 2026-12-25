@@ -445,6 +445,34 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` no longer has its reply cut short under a count of rows it never
+  sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
+  and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`
+  the reply stopped after about 34 rows while the Total line still said "(showing 50)",
+  and the cut notice advised `methodOffset`, `fieldsOffset`, `compact` and `objects[]`,
+  which `find_references` does not take. Its cap is now 16,000 characters, and with the
+  xref database the reply lists as many of the rows `limit` asks for as fit below it,
+  split between code and metadata as before; for a menu item it leaves room for the menu
+  placements, so these are not cut either. The Total line, the headings and the footer
+  count the rows in the reply, and the footer says the rest did not fit and how to reach
+  them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
+  elsewhere names the parameters that ask for less.
+
+- **`find_references` gives the whole answer in `structuredContent`.** Claude Code hands the
+  model that part instead of the text, so agents lost the notes and the advice, and got no
+  rows for a label. New fields: `notes` (all the text says beyond the other fields),
+  `listed`, `bySide` (code and metadata counts), `returnedByType`, `topCallers`,
+  `totalAtMost`, and `from` on each xref row. The rows are sized so that
+  `structuredContent` fits the 16,000-character cap: the default 50 fit, a large `limit`
+  lists fewer than before.
+
+- **`find_references` reports the real total for a label with more than 500 references.** It
+  gave the 500 rows the lookup returns as the total. With `referencedFrom` it now gives a
+  range, because the lookup does not count code and metadata apart for a label.
+
+- **`find_references` refuses a line break inside a name.** It could add a line to the reply
+  that reads as a note from the server.
+
 - **With a cross-reference database, `extension_info(mode="events")` lists real handlers,
   not every reference from an extension class.** The xref query accepted any class member
   that referenced the target from a class whose path contained `Handler`, `Events` or
@@ -770,19 +798,6 @@ those are called out explicitly below.
   said "(showing 1000)", the rows the bridge returned, above a list of 5. It now gives the
   number of rows listed, and the footer says how many of the returned rows are listed and
   how far `limit` can usefully go.
-
-- **`find_references` no longer has its reply cut short under a count of rows it never
-  sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
-  and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`
-  the reply stopped after about 34 rows while the Total line still said "(showing 50)",
-  and the cut notice advised `methodOffset`, `fieldsOffset`, `compact` and `objects[]`,
-  which `find_references` does not take. Its cap is now 12,000 characters, and with the
-  xref database the reply lists as many of the rows `limit` asks for as fit below it,
-  split between code and metadata as before; for a menu item it leaves room for the menu
-  placements, so these are not cut either. The Total line, the headings and the footer
-  count the rows in the reply, and the footer says the rest did not fit and how to reach
-  them (`referencedFrom`, a narrower target; there is no paging). A cut that still happens
-  elsewhere names the parameters that ask for less.
 
 ### Dependencies
 
