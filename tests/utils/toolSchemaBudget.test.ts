@@ -275,6 +275,7 @@ const CHARS_PER_TOKEN = 4;
 // d365fo_file's operation enum gained add-part (+11), the writer for a form's <Parts>. Paid for in
 // the same schema: the operation description drops "using" and "surgical", which the text around
 // them already says (-15). The ceiling holds.
+// It gained remove-part (+14), the counterpart that takes a part out of <Parts>. Within the ceiling.
 // Raised DELIBERATELY by 200 for get_workspace_info's `deepLink` (+176): the URL that opens a
 // menu item or runs a class on the dev environment. Agents spelled `?mi=` by hand and got the
 // `action:` prefix and SysClassRunner wrong; one string parameter is the whole contract.

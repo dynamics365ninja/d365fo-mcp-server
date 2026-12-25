@@ -138,14 +138,14 @@ export function applyMenuItemBpDefaults(
   // ── OperationalDomain ──
   const odKey = findKey(properties, 'operationalDomain');
   const odRaw = odKey ? properties![odKey] : undefined;
+  const odExisting = findTopLevel(result.xml, indent, 'OperationalDomain');
   let odWanted = parseOperationalDomain(odRaw);
   if (odRaw !== undefined && odRaw !== null && !odWanted) {
     result.unhonoured.push(
       `operationalDomain=${String(odRaw)} — not a valid OperationalDomain (Company, Shared, Local); ` +
-      `${defaults.operationalDomain} was written instead.`,
+      (withDefaults && !odExisting ? `${defaults.operationalDomain} was written instead.` : 'It was NOT written.'),
     );
   }
-  const odExisting = findTopLevel(result.xml, indent, 'OperationalDomain');
   if (withDefaults && !odWanted && !odExisting) { odWanted = defaults.operationalDomain; usedDefault = true; }
   if (odWanted) {
     const line = `${indent}<OperationalDomain>${odWanted}</OperationalDomain>${eol}`;

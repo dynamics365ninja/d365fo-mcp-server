@@ -1,16 +1,25 @@
 /**
  * Find Event Handlers Tool
- * Locate static event handler subscriptions (SubscribesTo) and delegate subscriptions
+ * Locate static event handlers (SubscribesTo, DataEventHandler, Form*EventHandler,
+ * Pre/PostHandlerFor) and delegate subscriptions
  * for a given D365FO class or table
  */
 
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
-import { tryBridgeEventHandlers } from '../../bridge/index.js';
+import { bridgeEventSubscriberCandidates, tryBridgeEventHandlers } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
 import { getXrefCoverage, withCoverageWarning } from '../../xref/xrefCoverage.js';
 import { subscribesToFtsMatch } from '../../utils/symbolLookup.js';
+import {
+  confirmXrefCandidates, describeHandlerKind, eventHandlersIndexed, eventKey, queryEventHandlers,
+} from './eventHandlerRows.js';
+
+/** Static handlers listed per call; the total is always reported when there are more. */
+const STATIC_LIMIT = 100;
+/** Delegate (+=) subscriptions listed per call. */
+const DELEGATE_LIMIT = 50;
 
 const FindEventHandlersArgsSchema = z.object({
   targetClass: z.string().optional().describe('Class whose events to find handlers for'),
@@ -46,7 +55,8 @@ const FindEventHandlersArgsSchema = z.object({
 function delegateSearch(rdb: any, targetName: string, pattern: string): any[] {
   const SELECT = `SELECT name, parent_name, model, source_snippet FROM symbols
                    WHERE type = 'method'`;
-  const TAIL = ` ORDER BY model, parent_name, name LIMIT 20`;
+  // One more than shown, so the caller can tell the list was cut.
+  const TAIL = ` ORDER BY model, parent_name, name LIMIT ${DELEGATE_LIMIT + 1}`;
 
   const safe = targetName.replace(/["\(\)\\]/g, '').trim();
   if (safe) {
@@ -80,28 +90,55 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
 
     const targetName = args.targetClass || args.targetTable!;
 
-    // Bridge fast-path (DYNAMICSXREFDB): supports eventName and handlerType filtering directly in C#
-    const bridgeResult = await tryBridgeEventHandlers(
-      xrefSource(context),
-      targetName,
-      args.eventName,
-      args.handlerType,
-    );
-    if (bridgeResult) {
-      return withCoverageWarning(bridgeResult, await getXrefCoverage(xrefSource(context), context.symbolIndex.getReadDb()));
+    const rdb = context.symbolIndex.getReadDb();
+    const attributesIndexed = eventHandlersIndexed(rdb);
+
+    // With the attribute index, the cross-reference database only supplies candidates:
+    // its query matches any reference from a handler-looking class (960 "handlers" for
+    // SalesLine), so each candidate is confirmed by its attribute below. Without it, the
+    // xref answer is the best there is and is returned as before.
+    let xrefCandidates: Awaited<ReturnType<typeof bridgeEventSubscriberCandidates>> = null;
+    if (attributesIndexed) {
+      if (args.handlerType !== 'delegate') {
+        xrefCandidates = await bridgeEventSubscriberCandidates(xrefSource(context), targetName);
+      }
+    } else {
+      const bridgeResult = await tryBridgeEventHandlers(
+        xrefSource(context),
+        targetName,
+        args.eventName,
+        args.handlerType,
+      );
+      if (bridgeResult) return withCoverageWarning(bridgeResult, await getXrefCoverage(xrefSource(context), rdb));
     }
 
-    // Fallback: SQLite index
-    const rdb = context.symbolIndex.getReadDb();
     const isTable = !!args.targetTable;
 
     let output = `Event Handlers for: ${targetName} (${isTable ? 'table' : 'class'} events)\n`;
     if (args.eventName) output += `Filtering by event: ${args.eventName}\n`;
     output += '\n';
 
-    // Static event handlers via extension_metadata.event_subscriptions
+    // Static handlers from the event_handlers table: every attribute kind, parsed at
+    // index time. An index built before that table existed falls back to the
+    // SubscribesTo-only search below and says so.
+    const notes: string[] = [];
+    const attributeIndex = args.handlerType !== 'delegate' && attributesIndexed;
+    let indexedStatic: ReturnType<typeof queryEventHandlers> = { rows: [], total: 0 };
+    if (attributeIndex) {
+      indexedStatic = queryEventHandlers(rdb, targetName, { event: args.eventName, limit: STATIC_LIMIT });
+      if (indexedStatic.total > indexedStatic.rows.length) {
+        notes.push(`Showing ${indexedStatic.rows.length} of ${indexedStatic.total} static handlers (custom models first). ` +
+          'Pass method=<event> to narrow.');
+      }
+    } else if (args.handlerType !== 'delegate') {
+      notes.push('This index predates event handler attribute indexing, so only [SubscribesTo] handlers are found. ' +
+        'Rebuild the index to also find DataEventHandler, FormEventHandler, FormDataSourceEventHandler, ' +
+        'FormDataFieldEventHandler, FormControlEventHandler, PreHandlerFor and PostHandlerFor handlers.');
+    }
+
+    // Static event handlers via extension_metadata.event_subscriptions (legacy index only)
     let metaHandlers: any[] = [];
-    if (args.handlerType !== 'delegate') {
+    if (args.handlerType !== 'delegate' && !attributeIndex) {
       try {
         metaHandlers = rdb.prepare(
           `SELECT extension_name, model, event_subscriptions
@@ -115,9 +152,9 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       }
     }
 
-    // FTS5 search for SubscribesTo (replaces LIKE full-table scan)
+    // FTS5 search for SubscribesTo (legacy index only)
     let ftsHandlers: any[] = [];
-    if (args.handlerType !== 'delegate') {
+    if (args.handlerType !== 'delegate' && !attributeIndex) {
       try {
         ftsHandlers = rdb.prepare(
           `SELECT s.name, s.parent_name, s.model, s.source_snippet
@@ -126,7 +163,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
            AND s.type = 'method'
            AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
            ORDER BY s.model, s.parent_name, s.name
-           LIMIT 50`
+           LIMIT 51`
         ).all(
           subscribesToFtsMatch(targetName),
           `%SubscribesTo(classStr(${targetName}%`,
@@ -141,13 +178,18 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
            AND source_snippet LIKE '%SubscribesTo%'
            AND (source_snippet LIKE ? OR source_snippet LIKE ? OR source_snippet LIKE ?)
            ORDER BY model, parent_name, name
-           LIMIT 50`
+           LIMIT 51`
         ).all(
           `%SubscribesTo(classStr(${targetName}%`,
           `%SubscribesTo(tableStr(${targetName}%`,
           `%SubscribesTo(formStr(${targetName}%`
         ) as any[];
       }
+    }
+
+    if (ftsHandlers.length > 50) {
+      ftsHandlers = ftsHandlers.slice(0, 50);
+      notes.push('Showing the first 50 [SubscribesTo] handlers. There are more. Pass method=<event> to narrow.');
     }
 
     // Delegate subscription search (+= syntax)
@@ -163,6 +205,10 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
           delegateHandlers.push(h);
         }
       }
+      if (delegateHandlers.length > DELEGATE_LIMIT) {
+        delegateHandlers = delegateHandlers.slice(0, DELEGATE_LIMIT);
+        notes.push(`Showing the first ${DELEGATE_LIMIT} delegate subscriptions. There are more. Pass method=<event> to narrow.`);
+      }
     }
 
     interface HandlerEntry {
@@ -171,6 +217,8 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       model: string;
       event?: string;
       type: 'static' | 'delegate';
+      /** Attribute kind (and form member) for an indexed static handler. */
+      kind?: string;
     }
 
     const byEvent = new Map<string, HandlerEntry[]>();
@@ -185,6 +233,17 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       }
     };
 
+    for (const r of indexedStatic.rows) {
+      addHandler({
+        handlerClass: r.handler_class,
+        handlerMethod: r.handler_method,
+        model: r.model,
+        event: r.event ?? undefined,
+        type: 'static',
+        kind: describeHandlerKind(r),
+      });
+    }
+
     // Parse FTS handlers
     for (const h of ftsHandlers) {
       // Extract event name from SubscribesTo attribute:
@@ -192,7 +251,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       const delegateMatch = (h.source_snippet || '').match(/delegateStr\s*\([^,]+,\s*(\w+)\s*\)/i);
       const eventN = delegateMatch ? delegateMatch[1] : undefined;
 
-      if (args.eventName && eventN && eventN.toLowerCase() !== args.eventName.toLowerCase()) continue;
+      if (args.eventName && eventN && eventKey(eventN) !== eventKey(args.eventName)) continue;
 
       addHandler({
         handlerClass: h.parent_name || '(unknown)',
@@ -211,7 +270,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
         if (sub.toLowerCase().includes(targetName.toLowerCase())) {
           const evMatch = sub.match(/delegateStr\s*\([^,]+,\s*(\w+)\s*\)/i);
           const eventN = evMatch ? evMatch[1] : undefined;
-          if (args.eventName && eventN && eventN.toLowerCase() !== args.eventName.toLowerCase()) continue;
+          if (args.eventName && eventN && eventKey(eventN) !== eventKey(args.eventName)) continue;
           addHandler({ handlerClass: row.extension_name, handlerMethod: sub, model: row.model, event: eventN, type: 'static' });
         }
       }
@@ -221,13 +280,13 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
     for (const h of delegateHandlers) {
       const delegateMatch = (h.source_snippet || '').match(new RegExp(`${targetName}\\.(\\w+)\\s*\\+\\s*=`));
       const eventN = delegateMatch ? delegateMatch[1] : undefined;
-      if (args.eventName && eventN && eventN.toLowerCase() !== args.eventName.toLowerCase()) continue;
+      if (args.eventName && eventN && eventKey(eventN) !== eventKey(args.eventName)) continue;
       addHandler({ handlerClass: h.parent_name || h.name, handlerMethod: h.name, model: h.model, event: eventN, type: 'delegate' });
     }
 
     if (byEvent.size === 0) {
       output += `No event handlers found for ${targetName}.\n`;
-      output += `\nNote: Handler detection requires source_snippet indexing.`;
+      if (!xrefCandidates) output += `\nNote: Handler detection reads the symbol index (no cross-reference database answered).`;
       output += `\nFor tables, standard events are: onInserted, onUpdated, onDeleted, onValidatedWrite, onValidatedInsert, onValidatedDelete, onInitialized, onInitValue\n`;
     } else {
       // Separate static vs delegate for output
@@ -242,11 +301,11 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
       }
 
       if (staticByEvent.size > 0) {
-        output += `Static Event Handlers (SubscribesTo):\n`;
+        output += `Static Event Handlers:\n`;
         for (const [event, handlers] of staticByEvent) {
           output += `  [${event}]\n`;
           for (const h of handlers) {
-            output += `    ${h.handlerClass}.${h.handlerMethod} [${h.model}]\n`;
+            output += `    ${h.handlerClass}.${h.handlerMethod} [${h.model}]${h.kind ? ` (${h.kind})` : ''}\n`;
           }
         }
       }
@@ -261,6 +320,24 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
         }
       }
     }
+
+    if (xrefCandidates) {
+      const c = confirmXrefCandidates(rdb, targetName, xrefCandidates.result.handlers, args.eventName);
+      output += `\nCross-reference check (${xrefCandidates.source}): ${xrefCandidates.result.handlers.length} candidate(s), ` +
+        `${c.confirmed} confirmed by attribute, ${c.dropped} plain reference(s) dropped.\n`;
+      if (c.unindexed.length > 0) {
+        output += `Unconfirmed: these classes reference ${targetName} but are not in the symbol index, so their attribute cannot be read:\n`;
+        for (const h of c.unindexed.slice(0, DELEGATE_LIMIT)) {
+          output += `    ${h.className}${h.methodName ? `.${h.methodName}` : ''}${h.module ? ` [${h.module}]` : ''}\n`;
+        }
+        if (c.unindexed.length > DELEGATE_LIMIT) output += `    ... ${c.unindexed.length - DELEGATE_LIMIT} more\n`;
+      }
+      if (xrefCandidates.result.scanCapped) {
+        notes.push(`The cross-reference scan stopped after ${xrefCandidates.result.scanned ?? '?'} references, so the candidate list may be incomplete.`);
+      }
+    }
+
+    if (notes.length > 0) output += `\n${notes.map(n => `Note: ${n}`).join('\n')}\n`;
 
     return { content: [{ type: 'text', text: output }] };
   } catch (error) {

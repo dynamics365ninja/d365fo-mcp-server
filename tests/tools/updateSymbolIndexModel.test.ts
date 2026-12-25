@@ -46,7 +46,7 @@ function makeContext() {
     bridge: { isReady: true, metadataAvailable: true },
     workspaceScanner: { invalidate: vi.fn() },
     symbolIndex: {
-      db: { transaction: (fn: () => void) => fn },
+      db: { transaction: (fn: () => void) => fn, prepare: () => ({ run: () => ({ changes: 0 }) }) },
       addSymbol: (s: any) => { symbols.set(s.filePath.toLowerCase(), s.filePath); },
       removeSymbolsByFile: (fp: string) => {
         removed.push(fp);

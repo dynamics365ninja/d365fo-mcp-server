@@ -845,8 +845,12 @@ namespace D365MetadataBridge.Services
                 {
                     conn.Open();
 
-                    // Query: find all references TO the target from classes with event-related patterns
-                    // Broader than before: include ALL referencing classes, not just *EventHandler named ones
+                    // Candidates only: class members that reference the target (a table, class or
+                    // form) from a class whose name looks like a handler or extension class. The
+                    // MCP server confirms each candidate by its event handler attribute from the
+                    // symbol index, so plain references are dropped there. The name filter has no
+                    // unescaped "_": in LIKE it matches any one character, which is how
+                    // '%_Handler%' used to read as '%Handler%' by accident.
                     var sql = @"
                         SELECT DISTINCT src.Path, m.Module
                         FROM [References] r
@@ -858,13 +862,14 @@ namespace D365MetadataBridge.Services
                             OR tgt.Path LIKE @TargetTablePath
                             OR tgt.Path LIKE @TargetClass
                             OR tgt.Path LIKE @TargetClassPath
+                            OR tgt.Path LIKE @TargetForm
+                            OR tgt.Path LIKE @TargetFormPath
                         )
                         AND src.Path LIKE '/Classes/%'
                         AND (
-                            src.Path LIKE '%EventHandler%'
-                            OR src.Path LIKE '%_Handler%'
+                            src.Path LIKE '%Handler%'
                             OR src.Path LIKE '%Events%'
-                            OR src.Path LIKE '%_Extension%'
+                            OR src.Path LIKE '%Extension%'
                         )
                         ORDER BY src.Path";
 
@@ -878,6 +883,8 @@ namespace D365MetadataBridge.Services
                         cmd.Parameters.AddWithValue("@TargetTablePath", $"/Tables/{escTarget}/%");
                         cmd.Parameters.AddWithValue("@TargetClass", $"/Classes/{escTarget}");
                         cmd.Parameters.AddWithValue("@TargetClassPath", $"/Classes/{escTarget}/%");
+                        cmd.Parameters.AddWithValue("@TargetForm", $"/Forms/{escTarget}");
+                        cmd.Parameters.AddWithValue("@TargetFormPath", $"/Forms/{escTarget}/%");
 
                         using (var reader = cmd.ExecuteReader())
                         {

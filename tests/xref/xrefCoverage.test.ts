@@ -11,7 +11,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import {
   clearXrefCoverageCache, compareCoverage, coverageSummary, getXrefCoverage, withCoverageWarning,
 } from '../../src/xref/xrefCoverage.js';
-import { withCoverageGap } from '../../src/tools/analysis/findReferences.js';
+import { findReferencesTool, withCoverageGap } from '../../src/tools/analysis/findReferences.js';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex.js';
 import { READ_SERVICE_CS, readStripped, methodBody } from '../bridge/csharpSource';
 import * as fs from 'fs';
@@ -92,6 +92,25 @@ describe('affected answers', () => {
     expect(r.content[0].text).toContain('From the symbol index: ContosoExt');
     expect(r.content[0].text).toContain('- ContosoCustJob.run [ContosoExt]');
     expect(r.content[0].text).not.toContain('CustOther');
+    ix.close();
+  });
+});
+
+describe('a zero from a database that misses a custom model', () => {
+  it('carries the warning and the index matches', async () => {
+    process.env.CUSTOM_MODELS = 'ContosoExt';
+    const ix: any = new XppSymbolIndex(':memory:', ':memory:');
+    ix.addSymbol({ name: 'CustTable', type: 'table', model: 'ApplicationSuite', filePath: 'K:\\t.xml' });
+    ix.addSymbol({ name: 'find', type: 'method', parentName: 'CustTable', model: 'ApplicationSuite', filePath: 'K:\\t.xml', source: 'static CustTable find() { }' });
+    ix.addSymbol({ name: 'run', type: 'method', parentName: 'ContosoCustJob', model: 'ContosoExt', filePath: 'K:\\a.xml',
+      source: 'void run() { CustTable::find("1"); }' });
+    const bridge = { ...source(['ApplicationSuite']).s, findReferences: vi.fn(async () => ({ count: 0, references: [] })) };
+    const r: any = await findReferencesTool(
+      { params: { name: 'find_references', arguments: { targetName: 'CustTable.find', targetType: 'method' } } } as any,
+      { symbolIndex: ix, bridge } as any);
+    expect(bridge.findReferences).toHaveBeenCalled();
+    expect(r.content[0].text).toMatch(/no references for the custom model\(s\) `ContosoExt`/);
+    expect(r.content[0].text).toContain('- ContosoCustJob.run [ContosoExt]');
     ix.close();
   });
 });

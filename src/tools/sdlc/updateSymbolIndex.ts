@@ -4,7 +4,7 @@ import { XppMetadataParser, buildClassExtensionRecord } from '../../metadata/xml
 import { parseLabelFile } from '../../metadata/labelParser.js';
 import type { XppServerContext } from '../../types/context.js';
 import type { XppSymbol } from '../../metadata/types.js';
-import { renderMethodSignature } from '../../metadata/xppDeclaration.js';
+import { clearObjectRows, clearOrphanedRows, writeObjectRows } from '../../metadata/objectRows.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { getLastRefreshStartedAt } from '../../bridge/debouncedRefresh.js';
 import { assertReadRootAllowed } from '../../utils/pathContainment.js';
@@ -30,7 +30,7 @@ const AOT_FOLDER_TYPE_MAP: Record<string, XppSymbol['type']> = {
   'axquerysimpleextension': 'query-extension',
   'axview': 'view',
   'axviewextension': 'view-extension',
-  // Full builds store data entities as type 'view' (see indexViews) — keep parity.
+  // Full builds store data entities as type 'view' — keep parity.
   'axdataentityview': 'view',
   'axdataentityviewextension': 'data-entity-extension',
   'axreport': 'report',
@@ -353,47 +353,53 @@ async function refreshOnly(context: XppServerContext) {
 }
 
 /**
- * Index (or clean up after) exactly ONE file. The bridge refresh is the caller's
- * job — it is per-batch, not per-file, which is what made a multi-object update
- * cost one full DiskProvider rebuild per object.
+ * Parse one AOT file into what writeObjectRows stores for its type. Null when the file does
+ * not parse as that type. A type the parser has no reader for (enum, query, report, menu,
+ * …) is indexed by name alone, as the full build does.
  */
-/**
- * Index ONE file into the SQLite symbol/label index.
- *
- * Exported so the create/modify paths can do this in-process on their way out
- * (see inlineIndexUpsert.ts) instead of the agent spending a round trip on
- * update_symbol_index — which was the last legitimate mid-task reason to call
- * that tool at all.
- */
-/**
- * Refresh the extension_metadata row for one Ax*Extension file.
- *
- * Returns the identity the caller needs for the symbol row, or null when the
- * file does not parse as an extension — in which case the caller falls back to
- * the bare object row, which is what every extension used to get.
- */
-async function reindexExtensionMetadata(
+async function parseObjectFile(
+  type: XppSymbol['type'],
   filePath: string,
-  objectType: string,
   model: string,
-  symbolIndex: XppServerContext['symbolIndex'],
-  parser: XppMetadataParser,
-): Promise<{ name: string; baseObjectName: string } | null> {
-  const parsed = await parser.parseExtensionFile(filePath, objectType);
-  if (!parsed.success || !parsed.data?.name) return null;
-  const data = parsed.data;
-  symbolIndex.upsertExtensionMetadata?.({
-    extensionName: data.name,
-    extensionType: objectType,
-    baseObjectName: data.baseObjectName,
-    addedFields: data.addedFields,
-    addedMethods: data.addedMethods,
-    addedIndexes: data.addedIndexes,
-    cocMethods: data.cocMethods,
-    eventSubscriptions: data.eventSubscriptions,
-    model,
-  });
-  return { name: data.name, baseObjectName: data.baseObjectName };
+  xml: string | undefined,
+): Promise<any | null> {
+  const simpleKind = simpleKindForType(type);
+  if (simpleKind) return xml ? parseSimpleObjectXml(xml, simpleKind) : null;
+
+  const result = await readObjectFile(type, filePath, model);
+  if (!result) return {}; // No reader: indexed by name alone.
+  return result.success && result.data ? result.data : null;
+}
+
+/** The parser's result for the file, or null for a type it has no reader for. */
+async function readObjectFile(
+  type: XppSymbol['type'],
+  filePath: string,
+  model: string,
+): Promise<{ success: boolean; data?: any } | null> {
+  const parser = new XppMetadataParser();
+  switch (type) {
+    case 'class': return parser.parseClassFile(filePath, model);
+    case 'table': return parser.parseTableFile(filePath, model);
+    // Views and data entities: both folders are type 'view', see AOT_FOLDER_TYPE_MAP.
+    case 'view': return parser.parseViewFile(filePath, model);
+    case 'form': return parser.parseFormFile(filePath, model);
+    case 'edt': return parser.parseEdtFile(filePath, model);
+    case 'security-privilege': return parser.parseSecurityPrivilegeFile(filePath);
+    case 'security-duty': return parser.parseSecurityDutyFile(filePath);
+    case 'security-role': return parser.parseSecurityRoleFile(filePath);
+    case 'security-policy': return parser.parseSecurityPolicyFile(filePath);
+    case 'menu-item-display': return parser.parseMenuItemFile(filePath, 'display');
+    case 'menu-item-action': return parser.parseMenuItemFile(filePath, 'action');
+    case 'menu-item-output': return parser.parseMenuItemFile(filePath, 'output');
+    case 'service': return parser.parseServiceFile(filePath);
+    case 'service-group': return parser.parseServiceGroupFile(filePath);
+    case 'map': return parser.parseMapFile(filePath);
+    case 'configuration-key': return parser.parseConfigurationKeyFile(filePath);
+    case 'license-code': return parser.parseLicenseCodeFile(filePath);
+    case 'macro': return parser.parseMacroFile(filePath);
+    default: return EXTENSION_OBJECT_TYPES.has(type) ? parser.parseExtensionFile(filePath, type) : null;
+  }
 }
 
 /** The mtime this file was read at, for update_symbol_index(model) to compare against. */
@@ -404,18 +410,13 @@ function recordIndexed(filePath: string, model: string, symbolIndex: XppServerCo
 }
 
 /**
- * The name the index stored for the object a file declares.
+ * Index (or clean up after) exactly ONE file. The bridge refresh is the caller's
+ * job — it is per-batch, not per-file, which is what made a multi-object update
+ * cost one full DiskProvider rebuild per object.
  *
- * COLLATE NOCASE like every other comparison of symbols.file_path: these are
- * Windows paths, removeSymbolsByFile() has just deleted the file's rows on the
- * same terms, and it is the only collation symbols.file_path is indexed under —
- * a BINARY comparison here would scan the table.
- *
- * Exported so the plan can be pinned by a test.
+ * Exported so the create/modify paths can do this in-process (see inlineIndexUpsert.ts)
+ * instead of the agent spending a round trip on update_symbol_index.
  */
-export const INDEXED_ROW_NAME_SQL =
-  'SELECT name FROM symbols WHERE file_path = ? COLLATE NOCASE AND type = ? AND parent_name IS NULL LIMIT 1';
-
 export async function indexOneFile(
   filePath: string,
   context: XppServerContext,
@@ -437,29 +438,16 @@ export async function indexOneFile(
     if (!fs.existsSync(filePath)) {
       console.error(`[update_symbol_index] File deleted — cleaning up stale entries for "${objectName}"`);
 
-      // 1. Remove symbols from SQLite
-      const { deletedCount } = symbolIndex.removeSymbolsByFile(filePath);
-
-      // 2. Remove labels from labels DB (label files live alongside XML)
-      const labelCount = symbolIndex.removeLabelsByFile(filePath);
-
-      // 2b. extension_metadata is keyed by name + type + model, not by path, so
-      // removeSymbolsByFile above cannot reach it. Both spellings are tried
-      // because a class extension is an AxClass file; each is a no-op when the
-      // row is not there.
       const deletedModel = extractModelFromPath(filePath) ?? 'Unknown';
-      const metaCount =
-        (symbolIndex.removeExtensionMetadata?.(objectName, objectType, deletedModel) ?? 0) +
-        (objectType === 'class'
-          ? (symbolIndex.removeExtensionMetadata?.(objectName, 'class-extension', deletedModel) ?? 0)
-          : 0);
+      const { deletedCount, detailCount } = symbolIndex.db.transaction(() => {
+        const removed = symbolIndex.removeSymbolsByFile(filePath);
+        // Detail rows an earlier delete left behind.
+        const orphaned = clearOrphanedRows(symbolIndex.db, objectType, objectName, deletedModel);
+        return { deletedCount: removed.deletedCount, detailCount: (removed.detailCount ?? 0) + orphaned };
+      }, { immediate: true })();
 
-      // 2c. Service operations and group membership are keyed by name + model too.
-      if (objectType === 'service') {
-        symbolIndex.db.prepare('DELETE FROM service_operations WHERE service_name = ? AND model = ?').run(objectName, deletedModel);
-      } else if (objectType === 'service-group') {
-        symbolIndex.db.prepare('DELETE FROM service_group_members WHERE group_name = ? AND model = ?').run(objectName, deletedModel);
-      }
+      // Label files live alongside the XML, in their own database.
+      const labelCount = symbolIndex.removeLabelsByFile(filePath);
 
       // The bridge refresh that stops it seeing the deleted file is the caller's
       // per-batch one.
@@ -469,7 +457,9 @@ export async function indexOneFile(
       const parts_cleaned: string[] = [];
       if (deletedCount > 0) parts_cleaned.push(`${deletedCount} symbol(s)`);
       if (labelCount > 0) parts_cleaned.push(`${labelCount} label(s)`);
-      if (metaCount > 0) parts_cleaned.push(`${metaCount} extension record(s)`);
+      if (detailCount > 0) {
+        parts_cleaned.push(`${detailCount} ${EXTENSION_OBJECT_TYPES.has(objectType) ? 'extension record(s)' : 'detail row(s)'}`);
+      }
       const summary = parts_cleaned.length > 0 ? parts_cleaned.join(' + ') : 'no stale entries found';
 
       return ok(`🗑️ File deleted — cleaned up ${summary} for **${objectName}** (${objectType}).`);
@@ -552,8 +542,6 @@ export async function indexOneFile(
       );
     }
 
-    const parser = new XppMetadataParser();
-
     // Kept for object_source; the parsers read the file themselves.
     let sourceXml: string | undefined;
     try {
@@ -564,487 +552,43 @@ export async function indexOneFile(
 
     console.error(`[update_symbol_index] Re-indexing ${objectType} "${objectName}" (model: ${model})`);
 
-    // 1. Remove all existing symbols for this file so stale entries don't linger.
-    // removeSymbolsByFile matches every stored path form (absolute Windows path
-    // or PackagesLocalDirectory-relative, either slash style) — see symbolIndex.ts.
-    const { deletedCount } = symbolIndex.removeSymbolsByFile(filePath);
+    const parsed = await parseObjectFile(objectType, filePath, model, sourceXml);
+    // Whether an Ax*Extension file got its extension_metadata row, or only the bare object
+    // row. The reply says which: without it, the members it adds read as unknown.
+    const isExtension = EXTENSION_OBJECT_TYPES.has(objectType);
+    const data = isExtension && !parsed?.name ? null : parsed;
+    const extensionMetadataWritten = isExtension ? data !== null : null;
 
-    // The C# bridge provider refresh happens once per batch in the caller.
-
-    // 2. Re-parse the XML and insert fresh symbols
+    // One transaction: a reader sees the old rows or the new ones, never none, and a
+    // failed write leaves the old ones.
+    let deletedCount = 0;
     let insertedCount = 0;
-    /**
-     * Did the Ax*Extension branch below write the extension_metadata row, or did
-     * it fall through to the bare object row? `null` for a file that is not an
-     * extension.
-     *
-     * The two outcomes were indistinguishable in the response — both insert
-     * exactly one symbol, so both printed "Inserted: 1 symbol" — and the second
-     * is the state in which every field and method the extension contributes is
-     * invisible to resolve_references, which reports them as hallucinated. An
-     * agent that read "✅ Symbol index updated" had no way to tell.
-     */
-    let extensionMetadataWritten: boolean | null = null;
-    const tx = symbolIndex.db.transaction(() => {
-      // Minimal fallback for types not handled individually below
-      symbolIndex.addSymbol({
-        name: objectName,
-        type: objectType,
-        filePath,
-        model,
-      });
-      insertedCount++;
-    });
-
-    // For classes and tables, parse XML to get methods/fields too
-    if (objectType === 'class') {
-      const result = await parser.parseClassFile(filePath, model);
-      if (result.success && result.data) {
-        const classData = result.data;
-        const insert = symbolIndex.db.transaction(() => {
-          symbolIndex.addSymbol({
-            name: classData.name,
-            type: 'class',
-            signature: classData.extends ? `extends ${classData.extends}` : undefined,
-            filePath,
-            model,
-            description: classData.description || classData.documentation,
-            tags: classData.tags?.join(', '),
-            extendsClass: classData.extends,
-            implementsInterfaces: classData.implements?.join(', '),
-            visibility: classData.visibility,
-            usedTypes: classData.usedTypes?.join(', '),
-          });
-          insertedCount++;
-          for (const method of classData.methods ?? []) {
-            symbolIndex.addSymbol({
-              name: method.name,
-              type: 'method',
-              parentName: classData.name,
-              signature: renderMethodSignature(method),
-              filePath,
-              model,
-              description: method.documentation,
-              tags: method.tags?.join(', '),
-              sourceSnippet: method.sourceSnippet,
-              source: method.source,
-              complexity: method.complexity,
-              usedTypes: method.usedTypes?.join(', '),
-              methodCalls: method.methodCalls?.join(', '),
-              inlineComments: method.inlineComments,
-            });
-            insertedCount++;
-          }
-        });
-        insert();
-        // A class carrying [ExtensionOf(...)] is also an extension — the AOT has
-        // no separate artifact for one — and resolveReferences resolves an
-        // extension-added or CoC-wrapped method through extension_metadata.
-        const extension = buildClassExtensionRecord(classData, model);
-        if (extension) {
-          symbolIndex.upsertExtensionMetadata?.({
-            extensionName: extension.name,
-            extensionType: 'class-extension',
-            baseObjectName: extension.baseObjectName,
-            addedFields: extension.addedFields,
-            addedMethods: extension.addedMethods,
-            addedIndexes: extension.addedIndexes,
-            cocMethods: extension.cocMethods,
-            eventSubscriptions: extension.eventSubscriptions,
-            model,
-          });
-        }
-      } else {
-        // Fallback: just index the object name
-        tx();
+    symbolIndex.db.transaction(() => {
+      deletedCount = symbolIndex.removeSymbolsByFile(filePath).deletedCount;
+      const name: string = data?.name || objectName;
+      const target = { type: objectType, name, model, filePath, xml: sourceXml };
+      if (!data) {
+        // Did not parse: the object exists, but nothing more can be said about it.
+        symbolIndex.addSymbol({ name, type: objectType, filePath, model });
+        symbolIndex.writeObjectSource?.(objectType, name, model, sourceXml);
+        insertedCount = 1;
+        return;
       }
-    } else if (objectType === 'table') {
-      const result = await parser.parseTableFile(filePath, model);
-      if (result.success && result.data) {
-        const tableData = result.data;
-        const insert = symbolIndex.db.transaction(() => {
-          symbolIndex.addSymbol({
-            name: tableData.name,
-            type: 'table',
-            signature: tableData.label || undefined,
-            filePath,
-            model,
-          });
-          insertedCount++;
-          for (const field of tableData.fields ?? []) {
-            // Store the field's EDT/EnumType as its signature, not the bare base type
-            // (String/Real/Enum/...) — consumers like resolveFieldEdt() in
-            // modifyD365File.ts need an X++-usable type name here.
-            symbolIndex.addSymbol({
-              name: field.name,
-              type: 'field',
-              parentName: tableData.name,
-              signature: field.extendedDataType || field.enumType || field.type,
-              filePath,
-              model,
-            });
-            insertedCount++;
-          }
-          // Re-insert table methods too — the full build (indexTables) indexes
-          // them, and the delete above just removed them; skipping them here
-          // would silently drop a table's methods on every incremental reindex.
-          for (const method of tableData.methods ?? []) {
-            symbolIndex.addSymbol({
-              name: method.name,
-              type: 'method',
-              parentName: tableData.name,
-              signature: renderMethodSignature(method),
-              filePath,
-              model,
-              description: method.documentation,
-              tags: method.tags?.join(', '),
-              sourceSnippet: method.sourceSnippet,
-              source: method.source,
-              complexity: method.complexity,
-              usedTypes: method.usedTypes?.join(', '),
-              methodCalls: method.methodCalls?.join(', '),
-              inlineComments: method.inlineComments,
-            });
-            insertedCount++;
-          }
-        });
-        insert();
-      } else {
-        tx();
+      if (objectType === 'form') {
+        symbolIndex.writeFormSymbols({ ...data, name }, model, filePath, sourceXml);
+        insertedCount = 1;
+        return;
       }
-    } else if (objectType === 'view') {
-      // #801: views/data entities (axview and axdataentityview both classify as
-      // 'view', see AOT_FOLDER_TYPE_MAP above) had no rebuild branch, so a resync
-      // deleted every field/method symbol and re-inserted a single bare object
-      // row — silently reporting success. Mirrors indexViews (the full build).
-      const result = await parser.parseViewFile(filePath, model);
-      if (result.success && result.data) {
-        const viewData = result.data;
-        const insert = symbolIndex.db.transaction(() => {
-          symbolIndex.addSymbol({
-            name: viewData.name,
-            type: 'view',
-            signature: viewData.type || undefined,
-            filePath,
-            model,
-            description: viewData.label,
-          });
-          insertedCount++;
-          for (const field of viewData.fields ?? []) {
-            symbolIndex.addSymbol({
-              name: field.name,
-              type: 'field',
-              parentName: viewData.name,
-              signature: field.dataMethod || field.dataField || undefined,
-              filePath,
-              model,
-            });
-            insertedCount++;
-          }
-          for (const method of viewData.methods ?? []) {
-            symbolIndex.addSymbol({
-              name: method.name,
-              type: 'method',
-              parentName: viewData.name,
-              signature: renderMethodSignature(method),
-              filePath,
-              model,
-              description: method.documentation,
-              tags: method.tags?.join(', '),
-              sourceSnippet: method.sourceSnippet,
-              source: method.source,
-              complexity: method.complexity,
-              usedTypes: method.usedTypes?.join(', '),
-              methodCalls: method.methodCalls?.join(', '),
-              inlineComments: method.inlineComments,
-            });
-            insertedCount++;
-          }
-        });
-        insert();
-      } else {
-        tx();
-      }
-    } else if (objectType === 'edt') {
-      const result = await parser.parseEdtFile(filePath, model);
-      if (result.success && result.data) {
-        const edtData = result.data as any;
-        const edtName = edtData.name ?? objectName;
-        symbolIndex.addSymbol({
-          name: edtName,
-          type: 'edt',
-          signature: edtData.extends ?? undefined,
-          filePath,
-          model,
-        });
-        insertedCount++;
-        // Also populate edt_metadata so scaffolding (resolveEdtBaseType / resolveBestEdt)
-        // can resolve this EDT's base type and relation.
-        try {
-          symbolIndex.db
-            .prepare(`DELETE FROM edt_metadata WHERE edt_name = ? AND model = ?`)
-            .run(edtName, model);
-          symbolIndex.db.prepare(`
-            INSERT OR REPLACE INTO edt_metadata (
-              edt_name, extends, enum_type, reference_table, relation_type,
-              string_size, database_string_size, display_length, label, model
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(
-            edtName,
-            edtData.extends ?? null,
-            edtData.enumType ?? null,
-            edtData.referenceTable ?? null,
-            edtData.relationType ?? null,
-            edtData.stringSize ?? null,
-            edtData.databaseStringSize ?? null,
-            edtData.displayLength ?? null,
-            edtData.label ?? null,
-            model,
-          );
-        } catch (e) {
-          console.error(`[update_symbol_index] edt_metadata upsert skipped for ${edtName}: ${e}`);
-        }
-      } else {
-        tx();
-      }
-    } else if (EXTENSION_OBJECT_TYPES.has(objectType)) {
-      // One branch for every Ax*Extension kind, form extensions included: they
-      // differ only in which tag holds the added members, which
-      // parseExtensionFile already knows. The symbol row carries the base object
-      // the way the full build writes it, so the two paths agree.
-      const extension = await reindexExtensionMetadata(filePath, objectType, model, symbolIndex, parser);
-      extensionMetadataWritten = extension !== null;
+      // removeSymbolsByFile cleared them already, unless it did not find the old symbol by path.
+      clearObjectRows(symbolIndex.db, objectType, name, model);
+      insertedCount = writeObjectRows(symbolIndex, { ...target, data });
+      // A class carrying [ExtensionOf(...)] is also an extension — the AOT has no
+      // separate artifact for one.
+      const extension = objectType === 'class' ? buildClassExtensionRecord(data, model) : null;
       if (extension) {
-        symbolIndex.addSymbol({
-          name: extension.name,
-          type: objectType,
-          parentName: extension.baseObjectName || undefined,
-          extendsClass: extension.baseObjectName || undefined,
-          signature: extension.baseObjectName || undefined,
-          filePath,
-          model,
-        });
-        insertedCount++;
-      } else {
-        tx();
+        insertedCount += writeObjectRows(symbolIndex, { ...target, type: 'class-extension', data: extension });
       }
-    } else if (objectType === 'form') {
-      const result = await parser.parseFormFile(filePath, model);
-      if (result.success && result.data) {
-        const formData = result.data as any;
-        // Same writer as the full build, so datasources, patterns and the stored source
-        // follow an edit.
-        symbolIndex.writeFormSymbols(
-          { ...formData, name: formData.name ?? objectName },
-          model,
-          filePath,
-          sourceXml,
-        );
-        insertedCount++;
-      } else {
-        tx();
-      }
-    } else if (objectType === 'service') {
-      // Mirrors indexServices (the full build): the backing class rides in signature, the
-      // external name in description, and the operations fill service_operations.
-      const result = await parser.parseServiceFile(filePath);
-      if (result.success && result.data) {
-        const svc = result.data;
-        const name = svc.name || objectName;
-        symbolIndex.addSymbol({
-          name,
-          type: 'service',
-          filePath,
-          model,
-          signature: svc.serviceClass || undefined,
-          description: svc.externalName || undefined,
-        });
-        insertedCount++;
-        symbolIndex.db.prepare('DELETE FROM service_operations WHERE service_name = ? AND model = ?').run(name, model);
-        const insertOp = symbolIndex.db.prepare(
-          'INSERT INTO service_operations (service_name, operation_name, method_name, idempotent, model) VALUES (?, ?, ?, ?, ?)',
-        );
-        for (const op of svc.operations) {
-          insertOp.run(name, op.name, op.method || op.name, op.idempotent ? 1 : 0, model);
-          insertedCount++;
-        }
-      } else {
-        tx();
-      }
-    } else if (objectType === 'service-group') {
-      const result = await parser.parseServiceGroupFile(filePath);
-      if (result.success && result.data) {
-        const grp = result.data;
-        const name = grp.name || objectName;
-        symbolIndex.addSymbol({
-          name,
-          type: 'service-group',
-          filePath,
-          model,
-          description: grp.description || undefined,
-        });
-        insertedCount++;
-        symbolIndex.db.prepare('DELETE FROM service_group_members WHERE group_name = ? AND model = ?').run(name, model);
-        const insertMember = symbolIndex.db.prepare(
-          'INSERT INTO service_group_members (group_name, service_name, model) VALUES (?, ?, ?)',
-        );
-        for (const svc of grp.services) {
-          insertMember.run(name, svc, model);
-          insertedCount++;
-        }
-      } else {
-        tx();
-      }
-    } else if (objectType === 'security-privilege') {
-      // Populate security_privilege_entries so security_info(coverage) can see
-      // this privilege's entry points.
-      const result = await parser.parseSecurityPrivilegeFile(filePath);
-      if (result.success && result.data) {
-        const privData = result.data;
-        symbolIndex.addSymbol({
-          name: privData.name ?? objectName,
-          type: 'security-privilege',
-          filePath,
-          model,
-          description: privData.label,
-        });
-        insertedCount++;
-        symbolIndex.db
-          .prepare(`DELETE FROM security_privilege_entries WHERE privilege_name = ? AND model = ?`)
-          .run(privData.name ?? objectName, model);
-        const insertEntry = symbolIndex.db.prepare(`
-          INSERT OR IGNORE INTO security_privilege_entries
-            (privilege_name, entry_point_name, object_type, access_level, model)
-          VALUES (?, ?, ?, ?, ?)
-        `);
-        for (const ep of privData.entryPoints ?? []) {
-          // Keyed by the object granted (ObjectName), as the full build stores it.
-          const target = ep.objectName || ep.name;
-          if (!target) continue;
-          insertEntry.run(privData.name ?? objectName, target, ep.objectType ?? null, ep.accessLevel ?? null, model);
-          insertedCount++;
-        }
-      } else {
-        tx();
-      }
-    } else if (objectType === 'security-duty') {
-      // Populates security_duty_privileges — see security-privilege branch above.
-      const result = await parser.parseSecurityDutyFile(filePath);
-      if (result.success && result.data) {
-        const dutyData = result.data;
-        symbolIndex.addSymbol({
-          name: dutyData.name ?? objectName,
-          type: 'security-duty',
-          filePath,
-          model,
-          description: dutyData.label,
-        });
-        insertedCount++;
-        symbolIndex.db
-          .prepare(`DELETE FROM security_duty_privileges WHERE duty_name = ? AND model = ?`)
-          .run(dutyData.name ?? objectName, model);
-        const insertPriv = symbolIndex.db.prepare(`
-          INSERT OR IGNORE INTO security_duty_privileges (duty_name, privilege_name, model)
-          VALUES (?, ?, ?)
-        `);
-        for (const priv of dutyData.privileges ?? []) {
-          insertPriv.run(dutyData.name ?? objectName, priv, model);
-          insertedCount++;
-        }
-      } else {
-        tx();
-      }
-    } else if (objectType === 'security-role') {
-      // Populates security_role_duties — see security-privilege branch above.
-      const result = await parser.parseSecurityRoleFile(filePath);
-      if (result.success && result.data) {
-        const roleData = result.data;
-        symbolIndex.addSymbol({
-          name: roleData.name ?? objectName,
-          type: 'security-role',
-          filePath,
-          model,
-          description: roleData.label,
-        });
-        insertedCount++;
-        symbolIndex.db
-          .prepare(`DELETE FROM security_role_duties WHERE role_name = ? AND model = ?`)
-          .run(roleData.name ?? objectName, model);
-        const insertDuty = symbolIndex.db.prepare(`
-          INSERT OR IGNORE INTO security_role_duties (role_name, duty_name, model)
-          VALUES (?, ?, ?)
-        `);
-        for (const duty of roleData.duties ?? []) {
-          insertDuty.run(roleData.name ?? objectName, duty, model);
-          insertedCount++;
-        }
-      } else {
-        tx();
-      }
-    } else if (
-      objectType === 'menu-item-display' ||
-      objectType === 'menu-item-action' ||
-      objectType === 'menu-item-output'
-    ) {
-      // Populate menu_item_targets so security_info(coverage)'s object -> menu
-      // items lookup works for this menu item.
-      const itemType = objectType === 'menu-item-display' ? 'display' : objectType === 'menu-item-action' ? 'action' : 'output';
-      const result = await parser.parseMenuItemFile(filePath, itemType);
-      if (result.success && result.data) {
-        const miData = result.data;
-        symbolIndex.addSymbol({
-          name: miData.name ?? objectName,
-          type: objectType,
-          filePath,
-          model,
-          description: miData.label,
-        });
-        insertedCount++;
-        symbolIndex.db
-          .prepare(`DELETE FROM menu_item_targets WHERE menu_item_name = ? AND model = ?`)
-          .run(miData.name ?? objectName, model);
-        symbolIndex.db.prepare(`
-          INSERT INTO menu_item_targets
-            (menu_item_name, menu_item_type, target_object, target_type, security_privilege, label, model)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          miData.name ?? objectName,
-          objectType,
-          miData.targetObject ?? null,
-          miData.targetType ?? null,
-          miData.securityPrivilege ?? null,
-          miData.label ?? null,
-          model,
-        );
-        insertedCount++;
-      } else {
-        tx();
-      }
-    } else if (simpleKindForType(objectType)) {
-      const data = sourceXml ? parseSimpleObjectXml(sourceXml, simpleKindForType(objectType)!) : null;
-      if (data) {
-        symbolIndex.addSymbol({
-          name: data.name,
-          type: objectType,
-          filePath,
-          model,
-          description: data.label,
-          signature: data.signature,
-        });
-        insertedCount++;
-      } else {
-        tx();
-      }
-    } else {
-      tx();
-    }
-
-    // The stored copy follows the file, as in the full build (writeFormSymbols stores forms).
-    // Keyed by the indexed row's name, as the build keys it, not the file name's casing.
-    if (objectType !== 'form' && insertedCount > 0 && symbolIndex.writeObjectSource) {
-      const row = symbolIndex.db.prepare(INDEXED_ROW_NAME_SQL).get(filePath, objectType) as { name?: string } | undefined;
-      symbolIndex.writeObjectSource(objectType, row?.name ?? objectName, model, sourceXml);
-    }
+    }, { immediate: true })();
 
     symbolIndex.touchLastIndexed?.();
     recordIndexed(filePath, model, symbolIndex);
