@@ -13,6 +13,7 @@ import { renderMethodSignature } from './xppDeclaration.js';
 import { clearObjectRows, writeObjectRows } from './objectRows.js';
 import { mayHaveEventHandlerAttribute, parseEventHandlerAttributes } from './eventHandlerAttributes.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
+import { METHOD_SOURCE_FTS_META, METHOD_SOURCE_FTS_TABLE, methodSourceFtsEnabled } from './methodSourceFtsSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
 import { upgradeReferenceTables } from './schemaUpgrades.js';
@@ -165,6 +166,8 @@ export interface XppSymbolIndexOptions {
   storeObjectSource?: boolean;
   /** How long opening waits for another process that is writing to the file (default 30 s). */
   lockWaitMs?: number;
+  /** index.methodSourceFts: keep symbols_source_fts over the full method source. Defaults to the setting. */
+  methodSourceFts?: boolean;
 }
 
 /**
@@ -452,6 +455,7 @@ export class XppSymbolIndex {
   private backgroundIndexBuilds: boolean;
   private deferFilePathIndexes: boolean;
   private readonly storeObjectSource: boolean;
+  private readonly methodSourceFts: boolean;
   private largeDbThresholdBytes: number;
   // Index-build workers still running. closeReadPool() cannot drain these (it only
   // owns the read pool), so track them to warn about the EXCLUSIVE-lock race and to
@@ -472,6 +476,7 @@ export class XppSymbolIndex {
     this.deferFilePathIndexes = options.deferFilePathIndexes === true;
     this.largeDbThresholdBytes = options.largeDbThresholdBytes ?? 200 * 1024 * 1024;
     this.storeObjectSource = options.storeObjectSource ?? storeObjectSourceEnabled();
+    this.methodSourceFts = options.methodSourceFts ?? methodSourceFtsEnabled();
     // Ensure database directory exists
     const dbDir = path.dirname(dbPath);
     if (!fs.existsSync(dbDir)) {
@@ -783,6 +788,11 @@ export class XppSymbolIndex {
         content_rowid='id'
       );
     `);
+
+    // Opt-in second FTS table over the complete method source (index.methodSourceFts).
+    // Created here when the setting is on; filled by the next full build (rebuild), and
+    // kept in step by its own triggers after that.
+    if (this.methodSourceFts) this.createSourceFtsTable();
 
     // Create triggers to keep FTS table in sync
     this.createFTSTriggers();
@@ -1335,10 +1345,91 @@ export class XppSymbolIndex {
    * Dropped and recreated rather than CREATE-IF-NOT-EXISTS so databases still carrying the
    * earlier (broken) definitions are repaired on the next index run.
    */
+  private createSourceFtsTable(): void {
+    this.db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS ${METHOD_SOURCE_FTS_TABLE} USING fts5(
+        source,
+        content='symbols',
+        content_rowid='id'
+      );
+    `);
+  }
+
+  /** True when the database has the full-source FTS table (index.methodSourceFts). */
+  private hasSourceFtsTable(): boolean {
+    try {
+      return !!this.db.prepare(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?`)
+        .get(METHOD_SOURCE_FTS_TABLE);
+    } catch {
+      return false;
+    }
+  }
+
+  /** True when a build has filled symbols_source_fts. */
+  private sourceFtsBuilt(): boolean {
+    try {
+      return !!this.db.prepare('SELECT 1 AS x FROM _index_meta WHERE key = ?').get(METHOD_SOURCE_FTS_META);
+    } catch {
+      return false; // A new database: _index_meta does not exist yet.
+    }
+  }
+
+  private dropSourceFtsTriggers(): void {
+    this.db.exec('DROP TRIGGER IF EXISTS symbols_src_ai;');
+    this.db.exec('DROP TRIGGER IF EXISTS symbols_src_ad;');
+    this.db.exec('DROP TRIGGER IF EXISTS symbols_src_au;');
+  }
+
+  /**
+   * Fill symbols_source_fts from symbols in one pass, or drop it when the setting was
+   * turned off. Runs where symbols_fts is rebuilt, so the setting takes effect at the
+   * next full build in both directions.
+   */
+  private rebuildSourceFts(): void {
+    if (!this.methodSourceFts) {
+      if (this.hasSourceFtsTable()) {
+        this.dropSourceFtsTriggers();
+        this.db.exec(`DROP TABLE IF EXISTS ${METHOD_SOURCE_FTS_TABLE};`);
+        this.db.prepare('DELETE FROM _index_meta WHERE key = ?').run(METHOD_SOURCE_FTS_META);
+        log.info('Dropped the full method source FTS table (index.methodSourceFts is off)');
+      }
+      return;
+    }
+    this.createSourceFtsTable();
+    this.dropSourceFtsTriggers();
+    const start = Date.now();
+    this.db.exec(`INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(${METHOD_SOURCE_FTS_TABLE}) VALUES('rebuild');`);
+    this.db.prepare('INSERT OR REPLACE INTO _index_meta (key, value) VALUES (?, ?)')
+      .run(METHOD_SOURCE_FTS_META, new Date().toISOString());
+    this.createFTSTriggers();
+    log.ok(`Full method source FTS rebuilt in ${((Date.now() - start) / 1000).toFixed(1)}s`);
+  }
+
   private createFTSTriggers(): void {
     this.db.exec('DROP TRIGGER IF EXISTS symbols_ai;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_ad;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_au;');
+
+    // The full-source table (index.methodSourceFts) is external-content like symbols_fts,
+    // so it needs the same three triggers, over the one column it indexes.
+    // Only once a build filled it: FTS5 answers a 'delete' for a row it never had with
+    // "database disk image is malformed", so on a created but empty table every re-index
+    // after turning the setting on would fail.
+    this.dropSourceFtsTriggers();
+    if (this.hasSourceFtsTable() && this.sourceFtsBuilt()) {
+      this.db.exec(`
+        CREATE TRIGGER symbols_src_ai AFTER INSERT ON symbols BEGIN
+          INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(rowid, source) VALUES (new.id, new.source);
+        END;
+        CREATE TRIGGER symbols_src_ad AFTER DELETE ON symbols BEGIN
+          INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(${METHOD_SOURCE_FTS_TABLE}, rowid, source) VALUES ('delete', old.id, old.source);
+        END;
+        CREATE TRIGGER symbols_src_au AFTER UPDATE ON symbols BEGIN
+          INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(${METHOD_SOURCE_FTS_TABLE}, rowid, source) VALUES ('delete', old.id, old.source);
+          INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(rowid, source) VALUES (new.id, new.source);
+        END;
+      `);
+    }
 
     this.db.exec(`
       CREATE TRIGGER symbols_ai AFTER INSERT ON symbols BEGIN
@@ -2496,6 +2587,7 @@ export class XppSymbolIndex {
       this.db.exec('DROP TRIGGER IF EXISTS symbols_ai;');
       this.db.exec('DROP TRIGGER IF EXISTS symbols_au;');
       this.db.exec('DROP TRIGGER IF EXISTS symbols_ad;');
+      this.dropSourceFtsTriggers();
     }
 
     // Prepare progress statement (executes inside each model's transaction)
@@ -2577,6 +2669,7 @@ export class XppSymbolIndex {
       this.db.exec("INSERT INTO symbols_fts(symbols_fts) VALUES('rebuild');");
       const ftsDuration = ((Date.now() - ftsStartTime) / 1000).toFixed(1);
       this.createFTSTriggers();
+      this.rebuildSourceFts();
       log.ok(`Indexed ${models.length} model(s) in ${duration}s (FTS rebuilt in ${ftsDuration}s)`);
     }
 
@@ -2646,11 +2739,13 @@ export class XppSymbolIndex {
     this.db.exec('DROP TRIGGER IF EXISTS symbols_ai;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_au;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_ad;');
+    this.dropSourceFtsTriggers();
     const start = Date.now();
     this.db.exec("INSERT INTO symbols_fts(symbols_fts) VALUES('rebuild');");
     const duration = ((Date.now() - start) / 1000).toFixed(1);
     this.createFTSTriggers();
     log.ok(`Symbols FTS index rebuilt in ${duration}s`);
+    this.rebuildSourceFts();
   }
 
   private async getModelDirectories(metadataPath: string): Promise<string[]> {
