@@ -217,6 +217,9 @@ namespace D365MetadataBridge.Protocol
                             return _xrefService!.GetSchemaInfo();
                         });
 
+                    case "listxrefmodules":
+                        return HandleXref(request, () => _xrefService!.ListModules());
+
                     case "samplexrefrows":
                         return HandleXref(request, () =>
                         {
@@ -867,7 +870,7 @@ namespace D365MetadataBridge.Protocol
                 "getmethodsource", "validateobject", "discoverformpatterns",
                 // Cross-reference queries
                 "findreferences", "findeventsubscribers", "findextensionclasses",
-                "findapiusagecallers", "samplexrefrows",
+                "findapiusagecallers", "samplexrefrows", "listxrefmodules",
                 // AxDB SQL: its own connection per call, no metadata provider, read-only. A query may
                 // run up to its 45 s budget; exclusive, it would hold every metadata call behind it.
                 "axdbstatus", "axdbschema", "axdbquery",

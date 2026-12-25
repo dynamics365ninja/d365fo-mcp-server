@@ -1,7 +1,7 @@
 {
   "_comment": "Written by `npm run bridge:build` after a SUCCESSFUL compile. Proves these bridge sources compiled against the D365FO metadata assemblies, which no CI runner has. Do not hand-edit — regenerate by building.",
-  "sourceHash": "44d22c2319f50709c72e499884afa09cd731ec3fc7ccac754626de26c30bee7f",
+  "sourceHash": "f0475741b259a49c6ec39ae2a6485f12996c216c09b3afaa47b4c3d370c34e7f",
   "sourceFileCount": 17,
   "metamodelFileVersion": "7.0.7996.33",
-  "builtAt": "2026-12-25T10:30:36.017Z"
+  "builtAt": "2026-12-25T10:31:46.712Z"
 }
