@@ -417,6 +417,20 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`security_info(mode="coverage")` says when it does not know the object.** A misspelled
+  name, or an object the index does not hold yet, got the same "No menu items found" as an
+  object that has none, which reads as "not exposed". The reply now says that the coverage
+  is unknown, and how to check the name or index the file. An object asked for under the
+  wrong `objectType` is answered as what it is. Before, that worked only when the name was
+  typed in its exact case.
+
+- **`security_info(mode="coverage")` points from an extension to its base object.** Menu
+  items open the base object, not its extension, so an extension got "No menu items found",
+  also when users reach the object from the menu. The reply now says that extensions can't
+  have menu items and names the base object to ask for. A class extension can have one that
+  opens its own `main` method; its coverage is shown as before. For an extension of a kind
+  the mode does not trace, such as an enum, the reply says so.
+
 - **A license code shows its license type.** `get_object_info` and `search` showed the text
   `license-code` instead, for example `Module / license-code`, because the extractor overwrote
   the type it had read from the file. They now show `Access / Number`, or only the group when
