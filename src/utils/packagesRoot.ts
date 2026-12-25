@@ -471,11 +471,10 @@ export function resolveIndexedFilePath(
  * Is this indexed `file_path` actually an AOT source file, rather than one of
  * the pre-extracted JSON caches the indexer builds from?
  *
- * Twenty sites in symbolIndex.ts store `<object>.sourcePath || filePath`, where
- * `filePath` is the `.json` cache the object was read from (see indexEnums:
- * `path.join(enumsPath, file)` over a `.json` listing). An object whose cache
- * entry carries no `sourcePath` therefore lands in the index with a path to the
- * cache rather than to the AOT source.
+ * The index build stores `<object>.sourcePath || jsonPath`, where `jsonPath` is the
+ * `.json` cache the object was read from (see indexObjects in symbolIndex.ts). An
+ * object whose cache entry carries no `sourcePath` therefore lands in the index with
+ * a path to the cache rather than to the AOT source.
  *
  * That is worse than a missing path, because the cache file genuinely exists:
  * every `fs.existsSync` / `fs.access` guard downstream passes, and the caller

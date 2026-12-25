@@ -59,7 +59,7 @@ export async function resolveEdtRelations(
       if (fromXml) { out[edt] = fromXml; return; }
       if (found) return; // the EDT is known and declares no relation
       const row = (db as any)
-        .prepare(`SELECT reference_table FROM edt_metadata WHERE edt_name = ? COLLATE NOCASE AND reference_table IS NOT NULL AND reference_table != '' LIMIT 1`)
+        .prepare(`SELECT reference_table FROM edt_metadata WHERE edt_name = ? AND reference_table IS NOT NULL AND reference_table != '' LIMIT 1`)
         .get(edt) as { reference_table?: string } | undefined;
       if (row?.reference_table) out[edt] = { table: row.reference_table, relatedField: edt };
     } catch {

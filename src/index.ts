@@ -16,6 +16,7 @@ import { dirname, resolve } from 'path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createXppMcpServer } from './server/mcpServer.js';
 import { preloadToolModules } from './tools/toolModules.js';
+import { isCorruptDatabaseError } from './database/corruption.js';
 import { XppSymbolIndex } from './metadata/symbolIndex.js';
 import { shouldWarmIndexes, warmIndexes, renderWarmupReport } from './metadata/indexWarmup.js';
 import { canIndexOffThread, indexMetadataOffThread } from './metadata/startupIndexing.js';
@@ -336,7 +337,7 @@ async function initializeServices() {
       console.error(statusLine('err', 'Failed to open database:'), error);
 
       // If database is corrupted, delete it and create new empty one
-      if (error.code === 'SQLITE_CORRUPT' || error.message?.includes('malformed')) {
+      if (isCorruptDatabaseError(error)) {
         log.warn('Database is corrupted — removing and creating a fresh one' + glyph.ellipsis);
         try {
           await fs.unlink(DB_PATH);
