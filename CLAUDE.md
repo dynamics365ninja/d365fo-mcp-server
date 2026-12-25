@@ -53,3 +53,21 @@ Where and how:
   there is one. Hard-wrap lines at about 90 columns and indent continuation lines by two spaces.
 - Write the entry before you report the change as done, and update it if the scope of the change
   shifts during review.
+
+## Adding an object kind, or a stored value, to the symbol index
+
+A full build and a re-index of one file must store the same rows, so both go through
+`src/metadata/objectRows.ts`. Do not insert an object's rows anywhere else (forms are the one
+exception: `writeFormSymbols` in `src/metadata/symbolIndex.ts`).
+
+- **New object kind:** add its folder to `AOT_EXTRACTORS` (scripts/extract-metadata.ts) and to
+  `EXTRACTED_DIRS` (src/metadata/symbolIndex.ts), and its type and reader to
+  `src/tools/sdlc/updateSymbolIndex.ts`. A kind that needs only a name, a label and a signature
+  is one line in `src/metadata/simpleObjectKinds.ts` instead.
+- **New table:** give it a `model` column, fill it in `WRITERS` and list it in `DETAIL_TABLES`,
+  so a re-index removes the old rows.
+- **Every new kind, table or column:** add the value to an object in
+  `tests/fixtures/aotObjectVersions.ts`, different in the `old` and the `new` version.
+
+`tests/metadata/reindexMatchesBuild.test.ts` compares the two ways and fails when a folder, table
+or column has no example. Add to its exception lists only what does not come from an object's file.

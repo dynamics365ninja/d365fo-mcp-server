@@ -10,8 +10,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeEdt } from '../../bridge/bridgeAdapter.js';
-import { canonicalSymbolName, lookupSymbolNocase } from '../../utils/symbolLookup.js';
-import { normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
+import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { describeKernelEdt } from '../../knowledge/kernelEdts.js';
 import { integerText } from '../../utils/integerText.js';
 import { binaryIsvNotice, isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
@@ -96,9 +95,7 @@ export async function getEdtInfoTool(
  *
  * QUERY PLAN: `edt_metadata WHERE edt_name = ?` is an equality probe served by
  * idx_edt_metadata_name (and idx_edt_metadata_unique when a model is given).
- * A differently-cased name is canonicalized through `lookupSymbolNocase`
- * (exact-case probe on idx_name_type + bounded FTS phrase fallback) rather than
- * with `COLLATE NOCASE` / `LIKE`, which would scan the 1.17M-row symbols table.
+ * The column ignores case, so the caller's spelling does not matter.
  *
  * Returns null when the index has nothing, so the caller can say so plainly.
  */
@@ -123,18 +120,7 @@ function getEdtFromIndex(symbolIndex: any, edtName: string, modelName?: string) 
     }
   };
 
-  let row = readRow(edtName);
-  let resolvedName = edtName;
-
-  if (!row) {
-    // Canonicalize the caller's casing through the index-safe symbol lookup.
-    const canonical = canonicalSymbolName(db, edtName, ['edt']);
-    if (canonical && canonical !== edtName) {
-      resolvedName = canonical;
-      row = readRow(canonical);
-    }
-  }
-
+  const row = readRow(edtName);
   if (!row) {
     // No edt_metadata row, but the symbols table may still know the EDT exists
     // (e.g. indexed by update_symbol_index before edt_metadata was populated).
@@ -155,9 +141,9 @@ function getEdtFromIndex(symbolIndex: any, edtName: string, modelName?: string) 
     };
   }
 
-  let out = `# Extended Data Type: ${row.edt_name ?? resolvedName}\n\n`;
+  let out = `# Extended Data Type: ${row.edt_name}\n\n`;
   if (row.model) out += `**Model:** ${row.model}\n`;
-  if (edtIsBinaryIsv(db, row.edt_name ?? resolvedName, row.model)) out += `\n${binaryIsvNotice(BINARY_EDT_NOTE)}`;
+  if (edtIsBinaryIsv(db, row.edt_name, row.model)) out += `\n${binaryIsvNotice(BINARY_EDT_NOTE)}`;
   out += `_Source: SQLite symbol index (edt_metadata) — the C# bridge returned no data_\n\n`;
   out += `## 🔧 Core Properties\n\n`;
   out += `| Property | Value |\n|---|---|\n`;
@@ -252,8 +238,7 @@ export function indexedEdtStringSize(
   edtName: string | undefined | null,
   seen?: Set<string>,
 ): { value: string; declaredBy: string } | null {
-  const start = edtName ? canonicalEdtName(db, edtName) : edtName;
-  for (const row of walkEdtChain(db, start, { seen })) {
+  for (const row of walkEdtChain(db, edtName, { seen })) {
     const size = integerText(row.string_size);
     if (size) return { value: size, declaredBy: row.edt_name };
   }
@@ -268,24 +253,6 @@ export function indexedEdtStringSize(
 export const INDEXED_SIZE_CAVEAT =
   'String sizes come from the symbol index and do NOT include EDT extensions, which can ' +
   'change StringSize — check get_object_info(objectType="edt-extension") before relying on one.';
-
-/**
- * `name` as `edt_metadata` spells it. X++ is case-insensitive, so a field may name its EDT
- * in a casing the EDT's own file does not use, and the exact `edt_name = ?` probe would miss
- * and silently report no size. The case-insensitive lookup is only paid when the exact probe
- * misses and the name is not a base type or another exact-case object (an enum, typically).
- * Base types go through normalizeFieldBaseType because the extractor writes the i:type
- * suffix -- `Int` for AxTableFieldInt, not `Integer` -- and a hand-kept list missed it.
- */
-function canonicalEdtName(db: any, name: string): string {
-  if (probeEdtRow(db, name) || normalizeFieldBaseType(name)) return name;
-  try {
-    if (db.prepare(`SELECT 1 FROM symbols WHERE name = ? LIMIT 1`).get(name)) return name;
-  } catch {
-    return name;
-  }
-  return canonicalSymbolName(db, name, ['edt']) ?? name;
-}
 
 /**
  * Yields the `edt_metadata` row for `startName` and then each `extends` ancestor in turn.
@@ -327,17 +294,6 @@ function* walkEdtChain(
 
     yield row;
     next = row.extends || undefined;
-  }
-}
-
-/** True when edt_metadata holds a row for exactly this spelling. */
-function probeEdtRow(db: any, name: string, modelName?: string): boolean {
-  try {
-    return !!db.prepare(
-      `SELECT 1 FROM edt_metadata WHERE edt_name = ?${modelName ? ' AND model = ?' : ''} LIMIT 1`
-    ).get(...(modelName ? [name, modelName] : [name]));
-  } catch {
-    return false;
   }
 }
 
@@ -393,19 +349,10 @@ function findFieldsTypedAs(db: any, edtName: string): any[] {
  * Hierarchy mode: walk ancestor chain, find children, and show field usages
  */
 function getEdtHierarchy(db: any, edtName: string, modelName?: string) {
-  // X++ identifiers are case-insensitive, and edt_metadata.edt_name is probed by
-  // equality. Basic mode already canonicalizes the caller's casing through the
-  // index-safe lookup; hierarchy mode did not, so `amountmst` reported the EDT as
-  // missing while `AmountMST` returned it. Canonicalize here too, using the same
-  // helper, so the two modes agree on what exists.
-  const startName = probeEdtRow(db, edtName, modelName)
-    ? edtName
-    : (canonicalSymbolName(db, edtName, ['edt']) ?? edtName);
-
   // Ancestor chain walk — shared with basic mode's string-size resolution, so both modes stop
   // on the same dangling `extends` and the same cycle, and agree on what the chain is.
   const chain: Array<{ name: string; model: string; extends?: string; label?: string; stringSize?: string }> = [];
-  for (const row of walkEdtChain(db, startName, { modelName })) {
+  for (const row of walkEdtChain(db, edtName, { modelName })) {
     chain.push({ name: row.edt_name, model: row.model, extends: row.extends, label: row.label, stringSize: integerText(row.string_size) ?? undefined });
   }
 

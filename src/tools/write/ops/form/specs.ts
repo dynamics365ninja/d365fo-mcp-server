@@ -121,6 +121,16 @@ export const FORM_OP_SPECS = {
       'a form-extension the part is written as <AxFormExtensionPartReference> with PositionType and ' +
       'PreviousSibling, which name a part of the BASE form. On a form, a data source the form does not have, ' +
       'or a previousSibling that is not a part of it, is refused. Idempotent on partName with the same menu ' +
-      'item; the same name with another menu item is refused.',
+      'item; the same name with another menu item is refused. The menu item is checked in the symbol index: ' +
+      'one that is only an action or output menu item is refused, an unknown name is written with a warning.',
+  },
+  'remove-part': {
+    required: ['partName'],
+    optional: [],
+    note:
+      'objectType="form" or "form-extension". Removes the part reference named partName from <Parts>, the ' +
+      'counterpart of add-part. The menu item it opened is left alone. On a form-extension only the parts the ' +
+      'extension adds can be removed: a part of the base form is refused. A partName that is not there is ' +
+      'refused with the parts that are. A <Parts> left empty is written as <Parts />.',
   },
 } satisfies Record<string, D365FileOpSpec>;

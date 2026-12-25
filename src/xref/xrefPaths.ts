@@ -351,18 +351,23 @@ export function isRequestedOrNested(element: string, baseName: string): boolean 
 /** FindEventSubscribers' targets: the table or class of that name and everything under it. */
 export function eventSubscriberTargets(targetName: string): PathTargets {
   return {
-    exact: [`/Tables/${targetName}`, `/Classes/${targetName}`],
-    patterns: [{ prefix: `/Tables/${targetName}/` }, { prefix: `/Classes/${targetName}/` }],
+    exact: [`/Tables/${targetName}`, `/Classes/${targetName}`, `/Forms/${targetName}`],
+    patterns: [
+      { prefix: `/Tables/${targetName}/` },
+      { prefix: `/Classes/${targetName}/` },
+      { prefix: `/Forms/${targetName}/` },
+    ],
   };
 }
 
 /**
- * The bridge's source filter for event subscribers, as SQLite LIKE terms. The
- * unescaped "_" is the bridge's own (any single character), kept for parity.
+ * The bridge's source filter for event subscribers, as SQLite LIKE terms. These are
+ * candidates only: findEventHandlers confirms each one by its attribute from the
+ * symbol index. No unescaped "_" (any one character in LIKE).
  */
 export const EVENT_SOURCE_FILTER =
-  "src.Path LIKE '/Classes/%' AND (src.Path LIKE '%EventHandler%' OR src.Path LIKE '%_Handler%' " +
-  "OR src.Path LIKE '%Events%' OR src.Path LIKE '%_Extension%')";
+  "src.Path LIKE '/Classes/%' AND (src.Path LIKE '%Handler%' " +
+  "OR src.Path LIKE '%Events%' OR src.Path LIKE '%Extension%')";
 
 /** ClassifyHandlerType: handler type from naming conventions. */
 export function classifyHandlerType(className: string, methodName: string | undefined): string {

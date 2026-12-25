@@ -145,7 +145,7 @@ function extensionClassesDeclaring(db: any, ownerName: string, memberName: strin
   try {
     rows = db.prepare(
       `SELECT extension_name, added_methods FROM extension_metadata
-       WHERE base_object_name = ? COLLATE NOCASE AND extension_type = 'class-extension'`,
+       WHERE base_object_name = ? AND extension_type = 'class-extension'`,
     ).all(ownerName);
   } catch {
     return []; // extension_metadata not built
@@ -1477,10 +1477,8 @@ interface FormsUsingTable {
 /**
  * Forms with a datasource on `tableName`, from the index's form_datasources.
  *
- * COLLATE NOCASE on purpose: some rows store a mis-cased table_name (a form's XML names
- * the table as the author typed it), and a BINARY match on the canonical name misses
- * them. Any failure — an old database, a stub DB — reads as "not indexed", never as a
- * confident zero.
+ * Any failure — an old database, a stub DB — reads as "not indexed", never as a confident
+ * zero.
  */
 function findFormsUsingTable(db: any, tableName: string, limit: number): FormsUsingTable {
   const none: FormsUsingTable = { indexed: false, total: 0, rows: [] };
@@ -1490,14 +1488,14 @@ function findFormsUsingTable(db: any, tableName: string, limit: number): FormsUs
     const rows = db.prepare(
       `SELECT form_name, model, group_concat(datasource_name) AS datasources
          FROM form_datasources
-        WHERE table_name = ? COLLATE NOCASE
+        WHERE table_name = ?
         GROUP BY form_name, model
         ORDER BY form_name
         LIMIT ?`,
     ).all(tableName, limit) as FormsUsingTable['rows'];
     const count = db.prepare(
       `SELECT COUNT(*) AS n FROM (
-         SELECT 1 FROM form_datasources WHERE table_name = ? COLLATE NOCASE GROUP BY form_name, model)`,
+         SELECT 1 FROM form_datasources WHERE table_name = ? GROUP BY form_name, model)`,
     ).get(tableName) as { n?: number } | undefined;
     return { indexed: true, total: count?.n ?? rows.length, rows };
   } catch {

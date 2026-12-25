@@ -21,6 +21,7 @@ import type {
   XppViewRelationInfo,
 } from './types.js';
 import { EnhancedXppParser } from './enhancedParser.js';
+import { parseEventHandlerAttributes } from './eventHandlerAttributes.js';
 import { walkFormDesign, collectPatternNodes } from './formPatternMiner.js';
 import {
   parseXppDeclaration,
@@ -38,7 +39,7 @@ export interface XppExtensionMembers {
   addedMethods: string[];
   /** Subset of addedMethods that wrap a base method via `next` — the CoC hooks. */
   cocMethods: string[];
-  /** Raw [SubscribesTo(...)] attribute text, one per subscribing method. */
+  /** Raw event handler attribute text (`[SubscribesTo(...)`, `[DataEventHandler(...)`, ...), one per attribute. */
   eventSubscriptions: string[];
 }
 
@@ -61,9 +62,8 @@ export function extensionMembersFrom(
 
     if (callsNext(source || '')) cocMethods.push(name);
 
-    if (/\[SubscribesTo\s*\(/i.test(source || '')) {
-      eventSubscriptions.push(source.match(/\[SubscribesTo\s*\([^)]+\)/)?.[0] || name);
-    }
+    // Every event handler attribute kind, not just SubscribesTo (see eventHandlerAttributes.ts).
+    for (const attr of parseEventHandlerAttributes(source)) eventSubscriptions.push(`[${attr.raw}`);
   }
 
   return { addedMethods, cocMethods, eventSubscriptions };
@@ -92,7 +92,7 @@ export interface XppClassExtensionRecord extends XppExtensionMembers {
  * The AOT has no AxClassExtension artifact — class extensions are ordinary
  * AxClass files — so these records are the only source of class-extension rows
  * in symbols/extension_metadata. Extraction writes them into the
- * `class-extensions/` folder symbolIndex.indexExtensions already reads, in the
+ * `class-extensions/` folder the index build already reads, in the
  * shape parseExtensionFile emits for the other extension kinds (#693).
  */
 export function buildClassExtensionRecord(
@@ -1293,7 +1293,7 @@ export class XppMetadataParser {
     label?: string;
     group?: string;
     licensePackage?: string;
-    type?: string;
+    licenseType?: string;
     sourcePath: string;
   }>> {
     try {
@@ -1308,7 +1308,7 @@ export class XppMetadataParser {
           label: root.Label || undefined,
           group: root.Group || undefined,
           licensePackage: root.Package || undefined,
-          type: root.Type || undefined,
+          licenseType: root.Type || undefined,
           sourcePath: filePath,
         },
       };

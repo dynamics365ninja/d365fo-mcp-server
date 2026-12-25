@@ -701,7 +701,7 @@ describe('update_symbol_index security object re-indexing populates coverage tab
       c.sql.includes('INSERT INTO menu_item_targets'));
     expect(insertCall).toBeDefined();
     expect(insertCall!.args).toEqual([
-      'MyMenuItem', 'menu-item-display', 'MyForm', 'Form', null, '@MyModel:MyMenuItemLabel', 'MyModel',
+      'MyMenuItem', 'display', 'MyForm', 'Form', null, '@MyModel:MyMenuItemLabel', 'MyModel',
     ]);
   });
 });

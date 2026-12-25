@@ -46,7 +46,7 @@ const SERVICE_OPERATION_NAMES = [
   'add-service-operation', 'remove-service-operation',
 ];
 const FORM_OPERATION_NAMES = [
-  'add-control', 'rename-control', 'remove-control', 'move-control', 'wrap-controls', 'add-part',
+  'add-control', 'rename-control', 'remove-control', 'move-control', 'wrap-controls', 'add-part', 'remove-part',
 ];
 
 /** The published op-spec text of `ops`, plus the operation order and the op-spec index. */
