@@ -390,6 +390,15 @@ those are called out explicitly below.
   unchanged. No `outputSchema` is published (MCP does not require one), so the tool list
   does not grow.
 
+### Changed
+
+- **`get_object_info(data-entity)` pages its fields like a table, and each field shows its
+  mapping.** The bridge reader listed the first 8 entity fields followed by `(+N more)` and
+  the first 20 field mappings, with no way to see the rest, so a standard customer entity
+  showed a few percent of its fields. `options.fieldsOffset` and `options.fieldFilter` now
+  work on data entities with the same 50-field page as tables, every listed field carries
+  its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
+
 ### Fixed
 
 - **A license code shows its license type.** `get_object_info` and `search` showed the text
