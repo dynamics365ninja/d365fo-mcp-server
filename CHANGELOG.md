@@ -417,6 +417,15 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **Overwriting an existing table or menu item with `xmlContent` no longer changes
+  properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
+  the best-practice defaults of a new object: `OperationalDomain`, a
+  `SubscriberAccessLevel` that denies all six rights on a staging table, key field and
+  relation properties. Now it writes the XML and the `properties` passed with it, and
+  completes only what is new in the table: a relation gets `OnDelete` and its cardinality,
+  and a field that is in no field group joins `AutoReport`. New objects still get all
+  defaults.
+
 - **`security_info(mode="coverage")` says when it does not know the object.** A misspelled
   name, or an object the index does not hold yet, got the same "No menu items found" as an
   object that has none, which reads as "not exposed". The reply now says that the coverage
