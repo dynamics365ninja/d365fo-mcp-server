@@ -392,6 +392,18 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`add-relation` on `d365fo_file` no longer drops `constraints` when callers use the
+  spelling the C# bridge error message suggests.** The bridge error says "pass 'constraints'
+  as [{field, relatedField}]"; callers who followed that hint sent `constraints` with
+  `{field, relatedField}` elements, but the parameter normalizer's auto-correction was
+  blocked (Zod stripped unknown keys first), so the bridge always received null and threw
+  the same error on retry. Fixed by: (1) adding `constraints` as an alias for
+  `relationConstraints` so it is renamed before schema parsing; (2) expanding the
+  `relationConstraints` element schema to also accept `{field, relatedField}` keys — both
+  `{fieldName, relatedFieldName}` (documented) and `{field, relatedField}` (bridge error
+  spelling) are now valid, with a schema-level guard requiring at least one complete pair
+  (the writer already resolved both spellings). No caller changes needed.
+
 - **`get_object_info` on a data entity lists its data sources, nested joins included.**
   The bridge asked `AxDataEntityView` for `DataSources`, a property it does not have (an
   entity keeps them on `ViewMetadata`, like a view). Every entity read threw, the
