@@ -392,6 +392,12 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
+  `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
+  call runs on every path and the compiler accepts it, but the rule saw an `if` on the line
+  and reported an error. Shipped code uses this shape. `next` after a short-circuit
+  operand, in an `else if` condition or inside an `if` block is still reported.
+
 - **`add-relation` on `d365fo_file` no longer drops `constraints` when callers use the
   spelling the C# bridge error message suggests.** The bridge error says "pass 'constraints'
   as [{field, relatedField}]"; callers who followed that hint sent `constraints` with
