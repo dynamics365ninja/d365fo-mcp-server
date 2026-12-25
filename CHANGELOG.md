@@ -392,6 +392,12 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **RPT002 no longer warns on an abstract report data-provider base.** An abstract DP base
+  keeps the shared `processReport()` work and leaves the `[SRSReportDataSetAttribute]`
+  getters to its concrete subclasses (shipped: `CustVendAdvanceInvoiceDP`), so the warning
+  that no getter exists was wrong there. RPT001 already exempted abstract bases. Concrete
+  DPs without a getter are still reported.
+
 - **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
   `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
   call runs on every path and the compiler accepts it, but the rule saw an `if` on the line
