@@ -30,6 +30,20 @@ those are called out explicitly below.
 
 ### Added
 
+- **Code inside forms is indexed, so a where-used without a cross-reference database finds
+  calls made from forms. Re-extract and rebuild the index to get it.** `indexForms` stored
+  only the `form` row. The form-level methods were parsed with their source but never
+  stored, and the methods of data sources, data source fields and controls were not even
+  read, although much custom logic lives there (`validateWrite` on a data source,
+  `modified` on a field, `clicked` on a button). The shipped `SalesTable` form alone has 186
+  form methods and 511 data source, field and control methods. The parser now also reads
+  `SourceCode > DataSources > DataSource (> Fields > Field)` and
+  `SourceCode > DataControls > Control` methods. The index stores every form method as a
+  `form-method` row (parent = the form, or `Form.DataSource`, `Form.DataSource.Field`,
+  `Form.Control`, kind in `tags`) with its source, through `writeFormSymbols`, so the full
+  build and `update_symbol_index` both keep them. The type is not `method` because a form
+  often shares its name with a table. `find_references` searches them.
+
 - **New `d365fo_file` modify operation `remove-part` takes a part (FactBox, info part or form
   part) out of a form's or form extension's `<Parts>`.** It is the counterpart of `add-part`:
   until now a part could be added but removing one meant hand-editing XML. `partName` names
