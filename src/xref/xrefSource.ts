@@ -40,6 +40,8 @@ export interface XrefSource {
     handlerType?: string,
   ): Promise<BridgeEventSubscriberResult | null>;
   findApiUsageCallers(apiName: string, limit?: number): Promise<BridgeApiUsageCallersResult | null>;
+  /** Module (package) names the database holds references for (xrefCoverage.ts). */
+  listModules?(): Promise<string[] | null>;
 }
 
 /** The context slice the selection reads. */

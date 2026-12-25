@@ -7,22 +7,14 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
-import { canonicalSymbolName } from '../../utils/symbolLookup.js';
+import { groupByName } from '../../utils/groupByName.js';
+import { resolveCoverageSubject } from './securityCoverageSubject.js';
 
 const SecurityCoverageInfoArgsSchema = z.object({
   objectName: z.string().describe('Name of the form, table, class, or menu item to check security coverage for'),
   objectType: z.enum(['form', 'table', 'class', 'menu-item', 'auto']).optional().default('auto')
     .describe('Type of the object (auto=detect from symbol index)'),
 });
-
-const MENU_ITEM_TYPES = ['menu-item-display', 'menu-item-action', 'menu-item-output'];
-
-/** Symbol types a given objectType arg could resolve to. */
-function candidateTypes(objectType: string): string[] {
-  if (objectType === 'menu-item') return MENU_ITEM_TYPES;
-  if (objectType === 'auto') return ['form', 'table', 'class', ...MENU_ITEM_TYPES];
-  return [objectType];
-}
 
 /**
  * Rendered instead of silence when no OLS policies can be found AND none are
@@ -46,6 +38,33 @@ function policiesIndexed(db: { prepare(sql: string): { get(...p: unknown[]): unk
   return db.prepare('SELECT 1 FROM security_policies LIMIT 1').get() !== undefined;
 }
 
+/**
+ * Rendered when no menu item was found and the index holds no object of that name:
+ * it is misspelled, or its file was never indexed. Neither means "not exposed".
+ */
+function unknownObjectText(name: string): string {
+  return `⚠️ "${name}" is not in the symbol index: coverage unknown, NOT "no menu item".\n` +
+    `Search for part of the name to check the spelling. ` +
+    `If its XML file exists, run update_symbol_index(filePath="<absolute path>") and ask again.\n`;
+}
+
+/** Rendered for an extension of a kind this mode does not trace, e.g. an enum extension. */
+function notCoveredText(name: string, kind: string, base: string): string {
+  return `Security coverage for: ${name}\n\n` +
+    `Not available: this extends the ${kind.replace(/-/g, ' ')} ${base}. ` +
+    `Coverage is traced for forms, tables, classes and menu items, and their extensions.\n`;
+}
+
+/**
+ * Rendered for every other extension. A menu item opens the base object, so "none found"
+ * would read as "users cannot reach this". A class extension could have a menu item of its
+ * own, so for that kind the reply only says that there is none.
+ */
+function useBaseObjectText(kind: string, base: string, type: string): string {
+  const reason = kind === 'class' ? 'No menu item opens this class extension.' : "Extensions can't have menu items.";
+  return `${reason} Use the base object: ${base}${type === 'auto' ? '' : ` (${type})`}.\n`;
+}
+
 type ReadDb = { prepare(sql: string): { all(...p: unknown[]): unknown[] } };
 
 /**
@@ -64,26 +83,17 @@ export function securityChainFromIndex(
   dutiesByPrivilege: Map<string, string[]>;
   rolesByDuty: Map<string, string[]>;
 } {
-  const privilegesByEntryPoint = new Map<string, any[]>();
-  const dutiesByPrivilege = new Map<string, string[]>();
-  const rolesByDuty = new Map<string, string[]>();
-
   // X++ names are case-insensitive, and a privilege's ObjectName is not always spelled like
   // the menu item (bicalendarBuilder for BICalendarBuilder). Match without case, key by the
-  // caller's spelling.
-  const asAsked = new Map(entryPointNames.map(n => [String(n).toLowerCase(), n]));
+  // caller's spelling. The same goes for the privileges a duty names and the duties a role names.
   const miPH = entryPointNames.map(() => '?').join(',');
   const allPrivEntries = entryPointNames.length === 0 ? [] : db.prepare(
     `SELECT DISTINCT entry_point_name, privilege_name, object_type, access_level
      FROM security_privilege_entries
-     WHERE entry_point_name COLLATE NOCASE IN (${miPH})
+     WHERE entry_point_name IN (${miPH})
      ORDER BY entry_point_name, privilege_name`
   ).all(...entryPointNames) as any[];
-  for (const pe of allPrivEntries) {
-    const key = asAsked.get(String(pe.entry_point_name).toLowerCase()) ?? pe.entry_point_name;
-    if (!privilegesByEntryPoint.has(key)) privilegesByEntryPoint.set(key, []);
-    privilegesByEntryPoint.get(key)!.push(pe);
-  }
+  const privilegesByEntryPoint = groupByName(entryPointNames, allPrivEntries, pe => pe.entry_point_name, pe => pe);
 
   const allPrivNames = [...new Set([...allPrivEntries.map(pe => pe.privilege_name as string), ...(also.privileges ?? [])])];
   const privPH = allPrivNames.map(() => '?').join(',');
@@ -92,23 +102,16 @@ export function securityChainFromIndex(
      WHERE privilege_name IN (${privPH})
      ORDER BY duty_name`
   ).all(...allPrivNames) as any[];
-  for (const d of allDutyRows) {
-    if (!dutiesByPrivilege.has(d.privilege_name)) dutiesByPrivilege.set(d.privilege_name, []);
-    dutiesByPrivilege.get(d.privilege_name)!.push(d.duty_name);
-  }
+  const dutiesByPrivilege = groupByName<any, string>(allPrivNames, allDutyRows, d => d.privilege_name, d => d.duty_name);
 
   const allDutyNames = [...new Set([...allDutyRows.map(d => d.duty_name as string), ...(also.duties ?? [])])];
-  if (allDutyNames.length === 0) return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty };
   const dutyPH = allDutyNames.map(() => '?').join(',');
-  const allRoleRows = db.prepare(
+  const allRoleRows = allDutyNames.length === 0 ? [] : db.prepare(
     `SELECT duty_name, role_name FROM security_role_duties
      WHERE duty_name IN (${dutyPH})
      ORDER BY role_name`
   ).all(...allDutyNames) as any[];
-  for (const r of allRoleRows) {
-    if (!rolesByDuty.has(r.duty_name)) rolesByDuty.set(r.duty_name, []);
-    rolesByDuty.get(r.duty_name)!.push(r.role_name);
-  }
+  const rolesByDuty = groupByName<any, string>(allDutyNames, allRoleRows, r => r.duty_name, r => r.role_name);
   return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty };
 }
 
@@ -116,12 +119,17 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
   try {
     const args = SecurityCoverageInfoArgsSchema.parse(request.params.arguments);
     const db = context.symbolIndex.getReadDb();
-    // Resolve the caller's casing to the canonical AOT name once (#686) — every
+    // Resolve the caller's name to the canonical AOT name once (#686) — every
     // probe and side-table join below keys off this name.
-    const objName = canonicalSymbolName(db, args.objectName, candidateTypes(args.objectType))
-      ?? args.objectName;
+    const subject = resolveCoverageSubject(db, args.objectName, args.objectType);
+    const objName = subject.name;
+    if (subject.extension) {
+      const { name, kind, covered } = subject.extension;
+      const text = covered ? useBaseObjectText(kind, objName, subject.type) : notCoveredText(name, kind, objName);
+      return { content: [{ type: 'text', text }] };
+    }
 
-    let resolvedType = args.objectType;
+    let resolvedType = subject.type;
     if (resolvedType === 'auto') {
       const sym = db.prepare(
         `SELECT type FROM symbols WHERE name = ? AND type IN ('form','table','class','menu-item-display','menu-item-action','menu-item-output')
@@ -196,6 +204,14 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
          WHERE name = ? AND type IN ('menu-item-display','menu-item-action','menu-item-output')`
       ).all(objName) as any[];
       menuItems.push(...sameNameMenuItems);
+    }
+
+    if (menuItems.length === 0 && !subject.indexed) {
+      // Policies stored under the name are shown. The "not indexed" warning is left out: it
+      // speaks of a table, and this name may not be one.
+      if (olsSection !== OLS_UNKNOWN) output += olsSection;
+      output += unknownObjectText(objName);
+      return { content: [{ type: 'text', text: output }] };
     }
 
     if (menuItems.length === 0) {

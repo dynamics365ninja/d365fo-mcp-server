@@ -845,8 +845,12 @@ namespace D365MetadataBridge.Services
                 {
                     conn.Open();
 
-                    // Query: find all references TO the target from classes with event-related patterns
-                    // Broader than before: include ALL referencing classes, not just *EventHandler named ones
+                    // Candidates only: class members that reference the target (a table, class or
+                    // form) from a class whose name looks like a handler or extension class. The
+                    // MCP server confirms each candidate by its event handler attribute from the
+                    // symbol index, so plain references are dropped there. The name filter has no
+                    // unescaped "_": in LIKE it matches any one character, which is how
+                    // '%_Handler%' used to read as '%Handler%' by accident.
                     var sql = @"
                         SELECT DISTINCT src.Path, m.Module
                         FROM [References] r
@@ -858,13 +862,14 @@ namespace D365MetadataBridge.Services
                             OR tgt.Path LIKE @TargetTablePath
                             OR tgt.Path LIKE @TargetClass
                             OR tgt.Path LIKE @TargetClassPath
+                            OR tgt.Path LIKE @TargetForm
+                            OR tgt.Path LIKE @TargetFormPath
                         )
                         AND src.Path LIKE '/Classes/%'
                         AND (
-                            src.Path LIKE '%EventHandler%'
-                            OR src.Path LIKE '%_Handler%'
+                            src.Path LIKE '%Handler%'
                             OR src.Path LIKE '%Events%'
-                            OR src.Path LIKE '%_Extension%'
+                            OR src.Path LIKE '%Extension%'
                         )
                         ORDER BY src.Path";
 
@@ -878,6 +883,8 @@ namespace D365MetadataBridge.Services
                         cmd.Parameters.AddWithValue("@TargetTablePath", $"/Tables/{escTarget}/%");
                         cmd.Parameters.AddWithValue("@TargetClass", $"/Classes/{escTarget}");
                         cmd.Parameters.AddWithValue("@TargetClassPath", $"/Classes/{escTarget}/%");
+                        cmd.Parameters.AddWithValue("@TargetForm", $"/Forms/{escTarget}");
+                        cmd.Parameters.AddWithValue("@TargetFormPath", $"/Forms/{escTarget}/%");
 
                         using (var reader = cmd.ExecuteReader())
                         {
@@ -1091,6 +1098,35 @@ namespace D365MetadataBridge.Services
         // ============================================================
         // Schema / Debug helpers
         // ============================================================
+
+        /// <summary>
+        /// The modules (packages) the cross-reference database holds references for. The
+        /// MCP server compares them with the configured custom models once and warns when
+        /// a custom model is missing: the newest XPP config can point at another
+        /// environment's database, and its answers then leave that model out silently.
+        /// </summary>
+        public object ListModules()
+        {
+            var modules = new List<string>();
+            try
+            {
+                using (var conn = new SqlConnection(_connectionString))
+                {
+                    conn.Open();
+                    using (var cmd = new SqlCommand("SELECT [Module] FROM [Modules] ORDER BY [Module]", conn))
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                            if (!reader.IsDBNull(0)) modules.Add(reader.GetString(0));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                throw QueryFailed("listModules", "Modules", ex);
+            }
+            return new { count = modules.Count, modules, _source = "C# bridge (DYNAMICSXREFDB)" };
+        }
 
         /// <summary>
         /// Discover the actual schema of the DYNAMICSXREFDB for debugging.

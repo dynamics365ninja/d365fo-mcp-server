@@ -253,3 +253,48 @@ export function addFormPartReference(xml: string, spec: FormPartSpec): AddFormPa
   }
   return { kind: 'added', xml: updated, placement, menuItemName };
 }
+
+export type RemoveFormPartOutcome =
+  | { kind: 'unsupported' }
+  | { kind: 'refused'; reason: string }
+  | { kind: 'removed'; xml: string; menuItemName: string; left: number };
+
+/**
+ * remove-part: take a part reference out of the <Parts> of a form or a form extension, the
+ * counterpart of add-part. On an extension only the parts the extension itself adds are in the
+ * file: a part of the base form cannot be removed from an extension, and the refusal says so.
+ * A <Parts> left empty is written as `<Parts />`, the shape shipped forms without parts carry.
+ */
+export function removeFormPartReference(xml: string, partNameRaw: string): RemoveFormPartOutcome {
+  const root = parseNodes(xml);
+  if (!root || (root.name !== 'AxForm' && root.name !== 'AxFormExtension')) return { kind: 'unsupported' };
+  const isExtension = root.name === 'AxFormExtension';
+  const partName = (partNameRaw ?? '').trim();
+  if (!isIdentifier(partName)) return { kind: 'refused', reason: `partName '${partName}' is not a valid AOT name.` };
+
+  const parts = firstChild(root, 'Parts');
+  const entryTag = isExtension ? 'AxFormExtensionPartReference' : 'AxFormPartReference';
+  const entries = (parts?.children ?? []).filter(n => n.name === entryTag);
+  const entry = entries.find(e => eq(entryName(xml, e), partName));
+  if (!parts || !entry) {
+    const names = entries.map(e => entryName(xml, e));
+    const listed = names.length ? ` (it has: ${names.join(', ')})` : ' (it has none)';
+    const baseNote = isExtension
+      ? ' An extension lists only the parts it adds. A part of the base form cannot be removed through an extension.'
+      : '';
+    return { kind: 'refused', reason: `the ${isExtension ? 'extension' : 'form'} has no part '${partName}'${listed}.${baseNote}` };
+  }
+
+  const menuItemName = entryMenuItem(xml, entry);
+  let updated: string;
+  if (entries.length === 1 && parts.children.length === 1) {
+    const lineStart = xml.lastIndexOf('\n', parts.start) + 1;
+    const lineEnd = xml.indexOf('\n', parts.end);
+    updated = `${xml.slice(0, lineStart)}${lineIndentOf(xml, parts.start)}<Parts />${lineEnd < 0 ? '' : xml.slice(lineEnd)}`;
+  } else {
+    const lineStart = xml.lastIndexOf('\n', entry.start) + 1;
+    const lineEnd = xml.indexOf('\n', entry.end);
+    updated = xml.slice(0, lineStart) + (lineEnd < 0 ? '' : xml.slice(lineEnd + 1));
+  }
+  return { kind: 'removed', xml: updated, menuItemName, left: entries.length - 1 };
+}

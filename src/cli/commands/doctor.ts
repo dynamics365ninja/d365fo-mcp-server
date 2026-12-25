@@ -11,6 +11,7 @@ import { p } from '../ui.js';
 import { serializeValue, settingByPath } from '../../config/settings.js';
 import { xrefSetupAdvice } from '../../config/xrefSetup.js';
 import { SqliteXrefProvider } from '../../xref/sqliteXrefProvider.js';
+import { compareCoverage } from '../../xref/xrefCoverage.js';
 import { xrefSqliteCounting } from '../../xref/xrefSource.js';
 import { bridgeFreshness, type BridgeFreshness } from '../bridgeSources.js';
 import { bridgeBuildCommand, dataRoot, installMode, isWindows, paths, repoRoot } from '../context.js';
@@ -761,6 +762,18 @@ export function checkXrefConfigured(store: SettingsStore): CheckResult | null {
 }
 
 /**
+ * The custom models named in the settings (CUSTOM_MODELS and D365FO_MODEL_NAME), wildcard
+ * patterns left out. The packages a model lives in are not known here, so a model whose
+ * package has another name is matched by its own name only.
+ */
+export function configuredCustomModels(store: SettingsStore): string[] {
+  const raw = process.env.CUSTOM_MODELS?.trim() || readSetting(store, settingByPath('environment.customModels')!);
+  const list = Array.isArray(raw) ? raw.map(String) : String(raw ?? '').split(',');
+  const model = process.env.D365FO_MODEL_NAME?.trim() || String(readSetting(store, settingByPath('workspace.modelName')!) ?? '');
+  return [...new Set([...list, model].map(m => m.trim()).filter(m => m && !m.includes('*')))];
+}
+
+/**
  * The xref SQLite file (D365FO_XREF_SQLITE_PATH), opened the way the server opens
  * it: read-only, validated, then closed. Null when none is configured.
  */
@@ -772,6 +785,17 @@ export function checkXrefSqlite(store: SettingsStore): CheckResult | null {
   try {
     const st = provider.status();
     if (st.state === 'ok') {
+      const missing = compareCoverage(provider.moduleNames(), configuredCustomModels(store));
+      if (missing.length > 0) {
+        return {
+          severity: 'warn',
+          message:
+            `Cross-reference SQLite file has no references for the custom model(s) ${missing.join(', ')} ` +
+            `(${st.modules} modules, exported ${st.exportedAt ?? '(unknown)'}, ${file}); where-used answers leave them out. ` +
+            'Matched by model name: ignore this for a model whose package has another name',
+          fix: 'export the cross-reference database of this environment again, after a build with cross-references of those models',
+        };
+      }
       return {
         severity: 'ok',
         message:

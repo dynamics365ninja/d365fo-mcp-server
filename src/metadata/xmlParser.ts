@@ -21,6 +21,7 @@ import type {
   XppViewRelationInfo,
 } from './types.js';
 import { EnhancedXppParser } from './enhancedParser.js';
+import { parseEventHandlerAttributes } from './eventHandlerAttributes.js';
 import { walkFormDesign, collectPatternNodes } from './formPatternMiner.js';
 import {
   parseXppDeclaration,
@@ -38,7 +39,7 @@ export interface XppExtensionMembers {
   addedMethods: string[];
   /** Subset of addedMethods that wrap a base method via `next` — the CoC hooks. */
   cocMethods: string[];
-  /** Raw [SubscribesTo(...)] attribute text, one per subscribing method. */
+  /** Raw event handler attribute text (`[SubscribesTo(...)`, `[DataEventHandler(...)`, ...), one per attribute. */
   eventSubscriptions: string[];
 }
 
@@ -61,9 +62,8 @@ export function extensionMembersFrom(
 
     if (callsNext(source || '')) cocMethods.push(name);
 
-    if (/\[SubscribesTo\s*\(/i.test(source || '')) {
-      eventSubscriptions.push(source.match(/\[SubscribesTo\s*\([^)]+\)/)?.[0] || name);
-    }
+    // Every event handler attribute kind, not just SubscribesTo (see eventHandlerAttributes.ts).
+    for (const attr of parseEventHandlerAttributes(source)) eventSubscriptions.push(`[${attr.raw}`);
   }
 
   return { addedMethods, cocMethods, eventSubscriptions };
@@ -92,7 +92,7 @@ export interface XppClassExtensionRecord extends XppExtensionMembers {
  * The AOT has no AxClassExtension artifact — class extensions are ordinary
  * AxClass files — so these records are the only source of class-extension rows
  * in symbols/extension_metadata. Extraction writes them into the
- * `class-extensions/` folder symbolIndex.indexExtensions already reads, in the
+ * `class-extensions/` folder the index build already reads, in the
  * shape parseExtensionFile emits for the other extension kinds (#693).
  */
 export function buildClassExtensionRecord(
@@ -685,6 +685,11 @@ export class XppMetadataParser {
         formInfo.methods = this.extractFormMethods(methodsNode, formName);
       }
 
+      // Methods on data sources, data source fields and controls live under
+      // SourceCode > DataSources > DataSource (> Fields > Field) and
+      // SourceCode > DataControls > Control, each with its own <Methods>.
+      formInfo.memberMethods = this.extractFormMemberMethods(axForm.SourceCode, formName);
+
       return { success: true, data: formInfo };
     } catch (error) {
       return {
@@ -743,6 +748,36 @@ export class XppMetadataParser {
     }
 
     return dataSources;
+  }
+
+  /**
+   * Methods of a form's data sources, data source fields and controls, each named by
+   * its owner: `CustTable.validateWrite`, `CustTable.CreditMax.modified`,
+   * `btnPost.clicked`. `kind` says which of the three owns it.
+   */
+  private extractFormMemberMethods(sourceCode: any, formName: string): any[] {
+    if (!sourceCode || typeof sourceCode !== 'object') return [];
+    const out: any[] = [];
+    const add = (kind: 'datasource' | 'datafield' | 'control', member: string, methodsNode: any) => {
+      if (!member || !methodsNode || typeof methodsNode !== 'object') return;
+      for (const m of this.extractFormMethods(methodsNode, formName)) {
+        out.push({ ...m, kind, member, name: `${member}.${m.name}`, methodName: m.name });
+      }
+    };
+    for (const ds of this.ensureArray(sourceCode.DataSources?.DataSource)) {
+      if (!ds || typeof ds !== 'object') continue;
+      const dsName = typeof ds.Name === 'string' ? ds.Name : '';
+      add('datasource', dsName, ds.Methods);
+      for (const f of this.ensureArray(ds.Fields?.Field)) {
+        if (f && typeof f === 'object' && typeof f.DataField === 'string') {
+          add('datafield', `${dsName}.${f.DataField}`, f.Methods);
+        }
+      }
+    }
+    for (const c of this.ensureArray(sourceCode.DataControls?.Control)) {
+      if (c && typeof c === 'object' && typeof c.Name === 'string') add('control', c.Name, c.Methods);
+    }
+    return out;
   }
 
   /**
@@ -1258,7 +1293,7 @@ export class XppMetadataParser {
     label?: string;
     group?: string;
     licensePackage?: string;
-    type?: string;
+    licenseType?: string;
     sourcePath: string;
   }>> {
     try {
@@ -1273,7 +1308,7 @@ export class XppMetadataParser {
           label: root.Label || undefined,
           group: root.Group || undefined,
           licensePackage: root.Package || undefined,
-          type: root.Type || undefined,
+          licenseType: root.Type || undefined,
           sourcePath: filePath,
         },
       };

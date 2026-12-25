@@ -10,7 +10,9 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { scanFsExtensions } from '../../utils/fsExtensionScanner.js';
 import { tryBridgeCocExtensions } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
+import { getXrefCoverage, withCoverageWarning } from '../../xref/xrefCoverage.js';
 import { canonicalSymbolName, subscribesToFtsMatch } from '../../utils/symbolLookup.js';
+import { describeHandlerKind, eventHandlersIndexed, queryEventHandlers } from './eventHandlerRows.js';
 import { compactNameList, customFirst } from '../../utils/customFirstList.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE, isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 
@@ -34,10 +36,9 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
     const rdb = context.symbolIndex.getReadDb();
     const methodName = args.methodName;
 
-    // Canonicalize the caller's name once, up front: every probe below matches
-    // base_object_name/extends_class BINARY (so it stays on-index), and the
-    // bridge's IMetadataProvider matches by exact AOT name too — so a mis-cased
-    // name must be resolved before either is consulted, not after.
+    // Canonicalize the caller's name once, up front: `symbols.extends_class` below and the
+    // bridge's IMetadataProvider match the exact AOT name, so a mis-cased name must be
+    // resolved before either is consulted, not after.
     const canonical = canonicalSymbolName(rdb, args.className, COC_BASE_TYPES);
     const className = canonical ?? args.className;
 
@@ -47,7 +48,7 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
     const bridgeResult = await tryBridgeCocExtensions(
       xrefSource(context), className, methodName, names => binaryIsvClassNames(rdb, names),
     );
-    if (bridgeResult) return bridgeResult;
+    if (bridgeResult) return withCoverageWarning(bridgeResult, await getXrefCoverage(xrefSource(context), rdb));
 
     let output = `CoC Extensions of: ${className}\n`;
     if (methodName) output += `Filtering by method: ${methodName}\n`;
@@ -62,18 +63,6 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
          WHERE base_object_name = ? AND extension_type = 'class-extension'
          ORDER BY model, extension_name`
       ).all(className) as any[];
-      // Base object not in symbols under any casing, so it could not be
-      // canonicalized above and a mis-cased argument would miss. Same bounded
-      // nocase re-probe resolveReferences uses: extension_metadata is small
-      // (single-digit thousands of rows), unlike symbols.
-      if (extensionRows.length === 0 && !canonical) {
-        extensionRows = rdb.prepare(
-          `SELECT extension_name, model, base_object_name, coc_methods, added_methods, event_subscriptions
-           FROM extension_metadata
-           WHERE base_object_name = ? COLLATE NOCASE AND extension_type = 'class-extension'
-           ORDER BY model, extension_name`
-        ).all(args.className) as any[];
-      }
     } catch {
       // extension_metadata table may not exist yet
     }
@@ -242,79 +231,104 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
     if (args.includeEventHandlers) {
       output += '\n';
 
-      // Look for SubscribesTo references in extension_metadata
-      let eventHandlerRows: any[] = [];
-      try {
-        eventHandlerRows = rdb.prepare(
-          `SELECT extension_name, model, event_subscriptions FROM extension_metadata
-           WHERE (event_subscriptions LIKE ? OR event_subscriptions LIKE ?)
-           ORDER BY model, extension_name`
-        ).all(`%classStr(${className}%`, `%tableStr(${className}%`) as any[];
-      } catch { /**/ }
-
-      // FTS5 search for SubscribesTo patterns (replaces LIKE full-table scan)
-      let ftsHandlers: any[] = [];
-      try {
-        ftsHandlers = rdb.prepare(
-          `SELECT s.name, s.parent_name, s.model, s.source_snippet
-           FROM symbols_fts fts JOIN symbols s ON s.id = fts.rowid
-           WHERE symbols_fts MATCH ?
-           AND s.type = 'method'
-           AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
-           ORDER BY s.model, s.parent_name, s.name
-           LIMIT 20`
-        ).all(subscribesToFtsMatch(className), `%classStr(${className}%`, `%tableStr(${className}%`) as any[];
-      } catch {
-        // FTS5 fallback — use LIKE on source_snippet
-        ftsHandlers = rdb.prepare(
-          `SELECT s.name, s.parent_name, s.model, s.source_snippet FROM symbols s
-           WHERE s.type = 'method'
-           AND s.source_snippet LIKE '%SubscribesTo%'
-           AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
-           ORDER BY s.model, s.parent_name, s.name
-           LIMIT 20`
-        ).all(`%classStr(${className}%`, `%tableStr(${className}%`) as any[];
-      }
-
       const handlerSeen = new Set<string>();
-      const allHandlers: Array<{ className: string; method: string; model: string; event?: string }> = [];
+      const allHandlers: Array<{ className: string; method: string; model: string; event?: string; kind?: string }> = [];
+      let handlerTotal = 0;
+      const HANDLER_LIMIT = 50;
+      let legacyNote = '';
 
-      for (const row of ftsHandlers) {
-        const key = `${row.parent_name}.${row.name}`;
-        if (!handlerSeen.has(key)) {
-          handlerSeen.add(key);
-          // Try to extract event name from SubscribesTo attribute
-          let event: string | undefined;
-          const match = (row.source_snippet || '').match(/delegateStr\([^,]+,\s*(\w+)\)/);
-          if (match) event = match[1];
-          allHandlers.push({ className: row.parent_name, method: row.name, model: row.model, event });
+      if (eventHandlersIndexed(rdb)) {
+        // Every attribute kind, parsed at index time (eventHandlerRows.ts).
+        const q = queryEventHandlers(rdb, className, { limit: HANDLER_LIMIT });
+        handlerTotal = q.total;
+        for (const r of q.rows) {
+          allHandlers.push({
+            className: r.handler_class, method: r.handler_method, model: r.model,
+            event: r.event ?? undefined, kind: describeHandlerKind(r),
+          });
         }
-      }
+      } else {
+        // Look for SubscribesTo references in extension_metadata
+        let eventHandlerRows: any[] = [];
+        try {
+          eventHandlerRows = rdb.prepare(
+            `SELECT extension_name, model, event_subscriptions FROM extension_metadata
+             WHERE (event_subscriptions LIKE ? OR event_subscriptions LIKE ?)
+             ORDER BY model, extension_name`
+          ).all(`%classStr(${className}%`, `%tableStr(${className}%`) as any[];
+        } catch { /**/ }
 
-      for (const row of eventHandlerRows) {
-        let subs: string[] = [];
-        try { subs = JSON.parse(row.event_subscriptions || '[]'); } catch { /**/ }
-        for (const sub of subs) {
-          if (sub.includes(className)) {
-            const key = `${row.extension_name}:${sub}`;
-            if (!handlerSeen.has(key)) {
-              handlerSeen.add(key);
-              allHandlers.push({ className: row.extension_name, method: sub, model: row.model });
+        // FTS5 search for SubscribesTo patterns (replaces LIKE full-table scan)
+        let ftsHandlers: any[] = [];
+        try {
+          ftsHandlers = rdb.prepare(
+            `SELECT s.name, s.parent_name, s.model, s.source_snippet
+             FROM symbols_fts fts JOIN symbols s ON s.id = fts.rowid
+             WHERE symbols_fts MATCH ?
+             AND s.type = 'method'
+             AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
+             ORDER BY s.model, s.parent_name, s.name
+             LIMIT 20`
+          ).all(subscribesToFtsMatch(className), `%classStr(${className}%`, `%tableStr(${className}%`) as any[];
+        } catch {
+          // FTS5 fallback — use LIKE on source_snippet
+          ftsHandlers = rdb.prepare(
+            `SELECT s.name, s.parent_name, s.model, s.source_snippet FROM symbols s
+             WHERE s.type = 'method'
+             AND s.source_snippet LIKE '%SubscribesTo%'
+             AND (s.source_snippet LIKE ? OR s.source_snippet LIKE ?)
+             ORDER BY s.model, s.parent_name, s.name
+             LIMIT 20`
+          ).all(`%classStr(${className}%`, `%tableStr(${className}%`) as any[];
+        }
+
+
+        for (const row of ftsHandlers) {
+          const key = `${row.parent_name}.${row.name}`;
+          if (!handlerSeen.has(key)) {
+            handlerSeen.add(key);
+            // Try to extract event name from SubscribesTo attribute
+            let event: string | undefined;
+            const match = (row.source_snippet || '').match(/delegateStr\([^,]+,\s*(\w+)\)/);
+            if (match) event = match[1];
+            allHandlers.push({ className: row.parent_name, method: row.name, model: row.model, event });
+          }
+        }
+
+        for (const row of eventHandlerRows) {
+          let subs: string[] = [];
+          try { subs = JSON.parse(row.event_subscriptions || '[]'); } catch { /**/ }
+          for (const sub of subs) {
+            if (sub.includes(className)) {
+              const key = `${row.extension_name}:${sub}`;
+              if (!handlerSeen.has(key)) {
+                handlerSeen.add(key);
+                allHandlers.push({ className: row.extension_name, method: sub, model: row.model });
+              }
             }
           }
         }
+        handlerTotal = allHandlers.length;
+        legacyNote = 'This index predates event handler attribute indexing, so only [SubscribesTo] handlers are listed' +
+          (ftsHandlers.length >= 20 ? ' (first 20 only)' : '') + '. Rebuild the index to see every attribute kind.';
       }
 
       if (allHandlers.length > 0) {
-        output += `Event Handlers subscribing to ${className} events (${allHandlers.length}):\n`;
+        output += `Event Handlers subscribing to ${className} events (${handlerTotal}):\n`;
         for (const h of allHandlers) {
           output += `  ${h.className}.${h.method} [${h.model}]`;
           if (h.event) output += ` — event: ${className}.${h.event}`;
+          if (h.kind) output += ` (${h.kind})`;
           output += '\n';
+        }
+        if (handlerTotal > allHandlers.length) {
+          output += `  Showing ${allHandlers.length} of ${handlerTotal} (custom models first). ` +
+            `Use extension_info(mode="events", target="${className}", method=<event>) to narrow.\n`;
         }
       } else {
         output += `Event Handlers subscribing to ${className} events: none found\n`;
       }
+      if (legacyNote) output += `  Note: ${legacyNote}\n`;
     }
 
     return { content: [{ type: 'text', text: output }] };

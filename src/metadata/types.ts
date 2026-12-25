@@ -174,7 +174,7 @@ export interface XppViewDataSourceInfo {
 
 export interface XppSymbol {
   name: string;
-  type: 'class' | 'table' | 'form' | 'query' | 'view' | 'method' | 'field' | 'enum' | 'edt' | 'report'
+  type: 'class' | 'table' | 'form' | 'query' | 'view' | 'method' | 'form-method' | 'field' | 'enum' | 'edt' | 'report'
       | 'security-privilege' | 'security-duty' | 'security-role'
       | 'menu-item-display' | 'menu-item-action' | 'menu-item-output'
       | 'table-extension' | 'class-extension' | 'form-extension'
