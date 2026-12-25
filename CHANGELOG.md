@@ -454,6 +454,14 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`get_object_info` with `include: "xml"` answers a large class with an outline.** A class
+  file over 10,000 characters came back whole (up to 40,000 characters), mostly to use a few
+  of its methods. It now returns the declaration and, for each of its own methods, the
+  signature, line range and size. Read the methods with `{"method": …, "include": "source"}`,
+  or the exact XML with `startLine`/`endLine`; add `"full": true` to get the whole file as
+  before. Smaller classes, classes with one or two methods and all other object types are
+  returned as before.
+
 - **`extension_info(mode="coc")` lists custom models first, with every class named in one
   compact line before the details, and an untyped `search` ranks objects above fields and
   methods.** `extension_info` is capped at 6,000 characters, and its lists came sorted
