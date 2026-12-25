@@ -34,6 +34,7 @@ import { configurationFileFound, unreadableConfigFiles, loadedEnvFile } from './
 import { setModelObjectNameSource } from './utils/modelPrefixInference.js';
 import { trackBridgeStartup } from './bridge/bridgeReadiness.js';
 import { describeXrefSource } from './xref/xrefSource.js';
+import { coverageSummary, getXrefCoverage } from './xref/xrefCoverage.js';
 import { startLoopLagMonitor } from './utils/loopLag.js';
 import { warmPackagesRoots } from './utils/packagesRoot.js';
 import {
@@ -609,6 +610,13 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
       // metadata handles rather than being cut off mid-file.
       onShutdown('C# bridge', () => bridge.dispose());
       const cap = `metadata ${bridge.metadataAvailable ? 'yes' : 'no'} ${glyph.dot} xref ${bridge.xrefAvailable ? 'yes' : 'no'}`;
+      if (bridge.xrefAvailable) {
+        // One Modules query, cached for every later answer (xrefCoverage.ts). Logged here
+        // so a database of another environment shows up at startup, not in a wrong answer.
+        void getXrefCoverage(bridge, (targetContext as any).symbolIndex?.getReadDb?.()).then(cov => {
+          if (cov && cov.missing.length > 0) console.error(`[xref] Cross-reference database ${coverageSummary(cov)}`);
+        });
+      }
       return { ok: true, summary: `C# bridge connected (${devEnvType}) ${glyph.dot} ${cap}` };
     }
     return {

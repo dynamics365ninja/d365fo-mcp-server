@@ -39,7 +39,8 @@ import { isWorkspaceModel, refreshWorkspaceModels, workspaceModels } from '../..
 import { parseModuleReferences } from '../../metadata/modelDescriptor.js';
 import { findModelDescriptorPath } from '../../utils/objectFileLookup.js';
 import { assertProjectPathAllowed } from '../../utils/pathContainment.js';
-import { describeXrefSource } from '../../xref/xrefSource.js';
+import { describeXrefSource, xrefSource } from '../../xref/xrefSource.js';
+import { coverageSummary, getXrefCoverage } from '../../xref/xrefCoverage.js';
 import { FIRST_RUN_MARKER } from '../../server/firstRunHint.js';
 
 export async function getWorkspaceInfoTool(
@@ -492,6 +493,19 @@ export async function getWorkspaceInfoTool(
       lines.push('', '## Cross-references', '', `Source   : ${xref.line}`, ...xref.detail);
     } else if (xref.sqlite) {
       lines.push(`Xref        : ${xref.line}`);
+    }
+  } catch {
+    // Best-effort, like the freshness check.
+  }
+
+  // Whether the cross-reference database holds the custom models at all (one cached
+  // Modules query, xrefCoverage.ts). The compact output shows it only when one is missing.
+  try {
+    const cov = await getXrefCoverage(xrefSource(context), context.symbolIndex?.getReadDb?.());
+    if (diagnostics) {
+      lines.push(`Coverage : ${coverageSummary(cov)}`);
+    } else if (cov && cov.missing.length > 0) {
+      lines.push(`Xref        : ⚠️ ${coverageSummary(cov)}`);
     }
   } catch {
     // Best-effort, like the freshness check.

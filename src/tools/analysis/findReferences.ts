@@ -11,6 +11,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { buildObjectTypeMismatchMessage, detectObjectTypeInDb } from '../../utils/metadataResolver.js';
 import { tryBridgeReferences } from '../../bridge/bridgeAdapter.js';
 import { METHOD_SOURCE_FTS_META, METHOD_SOURCE_FTS_TABLE } from '../../metadata/methodSourceFtsSetting.js';
+import { coverageWarning, getXrefCoverage, type XrefCoverage } from '../../xref/xrefCoverage.js';
 import { xrefAvailability, type BridgeReadinessSource } from '../../bridge/bridgeReadiness.js';
 import { xrefSetupAdvice } from '../../config/xrefSetup.js';
 import { SERVER_MODE, type ServerMode } from '../../server/serverMode.js';
@@ -491,7 +492,7 @@ export async function findReferencesTool(
   // the cap cuts neither.
   const cap = getCapForTool('find_references');
   // The room is taken as `notes`, the larger form of the placements.
-  const placementsSize = placements ? JSON.stringify(answerNotes(placements.text)).length : 0;
+  const placementsSize = noteSize(placements?.text);
   const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize;
   const result: any = await findReferencesCore(request, context, mode, budget);
   if (!placements) return result;
@@ -547,15 +548,16 @@ async function findReferencesCore(
     // declarative metadata (captions, field/EDT labels), not X++ code.
     const labelPath = resolveLabelTarget(targetName, targetType);
     if (labelPath) {
-      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom, budget);
-      if (outcome.status === 'ok') return outcome.result;
+      const gap = coverageGapText(await getXrefCoverage(xref, symbolIndex?.getReadDb?.()), null, targetName, limit, false);
+      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom, budget - noteSize(gap));
+      if (outcome.status === 'ok') return appendText(outcome.result, gap);
       if (outcome.status === 'empty') {
         return { content: [{ type: 'text', text:
           `# References to label \`${targetName}\`\n\n**Total References Found:** 0\n` +
           `_Source: ${sourceLabel}_\n\n` +
           `No references found. Verify the label id is written exactly as stored — ` +
           `\`@WAX2194\` (old format) or \`@LabelFile:LabelId\` (new format, e.g. \`@ApplicationPlatform:AbortButtonText\`). ` +
-          `Use labels(action="search") to find the exact id from label text.\n` }] };
+          `Use labels(action="search") to find the exact id from label text.\n${gap}` }] };
       }
       // error / unavailable — label where-used needs the xref DB. The name-only
       // FTS scan can't see declarative metadata references, so don't fake a
@@ -710,16 +712,21 @@ async function findReferencesCore(
     }
 
     // Try C# bridge first (DYNAMICSXREFDB — live cross-references)
-    const bridgeOutcome = await tryBridgeReferences(xref, bridgeTargets, limit, targetName, 'default', referencedFrom, budget);
-    if (bridgeOutcome.status === 'ok') return bridgeOutcome.result;
+    // A database without some custom models gets a note on every answer it gives, a zero
+    // above all. Its room comes out of the budget, so the reply cap does not cut it.
+    const gap = coverageGapText(
+      await getXrefCoverage(xref, symbolIndex.getReadDb()), symbolIndex.getReadDb(), memberName, limit, referencedFrom !== 'metadata');
+    const bridgeOutcome = await tryBridgeReferences(
+      xref, bridgeTargets, limit, targetName, 'default', referencedFrom, budget - noteSize(gap));
+    if (bridgeOutcome.status === 'ok') return appendText(bridgeOutcome.result, gap);
 
     // For a member-scoped lookup, the bridge is authoritative only on a clean 'empty'.
     // On 'error'/'unavailable' fall through to the FTS heuristic instead of reporting
     // a confident "0 references" we can't stand behind.
     if (memberScoped && bridgeOutcome.status === 'empty') {
-      return extensionMethodsUnresolved && owner
+      return appendText(extensionMethodsUnresolved && owner
         ? buildOwnerOnlyEmptyResult(targetName, owner, memberName, bridgeTargets, sourceLabel)
-        : buildScopedEmptyResult(targetName, bridgeTargets, sourceLabel);
+        : buildScopedEmptyResult(targetName, bridgeTargets, sourceLabel), gap);
     }
 
     // Declarative metadata references are only in the xref DB: the scan below reads
@@ -736,7 +743,7 @@ async function findReferencesCore(
         for (const t of bridgeTargets) out += `- \`${t}\`\n`;
         out += `\nIf you expected results, check the name and \`targetType\`. The cross-references are only as ` +
           `current as this machine's last Visual Studio build with cross-references.\n`;
-        return { content: [{ type: 'text', text: out }] };
+        return { content: [{ type: 'text', text: out + gap }] };
       }
       const advice = bridgeFallbackAdvice(status, context);
       return { content: [{ type: 'text', text:
@@ -752,7 +759,9 @@ async function findReferencesCore(
     // "0" would mean "not searched" rather than "not found". Say that outright
     // instead of running a scan that structurally cannot see their usages.
     if (targetType && !FALLBACK_SEARCHABLE_TYPES.has(targetType)) {
-      return describeUnsearchableType(targetName, targetType, bridgeOutcome.status, context, sourceLabel, xref);
+      return appendText(
+        describeUnsearchableType(targetName, targetType, bridgeOutcome.status, context, sourceLabel, xref),
+        bridgeOutcome.status === 'empty' ? gap : '');
     }
 
     // Write-only mode: the scan below would run over an empty index.
@@ -1005,6 +1014,76 @@ async function findReferencesCore(
       ],
       isError: true,
     };
+  }
+}
+
+/**
+ * A cross-reference answer from a database that holds nothing for some custom models
+ * (xrefCoverage.ts) gets a warning and the symbol index's matches in exactly those
+ * models. Custom models are small, so their method bodies are read in full (`source`),
+ * not just the ten-line preview.
+ */
+export function withCoverageGap<T extends { content: Array<{ type: string; text?: string }> }>(
+  result: T,
+  coverage: XrefCoverage | null,
+  rdb: any,
+  name: string,
+  limit: number,
+): T {
+  return appendText(result, coverageGapText(coverage, rdb, name, limit));
+}
+
+/** Matches of the symbol index listed for the missing models, whatever `limit` says. */
+const GAP_ROWS = 50;
+
+/** The text withCoverageGap appends, '' when no model is missing. `withMatches` off: the warning alone. */
+function coverageGapText(coverage: XrefCoverage | null, rdb: any, name: string, limit: number, withMatches = true): string {
+  if (!coverage || coverage.missing.length === 0) return '';
+  let extra = `\n${coverageWarning(coverage)}`;
+  if (!withMatches) return extra;
+  const hits = indexMatchesInModels(rdb, name, coverage.missing, Math.min(limit, GAP_ROWS));
+  if (hits.rows.length > 0) {
+    extra += `\n## From the symbol index: ${coverage.missing.join(', ')}\n\n` +
+      `_Name match in the full method source of the models the cross-reference database leaves out. ` +
+      `Heuristic: not scoped to a declaring type._\n\n`;
+    for (const r of hits.rows) extra += `- ${r.parent_name}.${r.name} [${r.model}]\n`;
+    if (hits.total > hits.rows.length) extra += `- … ${hits.total - hits.rows.length} more\n`;
+  } else {
+    extra += `\nThe symbol index has no method in ${coverage.missing.join(', ')} that mentions \`${name}\`.\n`;
+  }
+  return extra;
+}
+
+/** `result` with `text` after its first text block. */
+function appendText<T extends { content: Array<{ type: string; text?: string }> }>(result: T, text: string): T {
+  if (!text || !result.content?.[0]?.text) return result;
+  const [first, ...rest] = result.content;
+  return { ...result, content: [{ ...first, text: `${first.text}${text}` }, ...rest] };
+}
+
+/** The characters `text` takes in a reply, as `notes` of structuredContent: its larger form. */
+const noteSize = (text: string | undefined): number => (text ? JSON.stringify(answerNotes(text)).length : 0);
+
+/** Methods in `models` whose full source names `name` as a whole word. */
+function indexMatchesInModels(
+  rdb: any,
+  name: string,
+  models: string[],
+  limit: number,
+): { rows: Array<{ name: string; parent_name: string; model: string }>; total: number } {
+  if (!name || models.length === 0) return { rows: [], total: 0 };
+  try {
+    const rows = rdb.prepare(
+      `SELECT name, parent_name, model, source, source_snippet FROM symbols
+        WHERE type IN ('method', 'form-method') AND model IN (${models.map(() => '?').join(', ')})
+          AND COALESCE(source, source_snippet) LIKE ? ESCAPE '\\'
+        ORDER BY model, parent_name, name`,
+    ).all(...models, `%${name.replace(/[%_\\]/g, c => `\\${c}`)}%`) as any[];
+    const word = new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i');
+    const matched = rows.filter(r => word.test(bodyOf(r)));
+    return { rows: matched.slice(0, limit), total: matched.length };
+  } catch {
+    return { rows: [], total: 0 };
   }
 }
 

@@ -467,6 +467,16 @@ export class SqliteXrefProvider {
     }
   }
 
+  /** Module (package) names the open file holds references for, as the bridge's listXrefModules. */
+  async listModules(): Promise<string[] | null> {
+    return this.run('listModules', 'Modules', () => this.moduleNames());
+  }
+
+  /** The module names of the open file, sorted (empty when it is not open). */
+  moduleNames(): string[] {
+    return [...this.modules.values()].sort(compareIgnoreCase);
+  }
+
   /** The module name of a ModuleId (undefined for none, as the bridge's LEFT JOIN gives NULL). */
   private moduleOf(id: unknown): string | undefined {
     return id === null || id === undefined ? undefined : this.modules.get(Number(id));

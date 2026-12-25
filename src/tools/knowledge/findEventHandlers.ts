@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { bridgeEventSubscriberCandidates, tryBridgeEventHandlers } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
+import { getXrefCoverage, withCoverageWarning } from '../../xref/xrefCoverage.js';
 import { subscribesToFtsMatch } from '../../utils/symbolLookup.js';
 import {
   confirmXrefCandidates, describeHandlerKind, eventHandlersIndexed, eventKey, queryEventHandlers,
@@ -108,7 +109,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
         args.eventName,
         args.handlerType,
       );
-      if (bridgeResult) return bridgeResult;
+      if (bridgeResult) return withCoverageWarning(bridgeResult, await getXrefCoverage(xrefSource(context), rdb));
     }
 
     const isTable = !!args.targetTable;
@@ -285,7 +286,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
 
     if (byEvent.size === 0) {
       output += `No event handlers found for ${targetName}.\n`;
-      output += `\nNote: Handler detection reads the symbol index (no cross-reference database answered).`;
+      if (!xrefCandidates) output += `\nNote: Handler detection reads the symbol index (no cross-reference database answered).`;
       output += `\nFor tables, standard events are: onInserted, onUpdated, onDeleted, onValidatedWrite, onValidatedInsert, onValidatedDelete, onInitialized, onInitValue\n`;
     } else {
       // Separate static vs delegate for output
