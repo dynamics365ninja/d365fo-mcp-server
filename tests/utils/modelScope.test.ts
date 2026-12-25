@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyModelScope, isOutOfScope, modelScopeNote } from '../../src/utils/modelScope.js';
-import { tryBridgeCocExtensions } from '../../src/bridge/bridgeAdapter.js';
+import { tryBridgeCocExtensions, tryBridgeEventHandlers } from '../../src/bridge/bridgeAdapter.js';
 import type { XrefSource } from '../../src/xref/xrefSource.js';
 
 beforeEach(() => {
@@ -39,6 +39,23 @@ describe('model scope', () => {
     expect(r.kept.map(x => x.m)).toEqual(['ContosoExt', 'ApplicationSuite']);
     expect(r.hidden).toBe(2);
     expect(modelScopeNote(r)).toContain('2 result(s) from custom models outside MODEL_SCOPE (ContosoOther)');
+  });
+
+  it('applies to the cross-reference event handler list too', async () => {
+    vi.stubEnv('MODEL_SCOPE', 'ContosoExt');
+    const source = {
+      isReady: true,
+      xrefAvailable: true,
+      findEventSubscribers: async () => ({
+        targetName: 'SalesLine',
+        count: 1,
+        _source: 'xref',
+        handlers: [{ className: 'ContosoOtherHandler', methodName: 'onInserted', module: 'ContosoOther', handlerType: 'static' }],
+      }),
+    } as unknown as XrefSource;
+    const text = (await tryBridgeEventHandlers(source, 'SalesLine'))!.content[0].text as string;
+    expect(text).not.toContain('ContosoOtherHandler');
+    expect(text).toContain('1 result(s) from custom models outside MODEL_SCOPE (ContosoOther)');
   });
 
   it('applies to the cross-reference CoC list and says what it left out', async () => {

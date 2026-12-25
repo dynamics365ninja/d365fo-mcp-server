@@ -718,7 +718,10 @@ function renderIndexAnswer(
           });
         }
       }
-      
+
+      // Matches that MODEL_SCOPE left out: without this line they would read as "none exist".
+      if (answer.scopeHidden) output += modelScopeNote(answer.scopeHidden);
+
       return {
         content: [
           {

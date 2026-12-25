@@ -6,7 +6,9 @@
  * answers. `MODEL_SCOPE` (setting `environment.modelScope`) names the custom models
  * that count. Results from a custom model outside it are left out of search,
  * find_references and extension_info, and the answer says how many and from which
- * models, so nothing disappears without a word. Microsoft and other standard models
+ * models, so nothing disappears without a word. find_references filters its symbol index
+ * scan only: a cross-reference answer keeps every model, as its totals are counted by the
+ * database. Microsoft and other standard models
  * are never filtered: the scope is about which of YOUR models count.
  *
  * A config setting, not a tool parameter: it costs nothing in the tool schemas, and a

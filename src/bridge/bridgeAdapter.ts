@@ -3477,9 +3477,13 @@ export async function tryBridgeEventHandlers(
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.xrefAvailable) return null;
   try {
-    const result = await bridge.findEventSubscribers(targetName, eventName, handlerType);
-    if (!result) return null;
-    return { content: [{ type: 'text', text: formatEventHandlers(result, xrefSourceLabel(bridge)) }] };
+    const found = await bridge.findEventSubscribers(targetName, eventName, handlerType);
+    if (!found) return null;
+    // MODEL_SCOPE: handlers in custom modules outside the scope are counted, not listed.
+    const scoped = applyModelScope(found.handlers, h => h.module);
+    const result = scoped.hidden > 0 ? { ...found, handlers: scoped.kept, count: scoped.kept.length } : found;
+    const text = formatEventHandlers(result, xrefSourceLabel(bridge)) + modelScopeNote(scoped);
+    return { content: [{ type: 'text', text }] };
   } catch (e) {
     recordBridgeFailure(`findEventSubscribers(${targetName})`, e);
     return null;

@@ -36,7 +36,8 @@ those are called out explicitly below.
   models crowded its answers. Set `MODEL_SCOPE` (config `environment.modelScope`) to that
   project's models in its own MCP server env: results from custom models outside the list
   are left out, and the answer ends with one line counting them and naming their models.
-  Microsoft and other standard models are never filtered. It is a setting, not a tool
+  Microsoft and other standard models are never filtered. `find_references` filters only
+  when it reads the symbol index: with a cross-reference database it lists every model. It is a setting, not a tool
   parameter, so it costs nothing in the tool schemas. Empty (the default) changes nothing.
   No reindex needed.
 
