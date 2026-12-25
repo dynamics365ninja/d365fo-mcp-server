@@ -30,6 +30,17 @@ those are called out explicitly below.
 
 ### Added
 
+- **New setting `MODEL_SCOPE` limits `search`, `find_references` and `extension_info` to the
+  custom models one project uses.** One server can read several custom repositories while a
+  project uses only some of them, so extensions and references from the other projects'
+  models crowded its answers. Set `MODEL_SCOPE` (config `environment.modelScope`) to that
+  project's models in its own MCP server env: results from custom models outside the list
+  are left out, and the answer ends with one line counting them and naming their models.
+  Microsoft and other standard models are never filtered. `find_references` filters only
+  when it reads the symbol index: with a cross-reference database it lists every model. It is a setting, not a tool
+  parameter, so it costs nothing in the tool schemas. Empty (the default) changes nothing.
+  No reindex needed.
+
 - **The server says when the cross-reference database does not cover your custom models.**
   With no `xppConfigName` the bridge takes the newest XPP config on the machine, and with
   several environments on one machine that can be another environment's database. Its

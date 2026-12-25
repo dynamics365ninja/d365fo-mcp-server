@@ -4,6 +4,7 @@
  */
 
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
+import { applyModelScope, modelScopeNote } from '../../utils/modelScope.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { getConfigManager } from '../../utils/configManager.js';
@@ -107,14 +108,16 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
       }
     }
 
+    // MODEL_SCOPE: extensions in custom models outside the scope are counted, not listed.
+    const scopedExtensions = applyModelScope(allExtensions, e => e.model);
     // Filter by methodName if provided
     const filtered = methodName
-      ? allExtensions.filter(e =>
+      ? scopedExtensions.kept.filter(e =>
           e.cocMethods.some(m => m.toLowerCase() === methodName.toLowerCase()) ||
           e.addedMethods.some(m => m.toLowerCase() === methodName.toLowerCase()) ||
           e.cocMethods.length === 0 // include unknown ones too
         )
-      : allExtensions;
+      : scopedExtensions.kept;
 
     if (filtered.length === 0) {
       output += `No class extensions found for: ${className}\n`;
@@ -240,6 +243,8 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
       if (eventHandlersIndexed(rdb)) {
         // Every attribute kind, parsed at index time (eventHandlerRows.ts).
         const q = queryEventHandlers(rdb, className, { limit: HANDLER_LIMIT });
+        scopedExtensions.hidden += q.hidden;
+        scopedExtensions.hiddenModels = [...new Set([...scopedExtensions.hiddenModels, ...q.hiddenModels])];
         handlerTotal = q.total;
         for (const r of q.rows) {
           allHandlers.push({
@@ -313,6 +318,13 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
           (ftsHandlers.length >= 20 ? ' (first 20 only)' : '') + '. Rebuild the index to see every attribute kind.';
       }
 
+      const scopedHandlers = applyModelScope(allHandlers, h => h.model);
+      allHandlers.splice(0, allHandlers.length, ...scopedHandlers.kept);
+      handlerTotal -= scopedHandlers.hidden;
+      scopedExtensions.hidden += scopedHandlers.hidden;
+      for (const m of scopedHandlers.hiddenModels) {
+        if (!scopedExtensions.hiddenModels.includes(m)) scopedExtensions.hiddenModels.push(m);
+      }
       if (allHandlers.length > 0) {
         output += `Event Handlers subscribing to ${className} events (${handlerTotal}):\n`;
         for (const h of allHandlers) {
@@ -331,6 +343,7 @@ export async function findCocExtensionsTool(request: CallToolRequest, context: X
       if (legacyNote) output += `  Note: ${legacyNote}\n`;
     }
 
+    output += modelScopeNote(scopedExtensions);
     return { content: [{ type: 'text', text: output }] };
   } catch (error) {
     return {
