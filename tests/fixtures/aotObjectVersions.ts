@@ -32,6 +32,15 @@ const RUN = method(
 );
 const STOP = method('stop', '    public boolean stop(int _code)\n    {\n        return _code == 0;\n    }');
 
+const DATA_HANDLER = method(
+  'onOrderInserted',
+  '    [DataEventHandler(tableStr(CustTable), DataEventType::Inserted)]\n    public static void onOrderInserted(Common _sender, DataEventArgs _e)\n    {\n    }',
+);
+const FORM_HANDLER = method(
+  'onOrderWritten',
+  '    [FormDataSourceEventHandler(formDataSourceStr(CustTable, CustTable), FormDataSourceEventType::Written)]\n    public static void onOrderWritten(FormDataSource _sender, FormDataSourceEventArgs _e)\n    {\n    }',
+);
+
 const mapping = (map: string, ...fields: string[]) =>
   `<AxTableMapping><MappingTable>${map}</MappingTable><Connections>${fields
     .map(
@@ -97,6 +106,12 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     'ContosoRentFormerExtension',
     code('[ExtensionOf(classStr(CustPostInvoice))]\nfinal class ContosoRentFormerExtension', RUN),
     code('final class ContosoRentFormerExtension', RUN),
+  ),
+  both(
+    'AxClass',
+    'ContosoRentHandler',
+    code('public class ContosoRentHandler', DATA_HANDLER),
+    code('public class ContosoRentHandler', FORM_HANDLER, method('onOrderInserted', '    public static void onOrderInserted()\n    {\n    }')),
   ),
   both(
     'AxTable',

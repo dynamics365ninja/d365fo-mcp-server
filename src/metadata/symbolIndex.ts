@@ -10,6 +10,7 @@ import * as path from 'path';
 import { gzipSync } from 'node:zlib';
 import type { XppSymbol } from './types.js';
 import { clearObjectRows, writeObjectRows } from './objectRows.js';
+import { mayHaveEventHandlerAttribute, parseEventHandlerAttributes } from './eventHandlerAttributes.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
@@ -993,6 +994,34 @@ export class XppSymbolIndex {
       CREATE INDEX IF NOT EXISTS idx_ps_node_prop ON property_stats(node_type, property);
     `);
 
+    // Static event handlers: one row per event handler attribute on a method
+    // (SubscribesTo, DataEventHandler, Form*EventHandler, Pre/PostHandlerFor), parsed
+    // once at index time by eventHandlerAttributes.ts. symbol_id points at the method
+    // row, and the trigger drops a handler row whenever its method row goes, so every
+    // delete path (clear a model, reindex a file) keeps the two in step.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS event_handlers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        symbol_id INTEGER,
+        handler_class TEXT NOT NULL,
+        handler_method TEXT NOT NULL,
+        model TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        target_kind TEXT,
+        target TEXT NOT NULL,
+        member TEXT,
+        event TEXT,
+        attribute TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_eh_target ON event_handlers(target COLLATE NOCASE);
+      CREATE INDEX IF NOT EXISTS idx_eh_symbol ON event_handlers(symbol_id);
+      CREATE INDEX IF NOT EXISTS idx_eh_handler ON event_handlers(handler_class, handler_method, model);
+      CREATE INDEX IF NOT EXISTS idx_eh_model ON event_handlers(model);
+      CREATE TRIGGER IF NOT EXISTS symbols_eh_ad AFTER DELETE ON symbols WHEN old.type = 'method' BEGIN
+        DELETE FROM event_handlers WHERE symbol_id = old.id;
+      END;
+    `);
+
     // Macro defines
     // AxMacroDictionary → its #define entries.
     this.db.exec(`
@@ -1549,7 +1578,7 @@ export class XppSymbolIndex {
       this.stmtCache.set('addSymbol', stmt);
     }
 
-    stmt.run(
+    const info = stmt.run(
       symbol.name,
       symbol.type,
       symbol.parentName || null,
@@ -1576,6 +1605,41 @@ export class XppSymbolIndex {
       symbol.relatedMethods || null,
       symbol.apiPatterns || null
     );
+
+    if (symbol.type === 'method' && symbol.parentName) {
+      this.recordEventHandlers(symbol, Number(info.lastInsertRowid));
+    }
+  }
+
+  /**
+   * Store the event handler attributes of one method in event_handlers. Rows of an
+   * earlier version of the same method go first: INSERT OR REPLACE on symbols removes
+   * the old method row without firing the delete trigger.
+   */
+  private recordEventHandlers(symbol: XppSymbol, symbolId: number): void {
+    const source = symbol.source || symbol.sourceSnippet;
+    let clear = this.stmtCache.get('clearEventHandlers');
+    if (!clear) {
+      clear = this.db.prepare('DELETE FROM event_handlers WHERE handler_class = ? AND handler_method = ? AND model = ?');
+      this.stmtCache.set('clearEventHandlers', clear);
+    }
+    // Also for a method without an attribute: it may have just lost the one it had.
+    clear.run(symbol.parentName!, symbol.name, symbol.model);
+    if (!mayHaveEventHandlerAttribute(source)) return;
+    const attrs = parseEventHandlerAttributes(source);
+    if (attrs.length === 0) return;
+    let insert = this.stmtCache.get('addEventHandler');
+    if (!insert) {
+      insert = this.db.prepare(`
+        INSERT INTO event_handlers (symbol_id, handler_class, handler_method, model, kind, target_kind, target, member, event, attribute)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      this.stmtCache.set('addEventHandler', insert);
+    }
+    for (const a of attrs) {
+      insert.run(symbolId, symbol.parentName!, symbol.name, symbol.model, a.kind, a.targetKind, a.target,
+        a.member ?? null, a.event ?? null, a.raw);
+    }
   }
 
   /**
@@ -3672,6 +3736,7 @@ export class XppSymbolIndex {
     this.db.exec('DELETE FROM map_mappings');
     this.db.exec('DELETE FROM security_policies');
     this.db.exec('DELETE FROM macro_defines');
+    this.db.exec('DELETE FROM event_handlers');
     this.db.exec('DELETE FROM property_stats');
     this.vacuum();
   }
@@ -3715,6 +3780,7 @@ export class XppSymbolIndex {
       this.db.prepare(`DELETE FROM map_mappings WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM security_policies WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM macro_defines WHERE model IN (${placeholders})`).run(...modelNames);
+      this.db.prepare(`DELETE FROM event_handlers WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM property_stats WHERE model IN (${placeholders})`).run(...modelNames);
     });
     deleteAll();
