@@ -956,16 +956,7 @@ namespace D365MetadataBridge.Services
             try
             {
                 dynamic dv4 = v;
-                if (dv4.ViewMetadata?.DataSources != null)
-                    foreach (dynamic ds in dv4.ViewMetadata.DataSources)
-                    {
-                        result.DataSources.Add(new FormDataSourceModel
-                        {
-                            Name = Safe(() => (string)ds.Name) ?? "",
-                            Table = Safe(() => (string)ds.Table) ?? "",
-                            JoinSource = Safe(() => (string)ds.JoinSource),
-                        });
-                    }
+                AddQueryDataSources(dv4.ViewMetadata?.DataSources, null, result.DataSources);
             }
             catch { }
 
@@ -1018,7 +1009,10 @@ namespace D365MetadataBridge.Services
             catch { }
 
             // Data sources
-            try { dynamic de = e; if (de.DataSources != null) foreach (dynamic ds in de.DataSources) result.DataSources.Add(new FormDataSourceModel { Name = Safe(() => (string)ds.Name) ?? "", Table = Safe(() => (string)ds.Table) ?? "" }); } catch (Exception ex) { Warn("dataSources", entityName, ex); }
+            // AxDataEntityView keeps its data sources on ViewMetadata (an AxQuerySimple),
+            // not on the entity itself, the same as AxView. Child data sources nest under
+            // each data source's own DataSources collection.
+            try { dynamic de = e; AddQueryDataSources(de.ViewMetadata?.DataSources, null, result.DataSources); } catch (Exception ex) { Warn("dataSources", entityName, ex); }
 
             // Keys / indexes
             try
@@ -1934,6 +1928,30 @@ namespace D365MetadataBridge.Services
         private static string? Safe(Func<string?> f) { try { return f(); } catch { return null; } }
         private static bool IsYes(Func<object> f) { try { return f()?.ToString() == "Yes"; } catch { return false; } }
         private static int SafeInt(Func<int> f, int d) { try { return f(); } catch { return d; } }
+        /// <summary>
+        /// Flattens an AxQuerySimple data source tree (views and data entities) depth first.
+        /// Each embedded data source records its parent as JoinSource and its JoinMode as
+        /// LinkType. The root has neither.
+        /// </summary>
+        private static void AddQueryDataSources(dynamic? dataSources, string? parent, List<FormDataSourceModel> into)
+        {
+            if (dataSources == null) return;
+            foreach (dynamic ds in dataSources)
+            {
+                string name = Safe(() => (string)ds.Name) ?? "";
+                into.Add(new FormDataSourceModel
+                {
+                    Name = name,
+                    Table = Safe(() => (string)ds.Table) ?? "",
+                    JoinSource = parent,
+                    LinkType = parent == null ? null : Safe(() => (string)ds.JoinMode.ToString()),
+                });
+                dynamic? children = null;
+                try { children = ds.DataSources; } catch { }
+                AddQueryDataSources(children, name, into);
+            }
+        }
+
         private static void Warn(string section, string obj, Exception ex) => Console.Error.WriteLine($"[WARN] Error reading {section} for {obj}: {ex.Message}");
 
         /// <summary>
