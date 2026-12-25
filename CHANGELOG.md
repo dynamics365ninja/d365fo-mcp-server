@@ -443,6 +443,17 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`extension_info(mode="coc")` lists custom models first, with every class named in one
+  compact line before the details, and an untyped `search` ranks objects above fields and
+  methods.** `extension_info` is capped at 6,000 characters, and its lists came sorted
+  alphabetically (index) or by element path (cross-reference database), so on a busy base
+  object the custom extensions, usually the reason for the question, were the part the cap
+  cut off. Both paths now open with `All N (custom models first): Name [model], …` (up to
+  about 2,500 characters, then "… K more") and list custom models first within each
+  element group. `search` without a `type` let a table's or class's fields and methods fill
+  the window ahead of objects. It now orders exact-name objects, exact-name members, other
+  objects, then other members, keeping custom models first inside each band.
+
 - **`add-part` checks the menu item that opens the part.** It wrote any `menuItemName` (or
   the `partName` it defaults to) without looking, so a misspelled name or an action menu
   item produced a part that fails only when the form opens. Now, as the security writers do
