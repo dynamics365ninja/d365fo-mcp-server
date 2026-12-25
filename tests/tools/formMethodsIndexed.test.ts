@@ -14,7 +14,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { XppMetadataParser } from '../../src/metadata/xmlParser.js';
-import { XppSymbolIndex } from '../../src/metadata/symbolIndex.js';
+import { DELETE_FORM_MEMBER_METHODS, DELETE_FORM_METHODS, XppSymbolIndex } from '../../src/metadata/symbolIndex.js';
 import { findReferencesTool } from '../../src/tools/analysis/findReferences.js';
 
 const FORM = `<?xml version="1.0" encoding="utf-8"?>
@@ -151,5 +151,14 @@ describe('form methods', () => {
     );
     expect(res.content[0].text).toContain('ContosoRentalTable');
     expect(res.content[0].text).not.toMatch(/Total References Found:\*\* 0/);
+  });
+
+  // The build runs both once per form. On (type) alone each walks the methods of every form
+  // stored so far: the largest model took 13 minutes instead of 2.
+  it.each([[DELETE_FORM_METHODS, 2], [DELETE_FORM_MEMBER_METHODS, 3]])('clears a form by its name: %s', (sql, params) => {
+    const ix: any = new XppSymbolIndex(':memory:', ':memory:');
+    open.push(ix);
+    const plan = ix.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(params).fill('x')).map((r: any) => r.detail).join('\n');
+    expect(plan).toMatch(/idx_type_parent \(type=\? AND parent_name/);
   });
 });

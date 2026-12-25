@@ -213,6 +213,12 @@ export const STORED_SOURCE_TYPES: ReadonlySet<string> = new Set([
   ...SIMPLE_OBJECT_KINDS.map(k => k.type),
 ]);
 
+/** The code of one form: its own methods, then those of its members (see writeFormSymbols). */
+export const DELETE_FORM_METHODS =
+  `DELETE FROM symbols WHERE type = 'form-method' AND parent_name = ? AND +model = ?`;
+export const DELETE_FORM_MEMBER_METHODS =
+  `DELETE FROM symbols WHERE type = 'form-method' AND parent_name >= ? AND parent_name < ? AND +model = ?`;
+
 /** The folders extract-metadata writes under a model, with the type of the objects in them. */
 const EXTRACTED_DIRS: ReadonlyArray<readonly [dir: string, type: XppSymbol['type']]> = [
   ['classes', 'class'],
@@ -2846,12 +2852,11 @@ export class XppSymbolIndex {
       // (CustTable), and the table's methods are looked up by parent_name. The member goes
       // into parent_name, not name, so an object search for the form's name is not flooded
       // with its methods. Indexed with their source, so where-used searches them.
-      this.db.prepare(
-        // A range ('.' up to '/', the next character) and +model keep both halves on
-        // idx_type_parent; the build runs this once per form.
-        `DELETE FROM symbols WHERE type = 'form-method' AND +model = ?
-            AND (parent_name = ? OR (parent_name >= ? AND parent_name < ?))`,
-      ).run(model, formName, `${formName}.`, `${formName}/`);
+      // Two statements, each on idx_type_parent: with an OR between them SQLite walks every
+      // form-method row, and the build runs this once per form.
+      this.db.prepare(DELETE_FORM_METHODS).run(formName, model);
+      // '.' up to '/', the next character: every Form.Member.
+      this.db.prepare(DELETE_FORM_MEMBER_METHODS).run(`${formName}.`, `${formName}/`, model);
       const formMethods = [
         ...(Array.isArray(formData.methods) ? formData.methods : []),
         ...(Array.isArray(formData.memberMethods) ? formData.memberMethods : []),
