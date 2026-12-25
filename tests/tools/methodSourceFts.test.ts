@@ -74,6 +74,14 @@ describe('index.methodSourceFts', () => {
     expect(methodSourceFtsReady(ix.getReadDb())).toBe(false);
   });
 
+  it('turning the setting on does not break re-indexing before the next build', () => {
+    const ix = build(false);
+    ix.methodSourceFts = true;
+    ix.createSourceFtsTable();
+    ix.createFTSTriggers();
+    expect(() => ix.removeSymbolsByFile('K:\\ContosoPostingJob.xml')).not.toThrow();
+  });
+
   it('a created but unfilled table is not searched', () => {
     const ix: any = new XppSymbolIndex(':memory:', ':memory:', { methodSourceFts: true });
     open.push(ix);

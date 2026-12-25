@@ -1527,6 +1527,15 @@ export class XppSymbolIndex {
     }
   }
 
+  /** True when a build has filled symbols_source_fts. */
+  private sourceFtsBuilt(): boolean {
+    try {
+      return !!this.db.prepare('SELECT 1 AS x FROM _index_meta WHERE key = ?').get(METHOD_SOURCE_FTS_META);
+    } catch {
+      return false; // A new database: _index_meta does not exist yet.
+    }
+  }
+
   private dropSourceFtsTriggers(): void {
     this.db.exec('DROP TRIGGER IF EXISTS symbols_src_ai;');
     this.db.exec('DROP TRIGGER IF EXISTS symbols_src_ad;');
@@ -1565,8 +1574,11 @@ export class XppSymbolIndex {
 
     // The full-source table (index.methodSourceFts) is external-content like symbols_fts,
     // so it needs the same three triggers, over the one column it indexes.
+    // Only once a build filled it: FTS5 answers a 'delete' for a row it never had with
+    // "database disk image is malformed", so on a created but empty table every re-index
+    // after turning the setting on would fail.
     this.dropSourceFtsTriggers();
-    if (this.hasSourceFtsTable()) {
+    if (this.hasSourceFtsTable() && this.sourceFtsBuilt()) {
       this.db.exec(`
         CREATE TRIGGER symbols_src_ai AFTER INSERT ON symbols BEGIN
           INSERT INTO ${METHOD_SOURCE_FTS_TABLE}(rowid, source) VALUES (new.id, new.source);
