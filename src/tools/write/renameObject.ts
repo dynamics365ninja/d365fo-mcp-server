@@ -281,7 +281,7 @@ function extensionsOf(context: XppServerContext | undefined, objectName: string)
     if (!db) return [];
     const ext = db.prepare(
       `SELECT extension_name AS name, model, extension_type AS type FROM extension_metadata
-       WHERE base_object_name = ? COLLATE NOCASE`,
+       WHERE base_object_name = ?`,
     ).all(objectName) as ForeignExtension[];
     const sub = db.prepare(
       `SELECT name, model, 'subclass' AS type FROM symbols
