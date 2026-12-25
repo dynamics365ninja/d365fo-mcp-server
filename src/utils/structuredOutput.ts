@@ -93,11 +93,15 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       },
       /** What the text says beyond the other fields, one entry per note or block. */
       notes: { type: 'array', items: STR },
+      /** xref: one entry per caller, with `uses` (metadata: `referenceType`). Index scan: one per reference, with `file`. */
       references: {
         type: 'array',
         items: {
           type: 'object',
-          properties: { caller: STR, path: STR, file: STR, line: INT },
+          properties: {
+            from: STR, caller: STR, path: STR, model: STR, uses: { type: 'object' }, referenceType: STR, count: INT,
+            file: STR, line: INT,
+          },
         },
       },
     },
@@ -196,12 +200,17 @@ function answerBlocks(text: string): AnswerBlock[] {
   return out;
 }
 
+/** The references an entry of `references` stands for: an xref entry can hold several. */
+function referencesIn(entry: { uses?: Record<string, number[]>; count?: number }): number {
+  return entry.uses ? Object.values(entry.uses).reduce((n, lines) => n + lines.length, 0) : entry.count ?? 1;
+}
+
 /**
  * The text answer as a list of notes, without what the fields of `sc` already say. With no
  * fields given, everything is kept.
  */
 export function answerNotes(text: string, sc: Record<string, any> = {}): string[] {
-  const rows = Array.isArray(sc.references) ? sc.references.length : 0;
+  const rows = Array.isArray(sc.references) ? sc.references.reduce((n, r) => n + referencesIn(r), 0) : 0;
   const rowsAreData = rows > 0 && sc.listed === rows;
   const sectionIsData = (title = '') =>
     (title.startsWith('📍') && rowsAreData) || (/^(📊|🔝)/u.test(title) && sc.returnedByType !== undefined);
