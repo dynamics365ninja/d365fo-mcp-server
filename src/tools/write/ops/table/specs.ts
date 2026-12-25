@@ -139,7 +139,7 @@ export const TABLE_OP_SPECS = {
     optional: ['relationConstraints', 'relationCardinality', 'relatedTableCardinality', 'relationshipType', 'relationOnDelete', 'role', 'relatedEntityRole', 'useDefaultRoleNames', 'validate', 'tags', 'tagsMode'],
     note:
       'DATA ENTITY (objectType="data-entity"): writes an AxDataEntityViewRelation into <Relations>. relatedTable is the ' +
-      'related ENTITY, relationConstraints [{fieldName, relatedFieldName}] are REQUIRED (fieldName is a field of this ' +
+      'related ENTITY, relationConstraints are REQUIRED — each constraint is {fieldName, relatedFieldName} or {field, relatedField} (both spellings accepted; fieldName/field is a field of this ' +
       'entity, relatedFieldName of the related entity; both are checked, as is that the related entity exists), ' +
       'relationshipType is Association (default) | Composition | Aggregation | Link | Specialization | ForeignKey ' +
       '(ForeignKey writes i:type AxDataEntityViewRelationForeignKey with RelationshipType Association), cardinalities ' +
