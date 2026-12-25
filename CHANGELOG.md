@@ -392,6 +392,11 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **A license code shows its license type.** `get_object_info` and `search` showed the text
+  `license-code` instead, for example `Module / license-code`, because the extractor overwrote
+  the type it had read from the file. They now show `Access / Number`, or only the group when
+  the file states no type. Extract the metadata and rebuild the index to correct existing entries.
+
 - **RPT002 no longer warns on an abstract report data-provider base.** An abstract DP base
   keeps the shared `processReport()` work and leaves the `[SRSReportDataSetAttribute]`
   getters to its concrete subclasses (shipped: `CustVendAdvanceInvoiceDP`), so the warning

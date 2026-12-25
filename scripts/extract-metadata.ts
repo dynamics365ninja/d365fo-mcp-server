@@ -440,7 +440,7 @@ interface AotExtractor {
  * so it stays wired to keep our own output indexable. AxWorkflow*Extension folders are
  * likewise empty and nothing creates them - left out (#693).
  */
-const AOT_EXTRACTORS: AotExtractor[] = [
+export const AOT_EXTRACTORS: AotExtractor[] = [
   { dirs: ['AxClass'], run: (c, [dir]) => extractClasses(c.parser, dir, c.modelName, c.stats, c.isCustom) },
   { dirs: ['AxTable'], run: (c, [dir]) => extractTables(c.parser, dir, c.modelName, c.stats, c.isCustom) },
   { dirs: ['AxForm'], run: (c, [dir]) => extractForms(c.parser, dir, c.modelName, c.stats, c.isCustom) },
