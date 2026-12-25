@@ -5,6 +5,7 @@
  * SubscriberAccessLevel that denies all six rights, key field and relation properties. Only new
  * relations and new fields of an existing table are completed now.
  */
+import * as path from 'path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleCreateD365File } from '../../src/tools/write/createD365File';
 import { resolveOrCreateLabelRef } from '../../src/tools/write/createLabel';
@@ -181,7 +182,8 @@ async function write(
   extra: Record<string, unknown>,
   onDisk?: string,
 ) {
-  const target = `K:\\PackagesLocalDirectory\\ContosoExt\\ContosoExt\\${FOLDER[objectType]}\\${objectName}.xml`;
+  // The path the tool reads and writes: joined natively, so the file is found on Linux too.
+  const target = path.join('K:\\PackagesLocalDirectory', 'ContosoExt', 'ContosoExt', FOLDER[objectType], `${objectName}.xml`);
   if (onDisk) files.set(target, onDisk);
   const r: any = await handleCreateD365File({
     method: 'tools/call',
