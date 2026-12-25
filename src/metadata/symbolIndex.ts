@@ -3761,7 +3761,7 @@ export class XppSymbolIndex {
         const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
         const name = data.name || path.basename(file, '.json');
         // signature: "Group/Type" compact descriptor for search hits.
-        const sig = [data.group, data.type].filter(Boolean).join(' / ') || undefined;
+        const sig = [data.group, data.licenseType].filter(Boolean).join(' / ') || undefined;
         this.addSymbol({
           name,
           type: 'license-code',

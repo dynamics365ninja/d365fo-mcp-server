@@ -3,7 +3,7 @@
  * <Parts> of a form or a form extension. XML only: the bridge has no write path for <Parts>.
  */
 
-import { directXmlAddFormPart, viaXmlFallback } from '../../directXmlWriters.js';
+import { directXmlAddFormPart, directXmlRemoveFormPart, viaXmlFallback } from '../../directXmlWriters.js';
 import type { ModifyOperation } from '../operation.js';
 import { FORM_OP_SPECS } from './specs.js';
 import { lookupSymbolNocase, type DbLike } from '../../../../utils/symbolLookup.js';
@@ -81,5 +81,22 @@ export const addPart: ModifyOperation = {
       : null;
     // The check note only matters when the part was written.
     return bridgeResult?.success && check.note ? { bridgeResult, note: `\n${check.note}\n` } : { bridgeResult };
+  },
+};
+
+export const removePart: ModifyOperation = {
+  name: 'remove-part',
+  spec: FORM_OP_SPECS['remove-part'],
+  async run({ objectType, actualFilePath, args }) {
+    const a = args as any;
+    if (objectType !== 'form' && objectType !== 'form-extension') {
+      return {
+        bridgeResult: { success: false, message: 'remove-part applies to objectType="form" and "form-extension" only.' },
+      };
+    }
+    const bridgeResult = a.partName
+      ? viaXmlFallback(await directXmlRemoveFormPart(actualFilePath, a.partName))
+      : null;
+    return { bridgeResult };
   },
 };
