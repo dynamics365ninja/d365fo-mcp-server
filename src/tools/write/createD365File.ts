@@ -386,7 +386,8 @@ const CreateD365FileArgsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'Custom XML content to write verbatim instead of generating a template. ' +
+      'Custom XML content to write instead of generating a template. A new table or menu item still gets the ' +
+      'BP defaults, named in the reply; over an existing file only new relations and new fields are completed. ' +
       'Use this in hybrid setups: call generate / generate on Azure ' +
       'to get AI-driven XML, then pass that XML here on the local Windows VM to write the file ' +
       'and add it to the VS2022 project.'
@@ -2368,6 +2369,11 @@ async function runCreate(
       : applyNestedCreateValues(xmlContent, args.objectType, args.properties);
     xmlContent = nested.xml;
     let tableHonestyReport = '';
+    // xmlContent over an existing object: the defaults of a NEW object stay out of it.
+    // '' = there but unreadable, so what is new in it is not known and nothing is completed.
+    const previousXml = args.xmlContent && fileExisted
+      ? await fs.readFile(diskPath, 'utf-8').catch(() => '')
+      : undefined;
     if (args.objectType === 'table') {
       const props = args.properties as Record<string, unknown> | undefined;
       const reconciled = reconcileTableCreateProperties(
@@ -2375,6 +2381,7 @@ async function runCreate(
         props,
         // Caller xmlContent keeps its own delete actions: only the template's are ours.
         await tableBpOptions(xmlContent, props, readDbOf(context), !args.xmlContent),
+        previousXml,
       );
       xmlContent = reconciled.xml;
       tableHonestyReport = renderTableCreateHonestyReport(reconciled);
@@ -2382,6 +2389,7 @@ async function runCreate(
       // Same report slot: the BP defaults a menu item got (menuItemBpDefaults.ts).
       const r = applyMenuItemBpDefaults(xmlContent, args.properties as Record<string, unknown> | undefined, {
         allDataSourcesLocal: await menuItemFormAllLocal(xmlContent, readDbOf(context)),
+        withDefaults: previousXml === undefined,
       });
       xmlContent = r.xml;
       tableHonestyReport = renderMenuItemBpNote(r);

@@ -30,6 +30,14 @@ those are called out explicitly below.
 
 ### Added
 
+- **New `d365fo_file` modify operation `remove-part` takes a part (FactBox, info part or form
+  part) out of a form's or form extension's `<Parts>`.** It is the counterpart of `add-part`:
+  until now a part could be added but removing one meant hand-editing XML. `partName` names
+  the part. The menu item it opened is left alone. On a form extension only the parts the
+  extension adds can be removed, and a base-form part is refused with that reason. A name
+  that is not there is refused with the parts that are. A `<Parts>` left empty is written as
+  `<Parts />`.
+
 - **A data entity's joined data source can select just the columns you name.**
   `add-data-source` on a `data-entity` now takes `dynamicFields=false`, which leaves
   `DynamicFields` out (= No) instead of always writing `Yes`, so the joined table no longer
@@ -390,6 +398,23 @@ those are called out explicitly below.
   unchanged. No `outputSchema` is published (MCP does not require one), so the tool list
   does not grow.
 
+### Changed
+
+- **`add-part` checks the menu item that opens the part.** It wrote any `menuItemName` (or
+  the `partName` it defaults to) without looking, so a misspelled name or an action menu
+  item produced a part that fails only when the form opens. Now, as the security writers do
+  for duties and privileges: a display menu item found in the symbol index is written
+  silently, a name that exists only as an action or output menu item is refused (a part
+  opens through a display menu item), and a name the index does not have is written with a
+  warning to check the spelling.
+
+- **`get_object_info(data-entity)` pages its fields like a table, and each field shows its
+  mapping.** The bridge reader listed the first 8 entity fields followed by `(+N more)` and
+  the first 20 field mappings, with no way to see the rest, so a standard customer entity
+  showed a few percent of its fields. `options.fieldsOffset` and `options.fieldFilter` now
+  work on data entities with the same 50-field page as tables, every listed field carries
+  its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
+
 ### Fixed
 
 - **References that spell an object's name in another case are found.** X++ ignores case in
@@ -398,6 +423,67 @@ those are called out explicitly below.
   The name columns of 13 index tables now ignore case. An existing index is upgraded once at
   server start (no re-index; about 12 s on a 2.9 GB index), and older versions can still open
   it. If another process keeps the index locked for 30 s, the start fails and says why.
+
+- **Overwriting an existing table or menu item with `xmlContent` no longer changes
+  properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
+  the best-practice defaults of a new object: `OperationalDomain`, a
+  `SubscriberAccessLevel` that denies all six rights on a staging table, key field and
+  relation properties. Now it writes the XML and the `properties` passed with it, and
+  completes only what is new in the table: a relation gets `OnDelete` and its cardinality,
+  and a field that is in no field group joins `AutoReport`. New objects still get all
+  defaults.
+
+- **`security_info(mode="coverage")` says when it does not know the object.** A misspelled
+  name, or an object the index does not hold yet, got the same "No menu items found" as an
+  object that has none, which reads as "not exposed". The reply now says that the coverage
+  is unknown, and how to check the name or index the file. An object asked for under the
+  wrong `objectType` is answered as what it is. Before, that worked only when the name was
+  typed in its exact case.
+
+- **`security_info(mode="coverage")` points from an extension to its base object.** Menu
+  items open the base object, not its extension, so an extension got "No menu items found",
+  also when users reach the object from the menu. The reply now says that extensions can't
+  have menu items and names the base object to ask for. A class extension can have one that
+  opens its own `main` method; its coverage is shown as before. For an extension of a kind
+  the mode does not trace, such as an enum, the reply says so.
+
+- **A license code shows its license type.** `get_object_info` and `search` showed the text
+  `license-code` instead, for example `Module / license-code`, because the extractor overwrote
+  the type it had read from the file. They now show `Access / Number`, or only the group when
+  the file states no type. Extract the metadata and rebuild the index to correct existing entries.
+
+- **RPT002 no longer warns on an abstract report data-provider base.** An abstract DP base
+  keeps the shared `processReport()` work and leaves the `[SRSReportDataSetAttribute]`
+  getters to its concrete subclasses (shipped: `CustVendAdvanceInvoiceDP`), so the warning
+  that no getter exists was wrong there. RPT001 already exempted abstract bases. Concrete
+  DPs without a getter are still reported.
+
+- **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
+  `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
+  call runs on every path and the compiler accepts it, but the rule saw an `if` on the line
+  and reported an error. Shipped code uses this shape. `next` after a short-circuit
+  operand, in an `else if` condition or inside an `if` block is still reported.
+
+- **`add-relation` on `d365fo_file` no longer drops `constraints` when callers use the
+  spelling the C# bridge error message suggests.** The bridge error says "pass 'constraints'
+  as [{field, relatedField}]"; callers who followed that hint sent `constraints` with
+  `{field, relatedField}` elements, but the parameter normalizer's auto-correction was
+  blocked (Zod stripped unknown keys first), so the bridge always received null and threw
+  the same error on retry. Fixed by: (1) adding `constraints` as an alias for
+  `relationConstraints` so it is renamed before schema parsing; (2) expanding the
+  `relationConstraints` element schema to also accept `{field, relatedField}` keys — both
+  `{fieldName, relatedFieldName}` (documented) and `{field, relatedField}` (bridge error
+  spelling) are now valid, with a schema-level guard requiring at least one complete pair
+  (the writer already resolved both spellings). No caller changes needed.
+
+- **`get_object_info` on a data entity lists its data sources, nested joins included.**
+  The bridge asked `AxDataEntityView` for `DataSources`, a property it does not have (an
+  entity keeps them on `ViewMetadata`, like a view). Every entity read threw, the
+  "Data Sources" line was always empty and the bridge log warned
+  `'AxDataEntityView' does not contain a definition for 'DataSources'`. Entities and views
+  now share one reader that walks the query tree depth first and records each joined data
+  source's parent and join mode, so `CustCustomerV3Entity` shows its 19 data sources instead
+  of none. Restart the server to load the new bridge. No reindex needed.
 
 - **`labels(action="search")` reads an uppercase NOT, OR, AND or NEAR as a word, and keeps
   punctuated queries on the index.** Only hyphenated words were quoted for FTS5, so the rest of
@@ -635,6 +721,7 @@ those are called out explicitly below.
   elsewhere names the parameters that ask for less.
 
 ### Dependencies
+
 - **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
   installed versions.** Runtime: `@modelcontextprotocol/sdk` 1.32.3, `@azure/msal-node` 7.2.5,
   `@azure/storage-blob` 12.34.0, `@clack/prompts` 1.9.0, `commander` 15.1.0, `compression`
@@ -642,6 +729,7 @@ those are called out explicitly below.
   transitive updates. Dev: `typescript` 7.1.2, `@biomejs/biome` 2.6.11 (config schema
   migrated), `@types/node` 26.6.12, `esbuild` 0.28.2, `tsx` 4.23.16. `npm audit`: 0
   vulnerabilities. No code change was needed.
+
 - **C# bridge: `System.Text.Json` 8.0.5 → 11.0.1 (bridge and binary model extractor) and
   `Microsoft.SqlServer.TransactSql.ScriptDom` 161.8901.0 → 180.154.0.** Built with 0 warnings
   and 0 errors; checked against a live devbox (metadata reads, the AxDB SQL policy that refuses a

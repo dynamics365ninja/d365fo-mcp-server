@@ -1130,12 +1130,19 @@ function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationV
       // X++ names are case-insensitive: `next Insert()` calls insert.
       const nextCall = new RegExp(`\\bnext\\s+${method.name}\\b`, 'i').exec(clean);
       if (nextCall) {
+        // `if (next foo())` (also `!next`, or next as the first operand) evaluates the
+        // call on every path: the condition always runs, and the compiler accepts it.
+        // Not `else if`, and not after `&&`/`||`, which short-circuit past it.
+        const nextIsIfCondition = new RegExp(
+          `(?:^|[;{}])\\s*if\\s*\\(\\s*[!(\\s]*next\\s+${method.name}\\s*\\(`, 'i',
+        ).test(clean);
         method.nexts.push({
           line: i + 1,
           excerpt: lines[i].trim(),
           // Inside an open if/while/switch/catch block, or the same-line form
           // "if (ret) ret = next foo();", which never opens a block.
-          conditional: blocks.includes(true) || /\b(if|while|for|switch|case)\b/.test(clean),
+          conditional: blocks.includes(true) ||
+            (!nextIsIfCondition && /\b(if|while|for|switch|case)\b/.test(clean)),
         });
       } else if (
         method.earlyReturn === null &&
@@ -1745,7 +1752,8 @@ function checkReportDpShape(code: string): ValidationViolation[] {
     });
   }
 
-  if (/\bprocessReport\s*\(/i.test(masked) && !SRS_DATASET_ATTRIBUTE.test(masked)) {
+  // Same exemption for the dataset getters: the concrete subclasses declare them.
+  if (!isAbstract && /\bprocessReport\s*\(/i.test(masked) && !SRS_DATASET_ATTRIBUTE.test(masked)) {
     violations.push({
       rule: 'RPT002',
       severity: 'warning',
