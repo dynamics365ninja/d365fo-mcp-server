@@ -49,15 +49,17 @@ export function expectedCustomModels(): string[] {
 }
 
 /**
- * The package a model belongs to, from the symbol index. The xref Modules table holds
- * module (package) names, and a model's package often has another name.
+ * The package a model belongs to, from the path of any of its files
+ * (`<Package>\<Model>\Ax…\<Object>.xml`). The xref Modules table holds module (package)
+ * names, and a model's package often has another name. `symbols.package_name` cannot tell:
+ * the build stores the model name there.
  */
 function packageOf(rdb: any, model: string): string | undefined {
   try {
     const r = rdb?.prepare(
-      'SELECT package_name FROM symbols WHERE model = ? AND package_name IS NOT NULL LIMIT 1',
-    ).get(model) as { package_name?: string } | undefined;
-    return r?.package_name ?? undefined;
+      'SELECT file_path FROM symbols WHERE model = ? LIMIT 1',
+    ).get(model) as { file_path?: string } | undefined;
+    return /([^\\/]+)[\\/][^\\/]+[\\/]Ax\w+[\\/][^\\/]+$/i.exec(r?.file_path ?? '')?.[1];
   } catch {
     return undefined;
   }
@@ -98,7 +100,11 @@ export async function getXrefCoverage(source: XrefSource | undefined, rdb?: any)
     cache.set(label, pending);
   }
   const modules = await pending;
-  if (!modules) return null;
+  if (!modules) {
+    // No list this time (the source could not read it): ask again on the next call.
+    cache.delete(label);
+    return null;
+  }
   return { source: label, modules, missing: compareCoverage(modules, checked, m => packageOf(rdb, m)), checked };
 }
 

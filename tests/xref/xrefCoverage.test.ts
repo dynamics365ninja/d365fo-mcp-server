@@ -56,6 +56,15 @@ describe('getXrefCoverage', () => {
     expect(listModules).toHaveBeenCalledTimes(2);
   });
 
+  it('finds a model by its package, which the index holds only in the file path', async () => {
+    const ix = new XppSymbolIndex(':memory:', ':memory:');
+    ix.addSymbol({ name: 'ContosoJob', type: 'class', model: 'ContosoCore',
+      filePath: 'K:\\PackagesLocalDirectory\\ContosoPackage\\ContosoCore\\AxClass\\ContosoJob.xml' });
+    const cov = await getXrefCoverage(source(['ContosoPackage', 'ContosoExt']).s, ix.getReadDb());
+    expect(cov?.missing).toEqual([]);
+    ix.close();
+  });
+
   it('answers null without a cross-reference source or custom models', async () => {
     expect(await getXrefCoverage(undefined)).toBeNull();
     process.env.CUSTOM_MODELS = '';
