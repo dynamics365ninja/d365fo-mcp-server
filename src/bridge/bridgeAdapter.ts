@@ -3479,6 +3479,26 @@ export async function tryBridgeEventHandlers(
   }
 }
 
+/**
+ * The raw cross-reference candidates for event handlers on `targetName`, or null when
+ * no cross-reference source answers. The xref query matches any reference from a
+ * handler-looking class, so these are candidates: findEventHandlers confirms them by
+ * attribute against the symbol index (see eventHandlerRows.ts).
+ */
+export async function bridgeEventSubscriberCandidates(
+  bridge: XrefSource | undefined,
+  targetName: string,
+): Promise<{ result: BridgeEventSubscriberResult; source: string } | null> {
+  if (!bridge?.isReady || !bridge.xrefAvailable) return null;
+  try {
+    const result = await bridge.findEventSubscribers(targetName);
+    return result ? { result, source: xrefSourceLabel(bridge) } : null;
+  } catch (e) {
+    recordBridgeFailure(`findEventSubscribers(${targetName})`, e);
+    return null;
+  }
+}
+
 function formatEventHandlers(r: BridgeEventSubscriberResult, source: string): string {
   let out = `Event Handlers for: ${r.targetName}\n`;
   out += `_Source: ${source}_\n\n`;
