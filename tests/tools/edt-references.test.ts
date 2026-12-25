@@ -435,6 +435,6 @@ describe('find_references — structuredContent', () => {
   it('lists the index-scan rows, with the source named', async () => {
     const result: any = await findReferencesTool(req({ targetName: 'SomeName', targetType: 'class' }),
       { symbolIndex: emptyIndex, bridge: bridgeWithoutXref() } as any);
-    expect(result.structuredContent).toEqual({ source: 'index-scan', references: [] });
+    expect(result.structuredContent).toEqual({ source: 'index-scan', listed: 0, references: [] });
   });
 });
