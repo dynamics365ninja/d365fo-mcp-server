@@ -321,6 +321,12 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'array of { fieldName, relatedFieldName }',
     description: 'Field constraints (local field = related field pairs).',
   },
+  constraints: {
+    type: 'array of { field, relatedField }',
+    description:
+      'Alias of relationConstraints. The bridge error message uses this spelling; ' +
+      'both {field, relatedField} and {fieldName, relatedFieldName} are accepted.',
+  },
   // Value sets are the metamodel enums themselves (verified on platform 7.0.7858.27);
   // anything outside them is rejected by the bridge with the legal list, not dropped.
   relationCardinality: {
@@ -768,6 +774,10 @@ export const OP_PARAM_ALIASES: Record<string, string[]> = {
   previousSibling: ['after'],
   fieldType: ['edt'],
   fieldBaseType: ['type'],
+  // "constraints" is what the C# bridge error message tells callers to pass; the
+  // canonical schema key is relationConstraints (uses fieldName/relatedFieldName).
+  // Both element spellings are accepted — relations.ts resolves them via field??fieldName.
+  relationConstraints: ['constraints'],
 };
 
 /**
