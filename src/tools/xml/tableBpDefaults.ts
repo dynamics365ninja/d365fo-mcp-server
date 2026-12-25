@@ -1,6 +1,7 @@
 /**
  * Structural best-practice defaults for a NEW AxTable, applied to the XML a
- * create wrote (bridge, smart builder or template).
+ * create wrote (bridge, smart builder or template). A table that already existed
+ * gets the much smaller set of applyNewMemberDefaults.
  *
  * Every rule here is one xppbp reported on tables this server created, with the
  * checker's own message:
@@ -417,6 +418,8 @@ function applyRelationProperties(
   u: string,
   onDelete: Record<string, string>,
   notes: string[],
+  /** Relations (lower case) that were in the file before: left as they are. */
+  existing: ReadonlySet<string> = new Set(),
 ): string {
   const { section: s, relations } = readRelations(xml, u);
   if (!s || relations.length === 0) return xml;
@@ -427,6 +430,7 @@ function applyRelationProperties(
   const completed: string[] = [];
   // Back to front, so earlier offsets stay valid.
   for (const r of [...relations].reverse()) {
+    if (existing.has(r.name.toLowerCase())) continue;
     let text = r.block.text;
     if (/^yes$/i.test(child(text, u3, 'IsSystemGenerated') ?? '')) continue;
     const asked = wanted.get(r.name.toLowerCase());
@@ -531,6 +535,50 @@ export function applyTableBpDefaults(xml: string, options: TableBpDefaultsOption
   }
 
   if (notes.length === 0) return { xml, notes };
+  return { xml: crlf ? x.replace(/\n/g, '\r\n') : x, notes };
+}
+
+/** Lower-case names of the `<tag>` members of a table document, whatever its indentation. */
+function memberNames(xml: string, tag: 'AxTableField' | 'AxTableRelation'): Set<string> {
+  const blocks = xml.matchAll(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?</${tag}>`, 'g'));
+  return new Set([...blocks].map(b => (/<Name>\s*([^<]*?)\s*<\/Name>/.exec(b[0])?.[1] ?? '').toLowerCase()));
+}
+
+/** AutoReport is a system group: a table whose XML leaves out <FieldGroups> gets the section. */
+function ensureFieldGroups(xml: string, u: string): string {
+  if (section(xml, u, 'FieldGroups')) return xml;
+  return xml.replace(new RegExp(`^${esc(u)}<Fields[\\s/>]`, 'm'), m => `${u}<FieldGroups>\n${u}</FieldGroups>\n${m}`);
+}
+
+/**
+ * The defaults for a table that already existed: only what `after` adds to `before` is touched.
+ * A new relation gets the relation properties, and a new field that is in no field group joins
+ * AutoReport, as on a new table. Nothing else is written, so an existing table keeps every
+ * property nobody asked to change. A table extension comes back unchanged.
+ */
+export function applyNewMemberDefaults(
+  before: string,
+  after: string,
+  relationOnDelete: Record<string, string> = {},
+): TableBpDefaultsResult {
+  const unchanged = { xml: after, notes: [] };
+  if (!/<AxTable[\s>]/.test(before) || !/<AxTable[\s>]/.test(after)) return unchanged;
+  const crlf = /\r\n/.test(after);
+  let x = crlf ? after.replace(/\r\n/g, '\n') : after;
+  const u = detectIndentUnit(x);
+  const notes: string[] = [];
+
+  const leaveAlone = [memberNames(before, 'AxTableField'), groupedFieldNames(x, u), SYSTEM_FIELDS];
+  const newFields = readFields(x, u).map(f => f.name)
+    .filter(n => !leaveAlone.some(names => names.has(n.toLowerCase())));
+  if (newFields.length > 0) {
+    x = addToGroup(ensureFieldGroups(x, u), u, 'AutoReport', newFields);
+    notes.push(`new fields added to field group AutoReport: ${newFields.join(', ')}`);
+  }
+
+  x = applyRelationProperties(x, u, relationOnDelete, notes, memberNames(before, 'AxTableRelation'));
+
+  if (notes.length === 0) return unchanged;
   return { xml: crlf ? x.replace(/\n/g, '\r\n') : x, notes };
 }
 

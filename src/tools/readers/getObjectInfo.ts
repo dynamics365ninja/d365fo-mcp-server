@@ -44,7 +44,7 @@ const OPTIONS_DESCRIPTION =
   'Class: { "compact": false } for full source, { "methodOffset": 15 } for next method page, ' +
   '{ "members": "names" } for fast member-name list (add "prefix" to filter), ' +
   '{ "method": "validateWrite", "include": "signature" } for ONE method (include: signature | source | both). ' +
-  'Table: { "fieldsOffset": 50 } for the next field page, { "fieldFilter": "Invoice" } to list only matching fields, ' +
+  'Table and data-entity: { "fieldsOffset": 50 } for the next field page, { "fieldFilter": "Invoice" } to list only matching fields, ' +
   '{ "relations": true } for the relation list, { "compact": false } for method bodies + relations. ' +
   'Report: { "includeRdl": true }. Form: { "searchControl": "AccountNum" }, { "maxControls": 300 }. Macro: { "filter": "Path" }. ignore-diagnostic-list: { "path": "MyTable", "moniker": "BPError" } filters entries (name = list file or model name). ' +
   'Any type: { "include": "xml" } returns the raw AOT XML and its path — use it instead of shelling out to ' +

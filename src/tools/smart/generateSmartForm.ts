@@ -44,7 +44,7 @@ import { recordCreatedArtifact } from '../../workspace/createdArtifactLedger.js'
 
 /**
  * Symbol types a form datasource may bind to. Views are indexed as 'view'
- * (see symbolIndex.indexViews) and are legal in <Table> just like tables.
+ * (see writeView in objectRows.ts) and are legal in <Table> just like tables.
  */
 const DATASOURCE_TYPES = ['table', 'view'] as const;
 

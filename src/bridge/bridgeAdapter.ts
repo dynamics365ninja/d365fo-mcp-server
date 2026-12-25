@@ -1398,19 +1398,21 @@ function formatView(v: BridgeViewInfo): string {
 export async function tryBridgeDataEntity(
   bridge: BridgeClient | undefined,
   entityName: string,
+  fieldsOffset = 0,
+  fieldFilter?: string,
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
   try {
     const e = await bridge.readDataEntity(entityName);
     if (!e) return null;
-    return { content: [{ type: 'text', text: formatDataEntity(e) }] };
+    return { content: [{ type: 'text', text: formatDataEntity(e, fieldsOffset, fieldFilter) }] };
   } catch (err) {
     recordBridgeFailure(`readDataEntity(${entityName})`, err);
     return null;
   }
 }
 
-function formatDataEntity(e: BridgeDataEntityInfo): string {
+function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter?: string): string {
   let out = `DataEntity: ${e.name}\n`;
   if (e.model) out += `Model: ${e.model}\n`;
   if (e.label) out += `Label: ${e.label}\n`;
@@ -1428,21 +1430,22 @@ function formatDataEntity(e: BridgeDataEntityInfo): string {
     out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(ds => ds.table || ds.name).join(', ')}\n`;
   }
 
+  // Fields page like table fields (fieldsOffset / fieldFilter), each with its mapping.
+  // The list used to stop at 8 names and the mappings at 20, with no way to the rest.
+  const mappingOf = new Map((e.fieldMappings ?? []).map(fm => [fm.fieldName, fm]));
   if (e.fields && e.fields.length > 0) {
-    out += `\nFields (${e.fields.length}): `;
-    const fieldNames = e.fields.slice(0, 8).map(f => f.name);
-    out += fieldNames.join(', ');
-    if (e.fields.length > 8) out += ` ... (+${e.fields.length - 8} more)`;
-    out += '\n';
-  }
-
-  // Field mappings
-  if (e.fieldMappings && e.fieldMappings.length > 0) {
-    out += `\nField Mappings (${e.fieldMappings.length}):\n`;
-    for (const fm of e.fieldMappings.slice(0, 20)) {
-      out += `  ${fm.fieldName} → ${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}\n`;
+    const page = pageFields(e.fields, fieldsOffset, fieldFilter);
+    out += `\n${fieldsHeading(page)}:\n`;
+    for (const f of page.visible) {
+      const fm = mappingOf.get(f.name);
+      out += fm ? `  ${f.name} → ${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}\n` : `  ${f.name}\n`;
     }
-    if (e.fieldMappings.length > 20) out += `  ... (+${e.fieldMappings.length - 20} more)\n`;
+    out += fieldsFooter(page);
+  } else if (e.fieldMappings && e.fieldMappings.length > 0) {
+    const page = pageFields(e.fieldMappings.map(fm => ({ ...fm, name: fm.fieldName })), fieldsOffset, fieldFilter);
+    out += `\nField Mappings — ${fieldsHeading(page)}:\n`;
+    for (const fm of page.visible) out += `  ${fm.fieldName} → ${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}\n`;
+    out += fieldsFooter(page);
   }
 
   // Computed columns
@@ -1682,7 +1685,7 @@ const BRIDGE_MODIFY_OPS = new Set([
   // Renaming a control an extension defines edits its own XML (name, wrapper, references): no C# op.
   'rename-control',
   // No C# op writes <Parts> of a form or form extension: served by a direct-XML writer.
-  'add-part',
+  'add-part', 'remove-part',
   // The duty and privilege lists of a role or duty: XML-only for the same reason.
   'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',
   // AxIgnoreDiagnosticList is not an AOT object at all — MetadataWriteService has

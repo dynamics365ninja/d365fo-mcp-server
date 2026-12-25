@@ -76,7 +76,7 @@ export const d365foFileTool = {
           type: 'string',
           description: '.rnrproj path, auto-detected.',
         },
-        xmlContent: { type: 'string', description: 'Complete XML written verbatim (overwrite=true to replace).' },
+        xmlContent: { type: 'string', description: 'Complete XML to write (overwrite=true to replace).' },
         overwrite: { type: 'boolean', default: false },
         groundingToken: {
           type: 'string',
@@ -96,7 +96,7 @@ export const d365foFileTool = {
             'add-delete-action', 'remove-delete-action',
             'add-field-group', 'remove-field-group', 'add-field-to-field-group', 'remove-field-from-field-group',
             'add-field-modification',
-            'add-data-source', 'add-control', 'remove-control', 'rename-control', 'add-part',
+            'add-data-source', 'add-control', 'remove-control', 'rename-control', 'add-part', 'remove-part',
             'add-entry-point', 'remove-entry-point', 'add-data-entity-permission',
             'add-service-operation', 'remove-service-operation',
             'add-duty', 'remove-duty', 'add-privilege', 'remove-privilege',

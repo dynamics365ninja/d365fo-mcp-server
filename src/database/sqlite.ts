@@ -145,14 +145,20 @@ export class Database {
    * throws. Matches better-sqlite3's `db.transaction(fn)`: arguments passed to
    * the returned function are forwarded to `fn`, and the return value is
    * `fn`'s.
+   *
+   * `immediate` takes the write lock at the start. A transaction that reads before it
+   * writes needs it: SQLite does not let it wait for another writer once it has read.
    */
-  transaction<Args extends unknown[], T>(fn: (...args: Args) => T): (...args: Args) => T {
+  transaction<Args extends unknown[], T>(
+    fn: (...args: Args) => T,
+    options: { immediate?: boolean } = {},
+  ): (...args: Args) => T {
     return (...args: Args): T => {
       const depth = this.txDepth++;
       const nested = depth > 0;
       const savepoint = `d365fo_sp_${depth}`;
 
-      this.handle.exec(nested ? `SAVEPOINT ${savepoint}` : 'BEGIN');
+      this.handle.exec(nested ? `SAVEPOINT ${savepoint}` : options.immediate ? 'BEGIN IMMEDIATE' : 'BEGIN');
       try {
         const result = fn(...args);
         this.handle.exec(nested ? `RELEASE ${savepoint}` : 'COMMIT');

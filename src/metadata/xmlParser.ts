@@ -92,7 +92,7 @@ export interface XppClassExtensionRecord extends XppExtensionMembers {
  * The AOT has no AxClassExtension artifact — class extensions are ordinary
  * AxClass files — so these records are the only source of class-extension rows
  * in symbols/extension_metadata. Extraction writes them into the
- * `class-extensions/` folder symbolIndex.indexExtensions already reads, in the
+ * `class-extensions/` folder the index build already reads, in the
  * shape parseExtensionFile emits for the other extension kinds (#693).
  */
 export function buildClassExtensionRecord(
@@ -1258,7 +1258,7 @@ export class XppMetadataParser {
     label?: string;
     group?: string;
     licensePackage?: string;
-    type?: string;
+    licenseType?: string;
     sourcePath: string;
   }>> {
     try {
@@ -1273,7 +1273,7 @@ export class XppMetadataParser {
           label: root.Label || undefined,
           group: root.Group || undefined,
           licensePackage: root.Package || undefined,
-          type: root.Type || undefined,
+          licenseType: root.Type || undefined,
           sourcePath: filePath,
         },
       };
