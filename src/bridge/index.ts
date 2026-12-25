@@ -85,5 +85,6 @@ export {
   tryBridgeCompletion,
   tryBridgeCocExtensions,
   tryBridgeEventHandlers,
+  bridgeEventSubscriberCandidates,
   tryBridgeApiUsageCallers,
 } from './bridgeAdapter.js';

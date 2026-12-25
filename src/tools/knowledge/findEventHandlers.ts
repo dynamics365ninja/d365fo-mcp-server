@@ -8,10 +8,12 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
-import { tryBridgeEventHandlers } from '../../bridge/index.js';
+import { bridgeEventSubscriberCandidates, tryBridgeEventHandlers } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
 import { subscribesToFtsMatch } from '../../utils/symbolLookup.js';
-import { describeHandlerKind, eventHandlersIndexed, eventKey, queryEventHandlers } from './eventHandlerRows.js';
+import {
+  confirmXrefCandidates, describeHandlerKind, eventHandlersIndexed, eventKey, queryEventHandlers,
+} from './eventHandlerRows.js';
 
 /** Static handlers listed per call; the total is always reported when there are more. */
 const STATIC_LIMIT = 100;
@@ -87,17 +89,28 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
 
     const targetName = args.targetClass || args.targetTable!;
 
-    // Bridge fast-path (DYNAMICSXREFDB): supports eventName and handlerType filtering directly in C#
-    const bridgeResult = await tryBridgeEventHandlers(
-      xrefSource(context),
-      targetName,
-      args.eventName,
-      args.handlerType,
-    );
-    if (bridgeResult) return bridgeResult;
-
-    // Fallback: SQLite index
     const rdb = context.symbolIndex.getReadDb();
+    const attributesIndexed = eventHandlersIndexed(rdb);
+
+    // With the attribute index, the cross-reference database only supplies candidates:
+    // its query matches any reference from a handler-looking class (960 "handlers" for
+    // SalesLine), so each candidate is confirmed by its attribute below. Without it, the
+    // xref answer is the best there is and is returned as before.
+    let xrefCandidates: Awaited<ReturnType<typeof bridgeEventSubscriberCandidates>> = null;
+    if (attributesIndexed) {
+      if (args.handlerType !== 'delegate') {
+        xrefCandidates = await bridgeEventSubscriberCandidates(xrefSource(context), targetName);
+      }
+    } else {
+      const bridgeResult = await tryBridgeEventHandlers(
+        xrefSource(context),
+        targetName,
+        args.eventName,
+        args.handlerType,
+      );
+      if (bridgeResult) return bridgeResult;
+    }
+
     const isTable = !!args.targetTable;
 
     let output = `Event Handlers for: ${targetName} (${isTable ? 'table' : 'class'} events)\n`;
@@ -108,7 +121,7 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
     // index time. An index built before that table existed falls back to the
     // SubscribesTo-only search below and says so.
     const notes: string[] = [];
-    const attributeIndex = args.handlerType !== 'delegate' && eventHandlersIndexed(rdb);
+    const attributeIndex = args.handlerType !== 'delegate' && attributesIndexed;
     let indexedStatic: ReturnType<typeof queryEventHandlers> = { rows: [], total: 0 };
     if (attributeIndex) {
       indexedStatic = queryEventHandlers(rdb, targetName, { event: args.eventName, limit: STATIC_LIMIT });
@@ -304,6 +317,22 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
             output += `    ${h.handlerClass}.${h.handlerMethod} [${h.model}]\n`;
           }
         }
+      }
+    }
+
+    if (xrefCandidates) {
+      const c = confirmXrefCandidates(rdb, targetName, xrefCandidates.result.handlers, args.eventName);
+      output += `\nCross-reference check (${xrefCandidates.source}): ${xrefCandidates.result.handlers.length} candidate(s), ` +
+        `${c.confirmed} confirmed by attribute, ${c.dropped} plain reference(s) dropped.\n`;
+      if (c.unindexed.length > 0) {
+        output += `Unconfirmed: these classes reference ${targetName} but are not in the symbol index, so their attribute cannot be read:\n`;
+        for (const h of c.unindexed.slice(0, DELEGATE_LIMIT)) {
+          output += `    ${h.className}${h.methodName ? `.${h.methodName}` : ''}${h.module ? ` [${h.module}]` : ''}\n`;
+        }
+        if (c.unindexed.length > DELEGATE_LIMIT) output += `    ... ${c.unindexed.length - DELEGATE_LIMIT} more\n`;
+      }
+      if (xrefCandidates.result.scanCapped) {
+        notes.push(`The cross-reference scan stopped after ${xrefCandidates.result.scanned ?? '?'} references, so the candidate list may be incomplete.`);
       }
     }
 
