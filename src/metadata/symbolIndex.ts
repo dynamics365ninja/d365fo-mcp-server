@@ -1810,10 +1810,15 @@ export class XppSymbolIndex {
    */
   private recordEventHandlers(symbol: XppSymbol, symbolId: number): void {
     const source = symbol.source || symbol.sourceSnippet;
+    let clear = this.stmtCache.get('clearEventHandlers');
+    if (!clear) {
+      clear = this.db.prepare('DELETE FROM event_handlers WHERE handler_class = ? AND handler_method = ? AND model = ?');
+      this.stmtCache.set('clearEventHandlers', clear);
+    }
+    // Also for a method without an attribute: it may have just lost the one it had.
+    clear.run(symbol.parentName!, symbol.name, symbol.model);
     if (!mayHaveEventHandlerAttribute(source)) return;
     const attrs = parseEventHandlerAttributes(source);
-    this.db.prepare('DELETE FROM event_handlers WHERE handler_class = ? AND handler_method = ? AND model = ?')
-      .run(symbol.parentName!, symbol.name, symbol.model);
     if (attrs.length === 0) return;
     let insert = this.stmtCache.get('addEventHandler');
     if (!insert) {

@@ -118,12 +118,13 @@ function callArguments(source: string, open: number): string | null {
  */
 export function parseEventHandlerAttributes(source: string | undefined | null): EventHandlerAttribute[] {
   if (!mayHaveEventHandlerAttribute(source)) return [];
-  const text = source as string;
-  const bodyStart = text.indexOf('{');
-  const header = (bodyStart === -1 ? text : text.slice(0, bodyStart))
-    // Strip comments so a commented-out attribute does not count.
+  // Comments go first: a commented-out attribute does not count, and a brace in a doc
+  // comment ({@link ...}) above the attribute is not the start of the body.
+  const text = (source as string)
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/\/\/[^\n]*/g, ' ');
+  const bodyStart = text.indexOf('{');
+  const header = bodyStart === -1 ? text : text.slice(0, bodyStart);
 
   const found: EventHandlerAttribute[] = [];
   ATTRIBUTE_START.lastIndex = 0;

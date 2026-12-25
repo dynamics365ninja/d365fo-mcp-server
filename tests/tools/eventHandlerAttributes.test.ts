@@ -159,6 +159,22 @@ describe('extension_info events read the event_handlers table', () => {
     expect(index.db.prepare('SELECT COUNT(*) AS n FROM event_handlers').get().n).toBe(0);
   });
 
+  it('drops the row when the method loses its attribute', () => {
+    const index = indexWith(HANDLERS.slice(0, 1));
+    index.addSymbol({
+      name: 'onInserted', type: 'method', parentName: 'ContosoCustTableHandler', model: 'ContosoExt',
+      filePath: 'K:\\ContosoExt\\AxClass\\ContosoCustTableHandler.xml',
+      source: 'public static void onInserted() { }',
+    });
+    expect(index.db.prepare('SELECT COUNT(*) AS n FROM event_handlers').get().n).toBe(0);
+  });
+
+  it('reads an attribute below a doc comment that contains a brace', () => {
+    const attrs = parseEventHandlerAttributes(
+      '/// Handles {CustTable}.\n[DataEventHandler(tableStr(CustTable), DataEventType::Inserted)]\npublic static void onInserted() { }');
+    expect(attrs.map(a => a.target)).toEqual(['CustTable']);
+  });
+
   it('says a reindex is needed on an index without the table rows', async () => {
     const index: any = new XppSymbolIndex(':memory:', ':memory:');
     open.push(index);
