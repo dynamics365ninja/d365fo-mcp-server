@@ -791,7 +791,8 @@ export function checkXrefSqlite(store: SettingsStore): CheckResult | null {
           severity: 'warn',
           message:
             `Cross-reference SQLite file has no references for the custom model(s) ${missing.join(', ')} ` +
-            `(${st.modules} modules, exported ${st.exportedAt ?? '(unknown)'}, ${file}); where-used answers leave them out`,
+            `(${st.modules} modules, exported ${st.exportedAt ?? '(unknown)'}, ${file}); where-used answers leave them out. ` +
+            'Matched by model name: ignore this for a model whose package has another name',
           fix: 'export the cross-reference database of this environment again, after a build with cross-references of those models',
         };
       }
