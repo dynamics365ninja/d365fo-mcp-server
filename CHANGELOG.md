@@ -400,6 +400,14 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`add-part` checks the menu item that opens the part.** It wrote any `menuItemName` (or
+  the `partName` it defaults to) without looking, so a misspelled name or an action menu
+  item produced a part that fails only when the form opens. Now, as the security writers do
+  for duties and privileges: a display menu item found in the symbol index is written
+  silently, a name that exists only as an action or output menu item is refused (a part
+  opens through a display menu item), and a name the index does not have is written with a
+  warning to check the spelling.
+
 - **`get_object_info(data-entity)` pages its fields like a table, and each field shows its
   mapping.** The bridge reader listed the first 8 entity fields followed by `(+N more)` and
   the first 20 field mappings, with no way to see the rest, so a standard customer entity
