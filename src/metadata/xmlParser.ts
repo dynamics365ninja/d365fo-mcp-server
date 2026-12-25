@@ -1258,7 +1258,7 @@ export class XppMetadataParser {
     label?: string;
     group?: string;
     licensePackage?: string;
-    type?: string;
+    licenseType?: string;
     sourcePath: string;
   }>> {
     try {
@@ -1273,7 +1273,7 @@ export class XppMetadataParser {
           label: root.Label || undefined,
           group: root.Group || undefined,
           licensePackage: root.Package || undefined,
-          type: root.Type || undefined,
+          licenseType: root.Type || undefined,
           sourcePath: filePath,
         },
       };
