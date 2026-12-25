@@ -3273,9 +3273,11 @@ export class XppSymbolIndex {
       // into parent_name, not name, so an object search for the form's name is not flooded
       // with its methods. Indexed with their source, so where-used searches them.
       this.db.prepare(
-        `DELETE FROM symbols WHERE type = 'form-method' AND model = ?
-            AND (parent_name = ? OR substr(parent_name, 1, ?) = ?)`,
-      ).run(model, formName, formName.length + 1, `${formName}.`);
+        // A range ('.' up to '/', the next character) and +model keep both halves on
+        // idx_type_parent; the build runs this once per form.
+        `DELETE FROM symbols WHERE type = 'form-method' AND +model = ?
+            AND (parent_name = ? OR (parent_name >= ? AND parent_name < ?))`,
+      ).run(model, formName, `${formName}.`, `${formName}/`);
       const formMethods = [
         ...(Array.isArray(formData.methods) ? formData.methods : []),
         ...(Array.isArray(formData.memberMethods) ? formData.memberMethods : []),
