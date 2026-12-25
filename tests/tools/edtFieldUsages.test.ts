@@ -37,7 +37,7 @@ function makeDb(edts: Array<{ name: string; extends?: string }>, fields: FieldRo
   db.exec(`
     CREATE TABLE edt_metadata (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      edt_name TEXT NOT NULL, extends TEXT, enum_type TEXT, reference_table TEXT,
+      edt_name TEXT COLLATE NOCASE NOT NULL, extends TEXT, enum_type TEXT, reference_table TEXT,
       relation_type TEXT, string_size TEXT, database_string_size TEXT,
       display_length TEXT, label TEXT, model TEXT NOT NULL
     );

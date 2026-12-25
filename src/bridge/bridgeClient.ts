@@ -135,7 +135,7 @@ const RETRYABLE_METHODS = new Set([
   'readSecurityDuty', 'readSecurityRole', 'readMenuItem', 'readTableExtensions',
   'getMethodSource', 'searchObjects', 'listObjects', 'findReferences',
   'getCompletionMembers', 'findExtensionClasses', 'findEventSubscribers',
-  'findApiUsageCallers', 'resolveObjectInfo', 'validateObject', 'discoverFormPatterns',
+  'findApiUsageCallers', 'listXrefModules', 'resolveObjectInfo', 'validateObject', 'discoverFormPatterns',
   'roundTripXml',
 ]);
 
@@ -933,6 +933,12 @@ export class BridgeClient extends EventEmitter {
     if (eventName) params.eventName = eventName;
     if (handlerType) params.handlerType = handlerType;
     return this.call<BridgeEventSubscriberResult | null>('findEventSubscribers', params);
+  }
+
+  /** Module (package) names the cross-reference database holds references for. */
+  async listModules(): Promise<string[] | null> {
+    const r = await this.call<{ modules?: string[] } | null>('listXrefModules', {});
+    return r?.modules ?? null;
   }
 
   async findApiUsageCallers(apiName: string, limit?: number): Promise<BridgeApiUsageCallersResult | null> {

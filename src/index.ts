@@ -16,6 +16,7 @@ import { dirname, resolve } from 'path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createXppMcpServer } from './server/mcpServer.js';
 import { preloadToolModules } from './tools/toolModules.js';
+import { isCorruptDatabaseError } from './database/corruption.js';
 import { XppSymbolIndex } from './metadata/symbolIndex.js';
 import { shouldWarmIndexes, warmIndexes, renderWarmupReport } from './metadata/indexWarmup.js';
 import { canIndexOffThread, indexMetadataOffThread } from './metadata/startupIndexing.js';
@@ -33,6 +34,7 @@ import { configurationFileFound, unreadableConfigFiles, loadedEnvFile } from './
 import { setModelObjectNameSource } from './utils/modelPrefixInference.js';
 import { trackBridgeStartup } from './bridge/bridgeReadiness.js';
 import { describeXrefSource } from './xref/xrefSource.js';
+import { coverageSummary, getXrefCoverage } from './xref/xrefCoverage.js';
 import { startLoopLagMonitor } from './utils/loopLag.js';
 import { warmPackagesRoots } from './utils/packagesRoot.js';
 import {
@@ -336,7 +338,7 @@ async function initializeServices() {
       console.error(statusLine('err', 'Failed to open database:'), error);
 
       // If database is corrupted, delete it and create new empty one
-      if (error.code === 'SQLITE_CORRUPT' || error.message?.includes('malformed')) {
+      if (isCorruptDatabaseError(error)) {
         log.warn('Database is corrupted — removing and creating a fresh one' + glyph.ellipsis);
         try {
           await fs.unlink(DB_PATH);
@@ -608,6 +610,13 @@ async function initializeBridge(targetContext: import('./types/context.js').XppS
       // metadata handles rather than being cut off mid-file.
       onShutdown('C# bridge', () => bridge.dispose());
       const cap = `metadata ${bridge.metadataAvailable ? 'yes' : 'no'} ${glyph.dot} xref ${bridge.xrefAvailable ? 'yes' : 'no'}`;
+      if (bridge.xrefAvailable) {
+        // One Modules query, cached for every later answer (xrefCoverage.ts). Logged here
+        // so a database of another environment shows up at startup, not in a wrong answer.
+        void getXrefCoverage(bridge, (targetContext as any).symbolIndex?.getReadDb?.()).then(cov => {
+          if (cov && cov.missing.length > 0) console.error(`[xref] Cross-reference database ${coverageSummary(cov)}`);
+        });
+      }
       return { ok: true, summary: `C# bridge connected (${devEnvType}) ${glyph.dot} ${cap}` };
     }
     return {

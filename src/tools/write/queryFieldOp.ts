@@ -45,7 +45,7 @@ export function indexedTableFieldStatus(db: any, table: string, field: string): 
     if (base?.extends_class) return 'unknown';
     const rows = db
       .prepare(
-        "SELECT added_fields FROM extension_metadata WHERE base_object_name = ? COLLATE NOCASE " +
+        "SELECT added_fields FROM extension_metadata WHERE base_object_name = ? " +
         "AND extension_type IN ('table-extension','view-extension','map-extension','data-entity-extension')",
       )
       .all(table) as Array<{ added_fields: string | null }>;

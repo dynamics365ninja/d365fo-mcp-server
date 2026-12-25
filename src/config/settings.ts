@@ -856,6 +856,22 @@ export const SETTINGS: Setting[] = [
     default: true,
   },
   {
+    path: 'index.methodSourceFts',
+    env: 'METHOD_SOURCE_FTS',
+    section: 'index',
+    tier: 'advanced',
+    type: 'boolean',
+    label: 'Full-text index of whole method bodies',
+    description:
+      'Adds a second full-text index over the complete source of every indexed method, so find_references ' +
+      'without a cross-reference database finds a call or field use anywhere in a method, not only in its ' +
+      'first ten lines. Kept in its own table (symbols_source_fts) so name searches keep their speed. ' +
+      'Grows the database by about 0.25 bytes per byte of method source: roughly 0.15 GB for a full ' +
+      'standard + custom index (measured on 640 MB of shipped method source). Takes effect at the next full ' +
+      'index build, which fills the table (or drops it when turned off).',
+    default: false,
+  },
+  {
     path: 'index.bpCatalogPath',
     env: 'BP_CATALOG_PATH',
     section: 'index',

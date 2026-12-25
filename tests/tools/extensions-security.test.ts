@@ -263,7 +263,7 @@ describe('get_security_artifact_info', () => {
       file_path: '/SecurityDuties/CustTableMaintain.xml',
     });
     db.stmt.all.mockReturnValue([
-      { name: 'CustTableFullControl', type: 'security-privilege', model: 'ApplicationSuite' },
+      { privilege_name: 'CustTableFullControl', entry_point_name: 'CustTable', role_name: 'SalesClerk' },
     ]);
 
     const result = await securityArtifactInfoTool(
@@ -301,17 +301,18 @@ describe('get_security_coverage_for_object', () => {
 
     // menu items → privileges → duties → roles chain
     db.stmt.all
-      .mockReturnValueOnce([{ name: 'SalesTableOpen', type: 'menu-item-display', model: 'ApplicationSuite' }])
-      .mockReturnValueOnce([{ name: 'SalesTableView', type: 'security-privilege', model: 'ApplicationSuite' }])
-      .mockReturnValueOnce([{ name: 'SalesOrderView', type: 'security-duty', model: 'ApplicationSuite' }])
-      .mockReturnValueOnce([{ name: 'SalesClerk', type: 'security-role', model: 'ApplicationSuite' }]);
+      .mockReturnValueOnce([{ name: 'SalesTable', type: 'form', model: 'ApplicationSuite' }]) // canonical name
+      .mockReturnValueOnce([{ menu_item_name: 'SalesTableOpen', menu_item_type: 'display' }])
+      .mockReturnValueOnce([{ entry_point_name: 'SalesTableOpen', privilege_name: 'SalesTableView' }])
+      .mockReturnValueOnce([{ privilege_name: 'SalesTableView', duty_name: 'SalesOrderView' }])
+      .mockReturnValueOnce([{ duty_name: 'SalesOrderView', role_name: 'SalesClerk' }]);
 
     const result = await securityCoverageInfoTool(
       req('get_security_coverage_for_object', { objectName: 'SalesTable', objectType: 'form' }),
       ctx,
     );
     expect(result.isError).toBeFalsy();
-    expect(result.content[0].text).toContain('SalesTable');
+    expect(result.content[0].text).toMatch(/SalesTableOpen.*SalesTableView.*SalesOrderView.*SalesClerk/s);
   });
 
   it('returns no-coverage message when no roles grant access', async () => {
