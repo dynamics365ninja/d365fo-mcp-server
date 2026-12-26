@@ -106,6 +106,10 @@ export class Database {
     return this.handle.isOpen;
   }
 
+  get inTransaction(): boolean {
+    return this.handle.isTransaction;
+  }
+
   /**
    * `PRAGMA <source>`. With `{ simple: true }` returns the first column of the
    * first row (better-sqlite3's shorthand for scalar pragmas such as

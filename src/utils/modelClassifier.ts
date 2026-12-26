@@ -745,25 +745,23 @@ function matchesPattern(pattern: string, modelName: string): boolean {
  * @returns true if model is custom, false if standard
  */
 export function isCustomModel(modelName: string): boolean {
-  if (isAutoDetectedCustomModel(modelName)) {
-    return true;
-  }
+  return customModelFilter()(modelName);
+}
 
+/** Resolve the current settings once when testing a whole list of indexed models. */
+export function customModelFilter(): (modelName: string) => boolean {
   // The configured target model (D365FO_MODEL_NAME) is custom by definition — it was
   // named deliberately as the write target. Checked independently of the ISV prefix,
   // which is often just an abbreviation of the model name and would fail startsWith() below.
-  const configuredModel = getConfiguredModelName();
-  if (configuredModel && configuredModel.toLowerCase() === modelName.toLowerCase()) {
-    return true;
-  }
-
+  const configuredModel = getConfiguredModelName().toLowerCase();
   const customModels = getCustomModels();
   const extensionPrefix = getExtensionPrefix();
 
-  const isInCustomList = customModels.some(pattern => matchesPattern(pattern, modelName));
-  const hasExtensionPrefix = matchesExtensionPrefix(extensionPrefix, modelName);
-
-  return isInCustomList || hasExtensionPrefix;
+  return modelName =>
+    isAutoDetectedCustomModel(modelName) ||
+    (configuredModel !== '' && configuredModel === modelName.toLowerCase()) ||
+    customModels.some(pattern => matchesPattern(pattern, modelName)) ||
+    matchesExtensionPrefix(extensionPrefix, modelName);
 }
 
 /**

@@ -28,7 +28,9 @@ try {
     // to wait far longer than the 5 s used elsewhere.
     db.pragma('busy_timeout = 120000');
     const started = Date.now();
-    db.exec(sql);
+    // Some deferred indexes include a backfill and maintenance triggers. A
+    // reader must never see the table until all three are in place.
+    db.transaction(() => db.exec(sql), { immediate: true })();
     parentPort!.postMessage({ ok: true, elapsedMs: Date.now() - started });
   } finally {
     db.close();

@@ -454,6 +454,25 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`search` finds fragments inside X++ names faster.** When the full-text search
+  finds nothing, the server now checks a short list of candidates from a trigram
+  index. Broad fragments and searches during the upgrade can still use the previous
+  scan. The extra index builds automatically on first open, in the background for
+  large databases. It uses additional disk space. Repeated searches reuse a bounded
+  set of results until the index changes. Model settings and file checks stay live.
+  No manual reindex needed.
+
+- **Looking up labels in a large label file is faster.** `labels(action="info")`
+  reuses the list of file paths until the labels database changes. Each lookup
+  still checks the files on disk. A lookup by ID and model now seeks by ID even
+  when SQLite has no statistics yet. No reindex needed.
+
+- **`find_references` can stop after enough matching methods are found.** Without
+  a cross-reference database, the server now reads matching row IDs directly from
+  the full-text indexes. A method matching both the preview and full source counts
+  once. When a limit cuts off results, the subset can change because matches now
+  arrive in row ID order. No reindex needed.
+
 - **`extension_info(mode="coc")` lists custom models first, with every class named in one
   compact line before the details, and an untyped `search` ranks objects above fields and
   methods.** `extension_info` is capped at 6,000 characters, and its lists came sorted

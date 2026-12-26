@@ -1109,14 +1109,21 @@ function ftsMethodSearch(db: any, term: string, limit: number, extraColumns?: st
   // With index.methodSourceFts the complete method body is searched as well, so a
   // call on line 11 or later of its caller is found.
   const fullSource = methodSourceFtsReady(db);
+  // Let FTS drive the join. Two OR-ed IN lists can make SQLite walk every method
+  // by type for a rare name, and even one IN list collects every hit before LIMIT.
+  // Both FTS cursors yield ordered rowids, so SQLite can merge the UNION as it
+  // goes, counting a method found in both its preview and body only once.
+  const hits = fullSource
+    ? `SELECT rowid AS id FROM symbols_fts WHERE symbols_fts MATCH ?
+       UNION
+       SELECT rowid AS id FROM ${METHOD_SOURCE_FTS_TABLE} WHERE ${METHOD_SOURCE_FTS_TABLE} MATCH ?
+       ORDER BY id`
+    : 'SELECT rowid AS id FROM symbols_fts WHERE symbols_fts MATCH ?';
   try {
     const stmt = db.prepare(`
       SELECT s.name, s.parent_name, s.file_path, s.model, s.source_snippet, s.source
-      FROM symbols s
+      FROM (${hits}) hits CROSS JOIN symbols s ON s.id = hits.id
       WHERE s.type IN ('method', 'form-method')
-        AND (s.id IN (SELECT rowid FROM symbols_fts WHERE symbols_fts MATCH ?)${fullSource
-          ? `\n             OR s.id IN (SELECT rowid FROM ${METHOD_SOURCE_FTS_TABLE} WHERE ${METHOD_SOURCE_FTS_TABLE} MATCH ?)`
-          : ''})
       LIMIT ?
     `);
     return (fullSource ? stmt.all(ftsQuery, `"${safe}"`, limit) : stmt.all(ftsQuery, limit)) as any[];
