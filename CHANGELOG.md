@@ -461,7 +461,8 @@ those are called out explicitly below.
   large databases. When several servers share one database, the first one builds it
   and the others skip it. It uses additional disk space. Repeated searches reuse a
   bounded set of results until the index changes. Model settings and file checks stay
-  live. No manual reindex needed.
+  live. No manual reindex needed. If the index is ever damaged,
+  `npm run db-maintenance -- repair-fts` drops it and the next start builds it again.
 
 - **Looking up labels in a large label file is faster.** `labels(action="info")`
   reuses the list of file paths until the labels database changes. Each lookup
