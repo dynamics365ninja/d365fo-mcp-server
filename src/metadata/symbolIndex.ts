@@ -13,11 +13,12 @@ import { renderMethodSignature } from './xppDeclaration.js';
 import { clearObjectRows, writeObjectRows } from './objectRows.js';
 import { mayHaveEventHandlerAttribute, parseEventHandlerAttributes } from './eventHandlerAttributes.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
+import { BUILD_NAME_INDEX, NAME_INDEX_READY, nameTrigrams } from './symbolNameIndex.js';
 import { METHOD_SOURCE_FTS_META, METHOD_SOURCE_FTS_TABLE, methodSourceFtsEnabled } from './methodSourceFtsSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
 import { upgradeReferenceTables } from './schemaUpgrades.js';
-import { isStandardModel } from '../utils/modelClassifier.js';
+import { customModelFilter, isStandardModel } from '../utils/modelClassifier.js';
 import { labelIdSpellings, parseLabelReference } from '../utils/labelReference.js';
 import { normalizeLabelText } from '../utils/labelText.js';
 import { c, log } from '../utils/terminalUi.js';
@@ -32,6 +33,16 @@ const isCI = (): boolean => {
 
 /** How many distinct queries keep a memoized "did you mean" candidate pool. */
 const SUGGESTION_CACHE_ENTRIES = 32;
+
+type LabelFilePath = { language: string; filePath: string; model: string };
+
+interface SearchSnapshot {
+  version: number;
+  changes: number;
+  models?: string[];
+  results: Map<string, XppSymbol[]>;
+  labelPaths: Map<string, LabelFilePath[]>;
+}
 
 /**
  * Case-insensitive order with the exact spelling as tie-break, so two calls on
@@ -456,6 +467,7 @@ export class XppSymbolIndex {
   // Per-connection prepared-statement cache.  Prepared statements are bound to
   // their originating connection and cannot be shared across connections.
   private perConnStmtCache = new WeakMap<Database, Map<string, Statement>>();
+  private searchSnapshots = new WeakMap<Database, SearchSnapshot>();
   // See XppSymbolIndexOptions. Held as fields so ensureDeferredIndexes() reads the
   // same answer whether it runs from the constructor or from a build script later.
   private backgroundIndexBuilds: boolean;
@@ -674,6 +686,10 @@ export class XppSymbolIndex {
       this.db.pragma('journal_mode = WAL'); // Write-Ahead Logging for better concurrency
     }
     this.db.pragma('synchronous = NORMAL'); // Faster writes, still crash-safe
+    // INSERT OR REPLACE fires DELETE triggers for the displaced row only with
+    // this on. The name index stays live even when the other FTS tables are
+    // rebuilt in bulk, so this applies to every write on the symbols connection.
+    this.db.pragma('recursive_triggers = ON');
     this.db.pragma('cache_size = -64000'); // 64MB cache (negative = kibibytes)
     this.db.pragma('temp_store = MEMORY'); // Store temp tables in memory
     // 1 GiB. The shipped symbol DB is ~2.3 GB and the labels DB ~0.9 GB, so the
@@ -1229,6 +1245,11 @@ export class XppSymbolIndex {
 
     const labelsPath = this.labelsDbPath;
     const work: Array<{ db: Database; dbFile: string; sql: string; name: string; drop?: boolean }> = [];
+    // The trigram table also reads all symbols once. Build scripts reach this
+    // point after bulk loading, and large existing indexes upgrade off-thread.
+    if (!this.db.prepare(NAME_INDEX_READY).get()) {
+      work.push({ db: this.db, dbFile: this.dbPath, name: 'symbols_name_fts', sql: BUILD_NAME_INDEX });
+    }
     for (const name of XppSymbolIndex.RETIRED_SYMBOL_INDEXES) {
       if (!missing(this.db, name)) {
         work.push({
@@ -1295,7 +1316,7 @@ export class XppSymbolIndex {
       if (isLarge(item.dbFile) && this.backgroundIndexBuilds && inWal) {
         this.buildIndexInWorker(item.dbFile, item.sql, item.name, item.drop === true);
       } else {
-        item.db.exec(item.sql);
+        item.db.transaction(() => item.db.exec(item.sql), { immediate: true })();
       }
     }
   }
@@ -1711,8 +1732,8 @@ export class XppSymbolIndex {
 
   /**
    * Store the event handler attributes of one method in event_handlers. Rows of an
-   * earlier version of the same method go first: INSERT OR REPLACE on symbols removes
-   * the old method row without firing the delete trigger.
+   * earlier version of the same method go first, including any orphaned by
+   * earlier versions that ran without recursive triggers.
    */
   private recordEventHandlers(symbol: XppSymbol, symbolId: number): void {
     const source = symbol.source || symbol.sourceSnippet;
@@ -1975,7 +1996,7 @@ export class XppSymbolIndex {
    * lower is better, and dropping the signature weight can only raise a row's score, so
    * fts_score >= fts_rank. Once a row's rank is worse than the limit-th best score, no later
    * row -- whose score is at least its rank, which is at least this one's -- can enter.
-   * Ties keep stream order.
+   * Ties keep stream order, so even a tie with the last slot cannot enter.
    */
   private static topByFtsScore<T extends { fts_rank: number; fts_score: number }>(
     rows: Iterable<T>,
@@ -1984,13 +2005,44 @@ export class XppSymbolIndex {
     const top: T[] = [];
     if (limit <= 0) return top;
     for (const row of rows) {
-      if (top.length >= limit && row.fts_rank > top[top.length - 1].fts_score) break;
+      if (top.length >= limit && row.fts_rank >= top[top.length - 1].fts_score) break;
       let i = top.length;
       while (i > 0 && top[i - 1].fts_score > row.fts_score) i--;
       top.splice(i, 0, row);
       if (top.length > limit) top.pop();
     }
     return top;
+  }
+
+  /**
+   * data_version changes on commits by OTHER connections, total_changes on
+   * this one's writes. Both counters are local to a connection. Never retain
+   * uncommitted reads, since rolling back doesn't reset total_changes.
+   */
+  private searchSnapshot(db: Database): SearchSnapshot | undefined {
+    if (db.inTransaction) return undefined;
+    const stamp = this.getReadStmt(db, 'search_snapshot', () =>
+      'SELECT data_version AS version, total_changes() AS changes FROM pragma_data_version',
+    ).get() as { version: number; changes: number };
+    let snapshot = this.searchSnapshots.get(db);
+    if (!snapshot || snapshot.version !== stamp.version || snapshot.changes !== stamp.changes) {
+      snapshot = { ...stamp, results: new Map(), labelPaths: new Map() };
+      this.searchSnapshots.set(db, snapshot);
+    }
+    return snapshot;
+  }
+
+  /** Cache only bounded, flat index rows. File existence and model scope stay live. */
+  private cachedRows<T extends object>(cache: Map<string, T[]> | undefined, key: string, read: () => T[]): T[] {
+    if (!cache || key.length > 2048) return read();
+    const hit = cache.get(key);
+    if (hit) return hit.map(row => ({ ...row }));
+    const rows = read();
+    if (rows.length <= 100) {
+      if (cache.size >= 64) cache.delete(cache.keys().next().value!);
+      cache.set(key, rows.map(row => ({ ...row })));
+    }
+    return rows;
   }
 
   /**
@@ -2008,81 +2060,74 @@ export class XppSymbolIndex {
     types?: string[],
     opts?: { substringFallback?: boolean }
   ): XppSymbol[] {
-    const ftsQuery = this.sanitizeFtsQuery(query);
-    const cacheKey = types?.length ? `search_typed_${types.join('_')}` : 'search_all';
-    
-    // PERFORMANCE: Select only essential columns, not s.* (avoids loading large text fields)
-    let sql = `
-      SELECT s.id, s.name, s.type, s.parent_name, s.signature, s.file_path, s.model, s.description
-        ${XppSymbolIndex.FTS_SCORE_COLUMNS}
-      FROM symbols_fts fts
-      JOIN symbols s ON s.id = fts.rowid
-      WHERE symbols_fts MATCH ?
-    `;
-    const params: any[] = [ftsQuery];
-    if (types && types.length > 0) {
-      sql += ` AND s.type IN (${types.map(() => '?').join(',')})`;  
-      params.push(...types);
-    }
-    sql += ` ORDER BY rank`;
-
     const db = this.getReadDb();
+    const key = JSON.stringify([query, limit, types, opts?.substringFallback !== false]);
+    const cache = this.searchSnapshot(db)?.results;
     try {
-      const stmt = this.getReadStmt(db, cacheKey, () => sql);
-      const rows = XppSymbolIndex.topByFtsScore(stmt.iterate(...params) as Iterable<any>, limit)
-        .map(row => this.rowToSymbol(row));
-      // FTS5's default tokenizer treats each name as one indivisible token and only
-      // matches token PREFIXES, so a mid-token substring query (e.g. "CategoryPropert"
-      // against "ProcurementProductCategoryPropertyEntity") is a syntactically valid
-      // query that legitimately returns zero rows. Fall back to LIKE in that case too,
-      // not only when FTS5 throws a syntax error — but only where that scan can pay
-      // for itself, since unlike the syntax-error path this one is reachable on every
-      // ordinary miss.
-      if (rows.length > 0) return rows;
-      if (opts?.substringFallback === false || !this.substringScanIsWorthIt(query)) return rows;
-      return this.likeFallbackSearch(db, query, limit, types);
+      return this.cachedRows(cache, key, () => {
+        const rows = this.rankedSymbols(db, query, limit, types);
+        // The default tokenizer only matches prefixes. A mid-token fragment
+        // such as CategoryPropert in ProcurementProductCategoryPropertyEntity
+        // needs the substring fallback even though the FTS query was valid.
+        if (rows.length || opts?.substringFallback === false || !this.substringScanIsWorthIt(query)) return rows;
+        return this.likeFallbackSearch(db, query, limit, types);
+      });
     } catch {
-      // FTS5 syntax error (e.g. user typed *, ", (, ), -) — fall back to LIKE contains search
+      // A failed FTS query still gets the literal fallback. Don't cache errors.
       return this.likeFallbackSearch(db, query, limit, types);
     }
   }
 
+  private rankedSymbols(
+    db: Database, query: string, limit: number, types: string[] = [], models: string[] = [],
+  ): XppSymbol[] {
+    // CROSS JOIN fixes the loop order. Drive from ranked FTS hits and fetch each
+    // by rowid, even when a type or model filter tempts SQLite to scan that group.
+    const key = `search_fts_${types.length}_${models.length}`;
+    const stmt = this.getReadStmt(db, key, () => {
+      let sql = `
+        SELECT s.id, s.name, s.type, s.parent_name, s.signature, s.file_path, s.model, s.description
+          ${XppSymbolIndex.FTS_SCORE_COLUMNS}
+        FROM symbols_fts fts
+        CROSS JOIN symbols s ON s.id = fts.rowid
+        WHERE symbols_fts MATCH ?
+      `;
+      if (models.length) sql += ` AND s.model IN (${models.map(() => '?').join(',')})`;
+      if (types.length) sql += ` AND s.type IN (${types.map(() => '?').join(',')})`;
+      return sql + ' ORDER BY rank';
+    });
+    const rows = stmt.iterate(this.sanitizeFtsQuery(query), ...models, ...types) as Iterable<any>;
+    return XppSymbolIndex.topByFtsScore(rows, limit).map(row => this.rowToSymbol(row));
+  }
+
   /**
-   * Is a leading-wildcard LIKE scan justified for this query?
-   *
-   * `name LIKE '%q%'` cannot use idx_symbols_name — SQLite scans the whole index
-   * (measured: 1.19M rows, ~300 ms warm and far worse cold, versus ~1 ms for the
-   * FTS miss it follows), synchronously, on exactly the path an agent hits when it
-   * guesses a name wrong. The syntax-error fallback could afford that because it
-   * was rare; the zero-row fallback happens on every ordinary miss, so it is only
-   * taken where it can actually return something:
-   *   - an empty query would match the entire corpus (LIKE '%%') and answer a
-   *     no-hit search with an arbitrary alphabetical slice of the index,
-   *   - a query containing whitespace can never match a symbol name, so the scan
-   *     is guaranteed to come back empty (contextRanker joins intent tokens with
-   *     spaces and would pay it on every miss),
-   *   - one or two characters are too unselective to be a useful substring probe.
-   *
-   * The whitespace rule held only while the scan looked for the query VERBATIM.
-   * A multi-word query is not one name — it is several substrings that must all
-   * appear in one name, and {@link queryTokens} turns it into exactly that, so
-   * the scan is no longer guaranteed empty and the guard no longer applies.
-   * Measured cost on the VM: `search(query="ProcessGuide AdjustIn")` returned
-   * nothing while `InventProcessGuideAdjustInController` sat in the index, which
-   * sent an eval run at an obsolete class it then had to roll back.
-   *
-   * Known limitation: the fallback only fires when FTS returns *nothing*, so one
-   * incidental hit (e.g. query "Propert" matching PropertyType by prefix) still
-   * hides the mid-token matches. Widening it to "fewer rows than limit" would put
-   * the scan back on the common path, which is the cost this guard exists to avoid.
+   * Only probe substrings on a zero-hit FTS search. Empty or very short
+   * fragments could match most names, and a leading-wildcard LIKE still
+   * walks the covering index when the trigram table is unavailable or the
+   * candidate set is too broad. For multi-word queries, require at least
+   * two useful tokens and match every one in the same name.
    */
   private substringScanIsWorthIt(query: string): boolean {
     const trimmed = query.trim();
     if (!/\s/.test(trimmed)) return trimmed.length >= 3;
-    // Every token must be selective on its own; one vague token ("get", "the")
-    // would drag the whole AND back to a corpus-wide match.
     const tokens = queryTokens(trimmed);
     return tokens.length >= 2;
+  }
+
+  /**
+   * null means use the covering scan. An empty candidate set is a real miss.
+   * For broad fragments, reading thousands of scattered rows to sort by name
+   * costs more than walking the ordered index and stopping at the first page.
+   * Keep the candidate list bounded and pass it to SQLite as one parameter.
+   */
+  private substringCandidates(db: Database, terms: string[]): string | null {
+    const match = nameTrigrams(terms);
+    if (!match || !this.getReadStmt(db, 'name_index_ready', () => NAME_INDEX_READY).get()) return null;
+    const stmt = this.getReadStmt(db, 'name_trigrams', () => `
+      SELECT CASE WHEN count(*) <= 1024 THEN json_group_array(rowid) END AS ids
+      FROM (SELECT rowid FROM symbols_name_fts WHERE symbols_name_fts MATCH ? LIMIT 1025)
+    `);
+    return (stmt.get(match) as { ids: string | null }).ids;
   }
 
   /**
@@ -2095,13 +2140,11 @@ export class XppSymbolIndex {
     // The term count is part of the SQL (one LIKE per token), so it must be part
     // of the statement-cache key — otherwise a two-token query reuses the
     // one-token statement and binds its parameters against the wrong arity.
-    const termCount = /\s/.test(query.trim()) ? Math.max(queryTokens(query.trim()).length, 1) : 1;
-    const fallbackCacheKey =
-      (types?.length ? `fallback_typed_${types.join('_')}` : 'fallback_all') + `_t${termCount}`;
     // ESCAPE '\' is required — without it the backslashes produced by
     // escapeLikePattern are literal characters and any query containing
     // '_' or '%' (e.g. "SalesLine_MyExt") silently matches nothing.
-    // Two phases, because the column list decides which index SQLite may use.
+    // For broad terms or while the trigram table is being built, the column
+    // list decides which index SQLite may use.
     //
     // Selecting the display columns forces `SCAN symbols USING INDEX
     // idx_symbols_name` - the index supplies the order, then every candidate row
@@ -2118,24 +2161,33 @@ export class XppSymbolIndex {
         .replace(/[%_]/g, '\\$&');
     };
     // A multi-word query means "a name containing all of these", so each token
-    // becomes its own LIKE and they are ANDed — still ONE covering scan, since
-    // the extra predicates are evaluated per candidate row rather than adding a
-    // pass. Searching for the raw string instead can only ever return nothing:
+    // becomes its own LIKE. Check every term against each candidate and apply
+    // the limit afterwards. Searching for the raw string can only return nothing:
     // no symbol name contains a space.
     // Trimmed: no symbol name starts or ends with whitespace, so padding in the
     // raw query would only ever turn a real match into a miss.
     const trimmedQuery = query.trim();
     const terms = /\s/.test(trimmedQuery) ? queryTokens(trimmedQuery) : [trimmedQuery];
     const searchTerms = terms.length > 0 ? terms : [trimmedQuery];
+    const idsJson = this.substringCandidates(db, searchTerms);
+    if (idsJson === '[]') return [];
+    const fallbackCacheKey = `fallback_${idsJson ? 'ids' : 'scan'}_${types?.length ?? 0}_t${searchTerms.length}`;
+    const from = idsJson
+      ? 'json_each(?) hits CROSS JOIN symbols s ON s.id = hits.value'
+      : 'symbols s';
     let fallbackSql =
-      `SELECT s.id FROM symbols s WHERE ` +
+      `SELECT s.id FROM ${from} WHERE ` +
       searchTerms.map(() => `s.name LIKE ? ESCAPE '\\'`).join(' AND ');
     const fallbackParams: any[] = searchTerms.map(t => `%${escapeLikePattern(t)}%`);
+    if (idsJson) fallbackParams.unshift(idsJson);
     if (types && types.length > 0) {
       fallbackSql += ` AND s.type IN (${types.map(() => '?').join(',')})`;
       fallbackParams.push(...types);
     }
-    fallbackSql += ` ORDER BY s.name LIMIT ?`;
+    // Keep the same page across both plans when members share a name.
+    fallbackSql += types && types.length > 1
+      ? ' ORDER BY s.name, s.type, s.id LIMIT ?'
+      : ' ORDER BY s.name, s.id LIMIT ?';
     fallbackParams.push(limit);
 
     const fallbackStmt = this.getReadStmt(db, fallbackCacheKey, () => fallbackSql);
@@ -2583,11 +2635,6 @@ export class XppSymbolIndex {
       // createFTSTriggers() is CREATE TRIGGER IF NOT EXISTS, so this also repairs a
       // database left trigger-less by an interrupted SKIP_FTS build.
       this.createFTSTriggers();
-      // Rows are written with INSERT OR REPLACE. SQLite fires delete triggers for the
-      // rows a REPLACE displaces ONLY when recursive triggers are enabled; without this
-      // the displaced row's symbols_fts entry would survive as an orphan pointing at a
-      // rowid that no longer exists in the content table.
-      this.db.pragma('recursive_triggers = ON');
     } else {
       // Disable FTS triggers during bulk insert — we rebuild FTS once at the end
       this.db.exec('DROP TRIGGER IF EXISTS symbols_ai;');
@@ -2661,7 +2708,6 @@ export class XppSymbolIndex {
 
     if (incrementalFts) {
       // FTS was maintained row-by-row by the triggers — nothing left to do.
-      this.db.pragma('recursive_triggers = OFF');
       log.ok(`Indexed ${models.length} model(s) in ${duration}s (FTS updated incrementally)`);
     } else if (skipFts) {
       // Phase 1 of two-phase CI build: symbols only, FTS deferred to build-fts step
@@ -2707,15 +2753,31 @@ export class XppSymbolIndex {
     return sized.sort((a, b) => b.count - a.count).map(s => s.model);
   }
 
-  /**
-   * Get the set of models already indexed (for RESUME=true builds).
-   */
-  /** The models that have symbols. getIndexedModels() is the checkpoint of a running build, empty after it. */
-  getModelNames(): string[] {
-    return (this.getReadDb().prepare(`SELECT DISTINCT model FROM symbols ORDER BY model`).all() as { model: string }[])
-      .map(r => r.model);
+  private indexedModelNames(db: Database): string[] {
+    const snapshot = this.searchSnapshot(db);
+    if (snapshot?.models) return snapshot.models;
+    // Seek to the next distinct key. Without ANALYZE, DISTINCT can walk the
+    // entire model index on every search, including while a build is running.
+    const rows = this.getReadStmt(db, 'indexed_model_names', () => `
+      WITH RECURSIVE models(model) AS (
+        SELECT MIN(model) FROM symbols
+        UNION ALL
+        SELECT (SELECT MIN(model) FROM symbols WHERE model > models.model)
+        FROM models WHERE model IS NOT NULL
+      )
+      SELECT model FROM models WHERE model IS NOT NULL ORDER BY model
+    `).all() as { model: string }[];
+    const names = rows.map(r => r.model);
+    if (snapshot) snapshot.models = names;
+    return names;
   }
 
+  /** The models that have symbols. getIndexedModels() is the checkpoint of a running build, empty after it. */
+  getModelNames(): string[] {
+    return this.indexedModelNames(this.getReadDb()).slice();
+  }
+
+  /** Get the set of models already indexed (for RESUME=true builds). */
   getIndexedModels(): Set<string> {
     try {
       const rows = this.db.prepare(`SELECT model FROM _build_progress`).all() as { model: string }[];
@@ -3006,9 +3068,7 @@ export class XppSymbolIndex {
     // scanned all of symbols, 1.3-1.8 s on the event loop. Find the stored spelling(s)
     // first (a few ms), then match them exactly.
     const key = model.toLowerCase();
-    const spellings = (db.prepare(`SELECT DISTINCT model FROM symbols`).all() as Array<{ model: string }>)
-      .map(r => r.model)
-      .filter(m => m?.toLowerCase() === key);
+    const spellings = this.indexedModelNames(db).filter(m => m.toLowerCase() === key);
     if (spellings.length === 0) return [];
     const rows = db.prepare(
       `SELECT DISTINCT file_path FROM symbols WHERE model IN (${spellings.map(() => '?').join(', ')})`,
@@ -3391,27 +3451,9 @@ export class XppSymbolIndex {
     return rows.map(row => this.rowToSymbol(row));
   }
 
-  /**
-   * Get list of custom models (non-standard models).
-   *
-   * Standard-model determination is delegated to `isStandardModel()` from
-   * modelClassifier (CUSTOM_MODELS / EXTENSION_PREFIX / configured target model).
-   * The legacy `this.standardModels` array is always empty (see
-   * `loadStandardModels()`), so filtering against it used to return EVERY model
-   * — including Microsoft's — as "custom". Filtering via `isStandardModel()`
-   * restores the intended custom-only result.
-   */
+  /** The list of names follows database commits. Classification follows live configuration. */
   getCustomModels(): string[] {
-    const stmt = this.db.prepare(`
-      SELECT DISTINCT model
-      FROM symbols
-      ORDER BY model
-    `);
-
-    const rows = stmt.all() as { model: string }[];
-    return rows
-      .map(row => row.model)
-      .filter(model => !isStandardModel(model));
+    return this.indexedModelNames(this.db).filter(customModelFilter());
   }
 
   /**
@@ -3425,7 +3467,7 @@ export class XppSymbolIndex {
    * custom hits back in, ranked directly after exact-name matches.
    *
    * Index-safe: the FTS5 MATCH drives the query and the `model IN (...)` filter
-   * (idx_symbols_model) narrows to the small custom set. The LIKE fallback here is
+   * narrows to the small custom set. The LIKE fallback here is
    * still reached only on an FTS5 syntax error — unlike searchSymbols, this method
    * has no zero-row fallback — and it is model-scoped either way, so the selective
    * `model IN` predicate keeps it off a full `%query%` scan of the whole corpus.
@@ -3434,31 +3476,14 @@ export class XppSymbolIndex {
     const customModels = this.getCustomModels();
     if (customModels.length === 0) return [];
 
-    const modelPlaceholders = customModels.map(() => '?').join(',');
-    const ftsQuery = this.sanitizeFtsQuery(query);
     const db = this.getReadDb();
-
-    let sql = `
-      SELECT s.id, s.name, s.type, s.parent_name, s.signature, s.file_path, s.model, s.description
-        ${XppSymbolIndex.FTS_SCORE_COLUMNS}
-      FROM symbols_fts fts
-      JOIN symbols s ON s.id = fts.rowid
-      WHERE symbols_fts MATCH ?
-        AND s.model IN (${modelPlaceholders})
-    `;
-    const params: any[] = [ftsQuery, ...customModels];
-    if (types && types.length > 0) {
-      sql += ` AND s.type IN (${types.map(() => '?').join(',')})`;
-      params.push(...types);
-    }
-    sql += ` ORDER BY rank`;
-
+    const key = JSON.stringify([query, limit, types, customModels]);
+    const cache = this.searchSnapshot(db)?.results;
     try {
-      const stmt = db.prepare(sql);
-      return XppSymbolIndex.topByFtsScore(stmt.iterate(...params) as Iterable<any>, limit)
-        .map(row => this.rowToSymbol(row));
+      return this.cachedRows(cache, key, () => this.rankedSymbols(db, query, limit, types, customModels));
     } catch {
-      // FTS5 syntax error (query contains *, ", (, ), -) → LIKE fallback, still model-scoped.
+      // An FTS5 syntax error gets the original model-scoped literal search.
+      const modelPlaceholders = customModels.map(() => '?').join(',');
       const escapeLikePattern = (value: string): string =>
         value.replace(/\\/g, '\\\\').replace(/[%_]/g, '\\$&');
       let fb = `
@@ -3851,6 +3876,16 @@ export class XppSymbolIndex {
    */
   clear(): void {
     this.invalidateSymbolCounts();
+    // A full CLI build will backfill this after loading. Avoid updating the
+    // previous index once per deleted row and once more per inserted row.
+    if (this.deferFilePathIndexes) {
+      this.db.transaction(() => this.db.exec(`
+        DROP TRIGGER IF EXISTS symbols_name_ai;
+        DROP TRIGGER IF EXISTS symbols_name_ad;
+        DROP TRIGGER IF EXISTS symbols_name_au;
+        DROP TABLE IF EXISTS symbols_name_fts;
+      `))();
+    }
     this.db.exec('DELETE FROM symbols');
     this.db.exec('DELETE FROM table_relations');
     this.db.exec('DELETE FROM table_indexes');
@@ -4626,18 +4661,27 @@ export class XppSymbolIndex {
     // and when the two disagree the empty result is the right answer.
     const fileFilter = labelFileId ?? parsed.labelFileId;
 
-    const params: any[] = [...spellings];
-    let sql = `
-      SELECT l.label_id AS labelId, l.label_file_id AS labelFileId, l.model, l.language,
-             l.text, l.comment, lf.file_path AS filePath
-      FROM labels l
-      JOIN label_files lf ON lf.id = l.file_path_id
-      WHERE l.label_id IN (${spellings.map(() => '?').join(', ')})
-    `;
-    if (fileFilter) { sql += ` AND l.label_file_id = ?`; params.push(fileFilter); }
-    if (model)      { sql += ` AND l.model = ?`;         params.push(model); }
-    sql += ` ORDER BY l.language`;
-    return this.labelsDb.prepare(sql).all(...params) as any[];
+    const stmtKey = `getLabelById_${spellings.length}_${!!fileFilter}_${!!model}`;
+    let stmt = this.labelsStmtCache.get(stmtKey);
+    if (!stmt) {
+      let sql = `
+        SELECT l.label_id AS labelId, l.label_file_id AS labelFileId, l.model, l.language,
+               l.text, l.comment, lf.file_path AS filePath
+        FROM labels l
+        JOIN label_files lf ON lf.id = l.file_path_id
+        WHERE l.label_id IN (${spellings.map(() => '?').join(', ')})`;
+      if (fileFilter) sql += ' AND l.label_file_id = ?';
+      // Without ANALYZE, SQLite can choose idx_labels_model and read every
+      // label in the model. Unary + keeps model as a filter after the id seek.
+      // With a file id, let idx_labels_unique use all three columns.
+      if (model) sql += fileFilter ? ' AND l.model = ?' : ' AND +l.model = ?';
+      stmt = this.labelsDb.prepare(sql + ' ORDER BY l.language');
+      this.labelsStmtCache.set(stmtKey, stmt);
+    }
+    const params = [...spellings];
+    if (fileFilter) params.push(fileFilter);
+    if (model) params.push(model);
+    return stmt.all(...params) as any[];
   }
 
   /**
@@ -4709,7 +4753,15 @@ export class XppSymbolIndex {
   getLabelFilePaths(
     labelFileId: string,
     model?: string,
-  ): Array<{ language: string; filePath: string; model: string }> {
+  ): LabelFilePath[] {
+    // Hundreds of thousands of labels can share the same few files. Keep
+    // their indexed locations, but still check the files on disk on every call.
+    const key = JSON.stringify([labelFileId, model]);
+    return this.cachedRows(this.searchSnapshot(this.labelsDb)?.labelPaths, key, () =>
+      this.readLabelFilePaths(labelFileId, model));
+  }
+
+  private readLabelFilePaths(labelFileId: string, model?: string): LabelFilePath[] {
     const params: any[] = [labelFileId];
     let sql = `
       SELECT DISTINCT l.language, lf.file_path AS filePath, l.model
@@ -4719,7 +4771,7 @@ export class XppSymbolIndex {
     `;
     if (model) { sql += ` AND l.model = ?`; params.push(model); }
     sql += ` ORDER BY l.language`;
-    return this.labelsDb.prepare(sql).all(...params) as any[];
+    return this.labelsDb.prepare(sql).all(...params) as LabelFilePath[];
   }
 
   /**

@@ -20,7 +20,7 @@
  * resolver bug in the first place.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -131,6 +131,24 @@ describe('getLabelById accepts every spelling the server emits', () => {
 
   it('legacy lookup is case-insensitive', () => {
     expect(ids('@sys12345')).toEqual(['@SYS12345']);
+  });
+
+  it('seeks by label id when only a model narrows the lookup, even before ANALYZE', () => {
+    const prepare = vi.spyOn(index.labelsDb, 'prepare');
+    try {
+      expect(ids('GLS4170035', undefined, 'ApplicationPlatform')).toEqual(['@GLS4170035']);
+      expect(ids('GLS4170035', undefined, 'ContosoExt')).toEqual([]);
+      expect(ids('EquipmentName', undefined, 'ContosoExt')).toEqual(['EquipmentName']);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      const [sql] = prepare.mock.calls[0];
+      const plan = index.labelsDb.prepare(`EXPLAIN QUERY PLAN ${sql}`).all()
+        .map((r: any) => r.detail).join('\n');
+      expect(plan).toMatch(/SEARCH l USING INDEX idx_labels_(?:id|unique) \(label_id=\?/);
+      expect(ids('@sys12345', undefined, 'ApplicationPlatform')).toEqual(['@SYS12345']);
+      expect(ids('@SYS:SYS12345', undefined, 'ApplicationPlatform')).toEqual(['@SYS12345']);
+    } finally {
+      prepare.mockRestore();
+    }
   });
 
   it('a contradicting file filter still narrows to nothing', () => {
