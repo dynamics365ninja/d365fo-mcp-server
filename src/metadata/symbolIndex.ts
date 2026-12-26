@@ -13,6 +13,7 @@ import { renderMethodSignature } from './xppDeclaration.js';
 import { clearObjectRows, writeObjectRows } from './objectRows.js';
 import { mayHaveEventHandlerAttribute, parseEventHandlerAttributes } from './eventHandlerAttributes.js';
 import { storeObjectSourceEnabled } from './objectSourceSetting.js';
+import { runDeferredIndexBuild } from './deferredIndexBuild.js';
 import { BUILD_NAME_INDEX, NAME_INDEX_READY, nameTrigrams } from './symbolNameIndex.js';
 import { METHOD_SOURCE_FTS_META, METHOD_SOURCE_FTS_TABLE, methodSourceFtsEnabled } from './methodSourceFtsSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
@@ -1244,11 +1245,19 @@ export class XppSymbolIndex {
     };
 
     const labelsPath = this.labelsDbPath;
-    const work: Array<{ db: Database; dbFile: string; sql: string; name: string; drop?: boolean }> = [];
+    const work: Array<{ db: Database; dbFile: string; sql: string; readySql?: string; name: string; drop?: boolean }> = [];
     // The trigram table also reads all symbols once. Build scripts reach this
     // point after bulk loading, and large existing indexes upgrade off-thread.
+    // Its backfill is not idempotent like CREATE INDEX IF NOT EXISTS, so the build
+    // checks readySql again once it holds the write lock.
     if (!this.db.prepare(NAME_INDEX_READY).get()) {
-      work.push({ db: this.db, dbFile: this.dbPath, name: 'symbols_name_fts', sql: BUILD_NAME_INDEX });
+      work.push({
+        db: this.db,
+        dbFile: this.dbPath,
+        name: 'symbols_name_fts',
+        sql: BUILD_NAME_INDEX,
+        readySql: NAME_INDEX_READY,
+      });
     }
     for (const name of XppSymbolIndex.RETIRED_SYMBOL_INDEXES) {
       if (!missing(this.db, name)) {
@@ -1314,9 +1323,9 @@ export class XppSymbolIndex {
       // checked here rather than assumed — off WAL the only safe build is inline.
       const inWal = (item.db.pragma('journal_mode', { simple: true }) as string) === 'wal';
       if (isLarge(item.dbFile) && this.backgroundIndexBuilds && inWal) {
-        this.buildIndexInWorker(item.dbFile, item.sql, item.name, item.drop === true);
+        this.buildIndexInWorker(item);
       } else {
-        item.db.transaction(() => item.db.exec(item.sql), { immediate: true })();
+        runDeferredIndexBuild(item.db, item.sql, item.readySql);
       }
     }
   }
@@ -1332,16 +1341,21 @@ export class XppSymbolIndex {
    * Best-effort: a failure leaves the index absent, which is exactly the state
    * the server ran in before, so it is logged and never thrown.
    */
-  private buildIndexInWorker(dbPath: string, sql: string, indexName: string, drop = false): void {
+  private buildIndexInWorker(
+    { dbFile, sql, readySql, name: indexName, drop }:
+      { dbFile: string; sql: string; readySql?: string; name: string; drop?: boolean },
+  ): void {
     try {
       const worker = new Worker(new URL('./buildIndexWorker.js', import.meta.url), {
-        workerData: { dbPath, sql, indexName },
+        workerData: { dbPath: dbFile, sql, readySql, indexName },
       });
       this.pendingIndexWorkers.add(worker);
       // unref() so a pending index build never keeps the process alive on exit.
       worker.unref();
-      worker.once('message', (msg: { ok: boolean; elapsedMs?: number; error?: string }) => {
-        if (msg.ok) {
+      worker.once('message', (msg: { ok: boolean; built?: boolean; elapsedMs?: number; error?: string }) => {
+        if (msg.ok && msg.built === false) {
+          console.error(`[SymbolIndex] ${indexName} was already built by another server`);
+        } else if (msg.ok) {
           console.error(`[SymbolIndex] ${drop ? 'Dropped' : 'Built'} ${indexName} in background (${msg.elapsedMs}ms)`);
         } else {
           console.error(`[SymbolIndex] Background ${drop ? 'drop' : 'build'} of ${indexName} failed: ${msg.error}`);

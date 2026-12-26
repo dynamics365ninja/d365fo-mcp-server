@@ -10,15 +10,22 @@
  * main thread's readers.
  *
  * Spawned by XppSymbolIndex.ensureDeferredIndexes() and posts a single message:
- *   { ok: true, elapsedMs } | { ok: false, error }
+ *   { ok: true, built, elapsedMs } | { ok: false, error }
+ * `built` is false when another server finished the same build first.
  *
  * The connection is NOT read-only (unlike symbolCountsWorker) — this one writes.
  */
 
 import { parentPort, workerData } from 'node:worker_threads';
 import Database from '../database/sqlite.js';
+import { runDeferredIndexBuild } from './deferredIndexBuild.js';
 
-const { dbPath, sql } = workerData as { dbPath: string; sql: string; indexName: string };
+const { dbPath, sql, readySql } = workerData as {
+  dbPath: string;
+  sql: string;
+  readySql?: string;
+  indexName: string;
+};
 
 try {
   const db = new Database(dbPath);
@@ -30,8 +37,8 @@ try {
     const started = Date.now();
     // Some deferred indexes include a backfill and maintenance triggers. A
     // reader must never see the table until all three are in place.
-    db.transaction(() => db.exec(sql), { immediate: true })();
-    parentPort!.postMessage({ ok: true, elapsedMs: Date.now() - started });
+    const built = runDeferredIndexBuild(db, sql, readySql);
+    parentPort!.postMessage({ ok: true, built, elapsedMs: Date.now() - started });
   } finally {
     db.close();
   }

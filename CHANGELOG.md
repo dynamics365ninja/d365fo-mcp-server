@@ -458,9 +458,10 @@ those are called out explicitly below.
   finds nothing, the server now checks a short list of candidates from a trigram
   index. Broad fragments and searches during the upgrade can still use the previous
   scan. The extra index builds automatically on first open, in the background for
-  large databases. It uses additional disk space. Repeated searches reuse a bounded
-  set of results until the index changes. Model settings and file checks stay live.
-  No manual reindex needed.
+  large databases. When several servers share one database, the first one builds it
+  and the others skip it. It uses additional disk space. Repeated searches reuse a
+  bounded set of results until the index changes. Model settings and file checks stay
+  live. No manual reindex needed.
 
 - **Looking up labels in a large label file is faster.** `labels(action="info")`
   reuses the list of file paths until the labels database changes. Each lookup
