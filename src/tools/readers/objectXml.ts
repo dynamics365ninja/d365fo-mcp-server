@@ -16,6 +16,7 @@ import {
   binaryIsvObjectRows, findAotFilesInAllPackages, findD365FileOnDisk, findD365FileViaIndex,
   modelsHoldingObject, type BinaryIsvObjectRow, type SymbolFileLookupSource,
 } from '../../utils/objectFileLookup.js';
+import { classOutline } from './classOutline.js';
 import { readIndexedXml, indexedXmlSourceLabel, symbolTypesFor } from '../../utils/indexedXmlLookup.js';
 
 /** Default ceiling on returned XML. A large form is well past any useful read. */
@@ -32,6 +33,8 @@ export interface ObjectXmlOptions {
   startLine?: number;
   endLine?: number;
   maxChars?: number;
+  /** The whole file of a large class too, which is otherwise answered with its outline. */
+  full?: boolean;
 }
 
 export interface ObjectXmlResult {
@@ -70,6 +73,11 @@ function renderXmlContent(
   objectName: string,
   options: ObjectXmlOptions,
 ): ObjectXmlResult {
+  const askedForText = options.full || options.startLine !== undefined || options.endLine !== undefined
+    || options.maxChars !== undefined;
+  const outline = askedForText ? null : classOutline(content, fileLine, objectName);
+  if (outline) return { isError: false, text: outline };
+
   const allLines = content.split(/\r?\n/);
   const from = Math.max(1, options.startLine ?? 1);
   const to = Math.min(allLines.length, options.endLine ?? allLines.length);
