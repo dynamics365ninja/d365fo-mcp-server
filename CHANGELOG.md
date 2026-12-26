@@ -502,6 +502,12 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **A search right after one containing a stray quote no longer loses results.** A query
+  such as `a"b` is not valid full-text syntax, and SQLite reported its error again on the
+  next search as well, whatever that one asked for. That search then fell back to matching
+  names only and missed objects found by description, label or parent. Each search now
+  only sees its own error. No reindex needed.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the
