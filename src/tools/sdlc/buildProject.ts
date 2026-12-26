@@ -1,5 +1,10 @@
 import { execFile, spawn } from 'child_process';
 import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
+import {
+  bpCheckStep, bpNeedsLog, dbSyncStep, deploySteps, failedStep, mergeOwnSteps, mergeSyncSteps, restartStep, stepsField, syncFailureText,
+  xrefStep,
+  type BuildStep, type BuildSteps,
+} from './buildSteps.js';
 import util from 'util';
 import path from 'path';
 import { access, writeFile, readFile, unlink, appendFile, readdir, rm, stat } from 'fs/promises';
@@ -259,7 +264,8 @@ interface BuildJobState {
     request: { aosUrl: string; aosUrlSource?: string; bpCheck?: boolean; dbSync?: boolean | string[]; projectPath?: string; packagePath?: string };
     stage: 'pending' | 'prerequisites' | 'restarting' | 'complete' | 'uncertain';
     bpSection?: string;
-    sync?: { section: string; failed: boolean };
+    bpStep?: BuildStep;
+    sync?: { section: string; failed: boolean; step?: BuildStep };
     result?: RuntimeRestartResult;
   };
   pid: number;
@@ -1703,8 +1709,10 @@ async function finishRestartWorkflow(
   // with nothing in the result to say so.
   workflow.stage = 'prerequisites';
   await persistIntent();
-  workflow.bpSection = await runPostBuildBpCheck(workflow.request, state.targetModel, context, `${state.logFile}.bp.txt`);
-  workflow.sync = await runPostBuildDbSync(workflow.request, state.targetModel, context);
+  const bp = await runPostBuildBpCheck(workflow.request, state.targetModel, context, `${state.logFile}.bp.txt`);
+  workflow.bpSection = bp.section;
+  workflow.bpStep = bp.step;
+  workflow.sync = await runPostBuildDbSync(workflow.request, state.targetModel, context, `${state.logFile}.sync.log`);
   const syncRequested = workflow.request.dbSync === true || Array.isArray(workflow.request.dbSync);
   if (reportedErrors) {
     // Restarting the AOS onto a model whose log reports errors would load
@@ -1741,6 +1749,9 @@ async function finishRestartWorkflow(
 // src/server/toolSchemas/, one file per published tool, aggregated by
 // toolSchemas/index.ts. It is NOT in mcpServer.ts; that file only spreads
 // the aggregated array into the ListTools response.
+
+const SYNC_FAILED_HEADLINE = '⚠️ Build succeeded; database sync FAILED';
+const DEPLOY_FAILED_HEADLINE = '⚠️ Build succeeded; deployment FAILED';
 
 // ---------------------------------------------------------------------------
 // Render the final result of a finished build (succeeded or failed) as the
@@ -1792,12 +1803,6 @@ async function renderFinishedBuildResult(
   // A pipeline build fails on these, so the local build does too, unless the gate is off.
   const patternsBlock = patternErrors.length > 0 && isFormPatternEnforceEnabled();
   const xrefFailed    = succeeded && finalState.xref?.result?.status === 'failed';
-  const statusIcon    = !succeeded ? '❌ Build FAILED' : runtimeWarning ? '⚠️ Build succeeded; AOS requires attention' :
-    patternsBlock ? '❌ Compiled; form pattern errors a pipeline build rejects' :
-    odataMissing.length > 0 ? '⚠️ Build succeeded; OData actions missing' :
-    patternErrors.length > 0 ? '⚠️ Build succeeded; form pattern errors' :
-    xrefFailed ? '⚠️ Build succeeded; cross-references not refreshed' :
-    hasWarnings ? '⚠️ Build succeeded with warnings' : '✅ Build succeeded';
   const buildMode     = finalState.autoFullBuild ? 'full build, switched from incremental' : finalState.fullBuild ? 'full build' : 'incremental';
   const odataSection  = (finalState.autoFullBuild ? `\n${describeAutoFullBuild(finalState.autoFullBuild)}\n` : '') +
     (odataMissing.length > 0 ? `\n${describeOdataActionsMissing(odataMissing, !!finalState.fullBuild)}\n` : '') +
@@ -1830,9 +1835,9 @@ async function renderFinishedBuildResult(
   // green build: when the compile failed, the compiler errors ARE the answer and
   // a BP report on half-built metadata is noise.
   const postParams = postBuildParams(finalState.postBuildRequest, params);
-  const bpSection = workflow ? workflow.bpSection ?? ''
+  const bp: { section: string; step?: BuildStep } = workflow ? { section: workflow.bpSection ?? '', step: workflow.bpStep }
     : succeeded ? await withHeartbeat(onProgress, `🔍 ${targetModel} built; running the best-practice check`,
-      () => runPostBuildBpCheck(postParams, targetModel, context, `${finalState.logFile}.bp.txt`)) : '';
+      () => runPostBuildBpCheck(postParams, targetModel, context, `${finalState.logFile}.bp.txt`)) : { section: '' };
   // Same shape, same reason, for the database sync: a table change is not
   // finished until AxDB is synchronised, and that sync always follows a
   // successful build. Gated on `succeeded` for the same reason bpCheck is —
@@ -1850,10 +1855,11 @@ async function renderFinishedBuildResult(
       deploy: deploying,
     });
   }
-  const sync: { section: string; failed: boolean; synced?: SyncedScope } = workflow
+  const syncLog = `${finalState.logFile}.sync.log`;
+  const sync: StepResult & { synced?: SyncedScope } = workflow
     ? workflow.sync ?? { section: '', failed: false } : succeeded && !deploying
     ? await withHeartbeat(onProgress, `🗄️ ${targetModel} built; synchronizing the database`,
-      () => runPostBuildDbSync(postParams, targetModel, context))
+      () => runPostBuildDbSync(postParams, targetModel, context, syncLog))
     : { section: '', failed: false };
   // `dbSync: true` from the start wins the merge over this call's table list (mergeDbSync), and
   // syncs the project's tables. A table this call named outside the project is synced now. This
@@ -1863,19 +1869,32 @@ async function renderFinishedBuildResult(
     const left = remainingSync(askedTables, syncScope(postParams.dbSync), sync.synced);
     if (left !== undefined) {
       const extra = await withHeartbeat(onProgress, `🗄️ ${targetModel} built; synchronizing the database`,
-        () => runPostBuildDbSync({ ...postParams, dbSync: left }, targetModel, context));
+        () => runPostBuildDbSync({ ...postParams, dbSync: left }, targetModel, context, syncLog));
       sync.section += extra.section;
       sync.failed = extra.failed;
       sync.synced = extra.failed ? sync.synced : addSynced(sync.synced, extra.synced);
+      sync.step = mergeSyncSteps(sync.step, extra.step, sync.synced);
     }
   }
   const ranRecord = finalState.jobId ? postBuildRanByJob.get(finalState.jobId) : undefined;
   if (ranRecord) ranRecord.dbSynced = sync.synced;
-  const deployment = deploying && succeeded
-    ? await runPostBuildDeploy(postParams, targetModel, `${finalState.logFile}.deploy.log`, onProgress)
+  const deployLog = `${finalState.logFile}.deploy.log`;
+  const deployment: StepResult = deploying && succeeded
+    ? await runPostBuildDeploy(postParams, targetModel, deployLog, onProgress)
     : { section: '', failed: false };
   const syncSection = sync.section + deployment.section;
   const xrefSection = describeXrefPass(finalState.xref, asksFor(params?.xref), succeeded, targetModel);
+  // After the steps: a failed sync or deployment must not stand under a green headline.
+  const statusIcon    = !succeeded ? '❌ Build FAILED' :
+    // First: `steps` has the sync, the deployment and the restart, but not these.
+    patternsBlock ? '❌ Compiled; form pattern errors a pipeline build rejects' :
+    sync.failed ? SYNC_FAILED_HEADLINE :
+    deployment.failed ? DEPLOY_FAILED_HEADLINE :
+    runtimeWarning ? '⚠️ Build succeeded; AOS requires attention' :
+    odataMissing.length > 0 ? '⚠️ Build succeeded; OData actions missing' :
+    patternErrors.length > 0 ? '⚠️ Build succeeded; form pattern errors' :
+    xrefFailed ? '⚠️ Build succeeded; cross-references not refreshed' :
+    hasWarnings ? '⚠️ Build succeeded with warnings' : '✅ Build succeeded';
 
   return {
     content: [{
@@ -1887,21 +1906,34 @@ async function renderFinishedBuildResult(
         (unexplained ? `${unexplained}\n\n` : '') +
         (structured ? `${structured}\n\n` : '') +
         (warningDelta ? describeWarningDelta(warningDelta) : '') +
-        `${logContent || '(no output)'}` + xrefSection + bpSection + syncSection + runtimeSection,
+        `${logContent || '(no output)'}` + xrefSection + bp.section + syncSection + runtimeSection,
     }],
     structuredContent: {
+      // The summary is the first line of the text, which can be a note put before this result
+      // ("Collected the result of…"). A failure of a step has to show there in any case.
+      ...(sync.failed || deployment.failed ? { summary: statusIcon } : {}),
       status: succeeded ? 'succeeded' : 'failed',
       model: targetModel,
       mode: buildMode,
       ...(typeof duration === 'number' ? { durationSec: duration } : {}),
       errors: parsed.filter(d => d.severity === 'error').length,
-      // On a green build: the warnings the model's baseline did not know, when it has one.
+      // On a green build with a baseline: the warnings it did not know, and how many it did, or
+      // `warnings: 0` reads as a model without any.
       ...(succeeded
-        ? (warningDelta?.hadBaseline ? { warnings: warningDelta.newWarnings.length } : {})
+        ? (warningDelta?.hadBaseline
+          ? { warnings: warningDelta.newWarnings.length, knownWarnings: warningDelta.knownCount } : {})
         : { warnings: parsed.filter(d => d.severity === 'warning').length }),
       diagnostics: (succeeded ? warningDelta?.newWarnings ?? [] : parsed)
         .slice(0, STRUCTURED_LIST_CAP)
         .map(d => ({ ...d })),
+      // Not after a failed compile: no step ran, and the diagnostics are what to act on.
+      ...(succeeded ? stepsField({
+        xref: xrefStep(finalState.xref, asksFor(params?.xref)),
+        bpCheck: bp.step,
+        dbSync: sync.step,
+        ...(deploying ? deploySteps(deployment.section, deployment.failed, syncScope(postParams.dbSync) !== undefined, deployLog) : {}),
+        restartAos: workflow ? restartStep(workflow.result) : undefined,
+      }) : {}),
     },
     // A failed sync is an error even though the compile passed: the caller asked
     // for "build and sync", and half of that did not happen.
@@ -2082,8 +2114,8 @@ async function runPostBuildBpCheck(
   context: any,
   /** Where to keep the complete output when the build result carries only a summary. */
   fullOutputFile?: string,
-): Promise<string> {
-  if (params?.bpCheck !== true && params?.bpCheck !== 'true') return '';
+): Promise<{ section: string; step?: BuildStep }> {
+  if (params?.bpCheck !== true && params?.bpCheck !== 'true') return { section: '' };
   try {
     const bp = await import('./runBpCheck.js');
     const result: any = await bp.runBpCheckTool(
@@ -2095,17 +2127,21 @@ async function runPostBuildBpCheck(
       .map((c: any) => c.text)
       .join('\n')
       .trim();
-    if (!text) return '';
-    if (text.length <= BP_SECTION_CHAR_LIMIT) return `\n\n--- Best practices (bpCheck=true) ---\n${text}`;
+    const failed = result?.isError === true || !text;
+    const long = text.length > BP_SECTION_CHAR_LIMIT;
     let saved: string | undefined;
-    if (fullOutputFile) {
+    if (fullOutputFile && text && (long || failed || bpNeedsLog(text, result?.structuredContent))) {
       saved = await writeFile(fullOutputFile, text, 'utf-8').then(() => fullOutputFile, () => undefined);
     }
+    const step = failed ? failedStep(text, saved) : bpCheckStep(text, result?.structuredContent, saved);
+    if (!text) return { section: '', step };
+    if (!long) return { section: `\n\n--- Best practices (bpCheck=true) ---\n${text}`, step };
     let findings: ReturnType<typeof bp.parseBpFindings> = [];
     try { findings = bp.parseBpFindings(text); } catch { /* the summary still gives the verdict and the file */ }
-    return `\n\n--- Best practices (bpCheck=true) — summary ---\n${summarizeBpOutput(text, findings, saved)}`;
+    return { section: `\n\n--- Best practices (bpCheck=true) — summary ---\n${summarizeBpOutput(text, findings, saved)}`, step };
   } catch (e: any) {
-    return `\n\n⚠️ bpCheck requested but could not run: ${e?.message ?? e}`;
+    const section = `\n\n⚠️ bpCheck requested but could not run: ${e?.message ?? e}`;
+    return { section, step: failedStep(section) };
   }
 }
 
@@ -2126,7 +2162,9 @@ async function runPostBuildDbSync(
   params: any,
   targetModel: string,
   context: any,
-): Promise<{ section: string; failed: boolean; synced?: SyncedScope }> {
+  /** Where to keep the output of a sync that failed. */
+  logFile: string,
+): Promise<StepResult & { synced?: SyncedScope }> {
   const requested = params?.dbSync;
   const tables = Array.isArray(requested)
     ? requested.filter((t: unknown) => typeof t === 'string' && t.trim().length > 0)
@@ -2140,6 +2178,7 @@ async function runPostBuildDbSync(
       section: '\n\n⚠️ dbSync was an empty list, so nothing was synced. Pass `dbSync: true` to sync ' +
         'the project scope, or name the tables: `dbSync: ["CustTable"]`.',
       failed: false,
+      step: { status: 'notRun', reason: 'dbSync was an empty list. Pass true for the project\'s tables, or name them.' },
     };
   }
   try {
@@ -2158,7 +2197,7 @@ async function runPostBuildDbSync(
       .map((c: any) => c.text)
       .join('\n')
       .trim();
-    if (!text) return { section: '', failed: false };
+    if (!text) return { section: '\n\n⚠️ The database sync gave no output, so nothing shows that it ran.', failed: true, step: failedStep('') };
     // dbSyncTool sets isError when the sync fails. Dropping it put a ❌ at the
     // bottom of a response headed ✅ Build succeeded, with the flag unset — and
     // since trigger_db_sync is no longer published, this is the only sync path
@@ -2168,9 +2207,12 @@ async function runPostBuildDbSync(
       ? '--- Database sync (dbSync) — FAILED, the build did not ---'
       : '--- Database sync (dbSync) ---';
     const synced = failed ? undefined : syncedScope(result?.syncedScope);
-    return { section: `\n\n${heading}\n${text}`, failed, ...(synced ? { synced } : {}) };
+    const saved = failed ? await writeFile(logFile, text, 'utf-8').then(() => logFile, () => undefined) : undefined;
+    const step = failed ? failedStep(syncFailureText(text), saved) : dbSyncStep(!tables, synced, result?.notInIndex);
+    return { section: `\n\n${heading}\n${text}`, failed, step, ...(synced ? { synced } : {}) };
   } catch (e: any) {
-    return { section: `\n\n⚠️ dbSync requested but could not run: ${e?.message ?? e}`, failed: true };
+    const section = `\n\n⚠️ dbSync requested but could not run: ${e?.message ?? e}`;
+    return { section, failed: true, step: failedStep(section) };
   }
 }
 
@@ -2409,7 +2451,7 @@ function remainingSync(asked: SyncScope, ran: SyncScope, synced?: SyncedScope): 
   return left.length > 0 ? left : undefined;
 }
 
-type StepResult = { section: string; failed: boolean };
+type StepResult = { section: string; failed: boolean; step?: BuildStep };
 
 /** The post-build steps one render of a build ran (see renderFinishedBuildResult). */
 interface PostBuildRan {
@@ -2445,26 +2487,30 @@ function recordPostBuildRan(jobId: string, ran: Omit<PostBuildRan, 'started'>): 
  */
 async function runRemainingPostBuild(
   params: any, ran: PostBuildRan, targetModel: string, logFile: string, context: any, onProgress?: ProgressReporter,
-): Promise<{ section: string; failed: boolean; ranHere: string[] }> {
-  const none = { section: '', failed: false, ranHere: [] as string[] };
+): Promise<{ section: string; failed: boolean; ranHere: string[]; steps: BuildSteps }> {
+  const none = { section: '', failed: false, ranHere: [] as string[], steps: {} };
   if (!ran.succeeded || !params) return none;
   const ranHere: string[] = [];
   let section = '';
   let failed = false;
+  const steps: BuildSteps = {};
   /** Runs the step under `key`, or joins the run another waiting call started; registered before any await. */
-  const step = async (label: string, keys: string[], run: () => Promise<StepResult>) => {
+  const step = async (
+    label: string, keys: string[], entries: (r: StepResult) => Parameters<typeof stepsField>[0], run: () => Promise<StepResult>,
+  ) => {
     const existing = keys.map(k => ran.started.get(k)).find(Boolean);
-    const result = existing ?? run();
-    if (!existing) ran.started.set(keys[0], result);
-    const { section: text, failed: stepFailed } = await result;
-    section += text;
-    failed ||= stepFailed;
+    const running = existing ?? run();
+    if (!existing) ran.started.set(keys[0], running);
+    const result = await running;
+    section += result.section;
+    failed ||= result.failed;
+    Object.assign(steps, stepsField(entries(result)).steps);
     ranHere.push(existing ? `${label}, run by another call waiting on this build` : label);
   };
 
   if (asksFor(params.bpCheck) && !ran.bpCheck) {
-    await step('bpCheck', ['bpCheck'], async () => ({
-      section: await withHeartbeat(onProgress, `🔍 ${targetModel} built; running the best-practice check`,
+    await step('bpCheck', ['bpCheck'], r => ({ bpCheck: r.step }), async () => ({
+      ...await withHeartbeat(onProgress, `🔍 ${targetModel} built; running the best-practice check`,
         () => runPostBuildBpCheck(params, targetModel, context, `${logFile}.bp.txt`)),
       failed: false,
     }));
@@ -2475,19 +2521,21 @@ async function runRemainingPostBuild(
     // satisfies both.
     if (!ran.deploy || (asked !== undefined && ran.dbSync === undefined)) {
       const withSync = asked !== undefined;
+      const deployLog = `${logFile}.deploy.log`;
       await step(withSync ? 'deploy with dbSync' : 'deploy', withSync ? ['deploy:sync'] : ['deploy', 'deploy:sync'],
-        () => runPostBuildDeploy(params, targetModel, `${logFile}.deploy.log`, onProgress));
+        r => deploySteps(r.section, r.failed, withSync, deployLog),
+        () => runPostBuildDeploy(params, targetModel, deployLog, onProgress));
     }
   } else {
     // A sync that ran in the environment, as part of a deployment, is not a local one.
     const left = ran.deploy ? remainingSync(asked, undefined) : remainingSync(asked, ran.dbSync, ran.dbSynced);
     if (left !== undefined) {
-      await step('dbSync', [`dbSync:${JSON.stringify(left)}`], () =>
+      await step('dbSync', [`dbSync:${JSON.stringify(left)}`], r => ({ dbSync: r.step }), () =>
         withHeartbeat(onProgress, `🗄️ ${targetModel} built; synchronizing the database`,
-          () => runPostBuildDbSync({ ...params, dbSync: left }, targetModel, context)));
+          () => runPostBuildDbSync({ ...params, dbSync: left }, targetModel, context, `${logFile}.sync.log`)));
     }
   }
-  return { section, failed, ranHere };
+  return { section, failed, ranHere, steps };
 }
 
 /** What a waiter answers when the build it waited on was consumed by another call. */
@@ -2502,16 +2550,24 @@ async function resultCollectedElsewhere(
       const ran = jobId ? postBuildRanByJob.get(jobId) : undefined;
       const extra = ran
         ? await runRemainingPostBuild(params, ran, targetModel, last.logFile, context, onProgress)
-        : { section: '', failed: false, ranHere: [] as string[] };
+        : { section: '', failed: false, ranHere: [] as string[], steps: {} as BuildSteps };
       // No record of what the render ran: the steps only this call asked for are unknown.
-      const unknown = ran ? { text: '', isError: false } : unconfirmedSteps(params, last);
+      const unknown = ran ? { text: '', isError: false, steps: {} as BuildSteps } : unconfirmedSteps(params, last);
       const note = 'ℹ️  Another call waiting on this build collected its result first. This is that same ' +
         'result — nothing was recompiled. Post-build steps that call ran are not repeated' +
         (extra.ranHere.length > 0 ? `; the ones only this call asked for ran now (${extra.ranHere.join(', ')}).` : '.') +
         '\n\n';
+      const shownSteps = result.structuredContent?.steps as BuildSteps | undefined;
+      const xref = result.structuredContent?.status === 'succeeded' && !shownSteps?.xref
+        ? xrefStep(undefined, asksFor(params?.xref)) : undefined;
+      const steps = mergeOwnSteps(shownSteps, { ...stepsField({ xref }).steps, ...extra.steps, ...unknown.steps });
+      // The shared headline does not know of a step that failed here, so it is said first.
+      const ownFailure = !extra.failed ? ''
+        : `${'deploy' in extra.steps ? DEPLOY_FAILED_HEADLINE : SYNC_FAILED_HEADLINE} (run by this call)\n\n`;
       return {
         ...result,
-        content: [{ type: 'text', text: note + (result.content[0]?.text ?? '') + extra.section + unknown.text }],
+        structuredContent: { ...result.structuredContent, ...stepsField(steps) },
+        content: [{ type: 'text', text: ownFailure + note + (result.content[0]?.text ?? '') + extra.section + unknown.text }],
         ...(result.isError || extra.failed || unknown.isError ? { isError: true } : {}),
       };
     } catch { /* say what this call knows on its own */ }
@@ -2531,6 +2587,7 @@ async function resultCollectedElsewhere(
         tailLog,
       ].join('\n'),
     }],
+    structuredContent: stepsField(unknown.steps),
     ...(unknown.isError ? { isError: true } : {}),
   };
 }
@@ -2541,18 +2598,20 @@ async function resultCollectedElsewhere(
  * steps the build was STARTED with did run (every render merges that request); a missing
  * deploy or sync, which the next step relies on, makes the result an error.
  */
-function unconfirmedSteps(params: any, last: BuildJobState): { text: string; isError: boolean } {
+function unconfirmedSteps(params: any, last: BuildJobState): { text: string; isError: boolean; steps: BuildSteps } {
   const stored = last.restartWorkflow?.request ?? last.postBuildRequest;
-  const asked = [
-    ...(asksFor(params?.bpCheck) && !stored?.bpCheck ? ['bpCheck'] : []),
-    ...(remainingSync(syncScope(params?.dbSync), syncScope(stored?.dbSync)) !== undefined ? ['dbSync'] : []),
-    ...(asksFor(params?.deploy) && !(stored as PostBuildRequest | undefined)?.deploy ? ['deploy'] : []),
+  const asked: Array<'bpCheck' | 'dbSync' | 'deploy'> = [
+    ...(asksFor(params?.bpCheck) && !stored?.bpCheck ? ['bpCheck' as const] : []),
+    ...(remainingSync(syncScope(params?.dbSync), syncScope(stored?.dbSync)) !== undefined ? ['dbSync' as const] : []),
+    ...(asksFor(params?.deploy) && !(stored as PostBuildRequest | undefined)?.deploy ? ['deploy' as const] : []),
   ];
-  if (asked.length === 0) return { text: '', isError: false };
+  if (asked.length === 0) return { text: '', isError: false, steps: {} };
   return {
     text: `\n\n⚠️ Not confirmed: ${asked.join(', ')}, which this call asked for, may not have run. Call ` +
       'build_d365fo_project again with them before relying on it.',
     isError: asked.some(s => s !== 'bpCheck'),
+    steps: Object.fromEntries(asked.map(s =>
+      [s, { status: 'unconfirmed', reason: 'It may not have run. Build again with it before relying on it.' }])),
   };
 }
 

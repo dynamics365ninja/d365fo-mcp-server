@@ -488,6 +488,22 @@ those are called out explicitly below.
   advice that collecting the result does not restart the AOS again was missing. The state
   is now read at least once, however short the window.
 
+- **`build_d365fo_project` says in `structuredContent` how the steps after the compile ended.**
+  Claude Code hands the model that part instead of the text, so an agent that asked for
+  `dbSync`, `bpCheck` or `xref` could not tell whether they ran. The new field `steps` has
+  an entry per step asked for, also for `deploy` and `restartAos`: `"ok"`, or an object
+  with `status` (`ok`, `findings`, `failed`, `notRun`, `unconfirmed`) and what to act on.
+  `bpCheck` lists the first 20 findings (with a baseline: the new ones, plus the counts
+  `newFindings` and `knownFindings`), `dbSync: true` the tables it synced, a failed step
+  the reason and, when there is one, its log file. A failed sync or deployment is now also
+  in the first line of the reply, which said "✅ Build succeeded".
+
+- **`build_d365fo_project` gives the number of known compiler warnings in
+  `structuredContent`.** On a green build `warnings` counts only those that no earlier green
+  build had. The known ones were counted only in the text, so an agent that reads
+  `structuredContent` took `"warnings": 0` for a model without warnings. The new field
+  `knownWarnings` has their number.
+
 - **`find_references` no longer has its reply cut short under a count of rows it never
   sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
   and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`
