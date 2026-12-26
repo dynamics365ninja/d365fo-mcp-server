@@ -489,6 +489,12 @@ those are called out explicitly below.
   to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
   `properties.label` is used when the XML of a table or enum has no label.
 
+- **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
+  "keeps compiling" while the AOS restart is already running.** When the window ended
+  before the first look at the build state, the reply was written without it, and the
+  advice that collecting the result does not restart the AOS again was missing. The state
+  is now read at least once, however short the window.
+
 - **`find_references` no longer has its reply cut short under a count of rows it never
   sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
   and on a busy table even the default `limit` of 50 was longer than that: on `CustTable`

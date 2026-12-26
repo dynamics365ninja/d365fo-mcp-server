@@ -2257,7 +2257,9 @@ async function waitForBuildCompletion(
   // timeout-reset clock immediately rather than PROGRESS_INTERVAL_MS later.
   let lastProgressAt = 0;
 
-  while (Date.now() < deadline) {
+  // The state is read at least once, however short the window: a wait that ended before its
+  // first read would report a build that is already restarting the AOS as still compiling.
+  do {
     const read = await readBuildStateForWait(targetModel, customPackagesPath);
     // Two calls can wait on one build (a client gave up on the first and asked
     // again). Whichever sees it finish first consumes the state; the other used
@@ -2301,7 +2303,7 @@ async function waitForBuildCompletion(
       }
     }
     await new Promise(r => setTimeout(r, pollIntervalMs));
-  }
+  } while (Date.now() < deadline);
   return { outcome: 'timeout', state: lastState };
 }
 
