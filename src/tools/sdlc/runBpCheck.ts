@@ -3,7 +3,7 @@ import util from 'util';
 import path from 'path';
 import fs from 'fs/promises';
 import { getConfigManager } from '../../utils/configManager.js';
-import { defaultPackagesRoot, findPackagesRoot } from '../../utils/packagesRoot.js';
+import { defaultPackagesRoot, findPackagesRoot, resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { withOperationLock } from '../../utils/operationLocks.js';
 import { lookupSymbolsNocase, lookupSymbolNocase, type DbLike } from '../../utils/symbolLookup.js';
 import { compileModelLabels } from '../write/compileLabels.js';
@@ -902,7 +902,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
       for (const t of targets) {
         try {
           const hit = lookupSymbolNocase(db, t.name);
-          if (hit?.file_path) targetFiles.push(hit.file_path);
+          if (hit?.file_path) targetFiles.push(resolveIndexedFilePath(hit.file_path));
         } catch {
           /* a missing path only costs the staleness comparison, not the run */
         }

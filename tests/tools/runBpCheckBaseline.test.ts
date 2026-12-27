@@ -51,6 +51,7 @@ vi.mock('../../src/utils/packagesRoot.js', () => ({
   findPackagesRoot: () => 'C:\\Pkg',
   defaultPackagesRoot: () => 'C:\\Pkg',
   describePackagesRootScan: () => '',
+  resolveIndexedFilePath: (file: string) => file,
 }));
 
 import { runBpCheckTool } from '../../src/tools/sdlc/runBpCheck';
