@@ -15,7 +15,9 @@ import { pipelineParitySections } from './bpPipelineParity.js';
 import { formDataSourcesAllLocal } from '../xml/formDataSourceDomain.js';
 import {
   CHECKABLE_INDEX_TYPES, PRIMARY_INDEX_TYPES, SECONDARY_INDEX_TYPES, elementTypeForHit, elementTypeForIndexType,
+  indexTypeForSpelling, squashTypeName,
 } from './bpElementTypes.js';
+import { normalizeTargets } from './requestedTargets.js';
 import {
   describeEmptyRun, describeSkippedKinds, describeUncheckable, describeUncoveredKind, processedElements, readEnabledRules, readModelCoverage,
 } from './bpCoverage.js';
@@ -91,10 +93,8 @@ function passVerdict(status?: BuildFreshnessStatus): string {
  * squashes to the same token.
  */
 export function normalizeElementType(raw: string): string {
-  const kebab = raw.trim().toLowerCase();
-  const mapped = elementTypeForIndexType(kebab);
-  if (mapped) return mapped;
-  return kebab.replace(/[-_\s]/g, '');
+  const indexType = indexTypeForSpelling(raw);
+  return (indexType && elementTypeForIndexType(indexType)) || squashTypeName(raw);
 }
 
 /**
@@ -647,48 +647,6 @@ export function describeScope(targetFilter: string, output: string): string {
     `${foreign.length > 5 ? ` (+${foreign.length - 5} more)` : ''}. ` +
     `Findings below are NOT all attributable to "${targetFilter}" — check each element name before acting.`
   );
-}
-
-/** One object as the caller asked for it — the type may still be missing. */
-export interface RequestedTarget {
-  name: string;
-  /** Explicit element type, when the caller supplied one. */
-  type?: string;
-}
-
-/**
- * Normalize the two accepted call shapes into one list: the batch form
- * `objects: [{objectType, objectName}]` (mirrors verify_d365fo_project) and the
- * original single-target `targetElementType` + `targetFilter`. A bare string is
- * accepted wherever an object entry is — `objects: "MyClass"` and
- * `objects: ["MyClass"]` both mean a one-element list.
- */
-export function normalizeTargets(params: any): RequestedTarget[] {
-  const raw = Array.isArray(params?.objects)
-    ? params.objects
-    : params?.objects
-    ? [params.objects]
-    : [];
-
-  const targets: RequestedTarget[] = [];
-  for (const entry of raw) {
-    if (typeof entry === 'string') {
-      if (entry.trim()) targets.push({ name: entry.trim() });
-    } else if (entry && typeof entry === 'object' && typeof entry.objectName === 'string' && entry.objectName.trim()) {
-      const type = typeof entry.objectType === 'string' && entry.objectType.trim()
-        ? entry.objectType.trim()
-        : undefined;
-      targets.push({ name: entry.objectName.trim(), type });
-    }
-  }
-
-  if (targets.length === 0 && typeof params?.targetFilter === 'string' && params.targetFilter.trim()) {
-    const type = typeof params?.targetElementType === 'string' && params.targetElementType.trim()
-      ? params.targetElementType.trim()
-      : undefined;
-    targets.push({ name: params.targetFilter.trim(), type });
-  }
-  return targets;
 }
 
 /**

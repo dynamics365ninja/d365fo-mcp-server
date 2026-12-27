@@ -684,6 +684,14 @@ those are called out explicitly below.
   create reported that no project exists. The match is now case-insensitive, as Windows file
   names are.
 
+- **`validate_code` no longer checks the wrong object when several share a name.** For a name in
+  `objects` only the first index row was read, so a changed table could be reported as "no
+  findings" when only its form was checked. An entry can now be `{objectType, objectName}` (the
+  type was ignored before). A name that several objects share, for example a form and its menu
+  item, is not checked without a type, and the answer lists the types to choose from. The answer
+  no longer starts with ✅ when something you asked for was not checked. `run_bp_check` now also
+  takes type spellings like `AxTable` and `data_entity`.
+
 - **`validate_code` no longer reports SEL001 for `today()` in a comment or a string.** The rule
   matched the raw text, so a trailing comment that named the old call, as in "ToDate = today()",
   was reported as a deprecated call. It now matches code only, like the other select rules.
