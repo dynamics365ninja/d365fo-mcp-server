@@ -30,6 +30,16 @@ those are called out explicitly below.
 
 ### Added
 
+- **`get_workspace_info` says which database sync the last UDE deploy asked for.** The
+  `## UDE environment` section said that the last deploy ended and when, but not whether
+  it synced the database, so a field missing online could not be told from one that was
+  never synced. A new `Sync requested` line says none, full, whole modules, or the objects
+  by name (`only these objects - Tables: ContosoRentTable`, the first 10, then a count).
+  It is read from the environment's own package record (`msprov_fnopackage`), so it covers
+  deploys from Visual Studio too. It states the request; the `Last deploy` line above says
+  whether that deploy succeeded. The line is left out when the record cannot be read
+  within 3 seconds. Nothing to configure.
+
 - **New setting `MODEL_SCOPE` limits `search`, `find_references` and `extension_info` to the
   custom models one project uses.** One server can read several custom repositories while a
   project uses only some of them, so extensions and references from the other projects'

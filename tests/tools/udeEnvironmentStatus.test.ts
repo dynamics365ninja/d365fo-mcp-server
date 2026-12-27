@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { udeEnvironmentSection, udeEnvironmentStatusLines } from '../../src/tools/sdlc/udeEnvironmentStatus';
+import { describePackageSync, udeEnvironmentSection, udeEnvironmentStatusLines } from '../../src/tools/sdlc/udeEnvironmentStatus';
 import { recordDeploy } from '../../src/tools/sdlc/udeSyncScope';
 import type { DataverseClient } from '../../src/tools/sdlc/udeSysTest';
 
@@ -72,6 +72,72 @@ describe('UDE environment status', () => {
     const text = (await udeEnvironmentStatusLines({ client, packageDir: pkgDir, stateFile: state })).join('\n');
     expect(text).toContain('Running now      : nothing');
     expect(text).toContain('no local file is newer');
+  });
+
+  /** Answers each table with its own rows; a table given a function answers with that. */
+  const clientFor = (ops: unknown[], packages: unknown[] | (() => Promise<Response>)): DataverseClient => ({
+    url: ENV,
+    getToken: async () => 'token',
+    fetch: (async (u: string) => {
+      if (!String(u).includes('msprov_fnopackages')) return new Response(JSON.stringify({ value: ops }));
+      return typeof packages === 'function' ? packages() : new Response(JSON.stringify({ value: packages }));
+    }) as unknown as typeof fetch,
+  });
+  const deploy = (correlationId: string, createdon: string, statecode = 2, status = 'Succeeded') =>
+    ({ ...row('Deploy', createdon, statecode, status), msprov_correlationid: correlationId });
+  const pkg = (correlationId: string, option: number, lists?: Record<string, string[]>) => ({
+    msprov_correlationid: correlationId, msprov_dbsyncoptions: option,
+    msprov_dbsyncvalue: lists ? JSON.stringify(lists) : null,
+  });
+
+  it('names what the last finished deploy synced, matched by correlation id', async () => {
+    const client = clientFor(
+      [deploy('running', '2026-11-18T11:00:00Z', 0, 'In progress'), deploy('last', '2026-11-18T09:00:00Z'), deploy('older', '2026-11-17T09:00:00Z')],
+      [pkg('running', 1), pkg('older', 0),
+        pkg('last', 3, { Tables: ['ContosoRentTable'], TableExtensions: ['CustTable.ContosoExt'], Views: [] })],
+    );
+    const lines = await udeEnvironmentStatusLines({ client });
+    expect(lines).toEqual([
+      'Running now      : Deploy (since 2026-11-18 11:00 UTC) - one operation at a time: others wait, and the web endpoint may answer HTTP 503',
+      'Last deploy      : Succeeded, 2026-11-18 09:00 UTC',
+      'Sync requested   : only these objects - Tables: ContosoRentTable; TableExtensions: CustTable.ContosoExt',
+    ]);
+  });
+
+  it('leaves the sync line out when no package record matches the deploy', async () => {
+    const other = clientFor([deploy('last', '2026-11-18T09:00:00Z')], [pkg('other', 1)]);
+    expect((await udeEnvironmentStatusLines({ client: other })).join('\n')).not.toContain('Sync requested');
+    // Neither side carries an id: two missing ids are not a match.
+    const none = clientFor([row('Deploy', '2026-11-18T09:00:00Z', 2, 'Succeeded')], [{ msprov_dbsyncoptions: 1 }]);
+    expect((await udeEnvironmentStatusLines({ client: none })).join('\n')).not.toContain('Sync requested');
+  });
+
+  it('keeps the other lines when the package records fail or are slow', async () => {
+    for (const packages of [async () => new Response('{}', { status: 403 }), () => new Promise<Response>(() => {})]) {
+      const client = clientFor([deploy('last', '2026-11-18T09:00:00Z')], packages);
+      const lines = await udeEnvironmentStatusLines({ client, syncTimeoutMs: 20 });
+      expect(lines).toEqual(['Running now      : nothing', 'Last deploy      : Succeeded, 2026-11-18 09:00 UTC']);
+    }
+  });
+
+  it('describes every sync option', () => {
+    const describeSync = (option: number, value?: string) => describePackageSync({ correlationId: 'x', option, value });
+    expect(describeSync(0)).toMatch(/^none/);
+    expect(describeSync(1)).toMatch(/^full/);
+    expect(describeSync(2, '{"Modules":["ContosoExt"]}')).toBe('whole modules only - Modules: ContosoExt');
+    expect(describeSync(3, '{"Tables":[]}')).toBe('incremental, no objects recorded');
+    for (const unreadable of [undefined, 'not json', 'null', '[1]', '{"Tables":"x"}']) {
+      expect(describeSync(3, unreadable)).toBe('incremental, no objects recorded');
+    }
+    expect(describeSync(9)).toBeUndefined();
+  });
+
+  it('caps a long object list and counts the rest across lists', () => {
+    const names = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+    const value = JSON.stringify({ Tables: names('ContosoTable', 8), Forms: names('ContosoForm', 5), Reports: ['ContosoReport'] });
+    const text = describePackageSync({ correlationId: 'x', option: 3, value });
+    expect(text).toContain('Forms: ContosoForm0, ContosoForm1; and 4 more');
+    expect(text).not.toContain('ContosoReport');
   });
 
   it('is silent when the environment errors, sign-in is missing or it is too slow', async () => {
