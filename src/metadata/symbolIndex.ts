@@ -995,6 +995,14 @@ export class XppSymbolIndex {
       CREATE INDEX IF NOT EXISTS idx_indexed_files_model ON indexed_files(model);
     `);
 
+    // Enums the platform itself defines, with a JSON array of value names: see systemEnums.ts.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS system_enums (
+        name TEXT PRIMARY KEY COLLATE NOCASE,
+        value_names TEXT NOT NULL
+      );
+    `);
+
     // Property stats: distribution of metadata property values across STANDARD models,
     // used for data-driven BP rules in validate_xpp instead of hardcoded tables.
     // Presence is encoded via special values '(present)' / '(absent)'.

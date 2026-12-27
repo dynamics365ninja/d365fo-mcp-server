@@ -44,8 +44,9 @@ import { labelTextFor, primitiveOf } from '../../src/tools/write/fieldTypeProvis
 /** A db whose edt_metadata knows the base type of the "known" EDTs. */
 let indexHasEdts = true;
 const db = {
-  prepare: () => ({
+  prepare: (sql: string) => ({
     get: (name?: string) => {
+      if (sql.includes('system_enums')) return undefined; // nothing read from the platform DLLs
       if (name === undefined) return indexHasEdts ? { 1: 1 } : undefined; // the "any EDT at all" probe
       const k = known.get(name);
       return k?.type === 'edt' ? { extends: k.base ?? null, enum_type: null, string_size: k.base === 'String' ? 20 : null } : undefined;
@@ -245,38 +246,49 @@ describe('d365fo_file modify add-field', () => {
 
   // NoYes is defined by the runtime: no AxEnum file, so no index row. It used to be
   // "created" as an empty model enum, which also took the field's label.
-  it('creates nothing for a kernel enum, which the index never lists', async () => {
+  it.each(['NoYes', 'FormViewOption'])('creates nothing for the system enum %s, which has no AOT file', async enumName => {
     known.delete('NoYes');
     createsWithPrefix();
     mockModify.mockResolvedValue({ content: [{ type: 'text', text: 'field added' }] });
     const r: any = await d365foFileTool(
-      call({ action: 'modify', objectType: 'table-extension', objectName: 'CustTable.ContosoExt', operation: 'add-field', fieldName: 'ContosoPriority', fieldEnumType: 'NoYes', fieldLabel: 'Priority' }),
+      call({ action: 'modify', objectType: 'table-extension', objectName: 'CustTable.ContosoExt', operation: 'add-field', fieldName: 'ContosoPriority', fieldEnumType: enumName, fieldLabel: 'Priority' }),
       ctx,
     );
     expect(mockCreate).not.toHaveBeenCalled();
     const sent = (mockModify.mock.calls[0][0] as CallToolRequest).params.arguments as any;
-    expect(sent).toMatchObject({ fieldEnumType: 'NoYes', fieldLabel: 'Priority' });
+    expect(sent).toMatchObject({ fieldEnumType: enumName, fieldLabel: 'Priority' });
     expect(text(r)).not.toContain('Created');
   });
 
-  it('writes an enum field when a kernel enum is named as the EDT', async () => {
+  it.each(['NoYes', 'FormViewOption'])('writes an enum field when the system enum %s is named as the EDT', async enumName => {
     known.delete('NoYes');
     createsWithPrefix();
     mockModify.mockResolvedValue({ content: [{ type: 'text', text: 'field added' }] });
     const r: any = await d365foFileTool(
-      call({ action: 'modify', objectType: 'table', objectName: 'ContosoClaim', operation: 'add-field', fieldName: 'Approved', fieldType: 'NoYes' }),
+      call({ action: 'modify', objectType: 'table', objectName: 'ContosoClaim', operation: 'add-field', fieldName: 'Approved', fieldType: enumName }),
       ctx,
     );
     await d365foFileTool(
-      call({ action: 'create', objectType: 'table', objectName: 'ContosoClaim', properties: { fields: [{ name: 'Approved', edt: 'NoYes' }] } }),
+      call({ action: 'create', objectType: 'table', objectName: 'ContosoClaim', properties: { fields: [{ name: 'Approved', edt: enumName }] } }),
       ctx,
     );
     expect(createCalls().map(c => c.objectType)).toEqual(['table']);
     const sent = (mockModify.mock.calls[0][0] as CallToolRequest).params.arguments as any;
-    expect(sent.fieldEnumType).toBe('NoYes');
+    expect(sent.fieldEnumType).toBe(enumName);
     expect(sent).not.toHaveProperty('fieldType');
-    expect(createCalls()[0].properties.fields).toEqual([{ name: 'Approved', type: 'Enum', enumType: 'NoYes' }]);
-    expect(text(r)).toContain('NoYes is an enum, not an EDT');
+    expect(createCalls()[0].properties.fields).toEqual([{ name: 'Approved', type: 'Enum', enumType: enumName }]);
+    expect(text(r)).toContain(`${enumName} is an enum, not an EDT`);
+  });
+
+  it('uses the EDT when one has the name of a system enum', async () => {
+    known.set('FormViewOption', { type: 'edt', base: 'String' });
+    createsWithPrefix();
+    await d365foFileTool(
+      call({ action: 'create', objectType: 'table', objectName: 'ContosoClaim', properties: { fields: [{ name: 'View', edt: 'FormViewOption' }] } }),
+      ctx,
+    );
+    expect(createCalls()[0].properties.fields[0]).toMatchObject({ name: 'View', edt: 'FormViewOption' });
+    expect(createCalls()[0].properties.fields[0]).not.toHaveProperty('enumType');
   });
 
   // Field names such as SortOrder are also kernel enum names: only a named type counts.

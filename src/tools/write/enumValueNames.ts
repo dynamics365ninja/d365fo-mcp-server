@@ -20,6 +20,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { enumValueNamesFromXml } from '../../metadata/enumValueXml.js';
 import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
 
 export interface EnumValueSet {
@@ -29,18 +30,6 @@ export interface EnumValueSet {
   enumName: string;
   /** PackagesLocalDirectory roots the files came from — where compiled-only extensions live. */
   packagesRoots: readonly string[];
-}
-
-/** Each `<AxEnumValue>` block; value blocks do not nest. */
-const VALUE_BLOCK_RE = /<AxEnumValue\b[^>]*>([\s\S]*?)<\/AxEnumValue>/g;
-
-export function enumValueNamesFromXml(xml: string): string[] {
-  const names: string[] = [];
-  for (const block of xml.matchAll(VALUE_BLOCK_RE)) {
-    const name = /<Name>\s*([^<\s]+)\s*<\/Name>/.exec(block[1]);
-    if (name) names.push(name[1]);
-  }
-  return names;
 }
 
 function readText(file: string): string | null {
