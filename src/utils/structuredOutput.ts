@@ -64,7 +64,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
         type: 'array',
         items: {
           type: 'object',
-          properties: { moniker: STR, path: STR, severity: STR, message: STR },
+          /** `known`: only with showKnown=true, on a finding an earlier run already reported. */
+          properties: { moniker: STR, path: STR, severity: STR, message: STR, known: BOOL },
         },
       },
     },

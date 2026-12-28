@@ -662,6 +662,13 @@ those are called out explicitly below.
   the folder" record even though the folder was still in use. The undo of the second object
   then kept the empty folder entry. The record is now read only once no object uses the folder.
 
+- **`run_bp_check` with `showKnown=true` lists the known findings in the structured result
+  too.** Only the text listed them: `structuredContent` gave their number in `knownFindings`
+  and left them out of `findings`. A client that shows the agent only `structuredContent`
+  (Claude Code does) therefore showed it `knownFindings: 6, findings: []`. `findings` now has
+  the new findings first and then the known ones, each marked `known: true`. The list still
+  ends at 100 entries; `newFindings` and `knownFindings` count all of them. Without
+  `showKnown` nothing changes.
 - **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
   already cleaned.** When the active project and the model's project list named the same
   `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
