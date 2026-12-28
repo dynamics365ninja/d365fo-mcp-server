@@ -339,4 +339,10 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     '<Label>@ContosoExt:Order</Label><Document>ContosoRentDocument</Document>',
     '<Label>@ContosoExt:RentOrder</Label><Document>CustDocument</Document>',
   ),
+  both(
+    'AxMenu',
+    'ContosoRentMenu',
+    '<Label>@ContosoExt:Order</Label><Elements><AxMenuElement xmlns="" i:type="AxMenuElementSubMenu"><Name>Setup</Name><Label>@ContosoExt:Setup</Label></AxMenuElement></Elements>',
+    '<Label>@ContosoExt:RentOrder</Label><Elements><AxMenuElement xmlns="" i:type="AxMenuElementSubMenu"><Name>Setup</Name><Label>@ContosoExt:RentSetup</Label></AxMenuElement></Elements>',
+  ),
 ];

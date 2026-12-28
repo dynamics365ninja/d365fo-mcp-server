@@ -260,7 +260,7 @@ const EXTRACTED_DIRS: ReadonlyArray<readonly [dir: string, type: XppSymbol['type
   ['license-codes', 'license-code'],
   ['security-policies', 'security-policy'],
   ['macros', 'macro'],
-  // Tiles, KPIs, resources, form parts, composite entities, workflow kinds.
+  // Menus, tiles, KPIs, resources, form parts, composite entities, workflow kinds.
   ...SIMPLE_OBJECT_KINDS.map(k => [k.outDir, k.type as XppSymbol['type']] as const),
 ];
 

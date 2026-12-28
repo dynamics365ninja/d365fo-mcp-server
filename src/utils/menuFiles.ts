@@ -2,7 +2,7 @@
  * Menus and menu extensions by name, wherever they are: the index, the configured
  * model, or any package folder.
  *
- * The index build extracts no menus, a write-only companion has no index at all, a
+ * An older index has no menus, a write-only companion has no index at all, a
  * standard menu lies outside the configured model, and menus have no bridge read —
  * so without the package-folder step a standard menu, and on the companion the
  * extensions of it, are not seen at all. Two callers need the same answers: the

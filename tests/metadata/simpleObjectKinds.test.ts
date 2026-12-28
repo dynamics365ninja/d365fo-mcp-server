@@ -131,6 +131,10 @@ public class ContosoRentCompositeEntity
 	<ExecutionEventHandler>ContosoRentAutoTaskHandler</ExecutionEventHandler>
 	<Label>@ContosoExt:AutoTask</Label>
 </AxWorkflowAutomatedTask>`,
+  AxMenu: `<?xml version="1.0" encoding="utf-8"?>
+<AxMenu xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoRentMenu</Name><Label>@ContosoExt:Order</Label><Elements><AxMenuElement xmlns="" i:type="AxMenuElementSubMenu"><Name>Setup</Name><Label>@ContosoExt:Setup</Label></AxMenuElement></Elements>
+</AxMenu>`,
 };
 
 const EXPECTED: Record<string, { name: string; label?: string; signature?: string }> = {
@@ -144,6 +148,7 @@ const EXPECTED: Record<string, { name: string; label?: string; signature?: strin
   AxWorkflowApproval: { name: 'ContosoRentApproval', label: '@ContosoExt:Approval', signature: 'document: ContosoRentWFDocument' },
   AxWorkflowTask: { name: 'ContosoRentTask', label: '@ContosoExt:Task', signature: 'document: ContosoRentWFDocument' },
   AxWorkflowAutomatedTask: { name: 'ContosoRentAutoTask', label: '@ContosoExt:AutoTask', signature: 'document: ContosoRentWFDocument' },
+  AxMenu: { name: 'ContosoRentMenu', label: '@ContosoExt:Order' },
 };
 
 let tmp: string;

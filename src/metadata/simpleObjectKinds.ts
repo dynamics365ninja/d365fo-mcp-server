@@ -11,7 +11,7 @@
  *
  * The XML is read with a small depth-aware scan rather than a DOM: only direct children
  * of the root are wanted (a workflow approval's outcomes carry their own <Name>), and
- * these files are small.
+ * these files are small. A menu's tree is not in its row: get_object_info reads the XML.
  */
 
 export interface SimpleObjectKind {
@@ -36,6 +36,7 @@ export const SIMPLE_OBJECT_KINDS: readonly SimpleObjectKind[] = [
   { folder: 'AxWorkflowApproval', type: 'workflow-approval', outDir: 'workflow-approvals', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowTask', type: 'workflow-task', outDir: 'workflow-tasks', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowAutomatedTask', type: 'workflow-automated-task', outDir: 'workflow-automated-tasks', signature: [{ element: 'Document', label: 'document' }] },
+  { folder: 'AxMenu', type: 'menu', outDir: 'menus', signature: [] },
 ];
 
 /** The kind of an AOT folder, case-insensitive. */

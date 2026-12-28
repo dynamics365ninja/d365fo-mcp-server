@@ -230,12 +230,12 @@ describe('re-indexing one file leaves the rows of a full build', () => {
   });
 
   it('stores no label of an object kind that the build does not index', async () => {
-    const xml = '<AxMenu><Name>ContosoMenu</Name><Label>@SYS1</Label></AxMenu>';
-    const menu = { folder: 'AxMenu', name: 'ContosoMenu', old: xml, new: xml };
-    writeModel('old', [menu]);
+    const xml = '<AxPartCue><Name>ContosoCue</Name><Label>@SYS1</Label></AxPartCue>';
+    const cue = { folder: 'AxPartCue', name: 'ContosoCue', old: xml, new: xml };
+    writeModel('old', [cue]);
     const index = await build();
     try {
-      const result = await indexOneFile(fileOf(menu), { symbolIndex: index } as any);
+      const result = await indexOneFile(fileOf(cue), { symbolIndex: index } as any);
       expect(result.isError).toBe(false);
       expect(rowsOf(index).label_uses).toEqual([]);
     } finally {

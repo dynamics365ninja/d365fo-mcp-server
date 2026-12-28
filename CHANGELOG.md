@@ -452,6 +452,13 @@ those are called out explicitly below.
   unchanged. No `outputSchema` is published (MCP does not require one), so the tool list
   does not grow.
 
+- **The index holds menus, so `search` finds them and labels used only in a menu no longer
+  look unused.** The extraction never read the `AxMenu` folders: `search` could not find a
+  shipped menu, and `find_references` and the unused-label audit (`labels` with
+  `audit=true`) missed the labels in it. `search` now takes `menu` in `types`, and a server
+  without the metadata files can read a menu with `get_object_info(menu)`. Extract the
+  metadata again and rebuild the whole index (`EXTRACT_MODE=all`) to get them.
+
 ### Changed
 
 - **`extension_info(mode="coc")` lists custom models first, with every class named in one

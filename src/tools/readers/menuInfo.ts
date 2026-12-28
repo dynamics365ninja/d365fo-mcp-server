@@ -28,11 +28,11 @@ const MenuInfoArgsSchema = z.object({
 /**
  * Why nothing was read. A read-only server (the shared one in the hybrid setup)
  * reads only the files its index points to and still finds on its disk — the source
- * of some models, not the standard packages — and its index keeps no menu XML: the
- * full build indexes no menus, and the stored copies leave them out. "Not found"
- * would send the caller to search and update_symbol_index for an object that
- * exists. The local companion has the files. Worded without "not found", which
- * would append that very guidance.
+ * of some models, not the standard packages. Its index has the XML of a menu, but not
+ * of a menu extension, and none of either when it was built by an older version or
+ * without index.storeObjectSource. "Not found" would send the caller to search and
+ * update_symbol_index for an object that exists. The local companion has the files.
+ * Worded without "not found", which would append that very guidance.
  *
  * What the index does know there is which extensions a menu has (the full build
  * indexes menu extensions by name, not their content), so that list goes along:
@@ -41,8 +41,8 @@ const MenuInfoArgsSchema = z.object({
 function unreadable(what: string, baseMenu: string, symbolIndex: unknown): string {
   if (SERVER_MODE === 'read-only') {
     const known = indexedMenuExtensions(baseMenu, symbolIndex);
-    return `❌ ${what} cannot be read on this server: it has no copy of the file, and its index keeps ` +
-      `no menu XML. Read it with get_object_info on the local companion (d365fo-local), which reads the ` +
+    return `❌ ${what} cannot be read on this server: it has no copy of the file, and its index ` +
+      `does not have its XML. Read it with get_object_info on the local companion (d365fo-local), which reads the ` +
       `files on the dev VM.` +
       (known.length
         ? `\n\nThe index knows these extensions of menu "${baseMenu}" (names only, not their entries):\n` +

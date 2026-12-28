@@ -17,7 +17,8 @@ interface BpKind {
   index: string[];
   /**
    * Looked up only when no other kind has the name: a menu item, privilege or duty is
-   * routinely named like its form or class, and that must not make the form ambiguous.
+   * routinely named like its form or class (and a menu now and then), and that must not
+   * make the form ambiguous.
    */
   secondary?: true;
 }
@@ -37,7 +38,8 @@ const BP_KINDS: BpKind[] = [
   { folder: 'AxQuery', token: 'query', index: ['query'] },
   { folder: 'AxMap', token: 'map', index: ['map'] },
   { folder: 'AxReport', token: 'report', index: ['report'] },
-  { folder: 'AxMenu', token: 'menu', index: ['menu'] },
+  // Secondary: a few shipped menus are named like a class (Tax, RetailSMB).
+  { folder: 'AxMenu', token: 'menu', index: ['menu'], secondary: true },
   { folder: 'AxService', token: 'service', index: ['service'] },
   { folder: 'AxMacroDictionary', token: 'macro', index: ['macro'] },
   { folder: 'AxMenuExtension', token: 'menuextension', index: ['menu-extension'], secondary: true },

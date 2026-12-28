@@ -37,9 +37,6 @@ const AOT_FOLDER_TYPE_MAP: Record<string, XppSymbol['type']> = {
   'axreport': 'report',
   'axmap': 'map',
   'axmapextension': 'map-extension',
-  // #34: AxMenu was missing here, so a menu was indexed as type=class (the `?? 'class'`
-  // default below) AND model=Unknown (extractModelFromPath only recognised MAPPED folders).
-  'axmenu': 'menu',
   'axmenuextension': 'menu-extension',
   'axservice': 'service',
   'axservicegroup': 'service-group',
@@ -58,7 +55,7 @@ const AOT_FOLDER_TYPE_MAP: Record<string, XppSymbol['type']> = {
   'axmenuitemdisplayextension': 'menu-item-display-extension',
   'axmenuitemoutput': 'menu-item-output',
   'axmenuitemoutputextension': 'menu-item-output-extension',
-  // Tiles, KPIs, resources, form parts, composite entities, workflow kinds: the same
+  // Menus, tiles, KPIs, resources, form parts, composite entities, workflow kinds: the same
   // types the full build gives them (simpleObjectKinds.ts), not ones derived from the folder.
   ...Object.fromEntries(SIMPLE_OBJECT_KINDS.map(k => [k.folder.toLowerCase(), k.type as XppSymbol['type']])),
 };
@@ -355,8 +352,7 @@ async function refreshOnly(context: XppServerContext) {
 
 /**
  * Parse one AOT file into what writeObjectRows stores for its type. Null when the file does
- * not parse as that type. A type the parser has no reader for (enum, query, menu,
- * …) is indexed by name alone, as the full build does.
+ * not parse as that type. A type the parser has no reader for (enum, query, …) is indexed by name alone, as the full build does.
  */
 async function parseObjectFile(
   type: XppSymbol['type'],
