@@ -5,6 +5,7 @@ import { parseLabelFile } from '../../metadata/labelParser.js';
 import type { XppServerContext } from '../../types/context.js';
 import type { XppSymbol } from '../../metadata/types.js';
 import { clearObjectRows, clearOrphanedRows, writeObjectRows } from '../../metadata/objectRows.js';
+import { reportReferences } from '../../metadata/reportReferences.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { getLastRefreshStartedAt } from '../../bridge/debouncedRefresh.js';
 import { assertReadRootAllowed } from '../../utils/pathContainment.js';
@@ -354,7 +355,7 @@ async function refreshOnly(context: XppServerContext) {
 
 /**
  * Parse one AOT file into what writeObjectRows stores for its type. Null when the file does
- * not parse as that type. A type the parser has no reader for (enum, query, report, menu,
+ * not parse as that type. A type the parser has no reader for (enum, query, menu,
  * …) is indexed by name alone, as the full build does.
  */
 async function parseObjectFile(
@@ -365,6 +366,9 @@ async function parseObjectFile(
 ): Promise<any | null> {
   const simpleKind = simpleKindForType(type);
   if (simpleKind) return xml ? parseSimpleObjectXml(xml, simpleKind) : null;
+
+  // Not readable: nothing is known about it, which is not the same as nothing used.
+  if (type === 'report') return xml ? { reportReferences: reportReferences(xml) } : {};
 
   const result = await readObjectFile(type, filePath, model);
   if (!result) return {}; // No reader: indexed by name alone.

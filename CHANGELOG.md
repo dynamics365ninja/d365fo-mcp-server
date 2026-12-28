@@ -482,6 +482,17 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` lists the reports that use a table field, a table method, an enum, a
+  label or another report.** The cross-reference database records the table, query or class
+  behind a report, but not these uses, so a field that only a report shows looked unused,
+  and 16 reports were missing for the label `@GLS223107`. The index now stores them (new
+  table `report_references`). The reply lists the reports in their own section, with the
+  data set field and how often the design uses it, also without a cross-reference database.
+  `total` does not count them; `structuredContent` has their number as `reports`, or no
+  `reports` when it is not known, as for a whole table. Extract the metadata again and
+  rebuild the index to get it. Until then the reply says how many reports were not
+  searched.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the

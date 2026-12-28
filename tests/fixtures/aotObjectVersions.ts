@@ -86,6 +86,9 @@ const operation = (name: string, idempotent = false) =>
 const plainExtension = (folder: string, base: string) =>
   both(folder, `${base}.ContosoExt`, '<Visible>No</Visible>', '<Visible>Yes</Visible>');
 
+const reportData = (alias: string) =>
+  `<DataSets><AxReportDataSet><Name>OrderDS</Name><Fields><AxReportDataSetField><Name>Item</Name><Alias>${alias}</Alias></AxReportDataSetField></Fields></AxReportDataSet></DataSets>`;
+
 export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   both(
     'AxClass',
@@ -165,7 +168,12 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     '<Extends>CustAccount</Extends><DatabaseStringSize>30</DatabaseStringSize><DisplayLength>15</DisplayLength><ReferenceTable>VendTable</ReferenceTable><RelationType>Association</RelationType>',
   ),
   both('AxEdt', 'ContosoRentBareId', '<Extends>Num</Extends>', ''),
-  both('AxReport', 'ContosoRentReport', '<DataSets />', '<DataSets /><Designs />'),
+  both(
+    'AxReport',
+    'ContosoRentReport',
+    `${reportData('ContosoRentOrderTable.1.OrderId')}<Designs><Text>&lt;Value&gt;=Labels!@ContosoExt:Order&lt;/Value&gt;</Text></Designs>`,
+    `${reportData('CustTable.1.Blocked:NAME(CustVendorBlocked)')}<Designs><Text>&lt;Hidden&gt;=Labels!@ContosoExt:RentOrder = Labels!@ContosoExt:RentOrder&lt;/Hidden&gt;</Text></Designs>`,
+  ),
 
   both(
     'AxSecurityPrivilege',
