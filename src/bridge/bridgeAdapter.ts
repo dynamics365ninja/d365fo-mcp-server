@@ -680,7 +680,8 @@ export async function tryBridgeReferences(
   displayName?: string,
   formatAs: 'default' | 'label' = 'default',
   from: ReferencedFrom = 'all',
-  budget = Number.POSITIVE_INFINITY,
+  /** Characters for the answer; a function when they depend on what came back (`complete`: all of it). */
+  budget: number | ((references: BridgeReferenceInfo[], complete: boolean) => number) = Number.POSITIVE_INFINITY,
 ): Promise<BridgeReferencesOutcome> {
   if (!bridge?.isReady || !bridge.xrefAvailable) return { status: 'unavailable' };
   // Accept several candidate paths (e.g. one per container type when an owner
@@ -728,6 +729,8 @@ export async function tryBridgeReferences(
   // No rows: "empty" is authoritative only when nothing went wrong; otherwise
   // signal "error" so the caller falls back instead of trusting the 0.
   if (merged.length === 0) return errored ? { status: 'error' } : { status: 'empty' };
+  const complete = !errored && !capped && !totalCapped && (!exact || exactTotal <= merged.length);
+  const room = typeof budget === 'function' ? budget(merged, complete) : budget;
 
   // Labels are referenced from every object type (tables, forms, EDTs, enums,
   // reports, menu items, security objects, …), mostly via declarative metadata
@@ -747,7 +750,7 @@ export async function tryBridgeReferences(
         `${counts.leftOutNote}${unseen}\n` }] } };
     }
     const answer = (rows: number, fit: Fit) => formatLabelReferences(kept, label, rows, xrefSourceLabel(bridge), counts, fit);
-    return { status: 'ok', result: fitAnswer(answer, limit, kept.length, budget) };
+    return { status: 'ok', result: fitAnswer(answer, limit, kept.length, room) };
   }
 
   {
@@ -866,7 +869,7 @@ export async function tryBridgeReferences(
         structuredContent: xrefData(label, shown.map(toXrefRow), from, { total, metadataTotal, lowerBound: more }, { byType, topCallers: sortedCallers }),
       };
     };
-    return { status: 'ok', result: fitAnswer(answer, limit, refs.count, budget) };
+    return { status: 'ok', result: fitAnswer(answer, limit, refs.count, room) };
   }
 }
 

@@ -28,7 +28,7 @@ const both = (folder: string, name: string, oldBody: string, newBody: string): A
 
 const RUN = method(
   'run',
-  '    /// <summary>Runs the rental job.</summary>\n    public void run()\n    {\n        info(this.caption());\n    }',
+  '    /// <summary>Runs the rental job.</summary>\n    public void run()\n    {\n        info("@ContosoExt:Running" + this.caption());\n    }',
 );
 const STOP = method('stop', '    public boolean stop(int _code)\n    {\n        return _code == 0;\n    }');
 
@@ -52,8 +52,8 @@ const mapping = (map: string, ...fields: string[]) =>
 const tableIndex = (name: string, field: string) =>
   `<AxTableIndex><Name>${name}</Name><AlternateKey>Yes</AlternateKey><Fields><AxTableIndexField><DataField>${field}</DataField></AxTableIndexField></Fields></AxTableIndex>`;
 
-const relation = (name: string, table: string) =>
-  `<AxTableRelation><Name>${name}</Name><RelatedTable>${table}</RelatedTable><Constraints><AxTableRelationConstraint i:type="AxTableRelationConstraintField"><Name>${name}</Name><Field>CustAccount</Field><RelatedField>AccountNum</RelatedField></AxTableRelationConstraint></Constraints></AxTableRelation>`;
+const relation = (name: string, table: string, role = '') =>
+  `<AxTableRelation><Name>${name}</Name><RelatedTable>${table}</RelatedTable>${role && `<EntityRelationshipRole>${role}</EntityRelationshipRole>`}<Constraints><AxTableRelationConstraint i:type="AxTableRelationConstraintField"><Name>${name}</Name><Field>CustAccount</Field><RelatedField>AccountNum</RelatedField></AxTableRelationConstraint></Constraints></AxTableRelation>`;
 
 const tableField = (name: string, edt: string) =>
   `<AxTableField i:type="AxTableFieldString"><Name>${name}</Name><ExtendedDataType>${edt}</ExtendedDataType></AxTableField>`;
@@ -128,11 +128,11 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     `${code('public class ContosoRentOrderTable extends common', RUN)}<Label>@ContosoExt:Order</Label><PrimaryIndex>OrderIdx</PrimaryIndex><ClusteredIndex>OrderIdx</ClusteredIndex>` +
       `<Fields>${tableField('OrderId', 'ContosoRentOrderId')}${tableField('CustAccount', 'CustAccount')}</Fields>` +
       `<Indexes>${tableIndex('OrderIdx', 'OrderId')}${tableIndex('CustIdx', 'CustAccount')}</Indexes>` +
-      `<Mappings>${mapping('ContosoRentMap', 'OrderId')}</Mappings><Relations>${relation('CustTable', 'CustTable')}</Relations>`,
+      `<Mappings>${mapping('ContosoRentMap', 'OrderId')}</Mappings><Relations>${relation('CustTable', 'CustTable', '@ContosoExt:Order')}</Relations>`,
     `${code('public class ContosoRentOrderTable extends common', STOP)}<Label>@ContosoExt:RentOrder</Label><PrimaryIndex>OrderIdx</PrimaryIndex><ClusteredIndex>VendIdx</ClusteredIndex>` +
       `<Fields>${tableField('OrderId', 'Num')}${tableField('VendAccount', 'VendAccount')}</Fields>` +
       `<Indexes>${tableIndex('OrderIdx', 'OrderId')}${tableIndex('VendIdx', 'VendAccount')}</Indexes>` +
-      `<Mappings>${mapping('ContosoRentMap', 'OrderId', 'VendAccount')}</Mappings><Relations>${relation('VendTable', 'VendTable')}</Relations>`,
+      `<Mappings>${mapping('ContosoRentMap', 'OrderId', 'VendAccount')}</Mappings><Relations>${relation('VendTable', 'VendTable', '@ContosoExt:RentOrder')}</Relations>`,
   ),
   both(
     'AxForm',
@@ -172,7 +172,7 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     'AxReport',
     'ContosoRentReport',
     `${reportData('ContosoRentOrderTable.1.OrderId')}<Designs><Text>&lt;Value&gt;=Labels!@ContosoExt:Order&lt;/Value&gt;</Text></Designs>`,
-    `${reportData('CustTable.1.Blocked:NAME(CustVendorBlocked)')}<Designs><Text>&lt;Hidden&gt;=Labels!@ContosoExt:RentOrder = Labels!@ContosoExt:RentOrder&lt;/Hidden&gt;</Text></Designs>`,
+    `${reportData('CustTable.1.Blocked:NAME(CustVendorBlocked)')}<Designs><Text>&lt;Value&gt;=Fields!Item.Value&lt;/Value&gt;&lt;Hidden&gt;=Labels!@ContosoExt:RentOrder = Labels!@ContosoExt:RentOrder&lt;/Hidden&gt;</Text></Designs>`,
   ),
 
   both(
