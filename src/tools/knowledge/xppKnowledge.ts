@@ -1132,7 +1132,7 @@ MyRentEquipmentId newId = numSeq.num();
   {
     id: 'workflow',
     title: 'Workflow Development (WorkflowDocument, WorkflowType)',
-    keywords: ['workflow', 'workflowdocument', 'workflowtype', 'approval', 'task', 'submit', 'cansubmittoworkflow'],
+    keywords: ['workflow', 'workflowdocument', 'workflowtype', 'approval', 'task', 'submit', 'cansubmittoworkflow', 'workflow provider', 'participant provider', 'hierarchy provider', 'queue provider', 'due date provider'],
     summary:
       'D365FO workflows are built from a Document (condition fields), a Type, Approvals/Tasks, ' +
       'and event handlers. Structure: Document → Type → Approvals/Tasks → EventHandlers.',
@@ -1145,6 +1145,8 @@ MyRentEquipmentId newId = numSeq.num();
       'canSubmitToWorkflow() method on the table controls when submit is enabled',
       'Approval/Task event handlers use WorkflowWorkItemActionManager for complete/reject/delegate',
       'Call search("WorkflowDocument", type="class") for real implementations to model after',
+      'A custom assignment or due date rule is an X++ class plus an AOT object that registers it. Interface per object type of d365fo_file(action="create"): workflow-participant-provider → WorkflowParticipantProvider (getParticipantTokens, resolve) · workflow-hierarchy-provider → WorkflowHierarchyProvider (getDataSource, getNextNode, getNodeDataType, getSupportedDataType, convertToNodeDataType, convertUserIdToNodeDataType) · workflow-queue-provider → WorkflowQueueProvider (getQueueTokens, queueIdToQueueName, queueNameToQueueId, resolve) · workflow-due-date-provider → WorkflowDueDateProvider (getCalendarTokens, resolve, resolveNonUser). Create the class first, then the object with properties.providerClass',
+      'The provider object, not the workflow type, holds the link: properties.workflowTypes lists the types it is for. Without the list it is offered for all types whose AssociationType equals its own, or for every type when its own is Global. get_object_info(objectType="workflow", name=<workflow type>) lists the providers a type can use',
     ],
     related: ['event-handlers', 'sysoperation'],
   },

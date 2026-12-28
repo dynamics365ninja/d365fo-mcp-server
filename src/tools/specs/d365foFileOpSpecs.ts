@@ -20,6 +20,7 @@ import { SECURITY_OP_SPECS } from '../write/ops/security/specs.js';
 import { FORM_OP_SPECS } from '../write/ops/form/specs.js';
 import { SERVICE_OP_SPECS } from '../write/ops/service/specs.js';
 import { MENU_OP_SPECS } from '../write/ops/menu/specs.js';
+import { isWorkflowProviderType } from '../xml/workflowProviderXml.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
 export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description: string }> = {
@@ -1104,6 +1105,18 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
   },
 };
 
+/** The four workflow provider kinds differ only in the interface their class implements. */
+function workflowProviderSpec(interfaceName: string): string {
+  return (
+    `providerClass (the X++ class, implementing ${interfaceName}) — REQUIRED. ` +
+    'label, helpText?, workflowTypes?["MyWorkflowType"] (the only workflow types that may use it; without it the ' +
+    'provider is offered for all types its associationType allows), associationType? (Company|Global|Other; default ' +
+    'Company: with no workflowTypes, only types that are Company too; Global: every type). ' +
+    'Any other key is listed in the reply as NOT written.\n' +
+    '  ⚠ CROSS-REFS (providerClass, workflowTypes) are written VERBATIM — pass the FINAL names.'
+  );
+}
+
 /**
  * Per-objectType `properties` contract for d365fo_file [create], keyed by the
  * objectType enum value. Moved out of the published inputSchema (issue #825):
@@ -1350,6 +1363,10 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'Reference it from a workflow-type with supportedElements[{elementName, type:"AutomatedTask"}]. Any other key is ' +
     'listed in the reply as NOT written.\n' +
     '  ⚠ CROSS-REFS are written VERBATIM — pass the FINAL names.',
+  'workflow-participant-provider': workflowProviderSpec('WorkflowParticipantProvider'),
+  'workflow-hierarchy-provider': workflowProviderSpec('WorkflowHierarchyProvider'),
+  'workflow-queue-provider': workflowProviderSpec('WorkflowQueueProvider'),
+  'workflow-due-date-provider': workflowProviderSpec('WorkflowDueDateProvider'),
   skill:
     'AxSkill, a built-in business skill for the Dynamics 365 ERP MCP server. instructions (the whole SKILL.md: ' +
     '--- front matter with name, description, optional fno-is-listed and metadata.version, then the Markdown body) ' +
@@ -1374,7 +1391,9 @@ const NO_TAGS_CREATE_TYPES: ReadonlySet<string> = new Set(['class', 'class-exten
 const NO_TAGS_NOTE = 'Tags: not supported on classes (AxClass has no Tags property); an explicit properties.tags is reported as not written, the default tag is skipped silently, and the file is never changed.';
 
 export function renderCreatePropertySpec(objectType: string): string {
-  const tagsNote = NO_TAGS_CREATE_TYPES.has(objectType) ? NO_TAGS_NOTE : CREATE_TAGS_NOTE;
+  const tagsNote = isWorkflowProviderType(objectType)
+    ? 'Tags: not written for workflow providers.'
+    : NO_TAGS_CREATE_TYPES.has(objectType) ? NO_TAGS_NOTE : CREATE_TAGS_NOTE;
   const spec = D365FO_FILE_CREATE_PROPERTY_SPECS[objectType];
   if (!spec) {
     return (

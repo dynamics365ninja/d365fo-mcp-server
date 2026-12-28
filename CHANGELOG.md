@@ -30,6 +30,14 @@ those are called out explicitly below.
 
 ### Added
 
+- **`d365fo_file(action="create")` writes workflow providers.** New object types
+  `workflow-participant-provider`, `workflow-hierarchy-provider`, `workflow-queue-provider` and
+  `workflow-due-date-provider`; before, the create was refused and the XML had to be written by
+  hand. `properties`: `providerClass` (required), `label`, `helpText`, `associationType` and
+  `workflowTypes`, the workflow types that may use the provider. Without `workflowTypes` it is
+  offered for all types, and the reply says so. `get_knowledge` (topic `workflow`) names the
+  interface each kind implements.
+
 - **New setting `MODEL_SCOPE` limits `search`, `find_references` and `extension_info` to the
   custom models one project uses.** One server can read several custom repositories while a
   project uses only some of them, so extensions and references from the other projects'

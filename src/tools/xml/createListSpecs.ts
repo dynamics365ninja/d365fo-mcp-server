@@ -91,6 +91,10 @@ const SHAPES: Record<string, Record<string, ListShape>> = {
   },
   form: { gridFields: NAMES, sections: { id: ['name'], needs: ['caption'] } },
   'workflow-type': { supportedElements: { id: ['elementName', 'element'], text: 'keep', split: true, single: true } },
+  'workflow-participant-provider': { workflowTypes: NAMES },
+  'workflow-hierarchy-provider': { workflowTypes: NAMES },
+  'workflow-queue-provider': { workflowTypes: NAMES },
+  'workflow-due-date-provider': { workflowTypes: NAMES },
 };
 
 /** A list that has no effect unless another property is given too. */
