@@ -709,7 +709,7 @@ anything the agent can resolve itself.
 - `add-entry-point`, `add-duty`, `remove-duty`, `add-privilege`, `remove-privilege`
 - `add-diagnostic-suppression`, `remove-diagnostic-suppression`
 - `add-module-reference`, `remove-module-reference`
-- `add-submenu`, `move-control`, `wrap-controls`, `report-design`
+- `add-submenu`, `remove-menu-element`, `move-control`, `wrap-controls`, `report-design`
 
 A task may still reach some of them (a document slice can use `add-data-source`),
 but nothing fails when it does not.

@@ -1692,6 +1692,8 @@ const BRIDGE_MODIFY_OPS = new Set([
   // No C# op adds a submenu: served by a direct-XML writer on a menu (already in
   // BRIDGE_MODIFY_TYPES) and, through XML_ONLY_MODIFY_PAIRS, on a menu extension.
   'add-submenu',
+  // Nor does one take an element out of a menu (write/ops/menu/).
+  'remove-menu-element',
   // No C# op changes a control's parent: an AxForm's control tree is restructured by a
   // direct-XML writer (formRestructure.ts; form is already in BRIDGE_MODIFY_TYPES).
   'move-control', 'wrap-controls',
@@ -1768,6 +1770,7 @@ const XML_ONLY_MODIFY_PAIRS: Record<string, ReadonlySet<string>> = {
   // agent to create could not be filled at all.
   'add-menu-item-to-menu': new Set(['menu-extension']),
   'add-submenu': new Set(['menu-extension']),
+  'remove-menu-element': new Set(['menu-extension']),
   // No C# ModifyIndex method — served entirely by directXmlModifyIndex.
   'modify-index': new Set(['table', 'table-extension']),
   // No C# op writes an AxQuerySimpleExtension; the cross-model guard sends an agent that

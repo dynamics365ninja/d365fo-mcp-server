@@ -11,7 +11,7 @@
  *
  * The XML is read with a small depth-aware scan rather than a DOM: only direct children
  * of the root are wanted (a workflow approval's outcomes carry their own <Name>), and
- * these files are small. A menu's tree is not in its row: get_object_info reads the XML.
+ * these files are small. A menu's row has the size of its tree; get_object_info reads the tree.
  */
 
 export interface SimpleObjectKind {
@@ -23,6 +23,8 @@ export interface SimpleObjectKind {
   outDir: string;
   /** Root children (or, with deep=true, elements at any depth) that make up the signature. */
   signature: Array<{ element: string; label: string; deep?: boolean }>;
+  /** Tags counted at any depth, after the elements: a menu's submenus and items. */
+  counts?: Array<{ tag: RegExp; label: string }>;
 }
 
 export const SIMPLE_OBJECT_KINDS: readonly SimpleObjectKind[] = [
@@ -36,7 +38,7 @@ export const SIMPLE_OBJECT_KINDS: readonly SimpleObjectKind[] = [
   { folder: 'AxWorkflowApproval', type: 'workflow-approval', outDir: 'workflow-approvals', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowTask', type: 'workflow-task', outDir: 'workflow-tasks', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowAutomatedTask', type: 'workflow-automated-task', outDir: 'workflow-automated-tasks', signature: [{ element: 'Document', label: 'document' }] },
-  { folder: 'AxMenu', type: 'menu', outDir: 'menus', signature: [] },
+  { folder: 'AxMenu', type: 'menu', outDir: 'menus', signature: [], counts: [{ tag: /\bi:type="AxMenuElementSubMenu"/g, label: 'submenus' }, { tag: /\bi:type="AxMenuElement(?!SubMenu")\w+"/g, label: 'items' }] },
 ];
 
 /** The kind of an AOT folder, case-insensitive. */
@@ -99,6 +101,10 @@ export function parseSimpleObjectXml(xml: string, kind: SimpleObjectKind): Simpl
   for (const s of kind.signature) {
     const values = s.deep ? [...new Set(deep.get(s.element) ?? [])] : (direct.has(s.element) ? [direct.get(s.element)!] : []);
     if (values.length) parts.push(`${s.label}: ${values.slice(0, 6).join(', ')}${values.length > 6 ? ', …' : ''}`);
+  }
+  for (const c of kind.counts ?? []) {
+    const n = text.match(c.tag)?.length ?? 0;
+    if (n) parts.push(`${c.label}: ${n}`);
   }
   // A form part has a Caption where the others have a Label.
   const label = direct.get('Label') ?? direct.get('Caption');

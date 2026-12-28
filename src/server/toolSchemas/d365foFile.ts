@@ -23,10 +23,10 @@ export const d365foFileTool = {
 • create → write a NEW object file into PackagesLocalDirectory (auto-added to .rnrproj). THE WRITE STEP — incomplete until isError=false; ⚠️/❌ = failure. Extensions: objectName="Base.PrefixExtension".
 • project → VS project/.sln ops, params.operation: create|delete (confirm)|add-to-solution|add/remove-object.
 • modify → edit an EXISTING object. APPLIES IMMEDIATELY, no dry-run — confirm with the user first; revert with action="undo". Needs \`operation\`.
-• delete → remove an object's XML from disk AND un-register it from every .rnrproj listing it. IRREVERSIBLE — confirm with the user first.
-• undo → roll back \`filePath\`: git-tracked → git checkout HEAD, which discards ALL uncommitted changes to that file, not just the last edit; untracked/outside git → deleted only if created this session.
+• delete → remove an object's XML AND un-register it from every .rnrproj listing it. IRREVERSIBLE — confirm with the user first.
+• undo → roll back \`filePath\`: git-tracked → git checkout HEAD, discards ALL uncommitted changes to that file, not just the last edit; untracked/outside git → deleted only if created this session.
 • generate → XML as TEXT only, no write (Azure/Linux fallback). Try create first. The rest need Windows.
-📖 Parameters are NOT inlined here: get_knowledge(kind="op-spec", topic="<operation>"|"<objectType>") returns its contract — pass its values nested in \`params\` (modify) / \`properties\` (create), along with any packageName/packagePath/solutionPath/workspacePath override.`,
+📖 Parameters: get_knowledge(kind="op-spec", topic="<operation>"|"<objectType>") returns its contract — pass its values nested in \`params\` (modify) / \`properties\` (create), along with any packageName/packagePath/solutionPath/workspacePath override.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -103,7 +103,7 @@ export const d365foFileTool = {
             'remove-diagnostic-suppression', 'add-diagnostic-suppression',
             'add-module-reference', 'remove-module-reference',
             'add-enum-value', 'modify-enum-value', 'remove-enum-value',
-            'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
+            'add-menu-item-to-menu', 'add-submenu', 'remove-menu-element', 'move-control', 'wrap-controls',
             'modify-property',
             'add-query-range', 'remove-query-range', 'add-query-field',
             'report-design', 'rename-object', 'move-object',

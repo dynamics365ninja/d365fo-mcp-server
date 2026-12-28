@@ -192,7 +192,8 @@ deliberate:
   `directXml*` helpers in `src/tools/write/directXmlWriters.ts` (see also
   `dataEntityViewExtensionXml.ts`; `add-menu-item-to-menu` on a `menu-extension`, or into a submenu
   of a `menu`, and `add-submenu` go there directly, through `src/tools/xml/menuExtensionXml.ts` and
-  `menuXml.ts`; `move-control` and `wrap-controls` on a `form` through
+  `menuXml.ts`; `remove-menu-element` through `src/tools/write/ops/menu/` and
+  `src/tools/xml/menuElementRemove.ts`; `move-control` and `wrap-controls` on a `form` through
   `src/tools/xml/formRestructure.ts`; `add-data-source`, `add-query-field` and `add-query-range` on a
   `query-extension` through `src/tools/write/ops/query/` and `src/tools/xml/queryExtensionXml.ts`,
   registered per object type in `TYPED_MODIFY_OPERATIONS`).

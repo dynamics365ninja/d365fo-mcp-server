@@ -236,7 +236,7 @@ export async function menuInfoTool(request: CallToolRequest, context: XppServerC
         : ['*(none found)*']),
       '',
       `To place an item or a submenu, pass the submenu's plain name as parentMenuElement: d365fo_file(action="modify", ` +
-        `objectType="menu-extension" (a standard menu) | "menu" (your own), operation="add-menu-item-to-menu" | "add-submenu").`,
+        `objectType="menu-extension" (a standard menu) | "menu" (your own), operation="add-menu-item-to-menu" | "add-submenu"). To take out one that your own file adds: operation="remove-menu-element".`,
     ];
     return { content: [{ type: 'text', text: capped(lines, 'Pass options {"submenusOnly": true} for the submenu tree alone.').join('\n') }] };
   } catch (error) {

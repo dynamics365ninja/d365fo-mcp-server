@@ -271,7 +271,7 @@ export const ModifyD365FileArgsSchema = z.object({
     'remove-diagnostic-suppression', 'add-diagnostic-suppression',
     'add-module-reference', 'remove-module-reference',
     'add-enum-value', 'modify-enum-value', 'remove-enum-value',
-    'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'move-control', 'wrap-controls',
+    'add-display-method', 'add-table-method', 'add-menu-item-to-menu', 'add-submenu', 'remove-menu-element', 'move-control', 'wrap-controls',
     'add-query-range', 'remove-query-range', 'add-query-field', 'report-design', 'rename-object', 'move-object',
   ]).describe(
     'Operation to perform. ' +
@@ -338,8 +338,9 @@ export const ModifyD365FileArgsSchema = z.object({
   ),
   parentMenuElement: z.string().optional().describe(
     'Submenu the item or submenu goes under (plain name, e.g. "Inquiries"). Used with add-menu-item-to-menu ' +
-    'and add-submenu; omit it for the top level.'
+    'and add-submenu; omit it for the top level. With remove-menu-element: the submenu the element must be under.'
   ),
+  menuElementName: z.string().optional().describe('Name of the menu element to remove, or of the menu item it opens. Used with remove-menu-element.'),
   submenuName: z.string().optional().describe('Name of the submenu to add. Used with add-submenu.'),
   submenuLabel: z.string().optional().describe('Label id of the new submenu (e.g. "@MyModel:Rentals"). Used with add-submenu.'),
 

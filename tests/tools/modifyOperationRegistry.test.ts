@@ -45,6 +45,7 @@ const SECURITY_OPERATION_NAMES = [
 const SERVICE_OPERATION_NAMES = [
   'add-service-operation', 'remove-service-operation',
 ];
+const MENU_OPERATION_NAMES = ['remove-menu-element'];
 const FORM_OPERATION_NAMES = [
   'add-control', 'rename-control', 'remove-control', 'move-control', 'wrap-controls', 'add-part', 'remove-part',
 ];
@@ -91,7 +92,7 @@ describe('modify operation registry', () => {
   });
 
   it('registers exactly the moved operations, each with the spec D365FO_FILE_OP_SPECS publishes', () => {
-    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES, ...FORM_OPERATION_NAMES, ...SERVICE_OPERATION_NAMES]);
+    expect([...MODIFY_OPERATIONS.keys()]).toEqual([...TABLE_OPERATION_NAMES, ...ENUM_OPERATION_NAMES, ...METHOD_OPERATION_NAMES, ...SECURITY_OPERATION_NAMES, ...FORM_OPERATION_NAMES, ...SERVICE_OPERATION_NAMES, ...MENU_OPERATION_NAMES]);
     for (const [name, op] of MODIFY_OPERATIONS) {
       expect(op.name).toBe(name);
       expect(op.spec, name).toBe(D365FO_FILE_OP_SPECS[name]);
