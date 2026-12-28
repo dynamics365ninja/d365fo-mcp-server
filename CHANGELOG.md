@@ -482,6 +482,28 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`tfvc` no longer picks the TF.exe of SQL Server Management Studio when Visual Studio is
+  installed.** SSMS 22 ships its own TF.exe and `vswhere` can list it before Visual Studio, but
+  it does not know the workspace: `history` and `workitem` failed with
+  `TFVC_COLLECTION_UNKNOWN` and `status` with "Unable to determine the source control
+  server.". SSMS is now ignored. With several versions of Visual Studio installed, the server
+  uses the first whose TF.exe knows the workspace of the files, trying the newest first.
+  `d365fo_file(action="undo")` and `get_workspace_info(changes=true)` do the same. A
+  configured `tfvc.tfPath` still wins, and one set only to work around this can be removed.
+- **`tfvc` says which TF.exe failed to read the workspace, and why.** It only asked for
+  `D365FO_TFVC_COLLECTION`, which does not help `history`, `view` and `diff` with a version:
+  they need the folder mappings too. The answer now has the path of the TF.exe, its exit code
+  and output, and points to `tfvc.tfPath`. When the mappings cannot be read, these three
+  actions answer `TFVC_WORKSPACE_UNKNOWN` (or `TFVC_UNMAPPED` when TF.exe finds no
+  workspace for the folder).
+- **Every installed Visual Studio version is found, and the newest is tried first.** Without
+  `vswhere`, `tfvc` looked only in the folders of Visual Studio 2022 and 2019, so it missed
+  Visual Studio 2026, whose folder is named `18`. The lookup now reads the version folders
+  instead of a fixed list, so a later version needs no update. The Power Platform Tools and
+  project template lookups use the same list. Project auto-detection also looks in
+  `Documents\Visual Studio 18\Projects`, no longer only in the folder of Visual Studio 2022,
+  and most messages and instructions that apply to any version no longer name Visual Studio
+  2022.
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the

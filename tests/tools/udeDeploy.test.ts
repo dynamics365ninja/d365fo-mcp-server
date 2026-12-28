@@ -12,7 +12,6 @@ import {
   findPowerPlatformToolsDirs,
   isPlainName,
   parseDeployLine,
-  parseVswhereOutput,
   sweepStaleStaging,
 } from '../../src/tools/sdlc/udeDeploy';
 import { UDE_DEPLOY_LOADER, UDE_DEPLOY_POWERSHELL } from '../../src/tools/sdlc/udeDeployPowerShell';
@@ -148,12 +147,6 @@ describe('locating', () => {
   };
   afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-  });
-
-  it('keeps only installation paths from vswhere output', () => {
-    expect(parseVswhereOutput('C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise\r\n\r\nD:\\VS\\18\\Preview\n'))
-      .toEqual(['C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise', 'D:\\VS\\18\\Preview']);
-    expect(parseVswhereOutput('Visual Studio Locator version 3\n')).toEqual([]);
   });
 
   it('finds the extension folder that holds the deployment library', async () => {

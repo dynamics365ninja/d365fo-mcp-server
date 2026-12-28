@@ -390,7 +390,7 @@ const CreateD365FileArgsSchema = z.object({
       'BP defaults, named in the reply; over an existing file only new relations and new fields are completed. ' +
       'Use this in hybrid setups: call generate / generate on Azure ' +
       'to get AI-driven XML, then pass that XML here on the local Windows VM to write the file ' +
-      'and add it to the VS2022 project.'
+      'and add it to the Visual Studio project.'
     ),
   overwrite: z
     .boolean()

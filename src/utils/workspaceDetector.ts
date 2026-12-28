@@ -7,6 +7,7 @@ import * as fs from 'fs/promises';
 import { existsSync } from 'fs';
 import * as path from 'path';
 import { debugLog } from './logger.js';
+import { visualStudioVersionFolders } from './visualStudio.js';
 import { recordDetectionFailure, recordDetectionSuccess } from './workspaceDetectionStatus.js';
 
 export interface D365ProjectInfo {
@@ -316,7 +317,7 @@ export async function detectD365Project(workspacePath: string, maxDepth: number 
  * 1. Explicitly provided workspacePath parameter
  * 2. Current working directory (process.cwd())
  * 3. Environment variable WORKSPACE_PATH
- * 4. Well-known VS project directories (%USERPROFILE%\Documents\VS 2022\Projects, K:\VSProjects, K:\Projects, K:\repos, C:\VSProjects, C:\Projects)
+ * 4. Well-known VS project directories (%USERPROFILE%\Documents\Visual Studio <version>\Projects, newest first, K:\VSProjects, K:\Projects, K:\repos, C:\VSProjects, C:\Projects)
  * 5. PackagesLocalDirectory path regex extraction (last resort, no .rnrproj)
  */
 export async function autoDetectD365Project(
@@ -378,14 +379,15 @@ export async function autoDetectD365Project(
   if (process.platform === 'win32') {
     const userProfile = process.env.USERPROFILE || (process.env.USERNAME ? `C:\\Users\\${process.env.USERNAME}` : undefined);
     const wellKnownPaths = [
-      userProfile ? `${userProfile}\\Documents\\Visual Studio 2022\\Projects` : undefined,
+      // From Visual Studio 2022 (17): projects of older versions are leftovers, not current work.
+      ...(userProfile ? visualStudioVersionFolders(path.join(userProfile, 'Documents'), 17).map(dir => path.join(dir, 'Projects')) : []),
       // K: is the data drive in most LCS-provisioned VMs
       `K:\\VSProjects`,
       `K:\\Projects`,
       `K:\\repos`,
       `C:\\VSProjects`,
       `C:\\Projects`,
-    ].filter((p): p is string => !!p);
+    ];
     const sanitizePathForLog = (p: string): string => {
       if (userProfile && p.startsWith(userProfile)) {
         return p.replace(userProfile, '<UserProfile>');
