@@ -19,6 +19,7 @@ export const SYMBOL_TYPES = [
   // SIMPLE_OBJECT_KINDS (src/metadata/simpleObjectKinds.ts), and business events (classes).
   'tile', 'kpi', 'resource', 'form-part', 'composite-entity',
   'workflow-category', 'workflow-type', 'workflow-approval', 'workflow-task', 'workflow-automated-task',
+  'workflow-participant-provider', 'workflow-hierarchy-provider', 'workflow-queue-provider', 'workflow-due-date-provider',
   'menu',
   'business-event',
   'all',

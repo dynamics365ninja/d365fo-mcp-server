@@ -345,4 +345,28 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     '<Label>@ContosoExt:Order</Label><Elements><AxMenuElement xmlns="" i:type="AxMenuElementSubMenu"><Name>Setup</Name><Label>@ContosoExt:Setup</Label></AxMenuElement></Elements>',
     '<Label>@ContosoExt:RentOrder</Label><Elements><AxMenuElement xmlns="" i:type="AxMenuElementSubMenu"><Name>Setup</Name><Label>@ContosoExt:RentSetup</Label></AxMenuElement><AxMenuElement xmlns="" i:type="AxMenuElementMenuItem"><Name>ContosoRentOrder</Name></AxMenuElement></Elements>',
   ),
+  both(
+    'AxWorkflowParticipantAssignmentProvider',
+    'ContosoRentParticipantProvider',
+    '<HelpText>@ContosoExt:OrderHelp</HelpText><Label>@ContosoExt:Order</Label><ProviderClass>ContosoRentProvider</ProviderClass><WorkflowTemplates />',
+    '<AssociationType>Global</AssociationType><AvailableForAllWorkflowTemplates>No</AvailableForAllWorkflowTemplates><HelpText>@ContosoExt:RentHelp</HelpText><Label>@ContosoExt:RentOrder</Label><ProviderClass>CustProvider</ProviderClass><WorkflowTemplates><AxWorkflowTemplateReference><Name>ContosoRentTemplate</Name></AxWorkflowTemplateReference></WorkflowTemplates>',
+  ),
+  both(
+    'AxWorkflowHierarchyAssignmentProvider',
+    'ContosoRentHierarchyProvider',
+    '<HelpText>@ContosoExt:OrderHelp</HelpText><Label>@ContosoExt:Order</Label><ProviderClass>ContosoRentProvider</ProviderClass><WorkflowTemplates />',
+    '<AssociationType>Global</AssociationType><AvailableForAllWorkflowTemplates>No</AvailableForAllWorkflowTemplates><HelpText>@ContosoExt:RentHelp</HelpText><Label>@ContosoExt:RentOrder</Label><ProviderClass>CustProvider</ProviderClass><WorkflowTemplates><AxWorkflowTemplateReference><Name>ContosoRentTemplate</Name></AxWorkflowTemplateReference></WorkflowTemplates>',
+  ),
+  both(
+    'AxWorkflowQueueAssignmentProvider',
+    'ContosoRentQueueProvider',
+    '<HelpText>@ContosoExt:OrderHelp</HelpText><Label>@ContosoExt:Order</Label><ProviderClass>ContosoRentProvider</ProviderClass><WorkflowTemplates />',
+    '<AssociationType>Global</AssociationType><AvailableForAllWorkflowTemplates>No</AvailableForAllWorkflowTemplates><HelpText>@ContosoExt:RentHelp</HelpText><Label>@ContosoExt:RentOrder</Label><ProviderClass>CustProvider</ProviderClass><WorkflowTemplates><AxWorkflowTemplateReference><Name>ContosoRentTemplate</Name></AxWorkflowTemplateReference></WorkflowTemplates>',
+  ),
+  both(
+    'AxWorkflowDueDateCalculationProvider',
+    'ContosoRentDueDateProvider',
+    '<HelpText>@ContosoExt:OrderHelp</HelpText><Label>@ContosoExt:Order</Label><ProviderClass>ContosoRentProvider</ProviderClass><WorkflowTemplates />',
+    '<AssociationType>Global</AssociationType><AvailableForAllWorkflowTemplates>No</AvailableForAllWorkflowTemplates><HelpText>@ContosoExt:RentHelp</HelpText><Label>@ContosoExt:RentOrder</Label><ProviderClass>CustProvider</ProviderClass><WorkflowTemplates><AxWorkflowTemplateReference><Name>ContosoRentTemplate</Name></AxWorkflowTemplateReference></WorkflowTemplates>',
+  ),
 ];

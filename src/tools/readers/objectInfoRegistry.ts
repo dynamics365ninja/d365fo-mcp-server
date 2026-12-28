@@ -33,9 +33,10 @@ import { getMacroInfoTool } from './macroInfo.js';
 import { menuExtensionInfoTool, menuInfoTool } from './menuInfo.js';
 import { modelInfoTool } from './modelInfo.js';
 import {
-  workflowInfoTool, tileInfoTool, kpiInfoTool, serviceGroupInfoTool, businessEventInfoTool,
+  tileInfoTool, kpiInfoTool, serviceGroupInfoTool, businessEventInfoTool,
   queryExtensionInfoTool, viewExtensionInfoTool, menuItemExtensionInfoTool,
 } from './aotObjectInfo.js';
+import { workflowInfoTool } from './workflowProviders.js';
 import { tableExtensionInfoTool, formExtensionInfoTool, enumExtensionInfoTool, edtExtensionInfoTool, dataEntityExtensionInfoTool, classExtensionInfoTool } from './tableExtensionInfo.js';
 
 export type InfoTool = (request: CallToolRequest, context: XppServerContext) => Promise<any>;
@@ -114,7 +115,7 @@ export const READER_DISPATCH: Record<string, ReaderDispatch> = {
   'query-extension':         { tool: queryExtensionInfoTool,       toolName: 'get_query_extension_info',        buildArgs: byName('name') },
   'view-extension':          { tool: viewExtensionInfoTool,        toolName: 'get_view_extension_info',         buildArgs: byName('name') },
   'menu-item-extension':     { tool: menuItemExtensionInfoTool,    toolName: 'get_menu_item_extension_info',    buildArgs: byName('name') },
-  // Category, type (AxWorkflowTemplate), approval, task or automated task: found by name.
+  // Category, type (AxWorkflowTemplate), approval, task, automated task or provider: found by name.
   'workflow':           { tool: workflowInfoTool,         toolName: 'get_workflow_info',          buildArgs: byName('name') },
   'tile':               { tool: tileInfoTool,             toolName: 'get_tile_info',              buildArgs: byName('name') },
   'kpi':                { tool: kpiInfoTool,              toolName: 'get_kpi_info',               buildArgs: byName('name') },

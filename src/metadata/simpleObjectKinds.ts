@@ -2,7 +2,7 @@
  * AOT object kinds the index holds as one row each: name, label and a short signature.
  *
  * Tiles, KPIs, resources, form parts, composite data entities and the workflow kinds
- * (category, type, approval, task, automated task) were not extracted by the full build
+ * (category, type, approval, task, automated task, provider) were not extracted by the full build
  * at all, so `search` could not find a shipped one, and an incremental index stored them
  * under a type derived from the folder ("workflowtemplate") with no label. One table
  * here drives the extractor (scripts/extract-metadata.ts), the full-build indexer
@@ -27,6 +27,9 @@ export interface SimpleObjectKind {
   counts?: Array<{ tag: RegExp; label: string }>;
 }
 
+/** Which workflow types a provider is for is read from its XML (workflowProviders.ts). */
+const PROVIDER_SIGNATURE = [{ element: 'AssociationType', label: 'association' }, { element: 'ProviderClass', label: 'class' }];
+
 export const SIMPLE_OBJECT_KINDS: readonly SimpleObjectKind[] = [
   { folder: 'AxTile', type: 'tile', outDir: 'tiles', signature: [{ element: 'MenuItemName', label: 'menu item' }, { element: 'Type', label: 'type' }] },
   { folder: 'AxKPI', type: 'kpi', outDir: 'kpis', signature: [{ element: 'Measurement', label: 'measurement' }, { element: 'MeasureGroup', label: 'measure group', deep: true }, { element: 'Measure', label: 'measure', deep: true }] },
@@ -38,6 +41,10 @@ export const SIMPLE_OBJECT_KINDS: readonly SimpleObjectKind[] = [
   { folder: 'AxWorkflowApproval', type: 'workflow-approval', outDir: 'workflow-approvals', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowTask', type: 'workflow-task', outDir: 'workflow-tasks', signature: [{ element: 'Document', label: 'document' }] },
   { folder: 'AxWorkflowAutomatedTask', type: 'workflow-automated-task', outDir: 'workflow-automated-tasks', signature: [{ element: 'Document', label: 'document' }] },
+  { folder: 'AxWorkflowParticipantAssignmentProvider', type: 'workflow-participant-provider', outDir: 'workflow-participant-providers', signature: PROVIDER_SIGNATURE },
+  { folder: 'AxWorkflowHierarchyAssignmentProvider', type: 'workflow-hierarchy-provider', outDir: 'workflow-hierarchy-providers', signature: PROVIDER_SIGNATURE },
+  { folder: 'AxWorkflowQueueAssignmentProvider', type: 'workflow-queue-provider', outDir: 'workflow-queue-providers', signature: PROVIDER_SIGNATURE },
+  { folder: 'AxWorkflowDueDateCalculationProvider', type: 'workflow-due-date-provider', outDir: 'workflow-due-date-providers', signature: PROVIDER_SIGNATURE },
   { folder: 'AxMenu', type: 'menu', outDir: 'menus', signature: [], counts: [{ tag: /\bi:type="AxMenuElementSubMenu"/g, label: 'submenus' }, { tag: /\bi:type="AxMenuElement(?!SubMenu")\w+"/g, label: 'items' }] },
 ];
 

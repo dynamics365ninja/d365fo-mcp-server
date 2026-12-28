@@ -11,10 +11,11 @@ vi.mock('../../src/utils/objectFileLookup.js', () => ({
 
 import { parseAxXml, renderAxXmlBody } from '../../src/tools/readers/aotXmlSummary.js';
 import {
-  workflowInfoTool, tileInfoTool, kpiInfoTool, serviceGroupInfoTool, businessEventInfoTool,
+  tileInfoTool, kpiInfoTool, serviceGroupInfoTool, businessEventInfoTool,
   queryExtensionInfoTool, viewExtensionInfoTool, menuItemExtensionInfoTool,
   businessEventsAttributeArgs, contractMembers,
 } from '../../src/tools/readers/aotObjectInfo.js';
+import { workflowInfoTool } from '../../src/tools/readers/workflowProviders.js';
 import { READER_DISPATCH, OBJECT_INFO_TYPES } from '../../src/tools/readers/objectInfoRegistry.js';
 
 const HEADER = '<?xml version="1.0" encoding="utf-8"?>\n';

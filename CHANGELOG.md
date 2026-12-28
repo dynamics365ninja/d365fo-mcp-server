@@ -461,6 +461,21 @@ those are called out explicitly below.
   line of a menu also says how many submenus and items (tiles, separators and references to
   other menus included) it has.
 
+- **`get_object_info(workflow)` lists the providers a workflow type can use, and reads the
+  providers themselves.** Which participant, hierarchy, queue and due date providers a
+  workflow type can use is stored on the provider only, so the answer for a workflow type
+  did not mention them. It now lists them per kind, by the rule the platform uses: a
+  provider with `AvailableForAllWorkflowTemplates` No must name the type, one for all types
+  must have the `AssociationType` Global or that of the workflow type. A provider for all
+  types that does not fit is listed as not offered, with the reason. Reading a provider by
+  name says which types it is for, also when its file leaves the defaults out
+  (`AvailableForAllWorkflowTemplates` Yes, `AssociationType` Company). The index holds the four kinds too: `search` takes
+  `workflow-participant-provider`, `workflow-hierarchy-provider`, `workflow-queue-provider`
+  and `workflow-due-date-provider` in `types`, and labels used only in a provider no longer
+  look unused in `find_references` and the `labels` audit. For the index part, extract the
+  metadata again and rebuild the whole index (`EXTRACT_MODE=all`); `get_object_info` works
+  without it where the server has the metadata files.
+
 - **`d365fo_file(action="modify")` can take an element out of a menu or menu extension.** The
   new operation `remove-menu-element` (`menuElementName`, optional `parentMenuElement`)
   removes a menu item, tile, menu reference, separator or empty submenu. Before, only

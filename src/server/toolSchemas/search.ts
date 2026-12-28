@@ -21,7 +21,7 @@ export const searchTool = {
           default: 'all',
           description: '[single] Whole index, or only custom/ISV models. Ignored with `queries[]`.',
         },
-        query: { type: 'string', description: '[single|extensions] Search query (object or member name). REQUIRED unless `queries[]`.' },
+        query: { type: 'string', description: '[single|extensions] Object or member name. REQUIRED unless `queries[]`.' },
         type: {
           type: 'string',
           enum: ['class', 'table', 'field', 'method', 'enum', 'edt', 'form', 'query', 'view', 'map', 'report',
@@ -30,16 +30,16 @@ export const searchTool = {
             'table-extension', 'class-extension', 'form-extension',
             'enum-extension', 'edt-extension', 'data-entity-extension', 'menu-extension',
             'all'],
-          description: '[single] Filter by object type ("all" = no filter).',
+          description: '[single] Object type ("all" = no filter).',
           default: 'all'
         },
-        types: { type: 'array', items: { type: 'string' }, description: 'Types; also tile, kpi, menu, resource, form-part, composite-entity, business-event, workflow-type|-category|-approval|-task|-automated-task.' },
+        types: { type: 'array', items: { type: 'string' }, description: 'Types; also tile, kpi, menu, resource, form-part, composite-entity, business-event, workflow-type|-category|-approval|-task|-automated-task|-(participant|hierarchy|queue|due-date)-provider.' },
         prefix: { type: 'string', description: '[extensions] Object name prefix (e.g., ISV_, Contoso).' },
-        limit: { type: 'number', description: '[single|extensions] Max results', default: 20 },
+        limit: { type: 'number', description: '[single|extensions] Max rows', default: 20 },
         verbose: {
           type: 'boolean',
           default: false,
-          description: '[single] Include related-searches/patterns/tips sections.',
+          description: '[single] Include related-searches/patterns/tips.',
         },
         queries: {
           type: 'array',
