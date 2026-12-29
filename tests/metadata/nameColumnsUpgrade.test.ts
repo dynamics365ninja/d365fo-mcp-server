@@ -18,8 +18,6 @@ const OLD_SCHEMA = fs.readFileSync(path.join(__dirname, '../fixtures/schema/refe
 const NAME_COLUMNS: Record<string, string[]> = {
   extension_metadata: ['extension_name', 'base_object_name'],
   security_privilege_entries: ['privilege_name', 'entry_point_name'],
-  security_duty_privileges: ['duty_name', 'privilege_name', 'extension_name'],
-  security_role_duties: ['role_name', 'duty_name', 'extension_name'],
   menu_item_targets: ['menu_item_name', 'target_object'],
   form_datasources: ['form_name', 'table_name'],
   table_relations: ['source_table', 'target_table'],
@@ -103,10 +101,6 @@ function caseSensitiveColumns(db: Db, table: string): string[] {
     .filter((m): m is RegExpExecArray => !!m && !/COLLATE\s+NOCASE/i.test(m[2]))
     .map(m => m[1]);
 }
-/** Name columns that a later version added: a database from before does not have them. */
-const ADDED_LATER = ['security_duty_privileges', 'security_role_duties'];
-const hasColumn = (db: Db, table: string, column: string) =>
-  (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some(c => c.name === column);
 const stillOld = (db: Db) =>
   TABLES.flatMap(t =>
     caseSensitiveColumns(db, t)
@@ -175,7 +169,7 @@ describe('name columns of a new database', () => {
 
   it('are never joined to symbols, whose case-sensitive index such a join cannot use', () => {
     const joined: string[] = [];
-    const tables = TABLES.join('|');
+    const tables = [...TABLES, 'security_grants'].join('|');
     const sql = new RegExp(
       `(FROM|JOIN)\\s+(${tables})\\b[^\`;]*JOIN\\s+symbols\\b|FROM\\s+symbols\\b[^\`;]*JOIN\\s+(${tables})\\b`,
       'i',
@@ -192,32 +186,24 @@ describe('opening a database with case-sensitive name columns', () => {
     createOldDatabase();
     const before = openRaw();
     const rows = allRows(before);
+    // The grants of a duty or role move to security_grants only while it is indexed.
+    const current = new XppSymbolIndex(':memory:', ':memory:');
+    open.push(current);
+    before.exec(`
+      ${(current.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'symbols'").get() as { sql: string }).sql};
+      INSERT INTO symbols (name, type, file_path, model) VALUES
+        ('ContosoDuty', 'security-duty', '/ContosoDuty.xml', 'ContosoExt'),
+        ('ContosoRole', 'security-role', '/ContosoRole.xml', 'ContosoExt');
+    `);
     before.close();
 
     const db = openIndex().getReadDb();
     expect(stillOld(db)).toEqual([]);
-    for (const t of ADDED_LATER) rows[t] = (rows[t] as object[]).map(r => ({ ...r, extension_name: null }));
     expect(allRows(db)).toEqual(rows);
-  });
-
-  it('adds the extension column to a database whose names already ignore case, without copying a table', () => {
-    openIndex().close();
-    const raw = openRaw();
-    for (const [table, index] of [['security_duty_privileges', 'idx_sdp_extension'], ['security_role_duties', 'idx_srd_extension']]) {
-      raw.exec(`DROP INDEX ${index}; ALTER TABLE ${table} DROP COLUMN extension_name;`);
-    }
-    raw.exec(`INSERT INTO security_role_duties (id, role_name, duty_name, model) VALUES (5, 'ContosoRole', 'ContosoDuty', 'ContosoExt')`);
-    const rootPages = () =>
-      raw.prepare(`SELECT name, rootpage FROM sqlite_master WHERE name IN ('security_duty_privileges', 'security_role_duties') ORDER BY name`).all();
-    const before = rootPages();
-
-    openIndex();
-    expect(ADDED_LATER.filter(t => !hasColumn(raw, t, 'extension_name'))).toEqual([]);
-    expect(rowsOf(raw, 'security_role_duties')).toEqual([
-      { id: 5, role_name: 'ContosoRole', duty_name: 'ContosoDuty', model: 'ContosoExt', extension_name: null },
+    expect(db.prepare('SELECT from_name, to_name FROM security_grants ORDER BY id').all()).toEqual([
+      { from_name: 'ContosoDuty', to_name: 'contosoVIEW' },
+      { from_name: 'ContosoRole', to_name: 'contosoDUTY' },
     ]);
-    expect(stillOld(raw)).toEqual([]);
-    expect(rootPages()).toEqual(before);
   });
 
   it('finds a reference under any spelling, on an index', () => {
@@ -242,8 +228,8 @@ describe('opening a database with case-sensitive name columns', () => {
     createOldDatabase();
     const wanted = [...OLD_SCHEMA.matchAll(/CREATE (?:UNIQUE )?INDEX (\w+)/g)]
       .map(m => m[1])
-      .filter(n => !n.endsWith('_nocase'))
-      .concat('idx_sdp_extension', 'idx_srd_extension')
+      // The tables of idx_sdp_ and idx_srd_ are moved to security_grants (moveOldGrants.test.ts).
+      .filter(n => !n.endsWith('_nocase') && !/^idx_(sdp|srd)_/.test(n))
       .sort();
     const db = openIndex().getReadDb();
     const names = (
@@ -307,7 +293,7 @@ describe('opening a database with case-sensitive name columns', () => {
     expect(openIndex).toThrow(/could not be upgraded.*nothing was changed.*NOT NULL.*Restart.*build it again/s);
     const db = openRaw();
     expect(allRows(db)).toEqual(rows);
-    expect(stillOld(db)).toHaveLength(Object.values(NAME_COLUMNS).flat().length - ADDED_LATER.length);
+    expect(stillOld(db)).toHaveLength(Object.values(NAME_COLUMNS).flat().length);
     expect(db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB '*__*'`).all()).toEqual([]);
   });
 

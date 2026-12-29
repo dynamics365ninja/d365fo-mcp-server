@@ -16,7 +16,8 @@ import { storeObjectSourceEnabled } from './objectSourceSetting.js';
 import { METHOD_SOURCE_FTS_META, METHOD_SOURCE_FTS_TABLE, methodSourceFtsEnabled } from './methodSourceFtsSetting.js';
 import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
-import { upgradeReferenceTables } from './schemaUpgrades.js';
+import { createSecurityGrants } from './securityGrantRows.js';
+import { moveOldGrants, upgradeReferenceTables } from './schemaUpgrades.js';
 import { isStandardModel } from '../utils/modelClassifier.js';
 import { labelIdSpellings, parseLabelReference } from '../utils/labelReference.js';
 import { normalizeLabelText } from '../utils/labelText.js';
@@ -936,6 +937,8 @@ export class XppSymbolIndex {
     createReferenceTables(this.db);
     upgradeReferenceTables(this.db);
     createReferenceIndexes(this.db);
+    createSecurityGrants(this.db);
+    moveOldGrants(this.db);
 
     // Form Patterns — mined Pattern/PatternVersion per Design node and
     // sub-patterned container (node_path 'Design' = the form's top-level pattern).
@@ -3905,8 +3908,7 @@ export class XppSymbolIndex {
     this.db.exec('DELETE FROM object_source');
     this.db.exec('DELETE FROM edt_metadata');
     this.db.exec('DELETE FROM security_privilege_entries');
-    this.db.exec('DELETE FROM security_duty_privileges');
-    this.db.exec('DELETE FROM security_role_duties');
+    this.db.exec('DELETE FROM security_grants');
     this.db.exec('DELETE FROM menu_item_targets');
     this.db.exec('DELETE FROM extension_metadata');
     this.db.exec('DELETE FROM service_operations');
@@ -3952,8 +3954,7 @@ export class XppSymbolIndex {
       this.db.prepare(`DELETE FROM object_source WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM edt_metadata WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM security_privilege_entries WHERE model IN (${placeholders})`).run(...modelNames);
-      this.db.prepare(`DELETE FROM security_duty_privileges WHERE model IN (${placeholders})`).run(...modelNames);
-      this.db.prepare(`DELETE FROM security_role_duties WHERE model IN (${placeholders})`).run(...modelNames);
+      this.db.prepare(`DELETE FROM security_grants WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM menu_item_targets WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM extension_metadata WHERE model IN (${placeholders})`).run(...modelNames);
       this.db.prepare(`DELETE FROM service_operations WHERE model IN (${placeholders})`).run(...modelNames);

@@ -50,6 +50,24 @@ const referencedNames = (references: any): string[] =>
     .filter(Boolean);
 
 /**
+ * The names a duty or role, or an extension of one, lists. A standard file has the
+ * *Reference elements (#34); the others are read for files written with the wrong ones.
+ */
+const securityLists = (root: any) => ({
+  duties: referencedNames(
+    root.Duties?.AxSecurityDutyReference ??
+      root.Duties?.AxSecurityRoleDutyPermission ??
+      root.Duties?.AxSecurityDutyPermission,
+  ),
+  privileges: referencedNames(
+    root.Privileges?.AxSecurityPrivilegeReference ??
+      root.Privileges?.AxSecurityRolePermissionSet ??
+      root.Privileges?.AxSecurityPrivilegePermissionSet,
+  ),
+  subRoles: referencedNames(root.SubRoles?.AxSecurityRoleReference),
+});
+
+/**
  * Classify the methods of an extension into added / CoC-wrapping / event-
  * subscribing. Shared by parseExtensionFile (Ax*Extension XML) and the class
  * extension path in extract-metadata, which reach the same X++ from different
@@ -948,13 +966,7 @@ export class XppMetadataParser {
       const name: string = root.Name || '';
       const label: string | undefined = root.Label || undefined;
 
-      // #34, same family as the role parser: a standard AxSecurityDuty lists its
-      // privileges as <AxSecurityPrivilegeReference>.
-      const rawPrivs = root.Privileges?.AxSecurityPrivilegeReference ??
-                       root.Privileges?.AxSecurityRolePermissionSet ??
-                       root.Privileges?.AxSecurityPrivilegePermissionSet;
-      const privileges = referencedNames(rawPrivs);
-
+      const { privileges } = securityLists(root);
       return { success: true, data: { name, label, sourcePath: filePath, privileges } };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
@@ -967,6 +979,8 @@ export class XppMetadataParser {
     description?: string;
     sourcePath: string;
     duties: string[];
+    privileges: string[];
+    subRoles: string[];
   }>> {
     try {
       const content = await fs.readFile(filePath, 'utf-8');
@@ -978,16 +992,7 @@ export class XppMetadataParser {
       const label: string | undefined = root.Label || undefined;
       const description: string | undefined = root.Description || undefined;
 
-      // #34: a STANDARD AxSecurityRole lists its duties as <AxSecurityDutyReference>.
-      // Only the two legacy/incorrect element names were read here, so a correctly
-      // shaped role parsed as "0 duties" — which security_info(mode=artifact) then
-      // reported as "Duties: none indexed" for a freshly indexed role.
-      const rawDuties = root.Duties?.AxSecurityDutyReference ??
-                        root.Duties?.AxSecurityRoleDutyPermission ??
-                        root.Duties?.AxSecurityDutyPermission;
-      const duties = referencedNames(rawDuties);
-
-      return { success: true, data: { name, label, description, sourcePath: filePath, duties } };
+      return { success: true, data: { name, label, description, sourcePath: filePath, ...securityLists(root) } };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
     }
@@ -1043,7 +1048,7 @@ export class XppMetadataParser {
     addedIndexes: string[];
     cocMethods: string[];
     eventSubscriptions: string[];
-    /** What a duty extension adds to its duty. */
+    /** What a duty or role extension adds to its duty or role. */
     privileges?: string[];
     /** What a role extension adds to its role. */
     duties?: string[];
@@ -1132,6 +1137,8 @@ export class XppMetadataParser {
         })),
       );
 
+      const { duties, privileges } = securityLists(root);
+
       return {
         success: true,
         data: {
@@ -1143,12 +1150,8 @@ export class XppMetadataParser {
           addedIndexes,
           cocMethods,
           eventSubscriptions,
-          ...(extensionType === 'security-duty-extension'
-            ? { privileges: referencedNames(root.Privileges?.AxSecurityPrivilegeReference) }
-            : {}),
-          ...(extensionType === 'security-role-extension'
-            ? { duties: referencedNames(root.Duties?.AxSecurityDutyReference) }
-            : {}),
+          ...(extensionType === 'security-duty-extension' ? { privileges } : {}),
+          ...(extensionType === 'security-role-extension' ? { duties, privileges } : {}),
         },
       };
     } catch (error) {

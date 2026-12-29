@@ -28,6 +28,16 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Breaking
+
+- **Update all servers that share a symbol index together; 1.28 and older cannot use an index
+  that this version has opened.** All security grants are now in one table, `security_grants`,
+  instead of `security_duty_privileges` and `security_role_duties`. An existing index is changed
+  when a server opens it, without a re-index. An older server then finds no duties and roles in
+  it, or fails with "no such table" if it was running during the change. What it re-indexes
+  loses grants for all servers, until a current one indexes that duty, role or extension again.
+  To go back to an older version, build the index again.
+
 ### Added
 
 - **`d365fo_file(action="create")` writes workflow providers.** New object types
@@ -500,6 +510,11 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`security_info` says that it covers security objects in code only.** Administrators can
+  change roles, duties and privileges in the client (Security configuration page). These
+  changes are stored in the database and were never included, but the reply did not say so. The
+  tool description and the summary of `mode="coverage"` do now.
+
 - **`extension_info(mode="coc")` lists custom models first, with every class named in one
   compact line before the details, and an untyped `search` ranks objects above fields and
   methods.** `extension_info` is capped at 6,000 characters, and its lists came sorted
@@ -527,6 +542,17 @@ those are called out explicitly below.
   its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
 
 ### Fixed
+
+- **`security_info` finds the roles that get a privilege without a duty, and the roles that
+  contain other roles.** Both were left out, so a menu item showed too few roles or none.
+  Coverage now has `Role (direct): …` and "Roles that contain these roles"; the details of a
+  privilege have "Directly in Roles". `verify_d365fo_project` accepts such a role too. Needs a
+  full extraction (`EXTRACT_MODE=all`) and index build; until then only roles re-indexed since
+  are included.
+
+- **The totals of `security_info(mode="coverage")` count every duty and role.** They counted only
+  the names printed above them, at most 5 duties per privilege and 3 roles per duty, so a menu
+  item with 40 roles could show a much lower total.
 
 - **`security_info` and `verify_d365fo_project` count the access that duty and role extensions
   give.** Privileges added by a duty extension and duties added by a role extension were left

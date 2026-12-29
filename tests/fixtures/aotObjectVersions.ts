@@ -87,6 +87,7 @@ const securityReferences = (collection: string, element: string, ...names: strin
 const privilegeReferences = (...names: string[]) =>
   securityReferences('Privileges', 'AxSecurityPrivilegeReference', ...names);
 const dutyReferences = (...names: string[]) => securityReferences('Duties', 'AxSecurityDutyReference', ...names);
+const subRoleReferences = (...names: string[]) => securityReferences('SubRoles', 'AxSecurityRoleReference', ...names);
 
 /** An Ax*Extension object with nothing in it but its base, which is in the name. */
 const plainExtension = (folder: string, base: string) =>
@@ -196,8 +197,12 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   both(
     'AxSecurityRole',
     'ContosoRentClerk',
-    '<Label>@ContosoExt:Clerk</Label><Description>@ContosoExt:ClerkDescription</Description><Duties><AxSecurityDutyReference><Name>ContosoRentOrderDuty</Name></AxSecurityDutyReference></Duties>',
-    '<Label>@ContosoExt:Clerk</Label><Description>@ContosoExt:RentClerkDescription</Description><Duties><AxSecurityDutyReference><Name>ContosoRentPostDuty</Name></AxSecurityDutyReference><AxSecurityDutyReference><Name>ContosoRentViewDuty</Name></AxSecurityDutyReference></Duties>',
+    '<Label>@ContosoExt:Clerk</Label><Description>@ContosoExt:ClerkDescription</Description><Duties><AxSecurityDutyReference><Name>ContosoRentOrderDuty</Name></AxSecurityDutyReference></Duties>' +
+      privilegeReferences('ContosoRentPrint') +
+      subRoleReferences('ContosoRentReader'),
+    '<Label>@ContosoExt:Clerk</Label><Description>@ContosoExt:RentClerkDescription</Description><Duties><AxSecurityDutyReference><Name>ContosoRentPostDuty</Name></AxSecurityDutyReference><AxSecurityDutyReference><Name>ContosoRentViewDuty</Name></AxSecurityDutyReference></Duties>' +
+      privilegeReferences('ContosoRentPost') +
+      subRoleReferences('ContosoRentGuest'),
   ),
 
   // One name for all three kinds: they are separate objects, so none may touch another's rows.
