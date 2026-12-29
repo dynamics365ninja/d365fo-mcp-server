@@ -9,6 +9,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeMenuItem } from '../../bridge/index.js';
 import { findMenuItemPlacements, renderPlacements } from './menuPlacement.js';
 import { groupByName } from '../../utils/groupByName.js';
+import { dutiesOfPrivileges, type Granted, grantText, rolesOfDuties } from './securityGrants.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const MenuItemInfoArgsSchema = z.object({
@@ -110,37 +111,22 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
     const privilegesBySymbol = groupByName(symNames, allPrivEntries, pe => pe.entry_point_name, pe => pe);
 
     const allPrivNames = [...new Set(allPrivEntries.map(pe => pe.privilege_name))];
-    let dutiesByPriv = new Map<string, string[]>();
+    let dutiesByPriv = new Map<string, Granted[]>();
     const dutiesCountByPriv = new Map<string, number>();
-    let rolesByDutyName = new Map<string, string[]>();
+    let rolesByDutyName = new Map<string, Granted[]>();
     const rolesCountByDuty = new Map<string, number>();
 
     if (allPrivNames.length > 0) {
-      const privPH = allPrivNames.map(() => '?').join(',');
-      const allDutyRows = db.prepare(
-        `SELECT privilege_name, duty_name FROM security_duty_privileges
-         WHERE privilege_name IN (${privPH}) ORDER BY duty_name`
-      ).all(...allPrivNames) as any[];
-
-      dutiesByPriv = groupByName(allPrivNames, allDutyRows, d => d.privilege_name, d => d.duty_name);
+      dutiesByPriv = dutiesOfPrivileges(db, allPrivNames);
+      const allDutyNames = [...new Set([...dutiesByPriv.values()].flat().map(d => d.name))];
+      rolesByDutyName = rolesOfDuties(db, allDutyNames);
       for (const [k, v] of dutiesByPriv) {
         dutiesCountByPriv.set(k, v.length);
         dutiesByPriv.set(k, v.slice(0, 5));
       }
-
-      const allDutyNames = [...new Set(allDutyRows.map(d => d.duty_name))];
-      if (allDutyNames.length > 0) {
-        const dutyPH = allDutyNames.map(() => '?').join(',');
-        const allRoleRows = db.prepare(
-          `SELECT duty_name, role_name FROM security_role_duties
-           WHERE duty_name IN (${dutyPH}) ORDER BY role_name`
-        ).all(...allDutyNames) as any[];
-
-        rolesByDutyName = groupByName(allDutyNames, allRoleRows, r => r.duty_name, r => r.role_name);
-        for (const [k, v] of rolesByDutyName) {
-          rolesCountByDuty.set(k, v.length);
-          rolesByDutyName.set(k, v.slice(0, 5));
-        }
+      for (const [k, v] of rolesByDutyName) {
+        rolesCountByDuty.set(k, v.length);
+        rolesByDutyName.set(k, v.slice(0, 5));
       }
     }
 
@@ -186,14 +172,14 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
           const duties = dutiesByPriv.get(priv.privilege_name) || [];
           const totalDuties = dutiesCountByPriv.get(priv.privilege_name) ?? 0;
 
-          for (const dutyName of duties) {
-            output += `    → Duty: ${dutyName}\n`;
+          for (const duty of duties) {
+            output += `    → Duty: ${grantText(duty)}\n`;
 
-            const roles = rolesByDutyName.get(dutyName) || [];
-            const totalRoles = rolesCountByDuty.get(dutyName) ?? 0;
+            const roles = rolesByDutyName.get(duty.name) || [];
+            const totalRoles = rolesCountByDuty.get(duty.name) ?? 0;
 
-            for (const roleName of roles) {
-              output += `      → Role: ${roleName}\n`;
+            for (const role of roles) {
+              output += `      → Role: ${grantText(role)}\n`;
             }
             if (totalRoles > 5) {
               output += `      → ... and ${totalRoles - 5} more roles\n`;

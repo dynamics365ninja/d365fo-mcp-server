@@ -149,7 +149,7 @@ describe('get_security_privilege_info', () => {
       { match: 'FROM security_privilege_entries', all: [
         { entry_point_name: 'ContosoRentMenuItem', object_type: 'MenuItemDisplay', access_level: 'Maintain' },
       ] },
-      { match: 'FROM security_duty_privileges', all: [{ duty_name: 'ContosoRentDuty' }] },
+      { match: 'FROM security_duty_privileges', all: [{ privilege_name: 'ContosoRentMaintain', duty_name: 'ContosoRentDuty' }] },
     ]);
     const res = await getSecurityPrivilegeInfoTool(req('get_security_privilege_info', { privilegeName: 'ContosoRentMaintain' }), ctx(db));
     expect(res.isError).toBeFalsy();
@@ -201,7 +201,7 @@ describe('get_object_info — security-privilege dispatch (full path)', () => {
       { match: 'FROM security_privilege_entries', all: [
         { entry_point_name: 'ContosoRentMenuItem', object_type: 'MenuItemDisplay', access_level: 'Maintain' },
       ] },
-      { match: 'FROM security_duty_privileges', all: [{ duty_name: 'ContosoRentDuty' }] },
+      { match: 'FROM security_duty_privileges', all: [{ privilege_name: 'ContosoRentMaintain', duty_name: 'ContosoRentDuty' }] },
     ]);
     const res = await getObjectInfoTool(
       req('get_object_info', { objectType: 'security-privilege', name: 'ContosoRentMaintain' }),

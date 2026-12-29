@@ -18,8 +18,8 @@ const OLD_SCHEMA = fs.readFileSync(path.join(__dirname, '../fixtures/schema/refe
 const NAME_COLUMNS: Record<string, string[]> = {
   extension_metadata: ['extension_name', 'base_object_name'],
   security_privilege_entries: ['privilege_name', 'entry_point_name'],
-  security_duty_privileges: ['duty_name', 'privilege_name'],
-  security_role_duties: ['role_name', 'duty_name'],
+  security_duty_privileges: ['duty_name', 'privilege_name', 'extension_name'],
+  security_role_duties: ['role_name', 'duty_name', 'extension_name'],
   menu_item_targets: ['menu_item_name', 'target_object'],
   form_datasources: ['form_name', 'table_name'],
   table_relations: ['source_table', 'target_table'],
@@ -103,6 +103,10 @@ function caseSensitiveColumns(db: Db, table: string): string[] {
     .filter((m): m is RegExpExecArray => !!m && !/COLLATE\s+NOCASE/i.test(m[2]))
     .map(m => m[1]);
 }
+/** Name columns that a later version added: a database from before does not have them. */
+const ADDED_LATER = ['security_duty_privileges', 'security_role_duties'];
+const hasColumn = (db: Db, table: string, column: string) =>
+  (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some(c => c.name === column);
 const stillOld = (db: Db) =>
   TABLES.flatMap(t =>
     caseSensitiveColumns(db, t)
@@ -192,7 +196,28 @@ describe('opening a database with case-sensitive name columns', () => {
 
     const db = openIndex().getReadDb();
     expect(stillOld(db)).toEqual([]);
+    for (const t of ADDED_LATER) rows[t] = (rows[t] as object[]).map(r => ({ ...r, extension_name: null }));
     expect(allRows(db)).toEqual(rows);
+  });
+
+  it('adds the extension column to a database whose names already ignore case, without copying a table', () => {
+    openIndex().close();
+    const raw = openRaw();
+    for (const [table, index] of [['security_duty_privileges', 'idx_sdp_extension'], ['security_role_duties', 'idx_srd_extension']]) {
+      raw.exec(`DROP INDEX ${index}; ALTER TABLE ${table} DROP COLUMN extension_name;`);
+    }
+    raw.exec(`INSERT INTO security_role_duties (id, role_name, duty_name, model) VALUES (5, 'ContosoRole', 'ContosoDuty', 'ContosoExt')`);
+    const rootPages = () =>
+      raw.prepare(`SELECT name, rootpage FROM sqlite_master WHERE name IN ('security_duty_privileges', 'security_role_duties') ORDER BY name`).all();
+    const before = rootPages();
+
+    openIndex();
+    expect(ADDED_LATER.filter(t => !hasColumn(raw, t, 'extension_name'))).toEqual([]);
+    expect(rowsOf(raw, 'security_role_duties')).toEqual([
+      { id: 5, role_name: 'ContosoRole', duty_name: 'ContosoDuty', model: 'ContosoExt', extension_name: null },
+    ]);
+    expect(stillOld(raw)).toEqual([]);
+    expect(rootPages()).toEqual(before);
   });
 
   it('finds a reference under any spelling, on an index', () => {
@@ -218,6 +243,7 @@ describe('opening a database with case-sensitive name columns', () => {
     const wanted = [...OLD_SCHEMA.matchAll(/CREATE (?:UNIQUE )?INDEX (\w+)/g)]
       .map(m => m[1])
       .filter(n => !n.endsWith('_nocase'))
+      .concat('idx_sdp_extension', 'idx_srd_extension')
       .sort();
     const db = openIndex().getReadDb();
     const names = (
@@ -281,7 +307,7 @@ describe('opening a database with case-sensitive name columns', () => {
     expect(openIndex).toThrow(/could not be upgraded.*nothing was changed.*NOT NULL.*Restart.*build it again/s);
     const db = openRaw();
     expect(allRows(db)).toEqual(rows);
-    expect(stillOld(db)).toHaveLength(Object.values(NAME_COLUMNS).flat().length);
+    expect(stillOld(db)).toHaveLength(Object.values(NAME_COLUMNS).flat().length - ADDED_LATER.length);
     expect(db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB '*__*'`).all()).toEqual([]);
   });
 

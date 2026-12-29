@@ -8,6 +8,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { groupByName } from '../../utils/groupByName.js';
+import { dutiesOfPrivileges, type Granted, grantText, type ReadDb, rolesOfDuties } from './securityGrants.js';
 import { resolveCoverageSubject } from './securityCoverageSubject.js';
 
 const SecurityCoverageInfoArgsSchema = z.object({
@@ -65,8 +66,6 @@ function useBaseObjectText(kind: string, base: string, type: string): string {
   return `${reason} Use the base object: ${base}${type === 'auto' ? '' : ` (${type})`}.\n`;
 }
 
-type ReadDb = { prepare(sql: string): { all(...p: unknown[]): unknown[] } };
-
 /**
  * The indexed security chain above a set of entry points (menu items), in three
  * batch queries: entry point → privileges, privilege → duties, duty → roles.
@@ -80,8 +79,8 @@ export function securityChainFromIndex(
   also: { privileges?: string[]; duties?: string[] } = {},
 ): {
   privilegesByEntryPoint: Map<string, any[]>;
-  dutiesByPrivilege: Map<string, string[]>;
-  rolesByDuty: Map<string, string[]>;
+  dutiesByPrivilege: Map<string, Granted[]>;
+  rolesByDuty: Map<string, Granted[]>;
 } {
   // X++ names are case-insensitive, and a privilege's ObjectName is not always spelled like
   // the menu item (bicalendarBuilder for BICalendarBuilder). Match without case, key by the
@@ -96,22 +95,9 @@ export function securityChainFromIndex(
   const privilegesByEntryPoint = groupByName(entryPointNames, allPrivEntries, pe => pe.entry_point_name, pe => pe);
 
   const allPrivNames = [...new Set([...allPrivEntries.map(pe => pe.privilege_name as string), ...(also.privileges ?? [])])];
-  const privPH = allPrivNames.map(() => '?').join(',');
-  const allDutyRows = allPrivNames.length === 0 ? [] : db.prepare(
-    `SELECT privilege_name, duty_name FROM security_duty_privileges
-     WHERE privilege_name IN (${privPH})
-     ORDER BY duty_name`
-  ).all(...allPrivNames) as any[];
-  const dutiesByPrivilege = groupByName<any, string>(allPrivNames, allDutyRows, d => d.privilege_name, d => d.duty_name);
-
-  const allDutyNames = [...new Set([...allDutyRows.map(d => d.duty_name as string), ...(also.duties ?? [])])];
-  const dutyPH = allDutyNames.map(() => '?').join(',');
-  const allRoleRows = allDutyNames.length === 0 ? [] : db.prepare(
-    `SELECT duty_name, role_name FROM security_role_duties
-     WHERE duty_name IN (${dutyPH})
-     ORDER BY role_name`
-  ).all(...allDutyNames) as any[];
-  const rolesByDuty = groupByName<any, string>(allDutyNames, allRoleRows, r => r.duty_name, r => r.role_name);
+  const dutiesByPrivilege = dutiesOfPrivileges(db, allPrivNames);
+  const allDutyNames = [...new Set([...[...dutiesByPrivilege.values()].flat().map(d => d.name), ...(also.duties ?? [])])];
+  const rolesByDuty = rolesOfDuties(db, allDutyNames);
   return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty };
 }
 
@@ -233,9 +219,9 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
     // Batch-fetch entire privilege→duty→role chain in 3 queries (avoids per-privilege/per-duty round-trips).
     const chain = securityChainFromIndex(db, menuItems.map(mi => mi.menu_item_name));
     const privilegesByMi = chain.privilegesByEntryPoint;
-    const dutiesByPrivilege = new Map<string, string[]>();
+    const dutiesByPrivilege = new Map<string, Granted[]>();
     const dutiesCounts = new Map<string, number>();
-    const rolesByDuty = new Map<string, string[]>();
+    const rolesByDuty = new Map<string, Granted[]>();
     const rolesCounts = new Map<string, number>();
     for (const [k, v] of chain.dutiesByPrivilege) {
       dutiesCounts.set(k, v.length);
@@ -271,16 +257,16 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
           const totalDuties = dutiesCounts.get(priv.privilege_name) ?? 0;
 
           if (duties.length > 0) {
-            output += ` → Duty: ${duties.join(', ')}`;
+            output += ` → Duty: ${duties.map(grantText).join(', ')}`;
             if (totalDuties > 5) output += ` (+${totalDuties - 5} more)`;
 
-            for (const dutyName of duties) {
+            for (const { name: dutyName } of duties) {
               allDuties.add(dutyName);
-              const roleNames = rolesByDuty.get(dutyName) || [];
+              const roles = rolesByDuty.get(dutyName) || [];
               const totalRoles = rolesCounts.get(dutyName) ?? 0;
-              for (const roleName of roleNames) allRoles.add(roleName);
-              if (roleNames.length > 0) {
-                output += ` → Role: ${roleNames.join(', ')}`;
+              for (const role of roles) allRoles.add(role.name);
+              if (roles.length > 0) {
+                output += ` → Role: ${roles.map(grantText).join(', ')}`;
                 if (totalRoles > 3) output += ` (+${totalRoles - 3} more)`;
               }
             }

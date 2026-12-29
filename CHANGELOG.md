@@ -528,6 +528,14 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`security_info` and `verify_d365fo_project` count the access that duty and role extensions
+  give.** Privileges added by a duty extension and duties added by a role extension were left
+  out: menu items showed too few roles or none, and a privilege could read "Used in Duties:
+  none". Replies now name the extension: `VendInvoiceView (from <duty>.Extension)`. Needs a full
+  extraction (`EXTRACT_MODE=all`) and index build; until then only extensions re-indexed since
+  are included. Restart all servers that share the index: an older one that re-indexes a duty
+  or role removes these rows of an extension in the same model.
+
 - **The menu operations no longer say that a missing submenu fails the build.** The refusals
   of `add-menu-item-to-menu` and `add-submenu` and the menu knowledge topic said so, but a
   build can pass without reporting that the `<Parent>` of an extension element names no

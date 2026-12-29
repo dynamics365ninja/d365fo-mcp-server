@@ -121,29 +121,33 @@ export const REFERENCE_TABLES: readonly ReferenceTable[] = [
     },
   },
   {
-    // Duty → privilege.
+    // Duty → privilege. With extension_name: added to the duty by that duty extension.
     name: 'security_duty_privileges',
     columns: `
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       duty_name ${NAME} NOT NULL,
       privilege_name ${NAME} NOT NULL,
-      model TEXT NOT NULL`,
+      model TEXT NOT NULL,
+      extension_name ${NAME}`,
     indexes: {
       idx_sdp_duty: 'duty_name',
+      idx_sdp_extension: 'extension_name',
       idx_sdp_model: 'model',
       idx_sdp_privilege: 'privilege_name',
     },
   },
   {
-    // Role → duty.
+    // Role → duty. With extension_name: added to the role by that role extension.
     name: 'security_role_duties',
     columns: `
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       role_name ${NAME} NOT NULL,
       duty_name ${NAME} NOT NULL,
-      model TEXT NOT NULL`,
+      model TEXT NOT NULL,
+      extension_name ${NAME}`,
     indexes: {
       idx_srd_duty: 'duty_name',
+      idx_srd_extension: 'extension_name',
       idx_srd_model: 'model',
       idx_srd_role: 'role_name',
     },

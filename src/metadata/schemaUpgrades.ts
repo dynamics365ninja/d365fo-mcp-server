@@ -13,18 +13,47 @@ import type Database from '../database/sqlite.js';
 import { log } from '../utils/terminalUi.js';
 import { indexSql, NAME, nameColumnsOf, REFERENCE_TABLES, type ReferenceTable } from './referenceTables.js';
 
+const columnsOf = (db: Database, table: string): string[] =>
+  (db.pragma(`table_info(${table})`) as Array<{ name: string }>).map(c => c.name);
+
 /** Bring the reference tables of an existing database to their current definition. */
 export function upgradeReferenceTables(db: Database): void {
   addDatabaseStringSize(db);
   makeMapBindingsUnique(db);
   upgradeNameColumns(db);
+  addGrantExtension(db);
 }
 
 /** `edt_metadata.database_string_size` was added later. */
 function addDatabaseStringSize(db: Database): void {
-  const columns = db.pragma('table_info(edt_metadata)') as Array<{ name: string }>;
-  if (columns.some(c => c.name === 'database_string_size')) return;
+  if (columnsOf(db, 'edt_metadata').includes('database_string_size')) return;
   db.exec('ALTER TABLE edt_metadata ADD COLUMN database_string_size TEXT;');
+}
+
+/**
+ * The column for the duty or role extension that adds a grant was added later. Runs after
+ * upgradeNameColumns: a table copied there has it already, and when that step fails, nothing
+ * has been changed yet.
+ */
+function addGrantExtension(db: Database): void {
+  const outdated = () =>
+    ['security_duty_privileges', 'security_role_duties'].filter(
+      table => !columnsOf(db, table).includes('extension_name'),
+    );
+  if (outdated().length === 0) return;
+  // The write lock before the second look: another server may be upgrading the same file.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const table of outdated()) db.exec(`ALTER TABLE ${table} ADD COLUMN extension_name ${NAME};`);
+    db.exec('COMMIT');
+  } catch (e) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* SQLite already rolled back; report the first error */
+    }
+    throw e;
+  }
 }
 
 /** A database older than idx_mm_binding can hold a map binding twice: keep the latest. */
@@ -44,8 +73,9 @@ function makeMapBindingsUnique(db: Database): void {
 function caseSensitiveTables(db: Database): ReferenceTable[] {
   const definition = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`);
   return REFERENCE_TABLES.filter(t => {
+    const present = new Set(columnsOf(db, t.name));
     const { sql } = definition.get(t.name) as { sql: string };
-    return nameColumnsOf(t).some(c => !sql.includes(`${c} ${NAME}`));
+    return nameColumnsOf(t).some(c => present.has(c) && !sql.includes(`${c} ${NAME}`));
   });
 }
 
@@ -105,9 +135,8 @@ function upgradeNameColumns(db: Database): void {
 function replaceTable(db: Database, t: ReferenceTable): number {
   const copy = `${t.name}__new`;
   db.exec(`CREATE TABLE ${copy} (${t.columns}\n);`);
-  const columnsOf = (table: string) => (db.pragma(`table_info(${table})`) as Array<{ name: string }>).map(c => c.name);
-  const current = new Set(columnsOf(copy));
-  const columns = columnsOf(t.name)
+  const current = new Set(columnsOf(db, copy));
+  const columns = columnsOf(db, t.name)
     .filter(c => current.has(c))
     .join(', ');
   // Two rows whose keys differ only in case are one row now; the newest wins.

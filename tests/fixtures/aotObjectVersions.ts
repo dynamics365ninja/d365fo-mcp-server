@@ -82,6 +82,12 @@ const menuItem = (label: string, object: string) =>
 const operation = (name: string, idempotent = false) =>
   `<AxServiceOperation><Name>${name}</Name>${idempotent ? '<EnableIdempotence>Yes</EnableIdempotence>' : ''}<Method>${name}</Method></AxServiceOperation>`;
 
+const securityReferences = (collection: string, element: string, ...names: string[]) =>
+  `<${collection}>${names.map(n => `<${element}><Name>${n}</Name></${element}>`).join('')}</${collection}>`;
+const privilegeReferences = (...names: string[]) =>
+  securityReferences('Privileges', 'AxSecurityPrivilegeReference', ...names);
+const dutyReferences = (...names: string[]) => securityReferences('Duties', 'AxSecurityDutyReference', ...names);
+
 /** An Ax*Extension object with nothing in it but its base, which is in the name. */
 const plainExtension = (folder: string, base: string) =>
   both(folder, `${base}.ContosoExt`, '<Visible>No</Visible>', '<Visible>Yes</Visible>');
@@ -232,8 +238,19 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   ),
   plainExtension('AxQuerySimpleExtension', 'CustTableListPage'),
   plainExtension('AxMenuExtension', 'AccountsReceivable'),
-  plainExtension('AxSecurityDutyExtension', 'CustInvoiceMaintain'),
-  plainExtension('AxSecurityRoleExtension', 'CustInvoiceClerk'),
+  // In the model of the duty and role they extend: their rows share name and model.
+  both(
+    'AxSecurityDutyExtension',
+    'ContosoRentOrderDuty.ContosoExt',
+    privilegeReferences('ContosoRentView', 'ContosoRentPrint'),
+    privilegeReferences('ContosoRentView', 'ContosoRentPost'),
+  ),
+  both(
+    'AxSecurityRoleExtension',
+    'ContosoRentClerk.ContosoExt',
+    dutyReferences('ContosoRentInquire') + privilegeReferences('ContosoRentView'),
+    dutyReferences('ContosoRentMaintain') + privilegeReferences('ContosoRentPost'),
+  ),
   plainExtension('AxMenuItemDisplayExtension', 'CustTable'),
   plainExtension('AxMenuItemActionExtension', 'CustTable'),
   plainExtension('AxMenuItemOutputExtension', 'CustTable'),

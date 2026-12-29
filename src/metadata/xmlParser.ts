@@ -43,6 +43,12 @@ export interface XppExtensionMembers {
   eventSubscriptions: string[];
 }
 
+/** The names in a list of references; xml2js gives a single one without the array. */
+const referencedNames = (references: any): string[] =>
+  (Array.isArray(references) ? references : references ? [references] : [])
+    .map((r: any) => (typeof r === 'string' ? r : r.Name || ''))
+    .filter(Boolean);
+
 /**
  * Classify the methods of an extension into added / CoC-wrapping / event-
  * subscribing. Shared by parseExtensionFile (Ax*Extension XML) and the class
@@ -947,10 +953,7 @@ export class XppMetadataParser {
       const rawPrivs = root.Privileges?.AxSecurityPrivilegeReference ??
                        root.Privileges?.AxSecurityRolePermissionSet ??
                        root.Privileges?.AxSecurityPrivilegePermissionSet;
-      const privArray = rawPrivs ? (Array.isArray(rawPrivs) ? rawPrivs : [rawPrivs]) : [];
-      const privileges: string[] = privArray
-        .map((p: any) => (typeof p === 'string' ? p : p.Name || ''))
-        .filter(Boolean);
+      const privileges = referencedNames(rawPrivs);
 
       return { success: true, data: { name, label, sourcePath: filePath, privileges } };
     } catch (error) {
@@ -982,10 +985,7 @@ export class XppMetadataParser {
       const rawDuties = root.Duties?.AxSecurityDutyReference ??
                         root.Duties?.AxSecurityRoleDutyPermission ??
                         root.Duties?.AxSecurityDutyPermission;
-      const dutyArray = rawDuties ? (Array.isArray(rawDuties) ? rawDuties : [rawDuties]) : [];
-      const duties: string[] = dutyArray
-        .map((d: any) => (typeof d === 'string' ? d : d.Name || ''))
-        .filter(Boolean);
+      const duties = referencedNames(rawDuties);
 
       return { success: true, data: { name, label, description, sourcePath: filePath, duties } };
     } catch (error) {
@@ -1043,6 +1043,10 @@ export class XppMetadataParser {
     addedIndexes: string[];
     cocMethods: string[];
     eventSubscriptions: string[];
+    /** What a duty extension adds to its duty. */
+    privileges?: string[];
+    /** What a role extension adds to its role. */
+    duties?: string[];
   }>> {
     try {
       const content = await fs.readFile(filePath, 'utf-8');
@@ -1139,6 +1143,12 @@ export class XppMetadataParser {
           addedIndexes,
           cocMethods,
           eventSubscriptions,
+          ...(extensionType === 'security-duty-extension'
+            ? { privileges: referencedNames(root.Privileges?.AxSecurityPrivilegeReference) }
+            : {}),
+          ...(extensionType === 'security-role-extension'
+            ? { duties: referencedNames(root.Duties?.AxSecurityDutyReference) }
+            : {}),
         },
       };
     } catch (error) {

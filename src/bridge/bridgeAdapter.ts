@@ -2963,26 +2963,43 @@ export async function bridgeDiscoverFormPatterns(
 
 // SECURITY ARTIFACT (Phase 6)
 
+/** Grants that duty and role extensions add, from the index; `text` names the extension. */
+export interface AddedGrants {
+  privileges: Array<{ name: string; text: string }>;
+  duties: Array<{ name: string; text: string }>;
+  roles: Array<{ name: string; text: string }>;
+}
+const NO_ADDED_GRANTS: AddedGrants = { privileges: [], duties: [], roles: [] };
+
+/** The names the bridge returned, then the grants of extensions it does not know. */
+function withAddedGrants(own: Array<{ name?: string | null }>, added: Array<{ name: string; text: string }>): string[] {
+  const known = new Set(own.map(o => (o.name ?? '').toLowerCase()));
+  return [...own.map(o => o.name ?? ''), ...added.filter(a => !known.has(a.name.toLowerCase())).map(a => a.text)];
+}
+
 export async function tryBridgeSecurityArtifact(
   bridge: BridgeClient | undefined,
   name: string,
   artifactType: 'privilege' | 'duty' | 'role',
   includeChain: boolean,
+  readAddedGrants: () => AddedGrants,
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
+  let added = NO_ADDED_GRANTS;
+  try { added = readAddedGrants(); } catch { /* no index: the bridge's answer alone */ }
   try {
     if (artifactType === 'privilege') {
       const priv = await bridge.readSecurityPrivilege(name);
       if (!priv) return null;
-      return { content: [{ type: 'text', text: formatSecurityPrivilege(priv, includeChain) }] };
+      return { content: [{ type: 'text', text: formatSecurityPrivilege(priv, includeChain, added) }] };
     } else if (artifactType === 'duty') {
       const duty = await bridge.readSecurityDuty(name);
       if (!duty) return null;
-      return { content: [{ type: 'text', text: formatSecurityDuty(duty, includeChain) }] };
+      return { content: [{ type: 'text', text: formatSecurityDuty(duty, includeChain, added) }] };
     } else {
       const role = await bridge.readSecurityRole(name);
       if (!role) return null;
-      return { content: [{ type: 'text', text: formatSecurityRole(role, includeChain) }] };
+      return { content: [{ type: 'text', text: formatSecurityRole(role, includeChain, added) }] };
     }
   } catch (e) {
     recordBridgeFailure(`readSecurity${artifactType}(${name})`, e);
@@ -2990,7 +3007,7 @@ export async function tryBridgeSecurityArtifact(
   }
 }
 
-function formatSecurityPrivilege(priv: BridgeSecurityPrivilegeResult, _includeChain: boolean): string {
+function formatSecurityPrivilege(priv: BridgeSecurityPrivilegeResult, _includeChain: boolean, added: AddedGrants): string {
   let out = `SecurityPrivilege: ${priv.name}\n`;
   if (priv.label) out += `Label: ${priv.label}\n`;
   if (priv.description) out += `Description: ${priv.description}\n`;
@@ -3006,9 +3023,13 @@ function formatSecurityPrivilege(priv: BridgeSecurityPrivilegeResult, _includeCh
     out += `\nEntry Points: none\n`;
   }
 
-  if (priv.parentDuties.length > 0) {
-    out += `\nUsed in Duties (${priv.parentDuties.length}):\n`;
-    out += `  ${priv.parentDuties.map(d => d.name).join(', ')}\n`;
+  const duties = withAddedGrants(priv.parentDuties, added.duties);
+  if (duties.length > 0) {
+    out += `\nUsed in Duties (${duties.length}):\n`;
+    out += `  ${duties.join(', ')}\n`;
+    if (priv.parentDutiesComplete === false) {
+      out += `  Possibly more: the duty scan could not complete.\n`;
+    }
   } else if (priv.parentDutiesComplete === false) {
     // Not the same as "none". The bridge scans every duty to answer this, and a
     // scan that could not finish used to come back as an empty list — read as
@@ -3024,17 +3045,18 @@ function formatSecurityPrivilege(priv: BridgeSecurityPrivilegeResult, _includeCh
   return out;
 }
 
-function formatSecurityDuty(duty: BridgeSecurityDutyResult, _includeChain: boolean): string {
+function formatSecurityDuty(duty: BridgeSecurityDutyResult, _includeChain: boolean, added: AddedGrants): string {
   let out = `SecurityDuty: ${duty.name}\n`;
   if (duty.label) out += `Label: ${duty.label}\n`;
   if (duty.description) out += `Description: ${duty.description}\n`;
   if (duty.model) out += `Model: ${duty.model}\n`;
   out += `_Source: C# bridge (IMetadataProvider)_\n`;
 
-  if (duty.childPrivileges.length > 0) {
-    out += `\nPrivileges (${duty.childPrivileges.length}):\n`;
-    for (const p of duty.childPrivileges) {
-      out += `  • ${p.name}\n`;
+  const privileges = withAddedGrants(duty.childPrivileges, added.privileges);
+  if (privileges.length > 0) {
+    out += `\nPrivileges (${privileges.length}):\n`;
+    for (const p of privileges) {
+      out += `  • ${p}\n`;
     }
   }
 
@@ -3045,25 +3067,27 @@ function formatSecurityDuty(duty: BridgeSecurityDutyResult, _includeChain: boole
     }
   }
 
-  if (duty.parentRoles.length > 0) {
-    out += `\nAssigned to Roles (${duty.parentRoles.length}):\n`;
-    out += `  ${duty.parentRoles.map(r => r.name).join(', ')}\n`;
+  const roles = withAddedGrants(duty.parentRoles, added.roles);
+  if (roles.length > 0) {
+    out += `\nAssigned to Roles (${roles.length}):\n`;
+    out += `  ${roles.join(', ')}\n`;
   }
 
   return out;
 }
 
-function formatSecurityRole(role: BridgeSecurityRoleResult, _includeChain: boolean): string {
+function formatSecurityRole(role: BridgeSecurityRoleResult, _includeChain: boolean, added: AddedGrants): string {
   let out = `SecurityRole: ${role.name}\n`;
   if (role.label) out += `Label: ${role.label}\n`;
   if (role.description) out += `Description: ${role.description}\n`;
   if (role.model) out += `Model: ${role.model}\n`;
   out += `_Source: C# bridge (IMetadataProvider)_\n`;
 
-  if (role.childDuties.length > 0) {
-    out += `\nDuties (${role.childDuties.length}):\n`;
-    for (const d of role.childDuties) {
-      out += `  • ${d.name}\n`;
+  const duties = withAddedGrants(role.childDuties, added.duties);
+  if (duties.length > 0) {
+    out += `\nDuties (${duties.length}):\n`;
+    for (const d of duties) {
+      out += `  • ${d}\n`;
     }
   }
 

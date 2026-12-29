@@ -430,6 +430,29 @@ function writeExtension(w: RowWriter): void {
     json(data.eventSubscriptions) ?? null,
     model,
   );
+  // Stored under the duty or role it extends, so that every reader of the chain finds them.
+  if (type === 'security-duty-extension') {
+    for (const privilege of list(data.privileges)) {
+      w.row(
+        'INSERT OR IGNORE INTO security_duty_privileges (duty_name, privilege_name, model, extension_name) VALUES (?, ?, ?, ?)',
+        base,
+        privilege,
+        model,
+        name,
+      );
+    }
+  }
+  if (type === 'security-role-extension') {
+    for (const duty of list(data.duties)) {
+      w.row(
+        'INSERT OR IGNORE INTO security_role_duties (role_name, duty_name, model, extension_name) VALUES (?, ?, ?, ?)',
+        base,
+        duty,
+        model,
+        name,
+      );
+    }
+  }
 }
 
 const WRITERS: Partial<Record<XppSymbol['type'], (w: RowWriter) => void>> = {
@@ -507,16 +530,23 @@ export function writeLabelUses(
   }
 }
 
-/** Detail tables per object type: the column that names the object. */
-const DETAIL_TABLES: Partial<Record<XppSymbol['type'], ReadonlyArray<readonly [table: string, nameColumn: string]>>> = {
+/**
+ * Detail tables per object type: the column that names the object and, when other objects
+ * write rows under the same name, the condition for its own.
+ */
+const DETAIL_TABLES: Partial<
+  Record<XppSymbol['type'], ReadonlyArray<readonly [table: string, nameColumn: string, ownRows?: string]>>
+> = {
   table: [
     ['table_relations', 'source_table'],
     ['table_indexes', 'table_name'],
   ],
   edt: [['edt_metadata', 'edt_name']],
   'security-privilege': [['security_privilege_entries', 'privilege_name']],
-  'security-duty': [['security_duty_privileges', 'duty_name']],
-  'security-role': [['security_role_duties', 'role_name']],
+  'security-duty': [['security_duty_privileges', 'duty_name', 'extension_name IS NULL']],
+  'security-duty-extension': [['security_duty_privileges', 'extension_name']],
+  'security-role': [['security_role_duties', 'role_name', 'extension_name IS NULL']],
+  'security-role-extension': [['security_role_duties', 'extension_name']],
   service: [['service_operations', 'service_name']],
   'service-group': [['service_group_members', 'group_name']],
   'security-policy': [['security_policies', 'policy_name']],
@@ -535,8 +565,8 @@ export function clearObjectRows(db: ObjectRowStore['db'], type: string, name: st
     run(db, `DELETE FROM ${table} WHERE ${where} AND model = ? COLLATE NOCASE`, [...params, model]);
 
   let removed = remove('label_uses', 'object_name = ? AND object_type = ?', name, type);
-  for (const [table, column] of DETAIL_TABLES[type as XppSymbol['type']] ?? []) {
-    removed += remove(table, `${column} = ?`, name);
+  for (const [table, column, ownRows] of DETAIL_TABLES[type as XppSymbol['type']] ?? []) {
+    removed += remove(table, ownRows ? `${column} = ? AND ${ownRows}` : `${column} = ?`, name);
   }
   if (isExtensionType(type) || type === 'class') {
     // A class extension is an AxClass file, and may have just lost its [ExtensionOf].
