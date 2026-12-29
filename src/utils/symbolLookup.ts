@@ -233,3 +233,12 @@ export function lookupChildSymbolsNocase(
   }
   return merged.slice(0, limit);
 }
+
+/** Whether the index has an object of this name and type; false when it cannot be read. */
+export function hasSymbol(db: DbLike, name: string, type: string): boolean {
+  try {
+    return lookupSymbolsNocase(db, name, { types: [type], limit: 1 }).length > 0;
+  } catch {
+    return false;
+  }
+}

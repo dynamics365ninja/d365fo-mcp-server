@@ -58,6 +58,10 @@ const relation = (name: string, table: string) =>
 const tableField = (name: string, edt: string) =>
   `<AxTableField i:type="AxTableFieldString"><Name>${name}</Name><ExtendedDataType>${edt}</ExtendedDataType></AxTableField>`;
 
+/** A field without an EDT: the index stores its base type. */
+const bareField = (name: string, type: string) =>
+  `<AxTableField i:type="AxTableField${type}"><Name>${name}</Name></AxTableField>`;
+
 const viewField = (name: string) =>
   `<AxViewField i:type="AxViewFieldBound"><Name>${name}</Name><DataField>${name}</DataField><DataSource>Main</DataSource></AxViewField>`;
 
@@ -123,11 +127,11 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     'AxTable',
     'ContosoRentOrderTable',
     `${code('public class ContosoRentOrderTable extends common', RUN)}<Label>@ContosoExt:Order</Label><PrimaryIndex>OrderIdx</PrimaryIndex><ClusteredIndex>OrderIdx</ClusteredIndex>` +
-      `<Fields>${tableField('OrderId', 'ContosoRentOrderId')}${tableField('CustAccount', 'CustAccount')}</Fields>` +
+      `<Fields>${tableField('OrderId', 'ContosoRentOrderId')}${tableField('CustAccount', 'CustAccount')}${bareField('Duration', 'Int64')}</Fields>` +
       `<Indexes>${tableIndex('OrderIdx', 'OrderId')}${tableIndex('CustIdx', 'CustAccount')}</Indexes>` +
       `<Mappings>${mapping('ContosoRentMap', 'OrderId')}</Mappings><Relations>${relation('CustTable', 'CustTable')}</Relations>`,
     `${code('public class ContosoRentOrderTable extends common', STOP)}<Label>@ContosoExt:RentOrder</Label><PrimaryIndex>OrderIdx</PrimaryIndex><ClusteredIndex>VendIdx</ClusteredIndex>` +
-      `<Fields>${tableField('OrderId', 'Num')}${tableField('VendAccount', 'VendAccount')}</Fields>` +
+      `<Fields>${tableField('OrderId', 'Num')}${tableField('VendAccount', 'VendAccount')}${bareField('Duration', 'Real')}</Fields>` +
       `<Indexes>${tableIndex('OrderIdx', 'OrderId')}${tableIndex('VendIdx', 'VendAccount')}</Indexes>` +
       `<Mappings>${mapping('ContosoRentMap', 'OrderId', 'VendAccount')}</Mappings><Relations>${relation('VendTable', 'VendTable')}</Relations>`,
   ),

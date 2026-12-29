@@ -116,6 +116,12 @@ export function buildClassExtensionRecord(
   };
 }
 
+/**
+ * A property that a file states twice comes as a list, which the index cannot store. Microsoft's
+ * metadata API returns the first value.
+ */
+const firstValue = (value: any): string | undefined => (Array.isArray(value) ? value[0] : value) || undefined;
+
 export class XppMetadataParser {
   private enhancedParser: EnhancedXppParser;
 
@@ -419,20 +425,20 @@ export class XppMetadataParser {
 
   /**
    * Parses <AxTableField i:type="AxTableFieldString"> nodes; the field type
-   * comes from the i:type XML attribute (field.$['i:type']), not an element.
+   * comes from the i:type XML attribute, which mergeAttrs puts on the node itself.
    */
   private parseFields(fieldsData: any): XppFieldInfo[] {
     if (!fieldsData) return [];
 
     const fields = Array.isArray(fieldsData) ? fieldsData : [fieldsData];
     return fields.map(field => {
-      const rawType: string = field.$?.['i:type'] || 'AxTableFieldString';
+      const rawType: string = field['i:type'] || 'AxTableFieldString';
       const xppType = rawType.replace('AxTableField', '') || 'String';
       return {
         name: field.Name || 'unknown',
         type: xppType,
-        extendedDataType: field.ExtendedDataType || undefined,
-        enumType: field.EnumType || undefined,
+        extendedDataType: firstValue(field.ExtendedDataType),
+        enumType: firstValue(field.EnumType),
         mandatory: field.Mandatory === 'Yes' || field.Mandatory === 'true',
         label: field.Label || undefined,
       };
