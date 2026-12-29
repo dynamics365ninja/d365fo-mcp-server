@@ -482,6 +482,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`object_patterns` no longer shows editable form data sources as not editable.** Form
+  files normally write `AllowEdit`, `AllowCreate` and `AllowDelete` only when they are No,
+  but the index stored a missing value as No, so almost every data source showed ❌ for
+  Edit, Create and Delete, also on `CustGroup`. A missing value is now read as Yes. To
+  correct the stored forms, extract the metadata again and rebuild the index; one form is
+  corrected by `update_symbol_index`.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the

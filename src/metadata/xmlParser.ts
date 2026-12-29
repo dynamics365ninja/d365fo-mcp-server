@@ -712,14 +712,16 @@ export class XppMetadataParser {
     }
 
     const dsRoots = this.ensureArray(dsData);
+    // The platform normally writes these settings only when they are No: a missing one means Yes.
+    const isAllowed = (value?: string) => value === undefined || value === 'Yes' || value === 'true';
 
     for (const dsNode of dsRoots) {
       const ds: any = {
         name: dsNode.Name || 'Unknown',
         table: dsNode.Table || 'Unknown',
-        allowEdit: dsNode.AllowEdit === 'Yes' || dsNode.AllowEdit === 'true',
-        allowCreate: dsNode.AllowCreate === 'Yes' || dsNode.AllowCreate === 'true',
-        allowDelete: dsNode.AllowDelete === 'Yes' || dsNode.AllowDelete === 'true',
+        allowEdit: isAllowed(dsNode.AllowEdit),
+        allowCreate: isAllowed(dsNode.AllowCreate),
+        allowDelete: isAllowed(dsNode.AllowDelete),
         fields: [],
         methods: [],
       };
