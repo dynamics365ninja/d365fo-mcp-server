@@ -72,3 +72,21 @@ exception: `writeFormSymbols` in `src/metadata/symbolIndex.ts`).
 
 `tests/metadata/reindexMatchesBuild.test.ts` compares the two ways and fails when a folder, table
 or column has no example. Add to its exception lists only what does not come from an object's file.
+
+## Changing a table of the symbol index that older servers read
+
+Servers of different versions can open the same index file. When a change removes or renames a
+table or column, or gives its values another meaning, servers without the change answer wrongly
+and without an error.
+
+- Add a line to `BREAKING_INDEX_CHANGES` (`src/metadata/breakingIndexChanges.ts`), so that they
+  refuse the file, and a `### Breaking` bullet to the CHANGELOG. Not for a new table, column or
+  object kind.
+- Never remove or rename a line that is on `main`. On a merge conflict keep the lines of both
+  sides, in any order.
+- Until the change is on `main`, run it only on a copy of an index (`DB_PATH`). Servers from
+  `main` refuse a file that it has opened, also for a rebuild: restore a backup, or stop all
+  servers, delete the file and build it again.
+
+`tests/metadata/breakingIndexChanges.test.ts` fails when a table or column disappears, and when
+a new one is not in `tests/fixtures/indexTables.ts`. It does not notice another meaning.

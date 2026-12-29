@@ -18,6 +18,7 @@ import { SIMPLE_OBJECT_KINDS } from './simpleObjectKinds.js';
 import { createReferenceIndexes, createReferenceTables } from './referenceTables.js';
 import { createSecurityGrants } from './securityGrantRows.js';
 import { moveOldGrants, upgradeReferenceTables } from './schemaUpgrades.js';
+import { recordIndexChanges, refuseChangesMadeMeanwhile, refuseUnknownIndexChanges } from './breakingIndexChanges.js';
 import { isStandardModel } from '../utils/modelClassifier.js';
 import { labelIdSpellings, parseLabelReference } from '../utils/labelReference.js';
 import { normalizeLabelText } from '../utils/labelText.js';
@@ -493,6 +494,9 @@ export class XppSymbolIndex {
       fs.mkdirSync(dbDir, { recursive: true });
     }
 
+    // Before anything is opened for writing or created.
+    if (dbPath !== ':memory:') refuseUnknownIndexChanges(dbPath);
+
     this.db = new Database(dbPath);
 
     // Labels live in a separate DB so the main symbol DB stays small and fast;
@@ -657,8 +661,12 @@ export class XppSymbolIndex {
     const connections = [this.db, this.labelsDb];
     try {
       for (const c of connections) c.pragma(`busy_timeout = ${lockWaitMs}`);
+      recordIndexChanges(this.db);
       this.configureConnections();
       this.initializeDatabase();
+      refuseChangesMadeMeanwhile(this.db);
+      // After the check: it can start a worker that goes on writing to the file.
+      if (!this.deferFilePathIndexes) this.ensureDeferredIndexes();
       // Everyday writes wait up to 5 s, e.g. for a WAL checkpoint that races with a reader.
       for (const c of connections) c.pragma('busy_timeout = 5000');
     } catch (e) {
@@ -1096,10 +1104,6 @@ export class XppSymbolIndex {
     `);
     // Not in an older index: there the table would hold only what was re-indexed since.
     if (!this.db.prepare('SELECT 1 FROM symbols LIMIT 1').get()) this.markLabelUsesComplete();
-
-    if (!this.deferFilePathIndexes) {
-      this.ensureDeferredIndexes();
-    }
   }
 
   /**

@@ -229,7 +229,7 @@ function cmdRepairDump() {
   // Step 1: Open corrupt DB readonly
   const src = new Database(DB_PATH, { readonly: true });
 
-  let symbolsCols, codePatterns = [], buildProgress = [];
+  let symbolsCols, codePatterns = [], buildProgress = [], indexChanges = [];
   try {
     symbolsCols = src.pragma('table_info(symbols)').map(c => c.name);
     console.log(`\n📋 symbols columns: ${symbolsCols.join(', ')}`);
@@ -246,6 +246,10 @@ function cmdRepairDump() {
       buildProgress = src.prepare('SELECT * FROM _build_progress').all();
       console.log(`📊 _build_progress to migrate: ${buildProgress.length} entries`);
     } catch { console.log('ℹ️  _build_progress not found (ok for incremental build)'); }
+
+    try {
+      indexChanges = src.prepare("SELECT key, value FROM _index_meta WHERE key LIKE 'index-change:%'").all();
+    } catch { console.log('ℹ️  No names of index changes found (index of an older version)'); }
   } catch (e) {
     console.error('❌ Cannot read source DB:', e.message);
     src.close();
@@ -315,6 +319,15 @@ function cmdRepairDump() {
       dst.transaction(() => buildProgress.forEach(r => ins.run(r.model, r.indexed_at)))();
       console.log(`   ✅ Migrated ${buildProgress.length} build progress entries`);
     } catch (e) { console.warn('   ⚠️  Could not migrate _build_progress:', e.message); }
+  }
+
+  // Without these names a server that does not know a change would open the new file
+  // (src/metadata/breakingIndexChanges.ts).
+  if (indexChanges.length > 0) {
+    dst.exec('CREATE TABLE IF NOT EXISTS _index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    const ins = dst.prepare('INSERT OR REPLACE INTO _index_meta (key, value) VALUES (?, ?)');
+    dst.transaction(() => indexChanges.forEach(r => ins.run(r.key, r.value)))();
+    console.log(`   ✅ Migrated ${indexChanges.length} names of index changes`);
   }
 
   // Step 6: Rebuild FTS

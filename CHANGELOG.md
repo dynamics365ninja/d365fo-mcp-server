@@ -40,6 +40,13 @@ those are called out explicitly below.
 
 ### Added
 
+- **A server refuses a symbol index that has a change it does not know.** Before, an older
+  server opened an index that a newer one had changed, answered "0 roles" from tables that had
+  moved, and wrote to the file. The index now stores the names of such changes. A server that
+  does not know one does not use the file and names the change: update that server, or give it
+  its own index (`DB_PATH`). A downloaded index with an unknown change does not replace the
+  local one. 1.28 and older do not check. No re-index needed.
+
 - **`d365fo_file(action="create")` writes workflow providers.** New object types
   `workflow-participant-provider`, `workflow-hierarchy-provider`, `workflow-queue-provider` and
   `workflow-due-date-provider`; before, the create was refused and the XML had to be written by
@@ -542,6 +549,11 @@ those are called out explicitly below.
   its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
 
 ### Fixed
+
+- **The server no longer deletes a good symbol index because of the word "malformed" in its
+  path.** Any error at startup that named such a path, for example that the index is locked,
+  was taken for a damaged file, and the server replaced the index with an empty one. Now only
+  SQLite's own message about a damaged file does that.
 
 - **`security_info` finds the roles that get a privilege without a duty, and the roles that
   contain other roles.** Both were left out, so a menu item showed too few roles or none.
