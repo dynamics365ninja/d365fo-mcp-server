@@ -102,15 +102,15 @@ describe('references that differ from the object only in case', () => {
       duties: ['CONTOSODUTY'],
     });
     expect(chain.privilegesByEntryPoint.get('CONTOSOORDERITEM')).toHaveLength(1);
-    expect(chain.dutiesByPrivilege.get('CONTOSOVIEW')).toEqual(['ContosoDuty']);
-    expect(chain.rolesByDuty.get('CONTOSODUTY')).toEqual(['ContosoRole']);
+    expect(chain.dutiesByPrivilege.get('CONTOSOVIEW')).toEqual([{ name: 'ContosoDuty', extensions: [] }]);
+    expect(chain.rolesByDuty.get('CONTOSODUTY')).toEqual([{ name: 'ContosoRole', extensions: [] }]);
   });
 
   it('a duty known under two spellings has its roles under both', () => {
     // One spelling from the index, one from disk.
     const chain = securityChainFromIndex(index.getReadDb(), ['ContosoOrderItem'], { duties: ['CONTOSODUTY'] });
-    expect(chain.rolesByDuty.get('ContosoDuty')).toEqual(['ContosoRole']);
-    expect(chain.rolesByDuty.get('CONTOSODUTY')).toEqual(['ContosoRole']);
+    expect(chain.rolesByDuty.get('ContosoDuty')).toEqual([{ name: 'ContosoRole', extensions: [] }]);
+    expect(chain.rolesByDuty.get('CONTOSODUTY')).toEqual([{ name: 'ContosoRole', extensions: [] }]);
   });
 
   it('a privilege shows its duty', async () => {

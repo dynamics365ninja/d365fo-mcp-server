@@ -243,7 +243,7 @@ describe('get_security_artifact_info', () => {
       file_path: '/SecurityPrivileges/CustTableFullControl.xml',
     });
     db.stmt.all.mockReturnValue([
-      { name: 'CustTable', type: 'form', access: 'Update' },
+      { entry_point_name: 'CustTable', object_type: 'MenuItemDisplay', access_level: 'Update', privilege_name: 'CustTableFullControl', duty_name: 'CustTableMaintain' },
     ]);
 
     const result = await securityArtifactInfoTool(
@@ -263,7 +263,7 @@ describe('get_security_artifact_info', () => {
       file_path: '/SecurityDuties/CustTableMaintain.xml',
     });
     db.stmt.all.mockReturnValue([
-      { privilege_name: 'CustTableFullControl', entry_point_name: 'CustTable', role_name: 'SalesClerk' },
+      { privilege_name: 'CustTableFullControl', entry_point_name: 'CustTable', duty_name: 'CustTableMaintain', role_name: 'SalesClerk' },
     ]);
 
     const result = await securityArtifactInfoTool(

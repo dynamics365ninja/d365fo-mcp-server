@@ -7,7 +7,9 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeSecurityArtifact } from '../../bridge/index.js';
+import type { AddedGrants } from '../../bridge/bridgeAdapter.js';
 import { groupByName } from '../../utils/groupByName.js';
+import { dutiesOfPrivileges, dutiesOfRoles, type Granted, grantText, privilegesOfDuties, rolesOfDuties } from './securityGrants.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const SecurityArtifactInfoArgsSchema = z.object({
@@ -43,6 +45,7 @@ export async function securityArtifactInfoTool(
     // Bridge fast-path (C# IMetadataProvider)
     const bridgeResult = await tryBridgeSecurityArtifact(
       context.bridge, name, args.artifactType, args.includeChain ?? true,
+      () => grantsFromExtensions(context.symbolIndex.getReadDb(), name, args.artifactType),
     );
     if (bridgeResult) return bridgeResult;
 
@@ -69,6 +72,18 @@ export async function securityArtifactInfoTool(
   }
 }
 
+/** The grants the bridge does not see: it reads the duty or role itself, not its extensions. */
+function grantsFromExtensions(db: any, name: string, artifactType: 'privilege' | 'duty' | 'role'): AddedGrants {
+  const added = (grants: Map<string, Granted[]>) =>
+    (grants.get(name) ?? []).filter(g => g.extensions.length > 0).map(g => ({ name: g.name, text: grantText(g) }));
+  return {
+    privileges: artifactType === 'duty' ? added(privilegesOfDuties(db, [name])) : [],
+    duties: artifactType === 'privilege' ? added(dutiesOfPrivileges(db, [name]))
+      : artifactType === 'role' ? added(dutiesOfRoles(db, [name])) : [],
+    roles: artifactType === 'duty' ? added(rolesOfDuties(db, [name])) : [],
+  };
+}
+
 function getPrivilegeInfo(db: any, name: string, _includeChain: boolean) {
   const symbol = db.prepare(
     `SELECT name, description, signature, model, file_path FROM symbols WHERE name = ? AND type = 'security-privilege' LIMIT 1`
@@ -85,9 +100,7 @@ function getPrivilegeInfo(db: any, name: string, _includeChain: boolean) {
     `SELECT entry_point_name, object_type, access_level FROM security_privilege_entries WHERE privilege_name = ? ORDER BY entry_point_name`
   ).all(name) as any[];
 
-  const duties = db.prepare(
-    `SELECT DISTINCT duty_name FROM security_duty_privileges WHERE privilege_name = ? ORDER BY duty_name`
-  ).all(name) as any[];
+  const duties = dutiesOfPrivileges(db, [name]).get(name) ?? [];
 
   let output = `SecurityPrivilege: ${symbol.name}\n`;
   if (symbol.description) output += `Label: ${symbol.description}\n`;
@@ -104,7 +117,7 @@ function getPrivilegeInfo(db: any, name: string, _includeChain: boolean) {
 
   if (duties.length > 0) {
     output += `\nUsed in Duties (${duties.length}):\n`;
-    output += `  ${duties.map((d: any) => d.duty_name).join(', ')}\n`;
+    output += `  ${duties.map(grantText).join(', ')}\n`;
   }
 
   return { content: [{ type: 'text', text: output }] };
@@ -122,13 +135,8 @@ function getDutyInfo(db: any, name: string, includeChain: boolean) {
     };
   }
 
-  const privileges = db.prepare(
-    `SELECT privilege_name FROM security_duty_privileges WHERE duty_name = ? ORDER BY privilege_name`
-  ).all(name) as any[];
-
-  const roles = db.prepare(
-    `SELECT DISTINCT role_name FROM security_role_duties WHERE duty_name = ? ORDER BY role_name`
-  ).all(name) as any[];
+  const privileges = privilegesOfDuties(db, [name]).get(name) ?? [];
+  const roles = rolesOfDuties(db, [name]).get(name) ?? [];
 
   let output = `SecurityDuty: ${symbol.name}\n`;
   if (symbol.description) output += `Label: ${symbol.description}\n`;
@@ -139,7 +147,7 @@ function getDutyInfo(db: any, name: string, includeChain: boolean) {
 
     if (includeChain) {
       // Batched query — fetch all entry points for all privileges in one query
-      const privNames = privileges.map((p: any) => p.privilege_name);
+      const privNames = privileges.map(p => p.name);
       const ph = privNames.map(() => '?').join(',');
       const allEps = db.prepare(
         `SELECT privilege_name, entry_point_name, object_type, access_level
@@ -150,8 +158,8 @@ function getDutyInfo(db: any, name: string, includeChain: boolean) {
       const epsByPriv = groupByName(privNames, allEps, ep => ep.privilege_name, ep => ep);
 
       for (const priv of privileges) {
-        const eps = epsByPriv.get(priv.privilege_name) || [];
-        output += `  • ${priv.privilege_name}`;
+        const eps = epsByPriv.get(priv.name) || [];
+        output += `  • ${grantText(priv)}`;
         if (eps.length > 0) {
           output += ` (${eps.length} entry points: ${eps.slice(0, 3).map((ep: any) => `${ep.entry_point_name}[${ep.access_level}]`).join(', ')}${eps.length > 3 ? '...' : ''})`;
         }
@@ -159,7 +167,7 @@ function getDutyInfo(db: any, name: string, includeChain: boolean) {
       }
     } else {
       for (const priv of privileges) {
-        output += `  • ${priv.privilege_name}\n`;
+        output += `  • ${grantText(priv)}\n`;
       }
     }
   } else {
@@ -171,7 +179,7 @@ function getDutyInfo(db: any, name: string, includeChain: boolean) {
 
   if (roles.length > 0) {
     output += `\nAssigned to Roles (${roles.length}):\n`;
-    output += `  ${roles.map((r: any) => r.role_name).join(', ')}\n`;
+    output += `  ${roles.map(grantText).join(', ')}\n`;
   }
 
   return { content: [{ type: 'text', text: output }] };
@@ -189,9 +197,7 @@ function getRoleInfo(db: any, name: string, includeChain: boolean) {
     };
   }
 
-  const duties = db.prepare(
-    `SELECT duty_name FROM security_role_duties WHERE role_name = ? ORDER BY duty_name`
-  ).all(name) as any[];
+  const duties = dutiesOfRoles(db, [name]).get(name) ?? [];
 
   let output = `SecurityRole: ${symbol.name}\n`;
   if (symbol.description) output += `Description: ${symbol.description}\n`;
@@ -202,26 +208,19 @@ function getRoleInfo(db: any, name: string, includeChain: boolean) {
 
     if (includeChain) {
       // Batched query — fetch all privileges for all duties in one query
-      const dutyNames = duties.map((d: any) => d.duty_name);
-      const ph = dutyNames.map(() => '?').join(',');
-      const allPrivs = db.prepare(
-        `SELECT duty_name, privilege_name FROM security_duty_privileges
-         WHERE duty_name IN (${ph}) ORDER BY duty_name, privilege_name`
-      ).all(...dutyNames) as any[];
-
-      const privsByDuty = groupByName(dutyNames, allPrivs, p => p.duty_name, p => p.privilege_name);
+      const privsByDuty = privilegesOfDuties(db, duties.map(d => d.name));
 
       for (const duty of duties) {
-        const privs = privsByDuty.get(duty.duty_name) || [];
-        output += `  • ${duty.duty_name}`;
+        const privs = privsByDuty.get(duty.name) || [];
+        output += `  • ${grantText(duty)}`;
         if (privs.length > 0) {
-          output += ` → ${privs.length} privilege(s): ${privs.slice(0, 3).join(', ')}${privs.length > 3 ? '...' : ''}`;
+          output += ` → ${privs.length} privilege(s): ${privs.slice(0, 3).map(grantText).join(', ')}${privs.length > 3 ? '...' : ''}`;
         }
         output += '\n';
       }
 
       // Count total entry points across all duties' privileges
-      const allPrivNames = [...new Set(allPrivs.map(p => p.privilege_name))];
+      const allPrivNames = [...new Set([...privsByDuty.values()].flat().map(p => p.name))];
       if (allPrivNames.length > 0) {
         const ph2 = allPrivNames.map(() => '?').join(',');
         const epCount = (db.prepare(
@@ -232,7 +231,7 @@ function getRoleInfo(db: any, name: string, includeChain: boolean) {
       }
     } else {
       for (const duty of duties) {
-        output += `  • ${duty.duty_name}\n`;
+        output += `  • ${grantText(duty)}\n`;
       }
     }
   } else {
