@@ -286,12 +286,14 @@ export async function securityVerdicts(all: EntryPoints[], modelDir: string, db:
   const idxPriv = new Map<string, Set<string>>();
   const idxDuty = new Map<string, Set<string>>();
   const idxRole = new Map<string, Set<string>>();
+  const idxDirectRole = new Map<string, Set<string>>();
   if (db) {
     try {
       const chain = securityChainFromIndex(db, menuItems, { privileges: diskPrivileges, duties: diskDuties });
       for (const [ep, rows] of chain.privilegesByEntryPoint) for (const r of rows) add(idxPriv, ep, r.privilege_name);
       for (const [p, ds] of chain.dutiesByPrivilege) for (const d of ds) add(idxDuty, p, d.name);
       for (const [d, rs] of chain.rolesByDuty) for (const r of rs) add(idxRole, d, r.name);
+      for (const [p, rs] of chain.rolesByPrivilege) for (const r of rs) add(idxDirectRole, p, r.name);
     } catch { /* security tables missing in an old index: disk only */ }
   }
   const union = (a: Map<string, Set<string>>, b: Map<string, Set<string>>, key: string) =>
@@ -300,7 +302,7 @@ export async function securityVerdicts(all: EntryPoints[], modelDir: string, db:
   const chainVerdict = (privileges: string[]): Verdict => {
     let verdict: Verdict = { ok: false, text: '❌ in no privilege' };
     for (const p of privileges) {
-      const direct = [...(disk.rolesByPrivilege.get(p.toLowerCase()) ?? [])];
+      const direct = union(disk.rolesByPrivilege, idxDirectRole, p);
       if (direct.length > 0) return { ok: true, text: `✅ ${p} → ${direct[0]}` };
       const duties = union(disk.dutiesByPrivilege, idxDuty, p);
       const withRole = duties.find(d => union(disk.rolesByDuty, idxRole, d).length > 0);

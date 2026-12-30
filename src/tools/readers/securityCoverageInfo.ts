@@ -8,7 +8,10 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { groupByName } from '../../utils/groupByName.js';
-import { dutiesOfPrivileges, type Granted, grantText, type ReadDb, rolesOfDuties } from './securityGrants.js';
+import {
+  containingRolesText, distinctNames, dutiesOfPrivileges, type Granted, grantText, type ReadDb, rolesContaining,
+  rolesOfDuties, rolesOfPrivileges,
+} from './securityGrants.js';
 import { resolveCoverageSubject } from './securityCoverageSubject.js';
 
 const SecurityCoverageInfoArgsSchema = z.object({
@@ -67,8 +70,8 @@ function useBaseObjectText(kind: string, base: string, type: string): string {
 }
 
 /**
- * The indexed security chain above a set of entry points (menu items), in three
- * batch queries: entry point → privileges, privilege → duties, duty → roles.
+ * The indexed security chain above a set of entry points (menu items), in four batch
+ * queries: entry point → privileges, privilege → duties, duty → roles, privilege → roles.
  * Lists are complete; callers trim them for display. Shared by the coverage
  * tool and the change-set wiring check of verify_d365fo_project.
  */
@@ -81,6 +84,8 @@ export function securityChainFromIndex(
   privilegesByEntryPoint: Map<string, any[]>;
   dutiesByPrivilege: Map<string, Granted[]>;
   rolesByDuty: Map<string, Granted[]>;
+  /** The roles that name the privilege themselves. */
+  rolesByPrivilege: Map<string, Granted[]>;
 } {
   // X++ names are case-insensitive, and a privilege's ObjectName is not always spelled like
   // the menu item (bicalendarBuilder for BICalendarBuilder). Match without case, key by the
@@ -98,7 +103,8 @@ export function securityChainFromIndex(
   const dutiesByPrivilege = dutiesOfPrivileges(db, allPrivNames);
   const allDutyNames = [...new Set([...[...dutiesByPrivilege.values()].flat().map(d => d.name), ...(also.duties ?? [])])];
   const rolesByDuty = rolesOfDuties(db, allDutyNames);
-  return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty };
+  const rolesByPrivilege = rolesOfPrivileges(db, allPrivNames);
+  return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty, rolesByPrivilege };
 }
 
 export async function securityCoverageInfoTool(request: CallToolRequest, context: XppServerContext) {
@@ -213,10 +219,8 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
     output += `Exposed via ${menuItems.length} menu item(s):\n\n`;
 
     const allPrivileges = new Set<string>();
-    const allDuties = new Set<string>();
-    const allRoles = new Set<string>();
 
-    // Batch-fetch entire privilege→duty→role chain in 3 queries (avoids per-privilege/per-duty round-trips).
+    // Batch-fetch entire privilege→duty→role chain in one query per step (avoids per-privilege/per-duty round-trips).
     const chain = securityChainFromIndex(db, menuItems.map(mi => mi.menu_item_name));
     const privilegesByMi = chain.privilegesByEntryPoint;
     const dutiesByPrivilege = new Map<string, Granted[]>();
@@ -261,15 +265,20 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
             if (totalDuties > 5) output += ` (+${totalDuties - 5} more)`;
 
             for (const { name: dutyName } of duties) {
-              allDuties.add(dutyName);
               const roles = rolesByDuty.get(dutyName) || [];
               const totalRoles = rolesCounts.get(dutyName) ?? 0;
-              for (const role of roles) allRoles.add(role.name);
               if (roles.length > 0) {
                 output += ` → Role: ${roles.map(grantText).join(', ')}`;
                 if (totalRoles > 3) output += ` (+${totalRoles - 3} more)`;
               }
             }
+          }
+
+          const direct = chain.rolesByPrivilege.get(priv.privilege_name) ?? [];
+          if (direct.length > 0) {
+            // Last on the line, so that it does not read as a role of the duty before it.
+            output += `${duties.length > 0 ? ';' : ' →'} Role (direct): ${direct.slice(0, 3).map(grantText).join(', ')}`;
+            if (direct.length > 3) output += ` (+${direct.length - 3} more)`;
           }
 
           output += '\n';
@@ -278,16 +287,25 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
       output += '\n';
     }
 
+    // Counted from the full lists; the lines above show only the first of each.
+    const allDuties = distinctNames([...chain.dutiesByPrivilege.values()].flat());
+    const ownRoles = distinctNames([...chain.rolesByDuty.values(), ...chain.rolesByPrivilege.values()].flat());
+    const containing = rolesContaining(db, ownRoles);
+    const allRoles = [...ownRoles, ...containing.map(r => r.name)];
+    if (containing.length > 0) output += `${containingRolesText(containing)}\n`;
+
     // Summary
     output += `Summary:\n`;
     output += `  Total privileges with any access: ${allPrivileges.size}\n`;
-    output += `  Total duties: ${allDuties.size}\n`;
-    output += `  Total roles with any access: ${allRoles.size}\n`;
+    output += `  Total duties: ${allDuties.length}\n`;
+    output += `  Total roles with any access: ${allRoles.length}\n`;
 
-    if (allRoles.size > 0) {
-      const roleList = [...allRoles].slice(0, 5).join(', ');
-      output += `  Roles: ${roleList}${allRoles.size > 5 ? ` (+${allRoles.size - 5} more)` : ''}\n`;
+    if (allRoles.length > 0) {
+      const roleList = allRoles.slice(0, 5).join(', ');
+      output += `  Roles: ${roleList}${allRoles.length > 5 ? ` (+${allRoles.length - 5} more)` : ''}\n`;
     }
+    // Administrators change roles, duties and privileges there; that is stored in the database.
+    output += `  From code only: changes made in the client (Security configuration page) are not included.\n`;
 
     return { content: [{ type: 'text', text: output }] };
   } catch (error) {

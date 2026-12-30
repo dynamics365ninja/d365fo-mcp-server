@@ -21,39 +21,12 @@ export function upgradeReferenceTables(db: Database): void {
   addDatabaseStringSize(db);
   makeMapBindingsUnique(db);
   upgradeNameColumns(db);
-  addGrantExtension(db);
 }
 
 /** `edt_metadata.database_string_size` was added later. */
 function addDatabaseStringSize(db: Database): void {
   if (columnsOf(db, 'edt_metadata').includes('database_string_size')) return;
   db.exec('ALTER TABLE edt_metadata ADD COLUMN database_string_size TEXT;');
-}
-
-/**
- * The column for the duty or role extension that adds a grant was added later. Runs after
- * upgradeNameColumns: a table copied there has it already, and when that step fails, nothing
- * has been changed yet.
- */
-function addGrantExtension(db: Database): void {
-  const outdated = () =>
-    ['security_duty_privileges', 'security_role_duties'].filter(
-      table => !columnsOf(db, table).includes('extension_name'),
-    );
-  if (outdated().length === 0) return;
-  // The write lock before the second look: another server may be upgrading the same file.
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    for (const table of outdated()) db.exec(`ALTER TABLE ${table} ADD COLUMN extension_name ${NAME};`);
-    db.exec('COMMIT');
-  } catch (e) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      /* SQLite already rolled back; report the first error */
-    }
-    throw e;
-  }
 }
 
 /** A database older than idx_mm_binding can hold a map binding twice: keep the latest. */
@@ -89,30 +62,34 @@ function caseSensitiveTables(db: Database): ReferenceTable[] {
  */
 function upgradeNameColumns(db: Database): void {
   if (caseSensitiveTables(db).length === 0) return;
-  let inTransaction = false;
-  try {
-    // IMMEDIATE takes the write lock before the second look: another server may have
-    // upgraded the file in the meantime.
-    db.exec('BEGIN IMMEDIATE');
-    inTransaction = true;
-    const tables = caseSensitiveTables(db);
-    let rows = 0;
+  let tables: ReferenceTable[] = [];
+  let rows = 0;
+  upgradeInOneTransaction(db, 'its name columns must ignore case', () => {
+    tables = caseSensitiveTables(db);
     for (const t of tables) rows += replaceTable(db, t);
+  });
+  if (rows > 0) {
+    log.detail(
+      `Name columns of ${tables.length} index tables now ignore case (one-off, ${rows.toLocaleString('en-US')} rows). ` +
+        'This start or the first write after it can take some ten seconds longer.',
+    );
+  }
+}
+
+/**
+ * Run an upgrade completely or not at all. `work` must look again at what is left to do: it
+ * runs under the write lock, and another server may have upgraded the file in the meantime.
+ */
+function upgradeInOneTransaction(db: Database, reason: string, work: () => void): void {
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    work();
     db.exec('COMMIT');
-    inTransaction = false;
-    if (rows > 0) {
-      log.detail(
-        `Name columns of ${tables.length} index tables now ignore case (one-off, ${rows.toLocaleString('en-US')} rows). ` +
-          'This start or the first write after it can take some ten seconds longer.',
-      );
-    }
   } catch (e) {
-    if (inTransaction) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        /* SQLite already rolled back; report the first error */
-      }
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* no transaction, or SQLite already rolled back; report the first error */
     }
     // Not SQLite's wording for a damaged file: index.ts replaces such a database with an
     // empty one, and an index that only its upgrade cannot read is too much to lose.
@@ -124,7 +101,7 @@ function upgradeNameColumns(db: Database): void {
       );
     }
     throw new Error(
-      `The symbol index could not be upgraded (its name columns must ignore case); nothing was changed: ${e instanceof Error ? e.message : e}. ` +
+      `The symbol index could not be upgraded (${reason}); nothing was changed: ${e instanceof Error ? e.message : e}. ` +
         `Restart this server. If it fails again, delete ${db.name} and build it again (npm run index-metadata).`,
       { cause: e },
     );
@@ -155,4 +132,49 @@ function replaceTable(db: Database, t: ReferenceTable): number {
   // DROP TABLE took the statistics along; without them the planner can pick a worse index.
   db.exec(`ANALYZE ${t.name}`);
   return (db.prepare(`SELECT COUNT(*) AS n FROM ${t.name}`).get() as { n: number }).n;
+}
+
+/** The tables that held two of the kinds of security grants up to 1.28. */
+const OLD_GRANT_TABLES = [
+  { table: 'security_duty_privileges', fromType: 'duty', from: 'duty_name', toType: 'privilege', to: 'privilege_name' },
+  { table: 'security_role_duties', fromType: 'role', from: 'role_name', toType: 'duty', to: 'duty_name' },
+] as const;
+
+/**
+ * Move the grants of the old tables to security_grants and drop those tables. Call it after
+ * createSecurityGrants.
+ *
+ * Not a one-off: a version up to 1.28 that opens the file later creates the tables again and
+ * writes what it re-indexes there. Its write to `symbols` removed the older grants of that duty
+ * or role (see the triggers of security_grants). So old rows are left out when the object has
+ * grants of the same kind here, because it was indexed again since, or is not indexed any more.
+ * One that was indexed again without any grants is not recognized: its old rows come back.
+ */
+export function moveOldGrants(db: Database): void {
+  const exists = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`);
+  const present = () => OLD_GRANT_TABLES.filter(o => exists.get(o.table));
+  if (present().length === 0) return;
+  upgradeInOneTransaction(db, 'its security grants move to one table', () => {
+    for (const { table, fromType, from, toType, to } of present()) {
+      // Added later: a table from before has no grants of extensions.
+      const extension = columnsOf(db, table).includes('extension_name') ? 'o.extension_name' : 'NULL';
+      db.exec(`
+        INSERT INTO security_grants (from_type, from_name, to_type, to_name, model, extension_name)
+          SELECT '${fromType}', o.${from}, '${toType}', o.${to}, o.model, ${extension} FROM ${table} o
+          WHERE EXISTS (
+            SELECT 1 FROM symbols s
+            WHERE s.name = COALESCE(${extension}, o.${from}) AND s.model = o.model COLLATE NOCASE
+              AND s.type = CASE WHEN ${extension} IS NULL THEN 'security-${fromType}' ELSE 'security-${fromType}-extension' END
+          ) AND NOT EXISTS (
+            SELECT 1 FROM security_grants g
+            WHERE g.from_name = o.${from} AND g.from_type = '${fromType}' AND g.to_type = '${toType}'
+              AND g.model = o.model COLLATE NOCASE AND g.extension_name IS ${extension}
+          )
+          ORDER BY o.id;
+        DROP TABLE ${table};
+      `);
+    }
+    // The table can be new; without statistics the planner can pick a worse index.
+    db.exec('ANALYZE security_grants');
+  });
 }

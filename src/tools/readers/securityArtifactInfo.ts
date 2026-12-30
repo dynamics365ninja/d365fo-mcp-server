@@ -9,7 +9,10 @@ import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeSecurityArtifact } from '../../bridge/index.js';
 import type { AddedGrants } from '../../bridge/bridgeAdapter.js';
 import { groupByName } from '../../utils/groupByName.js';
-import { dutiesOfPrivileges, dutiesOfRoles, type Granted, grantText, privilegesOfDuties, rolesOfDuties } from './securityGrants.js';
+import {
+  distinctNames, dutiesOfPrivileges, dutiesOfRoles, type Granted, grantText, privilegesOfDuties, privilegesOfRoles,
+  rolesOfDuties, rolesOfPrivileges, subRolesOfRoles,
+} from './securityGrants.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const SecurityArtifactInfoArgsSchema = z.object({
@@ -45,7 +48,7 @@ export async function securityArtifactInfoTool(
     // Bridge fast-path (C# IMetadataProvider)
     const bridgeResult = await tryBridgeSecurityArtifact(
       context.bridge, name, args.artifactType, args.includeChain ?? true,
-      () => grantsFromExtensions(context.symbolIndex.getReadDb(), name, args.artifactType),
+      () => grantsTheBridgeLacks(context.symbolIndex.getReadDb(), name, args.artifactType),
     );
     if (bridgeResult) return bridgeResult;
 
@@ -72,16 +75,34 @@ export async function securityArtifactInfoTool(
   }
 }
 
-/** The grants the bridge does not see: it reads the duty or role itself, not its extensions. */
-function grantsFromExtensions(db: any, name: string, artifactType: 'privilege' | 'duty' | 'role'): AddedGrants {
-  const added = (grants: Map<string, Granted[]>) =>
-    (grants.get(name) ?? []).filter(g => g.extensions.length > 0).map(g => ({ name: g.name, text: grantText(g) }));
-  return {
-    privileges: artifactType === 'duty' ? added(privilegesOfDuties(db, [name])) : [],
-    duties: artifactType === 'privilege' ? added(dutiesOfPrivileges(db, [name]))
-      : artifactType === 'role' ? added(dutiesOfRoles(db, [name])) : [],
-    roles: artifactType === 'duty' ? added(rolesOfDuties(db, [name])) : [],
-  };
+/**
+ * The bridge reads the duty or role itself, not its extensions, and for a privilege it does
+ * not look at roles at all.
+ */
+function grantsTheBridgeLacks(db: any, name: string, artifactType: 'privilege' | 'duty' | 'role'): AddedGrants {
+  const all = (grants: Map<string, Granted[]>) => grants.get(name) ?? [];
+  const added = (grants: Map<string, Granted[]>) => all(grants).filter(g => g.extensions.length > 0);
+  const named = (grants: Granted[]) => grants.map(g => ({ name: g.name, text: grantText(g) }));
+  switch (artifactType) {
+    case 'privilege':
+      return {
+        privileges: [],
+        duties: named(added(dutiesOfPrivileges(db, [name]))),
+        roles: named(all(rolesOfPrivileges(db, [name]))),
+      };
+    case 'duty':
+      return {
+        privileges: named(added(privilegesOfDuties(db, [name]))),
+        duties: [],
+        roles: named(added(rolesOfDuties(db, [name]))),
+      };
+    case 'role':
+      return {
+        privileges: named(added(privilegesOfRoles(db, [name]))),
+        duties: named(added(dutiesOfRoles(db, [name]))),
+        roles: [],
+      };
+  }
 }
 
 function getPrivilegeInfo(db: any, name: string, _includeChain: boolean) {
@@ -118,6 +139,12 @@ function getPrivilegeInfo(db: any, name: string, _includeChain: boolean) {
   if (duties.length > 0) {
     output += `\nUsed in Duties (${duties.length}):\n`;
     output += `  ${duties.map(grantText).join(', ')}\n`;
+  }
+
+  const roles = rolesOfPrivileges(db, [name]).get(name) ?? [];
+  if (roles.length > 0) {
+    output += `\nDirectly in Roles (${roles.length}):\n`;
+    output += `  ${roles.map(grantText).join(', ')}\n`;
   }
 
   return { content: [{ type: 'text', text: output }] };
@@ -172,7 +199,7 @@ function getDutyInfo(db: any, name: string, includeChain: boolean) {
     }
   } else {
     // #34: same honesty rule as roles — absence of rows is absence of data.
-    output += `\nPrivileges: NO DATA — no rows in the security_duty_privileges index for ` +
+    output += `\nPrivileges: NO DATA — no privileges in the security_grants index for ` +
       `"${symbol.name}". Feed it with update_symbol_index(filePath=<AxSecurityDuty xml>) or a full ` +
       `index build; an unindexed duty is indistinguishable from an empty one here.\n`;
   }
@@ -198,6 +225,9 @@ function getRoleInfo(db: any, name: string, includeChain: boolean) {
   }
 
   const duties = dutiesOfRoles(db, [name]).get(name) ?? [];
+  const privileges = privilegesOfRoles(db, [name]).get(name) ?? [];
+  const subRoles = subRolesOfRoles(db, [name]).get(name) ?? [];
+  const privsByDuty = includeChain ? privilegesOfDuties(db, duties.map(d => d.name)) : new Map<string, Granted[]>();
 
   let output = `SecurityRole: ${symbol.name}\n`;
   if (symbol.description) output += `Description: ${symbol.description}\n`;
@@ -207,9 +237,6 @@ function getRoleInfo(db: any, name: string, includeChain: boolean) {
     output += `\nDuties (${duties.length}):\n`;
 
     if (includeChain) {
-      // Batched query — fetch all privileges for all duties in one query
-      const privsByDuty = privilegesOfDuties(db, duties.map(d => d.name));
-
       for (const duty of duties) {
         const privs = privsByDuty.get(duty.name) || [];
         output += `  • ${grantText(duty)}`;
@@ -218,33 +245,46 @@ function getRoleInfo(db: any, name: string, includeChain: boolean) {
         }
         output += '\n';
       }
-
-      // Count total entry points across all duties' privileges
-      const allPrivNames = [...new Set([...privsByDuty.values()].flat().map(p => p.name))];
-      if (allPrivNames.length > 0) {
-        const ph2 = allPrivNames.map(() => '?').join(',');
-        const epCount = (db.prepare(
-          `SELECT COUNT(*) as cnt FROM security_privilege_entries
-           WHERE privilege_name IN (${ph2})`
-        ).get(...allPrivNames) as any)?.cnt ?? 0;
-        output += `\nTotal entry points covered: ${epCount}\n`;
-      }
     } else {
       for (const duty of duties) {
         output += `  • ${grantText(duty)}\n`;
       }
     }
+  } else if ([...privileges, ...subRoles].some(g => g.extensions.length === 0)) {
+    // The role's own rows show that it was indexed, so it has no duties. An extension's do not.
+    output += `\nDuties: none\n`;
   } else {
     // #34: "none indexed" read as "this role has no duties", which is a claim this
-    // tool cannot make — security_role_duties is populated only when the role XML
+    // tool cannot make — security_grants is populated only when the role XML
     // was parsed by a full build or by update_symbol_index. Say what is actually known.
-    output += `\nDuties: NO DATA — this server has no rows in its security_role_duties index for ` +
+    output += `\nDuties: NO DATA — this server has no duties in its security_grants index for ` +
       `"${symbol.name}".\n` +
       `  This does NOT mean the role has no duties. The table is fed by a full index build or by ` +
       `update_symbol_index(filePath=<AxSecurityRole xml>); a role that was never indexed looks ` +
       `identical to an empty one here.\n` +
       `  To verify: run update_symbol_index on the role's .xml and retry, or read the ` +
       `<Duties> element of the file directly.\n`;
+  }
+
+  if (privileges.length > 0) {
+    output += `\nDirect Privileges (${privileges.length}):\n`;
+    for (const privilege of privileges) output += `  • ${grantText(privilege)}\n`;
+  }
+  if (subRoles.length > 0) {
+    output += `\nSub-Roles (${subRoles.length}):\n`;
+    for (const role of subRoles) output += `  • ${role.name}\n`;
+  }
+  if (includeChain) {
+    // Count total entry points across the privileges of the duties and of the role itself
+    const allPrivNames = distinctNames([...[...privsByDuty.values()].flat(), ...privileges]);
+    if (allPrivNames.length > 0) {
+      const ph2 = allPrivNames.map(() => '?').join(',');
+      const epCount = (db.prepare(
+        `SELECT COUNT(*) as cnt FROM security_privilege_entries
+         WHERE privilege_name IN (${ph2})`
+      ).get(...allPrivNames) as any)?.cnt ?? 0;
+      output += `\nTotal entry points covered: ${epCount}\n`;
+    }
   }
 
   return { content: [{ type: 'text', text: output }] };

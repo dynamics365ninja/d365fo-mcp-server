@@ -2963,7 +2963,10 @@ export async function bridgeDiscoverFormPatterns(
 
 // SECURITY ARTIFACT (Phase 6)
 
-/** Grants that duty and role extensions add, from the index; `text` names the extension. */
+/**
+ * Grants the bridge does not return, from the index: those that duty and role extensions add,
+ * and all roles that name a privilege directly. `text` names the extension.
+ */
 export interface AddedGrants {
   privileges: Array<{ name: string; text: string }>;
   duties: Array<{ name: string; text: string }>;
@@ -3042,6 +3045,11 @@ function formatSecurityPrivilege(priv: BridgeSecurityPrivilegeResult, _includeCh
     out += `\nUsed in Duties: none\n`;
   }
 
+  if (added.roles.length > 0) {
+    out += `\nDirectly in Roles (${added.roles.length}):\n`;
+    out += `  ${added.roles.map(r => r.text).join(', ')}\n`;
+  }
+
   return out;
 }
 
@@ -3091,10 +3099,11 @@ function formatSecurityRole(role: BridgeSecurityRoleResult, _includeChain: boole
     }
   }
 
-  if (role.childPrivileges.length > 0) {
-    out += `\nDirect Privileges (${role.childPrivileges.length}):\n`;
-    for (const p of role.childPrivileges) {
-      out += `  • ${p.name}\n`;
+  const privileges = withAddedGrants(role.childPrivileges, added.privileges);
+  if (privileges.length > 0) {
+    out += `\nDirect Privileges (${privileges.length}):\n`;
+    for (const p of privileges) {
+      out += `  • ${p}\n`;
     }
   }
 
