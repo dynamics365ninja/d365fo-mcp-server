@@ -239,8 +239,8 @@ describe('response cap footer asks for LESS, not more (audit §4.5)', () => {
     const res = overCap('y'.repeat(9000));
     const footer = res.content[0].text;
     expect(footer).not.toContain('compact=false');
-    expect(footer).toContain('compact=true');
-    expect(footer).toMatch(/fieldsOffset|fieldFilter/);
+    expect(footer).toContain('Ask for less');
+    // analyze_code has neither compact nor paging parameters: truncationAdvice.test.ts
     expect(footer).toContain('omitted');
   });
 

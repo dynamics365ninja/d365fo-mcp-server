@@ -70,6 +70,7 @@
     "catalog:form-patterns": "tsx scripts/capture-form-pattern-definitions.ts",
     "oracle:census": "tsx scripts/oracles/census.ts",
     "oracle:probe": "tsx scripts/oracles/xppcProbe.ts",
+    "oracle:examples": "tsx scripts/oracles/knowledgeExamples.ts",
     "oracle:members": "tsx scripts/oracles/aotMembers.ts",
     "oracle:kernel-enums": "tsx scripts/oracles/kernelEnumAudit.ts",
     "oracle:extension-targets": "tsx scripts/oracles/extensionTargetSweep.ts",

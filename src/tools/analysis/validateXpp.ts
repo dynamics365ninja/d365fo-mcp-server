@@ -37,6 +37,7 @@
  *   XML006  AxTable elements out of canonical order (silently dropped by the AOT)
  *   XML007  Table-level property that does not exist in the AxTable model
  *   XML011  Staging table whose alternate key allows one row per execution (#1285)
+ *   XML013  An index over a field with SaveContents = No (tableIndexRules.ts)
  *   ENT001  Entity child data source with UseRelations=Yes and no Relations (#1285)
  *   ENT002  Data entity without a class <Declaration>
  *   XML012  Entity whose staging table has no alternate key holding the entity key
@@ -55,6 +56,8 @@
  *   EXT001  an extension-method class whose class or methods are not static
  *   KW001   a variable named after a reserved word
  *   INT001  an interface method declared with ";" instead of an empty body
+ *   INT002  an abstract method or a delegate declared with ";" (methodShapeRules.ts)
+ *   MOD001  the client or server modifier, an error from 10.0.50 on (methodShapeRules.ts)
  *
  * Runtime-only defects (compile cleanly, confirmed wrong on a runtime, Dec 2026):
  *   SEL012  next on a buffer fetched with select firstOnly
@@ -87,6 +90,7 @@
  *   SEL013  delete_from with a join that is not exists/notexists join
  *   SEL014  a number or string literal in the field list that feeds insert_recordset
  *   SEL015  a select expression ((select … ).Field) that joins another table
+ *   SEL019  two lock hints on one buffer
  *
  * Keyword scans run against a comment/string-masked copy of the source
  * (maskStringsAndComments) to avoid false positives inside literals/comments.
@@ -121,7 +125,14 @@ import { checkVarAndConstDeclarations } from './declarationRules.js';
 import { checkOperators } from './operatorRules.js';
 import { checkDirectSqlConcatenation } from './directSqlRules.js';
 import { checkCollectionChangedWhileEnumerating } from './collectionMutationRules.js';
-import { checkDeleteFromJoin, checkInsertRecordsetLiteral, checkSelectExpressionJoin } from './setBasedCompileRules.js';
+import {
+  checkDeleteFromJoin,
+  checkExclusiveLockHints,
+  checkInsertRecordsetLiteral,
+  checkSelectExpressionJoin,
+} from './setBasedCompileRules.js';
+import { checkMethodHeaders } from './methodShapeRules.js';
+import { checkIndexOnUnsavedField } from './tableIndexRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
 import { replaceableLookup } from './replaceableLookup.js';
@@ -3596,9 +3607,11 @@ const XPP_RULES: Array<(code: string, ctx?: RuleContext) => ValidationViolation[
   checkDeleteFromJoin,
   checkInsertRecordsetLiteral,
   checkSelectExpressionJoin,
+  checkExclusiveLockHints,
   checkAttributeArguments,
   checkExtensionMethodClassShape,
   checkInterfaceMethodBody,
+  checkMethodHeaders,
   checkStackedMethodAttributes,
   checkAssertExpectedException,
   checkTestMethodWithoutBase,
@@ -3842,6 +3855,7 @@ const XML_RULES = [
   checkEntityChildRelations,
   checkEntityDeclaration,
   checkStagingAlternateKey,
+  checkIndexOnUnsavedField,
 ];
 
 /**

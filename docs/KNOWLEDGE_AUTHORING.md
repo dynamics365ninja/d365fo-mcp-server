@@ -115,6 +115,12 @@ If your example is *deliberately* wrong (a "❌ WRONG" demonstration), add its
 key to the `ALLOWED` set in that file in the form
 `<entryId>::<example label>::<RULE>`. Keep those rare — one exists today.
 
+The offline rules cannot prove that an example compiles. On a VM, `npm run oracle:examples`
+does: it builds every example (about 40 seconds; `-- --topic <id>` for one topic,
+`-- --templates` for the `generate_object` templates) and lists the compiler's answers.
+Diagnostics about a missing context, such as a `next` outside its class or a placeholder
+table, are expected; an unknown method, field or type of a Microsoft object is a defect.
+
 ### `tests/knowledge/apiSymbols.test.ts` — the named APIs are real
 
 Every AOT type/API named anywhere in the entry is extracted by

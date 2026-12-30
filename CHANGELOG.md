@@ -40,6 +40,24 @@ those are called out explicitly below.
 
 ### Added
 
+- **Four new `validate_code` rules catch X++ and metadata that the compiler rejects.**
+  `INT002`: an abstract method or a delegate that ends with `;` instead of an empty body, which
+  stops the build with "'{' expected". `SEL019`: two of `forupdate`, `optimisticlock`,
+  `pessimisticlock` and `repeatableread` on one buffer, which are mutually exclusive.
+  `XML013`: an enabled table index with a field that has `SaveContents = No`, a compile error
+  from 10.0.50 on. `MOD001` (warning): the `client` or `server` modifier, also an error from
+  10.0.50 on. The three error rules report nothing on 1.1 million shipped methods and 18,474
+  shipped tables.
+
+- **Three new knowledge topics: `computed-columns`, `ai-tools-custom-api` and
+  `business-logic-idioms`.** The first covers `SysComputedColumn` in views and entities,
+  including that the method runs at synchronization and not per row. The second covers X++
+  classes that agents call as Dataverse Custom APIs (`ICustomAPI`). The third covers the
+  helpers shipped code uses most: country checks, refreshing the caller, marked records, the
+  current worker, unit conversion. They were chosen by how often shipped code uses them, and
+  every example was compiled. `caching` gains `SysTransactionScopeCache` and `error-handling`
+  the standard retry of transient connection errors.
+
 - **A server refuses a symbol index that has a change it does not know.** Before, an older
   server opened an index that a newer one had changed, answered "0 roles" from tables that had
   moved, and wrote to the file. The index now stores the names of such changes. A server that
@@ -588,6 +606,33 @@ those are called out explicitly below.
   its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
 
 ### Fixed
+
+- **Six `generate_object` code patterns no longer generate X++ that cannot compile.** Every
+  template was built with xppc. `dimension-controller` extended a class that does not exist; it
+  now generates a helper that sets, merges and combines dimensions, and says which form control
+  to use. `display-menu-controller` broke the signature of `MenuFunction`; it is now a plain
+  class with `main()`. `custom-telemetry` used two missing logger classes; it now uses
+  `SysApplicationInsightsTelemetryLogger`. `er-custom-function` used attributes that do not
+  exist; extending the ER expression language is no longer supported, so it generates a class
+  for an ER *Class* data source. `feature-class` failed on an ambiguous `FeatureStateProvider`,
+  and `business-event` called its contract with an argument it did not take. `form-handler` no
+  longer puts an event handler in an extension class.
+
+- **Knowledge examples and rules that named missing members, or did not compile, are
+  corrected.** All were compiled with xppc: `CustTable.Name` (not a field),
+  `SalesFormLetter.postInvoice`, `SalesTable.SalesBalance`, the query `CustTableListPage`, the
+  configuration key `WHSAdvanced`, `getAttributeRecId`, `getValueRecId`, `mergeValues` and
+  `toString` of `DimensionAttributeValueSetStorage`, the XLSX example, and abstract methods
+  written with `;`. Wrong statements are corrected too: `forupdate optimisticlock` was called
+  the default pattern although the compiler rejects it, `LedgerDimension` was said to point to
+  `DimensionAttributeValue` (it is `DimensionAttributeValueCombination`), a record was said to
+  be committed in `FormDataSource.write()`, and `telemetry` recommended `SysGlobalTelemetry`,
+  obsolete since 12/2023.
+
+- **The advice under a truncated answer no longer names parameters the tool does not have.**
+  `validate_code`, `run_bp_check`, `get_workspace_info`, `analyze_code` and
+  `verify_d365fo_project` told the caller to page with `methodOffset` or `fieldsOffset`, which
+  belong to `get_object_info`. Each answer now says what narrows that tool.
 
 - **A tile, menu, KPI or workflow object is indexed when a comment in its file holds the text
   `<![CDATA[`.** The index build removed code, comments and processing instructions one after
