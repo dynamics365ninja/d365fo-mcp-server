@@ -492,6 +492,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
+  uses.** It made one from the name of the table or enum, or from `properties.label`, even
+  when the XML had a label, and could add that label file to the project. Now a new table or
+  enum without a label gets one made from its name, also with `xmlContent`, and it is written
+  to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
+  `properties.label` is used when the XML of a table or enum has no label.
+
 - **`object_patterns` no longer shows editable form data sources as not editable.** Form
   files normally write `AllowEdit`, `AllowCreate` and `AllowDelete` only when they are No,
   but the index stored a missing value as No, so almost every data source showed ❌ for

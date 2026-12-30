@@ -54,6 +54,13 @@ Where and how:
 - Write the entry before you report the change as done, and update it if the scope of the change
   shifts during review.
 
+## Tests must pass on Linux
+
+CI runs the tests on Linux, where a backslash is an ordinary character in a file name. Build a path
+that the code under test reads or writes with `path.join('K:\\PackagesLocalDirectory', …)`, not as
+one string with backslashes. Otherwise a test with an in-memory file system passes on Windows and
+does not find its file in CI.
+
 ## Adding an object kind, or a stored value, to the symbol index
 
 A full build and a re-index of one file must store the same rows, so both go through
