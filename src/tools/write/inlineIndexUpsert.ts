@@ -40,7 +40,7 @@ export async function upsertWrittenFileIntoIndex(
     const result = await indexOneFile(filePath, context as XppServerContext);
     if (result.isError) {
       return `\n⚠️ Written, but the symbol index could not be updated: ${result.text}\n` +
-             `   Run update_symbol_index(filePath="${filePath}") before searching for it.`;
+             `   Run update_symbol_index(filePath=${JSON.stringify(filePath)}) before searching for it.`;
     }
     // Nothing was indexed because there was nothing TO index — the file is in no
     // Ax* folder (a model descriptor). Claiming "symbol index updated" there is
@@ -53,6 +53,6 @@ export async function upsertWrittenFileIntoIndex(
     return '';
   } catch (e: any) {
     return `\n⚠️ Written, but the symbol index could not be updated: ${e?.message ?? e}\n` +
-           `   Run update_symbol_index(filePath="${filePath}") before searching for it.`;
+           `   Run update_symbol_index(filePath=${JSON.stringify(filePath)}) before searching for it.`;
   }
 }

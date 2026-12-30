@@ -68,13 +68,16 @@ export interface SimpleObjectData {
 const decode = (s: string) =>
   s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
+/** Code, comments and processing instructions, found in one pass: a mark of one inside another is only text. */
+const NOT_METADATA = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>/;
+
 /**
  * Name, label and signature of one object file. Null when the root element is not the
  * kind's own (a file in the wrong folder).
  */
 export function parseSimpleObjectXml(xml: string, kind: SimpleObjectKind): SimpleObjectData | null {
   // Code is never metadata: a composite entity's class declaration must not be scanned.
-  const text = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<\?[\s\S]*?\?>/g, '');
+  const text = xml.split(NOT_METADATA).join('');
   const tagRe = /<(\/?)([A-Za-z_][\w.:-]*)([^>]*?)(\/?)>/g;
   let depth = 0;
   let root = '';
