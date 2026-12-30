@@ -3,10 +3,11 @@
  * the agent into a call that cannot help it.
  */
 import { describe, expect, it } from 'vitest';
-import { capToolResponse } from '../../src/tools/responseCaps';
+import { toolSchemas } from '../../src/server/toolSchemas';
+import { adviceForTool, capToolResponse } from '../../src/tools/responseCaps';
 
 const advice = (tool: string): string => {
-  const text = capToolResponse(tool, { content: [{ type: 'text', text: 'line\n\n'.repeat(5_000) }] }).content[0].text;
+  const text = capToolResponse(tool, { content: [{ type: 'text', text: 'line\n\n'.repeat(10_000) }] }).content[0].text;
   return text.slice(text.indexOf('✂️'));
 };
 
@@ -20,5 +21,13 @@ describe('truncation advice', () => {
   it('names what narrows the tool', () => {
     expect(advice('get_workspace_info')).toContain('diagnostics');
     expect(advice('run_bp_check')).toContain('objects[]');
+  });
+
+  // Following advice that names an unknown parameter costs a round trip and changes nothing.
+  it.each(toolSchemas.map(t => [t.name, t] as const))('%s: names only parameters it has', (name, tool) => {
+    const schema = JSON.stringify(tool.inputSchema);
+    for (const [, word] of adviceForTool(name).matchAll(/`(\w+)(?:\[\])?`/g)) {
+      expect(schema, `\`${word}\``).toContain(`"${word}"`);
+    }
   });
 });

@@ -169,6 +169,29 @@ describe('build_d365fo_project steps in structuredContent', () => {
     expect(await build({})).not.toHaveProperty('steps');
   });
 
+  // #1569: one choice of diagnostics for the text and the JSON, errors first, with the facts of the list.
+  it('lists as many diagnostics as fit, the same in the text and the JSON', async () => {
+    const line = (kind: string, i: number) =>
+      `${kind}: [ContosoRentService.run${i}] dynamics://Class/ContosoRentService/Method/run${i}: [(${i + 1},9),(${i + 1},20)]: ${'x'.repeat(200)} ${i}`;
+    const log = [
+      ...Array.from({ length: 150 }, (_, i) => line('Warning', i)),
+      ...Array.from({ length: 5 }, (_, i) => line('Error', 1000 + i)),
+      line('Error', 1000),
+    ].join('\n');
+    await call({});
+    await finish(1, log);
+    const answer: any = withStructuredContent('build_d365fo_project', await call());
+    const sc = answer.structuredContent;
+    expect(sc).toMatchObject({ errors: 6, warnings: 150, total: 155, limitedBy: 'size' });
+    expect(sc.diagnostics).toHaveLength(sc.listed);
+    expect(sc.diagnostics.slice(0, 6).map((d: any) => d.severity)).toEqual([...Array(5).fill('error'), 'warning']);
+    expect(JSON.stringify(sc).length).toBeLessThanOrEqual(16_000);
+    const text: string = answer.content[0].text;
+    expect(text).toContain(`Listed ${sc.listed} of 155 diagnostics (stopped by reply size).`);
+    expect(text.match(/^\d+\. (🔴|🟡)/gmu)).toHaveLength(sc.listed);
+    expect(sc.notes[0]).toMatch(/The complete log is .*\.log/);
+  });
+
   it('has no steps after a failed compile', async () => {
     const sc = await build({ bpCheck: true, dbSync: true }, 1, 'Errors: 1');
     expect(sc.status).toBe('failed');

@@ -236,12 +236,12 @@ describe('response cap footer asks for LESS, not more (audit §4.5)', () => {
   const overCap = (text: string) => capToolResponse('analyze_code', { content: [{ type: 'text', text }] });
 
   it('no longer tells the caller to pass compact=false, which grows the response', () => {
-    const res = overCap('y'.repeat(9000));
+    const res = overCap('y'.repeat(20_000));
     const footer = res.content[0].text;
     expect(footer).not.toContain('compact=false');
-    expect(footer).toContain('Ask for less');
+    expect(footer).toContain('Narrow it');
     // analyze_code has neither compact nor paging parameters: truncationAdvice.test.ts
-    expect(footer).toContain('omitted');
+    expect(footer).toContain('(20000 in all)');
   });
 
   it('cuts the capped body on a boundary too', () => {

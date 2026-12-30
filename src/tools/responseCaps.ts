@@ -8,7 +8,8 @@
  * measurements to record.
  */
 
-import { truncateOnBlockBoundary } from '../utils/payloadBudget.js';
+import { REPLY_BUDGET } from '../utils/replyList.js';
+import { cutText, fitText } from '../utils/fitText.js';
 
 /**
  * Per-tool response cap sizes. 'uncapped' = no truncation.
@@ -42,7 +43,17 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   // list pages itself (~10,000 chars, then reports the next offset); the old 5,000 default cut a page
   // mid-row with advice naming parameters labels does not have.
   labels:                           12000,
-  security_info:                    8000,
+  // Lists in text only. Over the budget whole rows go, and the reply counts them (fitText).
+  security_info:                    REPLY_BUDGET.text,
+  extension_info:                   REPLY_BUDGET.text,
+  analyze_code:                     REPLY_BUDGET.text,
+  verify_d365fo_project:            REPLY_BUDGET.text,
+  // Shares its room among objects[] itself; the code form is one list of findings.
+  validate_code:                    REPLY_BUDGET.batch,
+  // Both size their own lists (utils/replyList.ts), so these caps are safety nets: for a
+  // search batch (queries[], types[]), and for xppbp output without a finding the parser reads.
+  search:                           REPLY_BUDGET.batch,
+  run_bp_check:                     REPLY_BUDGET.structured,
   // The 5,000 default cut CustTable's default limit-50 reply (~7,900 chars) after
   // ~34 rows, under a Total line that still counted 50. The xref reply sizes its
   // own rows to stay under this (findReferencesTool reads it through
@@ -50,7 +61,6 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   // sized on structuredContent, about twice the text for the same rows: a default
   // limit-50 reply with long names is ~14,200.
   find_references:                  16000,
-  extension_info:                   6000,
   prepare:                          12000,
   get_knowledge:                    16000,
   // A pattern recipe is a code skeleton, and half a skeleton is not a smaller
@@ -77,6 +87,9 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   default:                          5000,
 };
 
+/** Tools whose reply is a list: whole rows go. The others (a log, a recipe, a topic) lose their end. */
+const LIST_TOOLS = new Set(['security_info', 'extension_info', 'analyze_code', 'verify_d365fo_project', 'validate_code']);
+
 /** The character cap applied to a tool's text reply, for a tool that sizes its own reply to fit. */
 export function getCapForTool(toolName: string): number | 'uncapped' {
   return TOOL_CAP_SIZES[toolName] ?? TOOL_CAP_SIZES['default'];
@@ -96,6 +109,12 @@ const TRUNCATION_ADVICE: Record<string, string> = {
     'This tool has no paging, and the same call returns the same cut. Ask for less: one object per call, or a narrower target.',
   validate_code:
     'validate_code has no paging. The findings follow the code you sent, so validate one object or class per call.',
+  get_object_info:
+    'Read this object in a call of its own, or page it with the options of its type.',
+  analyze_code:
+    'analyze_code has no paging. Narrow it: `classPattern` or a lower `limit` for patterns, a nearer `changedSince` for impact.',
+  verify_d365fo_project:
+    'verify_d365fo_project has no paging. Objects with a problem are listed first; pass fewer `objects` for the others.',
   run_bp_check:
     'Ask for less: pass fewer `objects[]` per call, and leave out showKnown=true.',
   get_workspace_info:
@@ -135,24 +154,19 @@ const TRUNCATION_ADVICE: Record<string, string> = {
     'For the complete per-method results, read the "Result file:" XML named above.',
 };
 
+/** How to ask a tool for less. It names only parameters the tool has. */
+export function adviceForTool(toolName: string): string {
+  return TRUNCATION_ADVICE[toolName] ?? TRUNCATION_ADVICE['default'];
+}
+
 export function capToolResponse(toolName: string, result: any): any {
   const cap = getCapForTool(toolName);
+  const advice = adviceForTool(toolName);
   if (cap === 'uncapped' || !result?.content) return result;
-  const advice = TRUNCATION_ADVICE[toolName] ?? TRUNCATION_ADVICE['default'];
   const content = result.content.map((item: any) => {
     if (item.type !== 'text' || typeof item.text !== 'string') return item;
     if (item.text.length <= (cap as number)) return item;
-    // Cut on a block boundary: a raw slice ended responses mid-XML-element
-    // (`<AxTableField Nam`), which reads as corrupt metadata, not truncated.
-    const kept = truncateOnBlockBoundary(item.text, cap as number);
-    return {
-      ...item,
-      // The advice used to say `compact=false`, which makes the response BIGGER
-      // — the caller followed it and hit the cap again with more content cut.
-      text: kept +
-        `\n\n> ✂️ Response truncated at ${cap} chars (${item.text.length - kept.length} omitted). ` +
-        advice,
-    };
+    return { ...item, text: (LIST_TOOLS.has(toolName) ? fitText : cutText)(item.text, cap as number, advice) };
   });
   return { ...result, content };
 }

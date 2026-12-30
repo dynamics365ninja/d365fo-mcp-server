@@ -19,6 +19,8 @@
  *   - Relation targets   → <RelatedTable> must exist
  */
 
+import { fitText } from '../../utils/fitText.js';
+import { REPLY_BUDGET, shareBudget } from '../../utils/replyList.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { XppServerContext } from '../../types/context.js';
 import { validateXppTool } from './validateXpp.js';
@@ -496,10 +498,13 @@ async function validateStoredObjects(request: CallToolRequest, context: XppServe
     `${failed} with errors, ${targets.length - failed - clean} with warnings, ${clean} clean` +
     `${unchecked > 0 ? `, ${unchecked} NOT CHECKED (see below)` : ''}.` +
     (targets.some(t => t.codeType === 'xpp') ? ' Line numbers of a class count in its X++ (declaration, then methods), not in the XML file.' : '');
+  // Every object keeps its section: the longest are shortened first (#1569).
+  const share = shareBudget(sections.map(s => Math.min(s.length, REPLY_BUDGET.text)), REPLY_BUDGET.batch - 2_000 - notes.join('').length);
+  const fitted = sections.map((s, i) => fitText(s, share[i], 'Validate this object in a call of its own.'));
   return {
     content: [{
       type: 'text' as const,
-      text: [head, ...(notes.length > 0 ? [notes.map(n => `- ${n}`).join('\n')] : []), ...sections].join('\n\n'),
+      text: [head, ...(notes.length > 0 ? [notes.map(n => `- ${n}`).join('\n')] : []), ...fitted].join('\n\n'),
     }],
     ...(failed > 0 ? { isError: true } : {}),
   };

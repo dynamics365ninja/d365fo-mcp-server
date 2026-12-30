@@ -545,6 +545,29 @@ those are called out explicitly below.
 
 ### Changed
 
+- **Every list in a reply now says how many entries exist, how many it shows, what stopped it
+  and how to get the rest, and the text and the JSON show the same ones.** Before, the text was
+  cut at a character limit that ignored the JSON, the JSON stopped at 100 entries without a
+  word, and the advice could name parameters the tool does not have. Now a tool picks its
+  entries once, by `limit` and by size: about 12,000 characters for text, 16,000 when the reply
+  also has JSON. A cut reads "Listed 53 of 56,403 (limit 1000, stopped by reply size)." In the
+  JSON of `find_references`, `run_bp_check` and `build_d365fo_project` the same facts are
+  `total`, `listed`, `limit` and `limitedBy` (`limit`, `size` or `source`), with the advice in
+  `notes`. (#1569)
+  - `search` lists as many rows as `limit` asks for; it used to stop at 10 per type and advise
+    a higher limit that changed nothing. `queries[]` answers every query: ten table names used
+    to end after the third or fourth. `limit` is now a real maximum, so rows from custom models
+    are part of it, at most half of it while other rows are waiting.
+  - `find_references` without a cross-reference database says "at least N" when its search of
+    the index stopped early; it used to give that number as the total.
+  - `run_bp_check` and `build_d365fo_project` list errors first. When not all findings fit, the
+    raw xppbp output is left out before any finding, and the reply names the file that has all.
+  - `extension_info`, `security_info`, `analyze_code`, `verify_d365fo_project` and
+    `validate_code` drop whole rows instead of cutting mid-list, and keep the summary at the
+    end. `extension_info(mode="points")` names every method, not only the first 20.
+  - `get_object_info` with `objects[]`, and `validate_code` with `objects`, stay under 40,000
+    characters: the longest objects are shortened first and none is dropped.
+
 - **`security_info` says that it covers security objects in code only.** Administrators can
   change roles, duties and privileges in the client (Security configuration page). These
   changes are stored in the database and were never included, but the reply did not say so. The
@@ -613,6 +636,10 @@ those are called out explicitly below.
   took 0.6 s. A project file whose size and times have not changed is no longer read, and a
   pass takes 0.07 s. A file that changed within the last two seconds is still read every
   time, so two changes in the same instant are both seen, as 1.28.0 made sure.
+
+- **`run_bp_check` no longer blocks the server on a long result.** For a rule missing from the
+  rule catalog, every finding was compared with the whole catalog again: 1,000 findings took
+  about 8 seconds, during which nothing else was answered. Now it is a few milliseconds.
 
 - **Six `generate_object` code patterns no longer generate X++ that cannot compile.** Every
   template was built with xppc. `dimension-controller` extended a class that does not exist; it

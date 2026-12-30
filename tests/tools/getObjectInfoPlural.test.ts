@@ -53,6 +53,20 @@ const req = (args: Record<string, unknown>): any => ({
 const context = {} as any;
 
 describe('get_object_info — plural objects[] form', () => {
+  // #1569: eight classes with members:"names" returned 233,000 characters.
+  it('keeps every object under the ceiling of a batch, shortening the longest', async () => {
+    const members = ['# Code Completion', '', '## Methods (900)', ...Array.from({ length: 900 }, (_, i) => `- \`void contosoMethod${i}(int _value)\``)].join('\n');
+    const answer = (text: string) => ({ content: [{ type: 'text', text }] }) as any;
+    vi.mocked(classInfoTool)
+      .mockResolvedValueOnce(answer(members)).mockResolvedValueOnce(answer('short')).mockResolvedValueOnce(answer(members));
+    const objects = ['ContosoA', 'ContosoB', 'ContosoC'].map(objectName => ({ objectType: 'class', objectName }));
+    const text = (await getObjectInfoTool(req({ objects }), context)).content[0].text as string;
+    expect(text.length).toBeLessThanOrEqual(40_000);
+    expect(text.match(/^## \d\. Contoso[ABC] /gm)).toHaveLength(3);
+    expect(text).toContain('\n\nshort\n');
+    expect(text.match(/Listed \d+ of 900 rows \(stopped by reply size\)\./g)).toHaveLength(2);
+  });
+
   it('reads three objects in ONE call and dispatches each to its reader (issue #831)', async () => {
     vi.mocked(classInfoTool).mockClear();
 

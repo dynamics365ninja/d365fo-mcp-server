@@ -330,13 +330,10 @@ export function formatRichContext(
 
     output += `\n## ${type.toUpperCase()} (${items.length})\n\n`;
 
-    items.slice(0, 10).forEach(item => {
+    items.forEach(item => {
       output += formatSymbolWithMetadata(item);
     });
 
-    if (items.length > 10) {
-      output += `\n... and ${items.length - 10} more. Use larger limit to see all.\n`;
-    }
   }
 
   if (options.includeRelated !== false && richContext.relatedSearches && richContext.relatedSearches.length > 0) {
