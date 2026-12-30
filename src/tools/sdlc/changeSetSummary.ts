@@ -44,7 +44,7 @@ const OPEN_NAMED = /<([A-Za-z][\w.]*)(\s[^>]*)?>\s*<Name>([^<]*)<\/Name>/g;
 
 /** Index of the `</tag>` that closes the element opened at `from`, or -1. */
 function closingIndex(xml: string, tag: string, from: number): number {
-  const re = new RegExp(`<(/?)${tag.replace(/\./g, '\\.')}(?=[\\s>/])[^>]*?(/?)>`, 'g');
+  const re = new RegExp(`<(/?)${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\s>/])[^>]*?(/?)>`, 'g');
   re.lastIndex = from;
   let depth = 0;
   for (let m = re.exec(xml); m; m = re.exec(xml)) {

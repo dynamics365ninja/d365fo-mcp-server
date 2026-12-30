@@ -1181,8 +1181,8 @@ export async function handleGenerateSmartReport(
       return [
         `\`\`\``,
         `d365fo_file(action="create", `,
-        `  objectType="${o.objectType}",`,
-        `  objectName="${o.objectName}",`,
+        `  objectType=${JSON.stringify(o.objectType)},`,
+        `  objectName=${JSON.stringify(o.objectName)},`,
         `  xmlContent="<XML block #${generatedObjects.indexOf(o) + 1} below>",`,
         `  addToProject=true`,
         `)`,
