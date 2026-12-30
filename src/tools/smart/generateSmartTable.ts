@@ -13,7 +13,7 @@ import type { BridgeClient } from '../../bridge/bridgeClient.js';
 import path from 'path';
 import fs from 'fs';
 import { getConfigManager } from '../../utils/configManager.js';
-import { defaultPackagesRoot, describePackagesRootScan } from '../../utils/packagesRoot.js';
+import { defaultPackagesRoot, describePackagesRootScan, resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { resolveObjectPrefix, applyObjectPrefix, getObjectSuffix, applyObjectSuffix } from '../../utils/modelClassifier.js';
 import { ProjectFileManager } from '../../workspace/projectFile.js';
 import { extractModelFromProject, findProjectInSolution } from '../../utils/projectUtils.js';
@@ -1517,7 +1517,7 @@ export function lookupModelFieldEdt(
   fieldName: string,
   db: any,
   model: string,
-  readFile: (filePath: string) => string = (p) => fs.readFileSync(p, 'utf-8'),
+  readFile: (filePath: string) => string = (p) => fs.readFileSync(resolveIndexedFilePath(p), 'utf-8'),
 ): string | undefined {
   try {
     const owners = db.prepare(

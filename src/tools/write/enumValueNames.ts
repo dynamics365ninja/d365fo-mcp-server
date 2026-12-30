@@ -21,6 +21,7 @@
 import fs from 'fs';
 import path from 'path';
 import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 
 export interface EnumValueSet {
   /** Lower-cased value names from the enum and every indexed extension of it. */
@@ -78,8 +79,9 @@ export function indexedEnumValueNames(db: DbLike, enumName: string): EnumValueSe
   const names = new Set<string>();
   const roots = new Set<string>();
   const files = new Set([...enumRows, ...extRows].map(r => r.file_path ?? ''));
-  for (const file of files) {
-    if (!file || !/\.xml$/i.test(file)) return null;
+  for (const indexed of files) {
+    if (!indexed || !/\.xml$/i.test(indexed)) return null;
+    const file = resolveIndexedFilePath(indexed);
     const xml = readText(file);
     if (xml === null) return null;
     for (const name of enumValueNamesFromXml(xml)) names.add(name.toLowerCase());
