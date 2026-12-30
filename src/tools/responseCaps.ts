@@ -93,8 +93,13 @@ export function getCapForTool(toolName: string): number | 'uncapped' {
  */
 const TRUNCATION_ADVICE: Record<string, string> = {
   default:
-    'Ask for LESS, not more: page with methodOffset/fieldsOffset, narrow with fieldFilter/searchControl/prefix, ' +
-    'keep compact=true, and read one object per call instead of objects[].',
+    'This tool has no paging, and the same call returns the same cut. Ask for less: one object per call, or a narrower target.',
+  validate_code:
+    'validate_code has no paging. The findings follow the code you sent, so validate one object or class per call.',
+  run_bp_check:
+    'Ask for less: pass fewer `objects[]` per call, and leave out showKnown=true.',
+  get_workspace_info:
+    'Call it without diagnostics=true: the default reply has the configuration and fits.',
   // prepare has no paging knobs at all — it is narrowed by being more specific.
   prepare:
     'prepare has no paging parameters. Narrow it instead: pass `operation` (comma-separated for several) ' +
