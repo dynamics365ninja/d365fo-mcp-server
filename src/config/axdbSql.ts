@@ -8,6 +8,10 @@ export interface AxDbConfig {
   /** TABLE or TABLE.COLUMN entries a query may not read; empty when blocking is switched off. */
   blockedData: string[];
 }
+/** Shown wherever the SQL tool is offered or reported, so that turning it on is an informed choice. */
+export const SQL_DATA_NOTICE =
+  'What the agent reads with SQL is sent to your AI provider. ' +
+  'If the database holds real, unmasked data, mask it first or look the data up yourself.';
 /**
  * Bank, identity, HR, pay, health and contact data in the standard tables, and credentials. SQL goes
  * around D365FO security roles, so without a list every one of them is readable. A column rule goes by

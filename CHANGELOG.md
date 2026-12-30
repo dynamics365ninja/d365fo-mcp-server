@@ -878,6 +878,20 @@ those are called out explicitly below.
   bridge** (`dotnet build bridge/D365MetadataBridge -c Release`) and restart: queries are
   refused with `SQL_BRIDGE_OUTDATED` until then, because an older bridge ignores the list.
   See [AXDB_SQL.md](docs/AXDB_SQL.md#sensitive-tables-and-columns). (#1600)
+- **Every place that offers or reports `axdb_sql` now says that what the agent reads is
+  sent to your AI provider:** setup, `config sql`, `doctor`, the tool's description,
+  contract and `status`, and the docs. Where you turn it on, it also says to mask real,
+  unmasked data first or look it up yourself. `status` also says when `sql.blockedData` is
+  switched off. The agent is told to say where rows go before its first query. (#1600)
+- **`d365fo-mcp config sql` asks whether to keep sensitive data blocked.** Answer no for a
+  masked or demo database, and the agent can read every business table again; this writes
+  `none` to `sql.blockedData`. A list of your own stays when you answer yes. (#1600)
+- **Agents no longer read AxDB through a terminal, a script or a SQL client on their own,
+  or suggest it.** That route skips `sql.blockedData`. If you ask for it, the agent first
+  says where the rows go and waits for your yes. Until now scripts were only ruled out
+  because they hang in Visual Studio, which other clients can ignore. **Copy
+  `.github/copilot-instructions.md` (or your `CLAUDE.md` made from it) to your workspace
+  again** to get the rule; it is guidance, not a lock. (#1600)
 
 ## [1.28.0] — 2026-12-17
 

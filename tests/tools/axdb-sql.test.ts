@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axdbSqlTool } from '../../src/tools/sdlc/axdbSql.js';
+import { SQL_DATA_NOTICE } from '../../src/config/axdbSql.js';
 import { SqlInputSchema } from '../../src/tools/sdlc/axdbSql/contract.js';
 const context = (call = vi.fn()) => ({ bridge: { isReady: true, axdbSqlAvailable: true, axdbBlocksData: true, callAxDb: call } });
 afterEach(() => vi.unstubAllEnvs());
@@ -20,6 +21,7 @@ describe('AxDB SQL tool', () => {
     const result = await axdbSqlTool({ action: 'status' }, ctx);
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain('SQL_DISABLED');
+    expect(result.content[0].text).toContain(SQL_DATA_NOTICE);
     expect(ctx.bridge.callAxDb).not.toHaveBeenCalled();
   });
   it('requires explicit parameter types and exact bigint/decimal strings', () => {
@@ -76,6 +78,13 @@ describe('AxDB SQL tool', () => {
     expect(result.content[0].text).toContain('SQL_CONFIG_INVALID');
     expect(result.content[0].text).toContain('D365FO_SQL_TIMEOUT must be between 1 and 30');
     expect(call).not.toHaveBeenCalled();
+  });
+  it('status says where rows go and whether sensitive data is open', async () => {
+    enable();
+    const status = async () => JSON.parse((await axdbSqlTool({ action: 'status' }, context(vi.fn().mockResolvedValue({ success: true })))).content[0].text).notice;
+    expect(await status()).toBe(`${SQL_DATA_NOTICE} Queries on blockedData are refused.`);
+    vi.stubEnv('D365FO_SQL_BLOCKED_DATA', 'none');
+    expect(await status()).toContain('switched sql.blockedData off');
   });
   it('sends no query to a bridge that would ignore the blocked data list', async () => {
     enable();

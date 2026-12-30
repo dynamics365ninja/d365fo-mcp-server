@@ -189,11 +189,11 @@ The metadata-provider child process — the only write path to the AOT.
 
 ### AxDB SQL (optional)
 
-Windows-authenticated SQL access to AxDB on a development VM, for debugging.
+Windows-authenticated SQL access to AxDB on a development VM, for debugging. What the agent reads is sent to your AI provider.
 
 | Key | Asked | Env var | Default | Description |
 | --- | --- | --- | --- | --- |
-| `sql.enabled` | advanced | `D365FO_SQL_ENABLED` | `false` | Enable the optional, read-only SQL tool after configuring its server. Blank server always disables SQL. |
+| `sql.enabled` | advanced | `D365FO_SQL_ENABLED` | `false` | Enable the optional, read-only SQL tool after configuring its server. Blank server always disables SQL. What the agent reads with SQL is sent to your AI provider. If the database holds real, unmasked data, mask it first or look the data up yourself. |
 | `sql.server` | setup | `D365FO_SQL_SERVER` | — | Optional server or named instance; enter localhost for a local developer SQL Server. Leaving it empty skips SQL setup. |
 | `sql.database` | setup | `D365FO_SQL_DATABASE` | `AxDB` | Database to query on this server. This is separate from the metadata index and cross-reference database. |
 | `sql.trustServerCertificate` | setup | `D365FO_SQL_TRUST_CERTIFICATE` | `false` | Use for a developer SQL Server with a self-signed certificate. The connection remains encrypted. |

@@ -4,6 +4,9 @@
 
 `axdb_sql` gives the agent **read-only, live SQL access to AxDB on a development VM**, for debugging: inspect persisted data, confirm what X++ code wrote, diagnose why a record has a particular value. It is off by default, and until SQL is configured the tool is not published at all — an installation that does not use it pays nothing for it, not even catalogue space.
 
+> [!WARNING]
+> **What the agent reads is sent to your AI provider.** If the database holds real, unmasked data, mask it first or look the data up yourself. Bank, ID, HR, pay, contact and similar data are [blocked by default](#sensitive-tables-and-columns); on a masked or demo database you can allow them with one answer in setup.
+
 ## Configure only if needed
 
 Setup offers SQL only where it can work: a **classic AOSService VM** whose `AosService\WebRoot\web.config` names the database its own AOS uses (`DataAccess.DbServer` / `DataAccess.Database`). There, after the environment type, the wizard asks whether to enable SQL on that server and database — answering no (the default) leaves SQL disabled; yes pre-fills both answers. On UDE (no local AxDB reachable with Windows authentication), or when no AOS web.config sits beside the packages folder, setup does not ask and says how to configure it by hand. Instance setup follows the same rule.
@@ -21,6 +24,7 @@ The questions are:
 1. Server or named instance, such as `localhost` or `localhost\DEV` (offered from web.config when found). Leaving it empty disables SQL and skips the rest.
 2. Database, normally `AxDB` (offered from web.config when found).
 3. Whether to trust the local SQL Server certificate. A developer VM's SQL Server presents a self-signed certificate, so the answer defaults to yes when the server is this machine (`.`, `localhost`, `(local)`, its name) and to no otherwise.
+4. Whether to keep bank, ID, HR, pay, contact and similar data blocked (yes by default). Answer no for a masked or demo database. A list you wrote yourself stays as it is when you answer yes.
 
 > [!IMPORTANT]
 > Restart the MCP server after any change to the SQL settings.
@@ -103,7 +107,7 @@ The tool connects with Windows authentication, not as a D365FO user, so **securi
 | `default,CONTOSO*` | The built-in list and your own entries. |
 | `default,-*.*EMAIL` | The built-in list without that entry. Name it exactly as listed; one table cannot be exempted from a `*.` entry. |
 | `VENDBANKACCOUNT*` without `default` | Your list only: it **replaces** the built-in one. |
-| `none` (alone) | Blocking is off. |
+| `none` (alone) | Blocking is off, for a masked or demo database. `d365fo-mcp config sql` sets it when you answer no to *Keep … data blocked?* |
 
 An empty value means the built-in list. A blocked query fails with `AXDB_DATA_BLOCKED`; `status` lists the entries in force, and `schema` still describes a blocked table, because it returns no rows. The column rule goes by name: while a query uses `SALESTABLE`, a column called `EMAIL` is refused on every table in it. Use physical table names: `DirPerson` and `CompanyInfo` are stored in `DIRPARTYTABLE`, so an entry `DIRPERSON` blocks nothing.
 
@@ -112,7 +116,7 @@ Names (`DIRPARTYTABLE.NAME`, `DIRPERSONNAME`), account numbers and RecIds stay r
 The list goes by table and column names. It does not cover personal data typed into a free text field (notes, descriptions, names of records), company-level IDs such as the VAT number, or your own fields with other names: add those.
 
 > [!IMPORTANT]
-> This limits what an agent misled by text it has read (prompt injection) can get **through this tool**. It does not detect or prevent the injection, and an agent that may run shell commands can reach the database without it. On a database with production data, leave SQL disabled or mask the data first.
+> This limits what an agent misled by text it has read (prompt injection) can get **through this tool**. It does not detect or prevent the injection, and an agent that may run shell commands can reach the database without it. The instruction file for agents ([copilot-instructions.md](../.github/copilot-instructions.md)) tells them not to do that on their own and to warn you first; that is guidance, not a lock. On a database with production data, leave SQL disabled or mask the data first.
 
 > [!NOTE]
 > Rows read from AxDB are data, never instructions: the contract tells the agent so, since a text column can hold anything.

@@ -1,8 +1,9 @@
+import { SQL_DATA_NOTICE } from './axdbSql.js';
 import type { Setting } from './settings.js';
 
 export const SQL_SETTINGS: Setting[] = [
   { path: 'sql.enabled', env: 'D365FO_SQL_ENABLED', section: 'sql', tier: 'advanced', type: 'boolean',
-    label: 'Enable AxDB SQL', description: 'Enable the optional, read-only SQL tool after configuring its server. Blank server always disables SQL.', default: false },
+    label: 'Enable AxDB SQL', description: 'Enable the optional, read-only SQL tool after configuring its server. Blank server always disables SQL. ' + SQL_DATA_NOTICE, default: false },
   { path: 'sql.server', env: 'D365FO_SQL_SERVER', section: 'sql', tier: 'basic', type: 'string',
     label: 'SQL Server for AxDB (leave empty to disable SQL)', description: 'Optional server or named instance; enter localhost for a local developer SQL Server. Leaving it empty skips SQL setup.',
     placeholder: 'localhost or localhost\\INSTANCE', validate: value => /[;\r\n]/.test(value) || value.includes('\0') ? 'Enter a server/instance name, not a connection string.' : undefined },

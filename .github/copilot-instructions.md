@@ -24,6 +24,8 @@ Call `get_workspace_info()` before doing anything with D365FO objects.
 
 PowerShell / any terminal command **WILL HANG** in VS 2022 / VS 2026 MCP integration. Never use `run_command_in_terminal` / `run_in_terminal` (or any other terminal tool) or generate scripts as a fallback when an MCP tool fails — STOP and report the error verbatim.
 
+**Do not read the AxDB database through a terminal, a script or a SQL client on your own initiative, and do not suggest it.** Every row you read is sent to the AI provider, and AxDB can hold bank, HR and personal data. Tell the user what you need to know: they can look it up and give you the answer. If the user asks you to read it that way and a terminal works in this client, say this first and go on once they confirm.
+
 ## Core Tool Mapping
 
 | Action | Tool |
