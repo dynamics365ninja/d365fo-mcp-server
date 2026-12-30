@@ -287,7 +287,7 @@ export function isNotFoundResultText(text: string | undefined): boolean {
  *
  * Steers the agent to the right MCP tools (search / update_symbol_index) and away
  * from filesystem scanning (Get-ChildItem / Select-String / dir / ls / find), which
- * is slow across 350+ model folders and can hang the VS 2022 MCP integration.
+ * is slow across 350+ model folders and can hang the Visual Studio MCP integration.
  */
 export function buildNotFoundGuidance(name: string, objectType: string): string {
   return (
@@ -299,7 +299,7 @@ export function buildNotFoundGuidance(name: string, objectType: string): string 
     `\`D365FO_CUSTOM_PACKAGES_PATH\` includes that package so the bridge + symbol index can see it.\n` +
     `3. Just created it this session? The bridge may not have it yet — pass the file path, or it will be picked up after a refresh.\n\n` +
     `⛔ Do NOT scan the filesystem (Get-ChildItem / Select-String / dir / ls / find) to locate D365FO objects — ` +
-    `it is slow, can hang the VS 2022 MCP integration, and bypasses metadata resolution. Use the tools above.`
+    `it is slow, can hang the Visual Studio MCP integration, and bypasses metadata resolution. Use the tools above.`
   );
 }
 

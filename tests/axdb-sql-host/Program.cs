@@ -50,6 +50,7 @@ internal static class Program
         Assert(AxDbSqlPolicy.Validate("WITH r AS (SELECT 1 n UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT * FROM r").Count == 0, "a recursive CTE's self-reference is the CTE");
         Assert(AxDbSqlPolicy.Validate("WITH a AS (SELECT RECID FROM dbo.CustTable), b AS (SELECT RECID FROM a) SELECT * FROM b").Count == 1, "an earlier CTE is in scope for a later one");
         Console.WriteLine("PASS: CTE names are scoped as SQL Server scopes them");
+        BlockedDataChecks.Run();
         if (Assembly.GetExecutingAssembly().GetType("D365MetadataBridge.Services.AxDbSqlService") == null)
         { Console.Error.WriteLine("FAIL: SQL service must expose structured unavailable results without connecting."); return 1; }
         var unavailable = new AxDbSqlService(new AxDbSqlOptions()).Handle("axdbQuery", null).GetAwaiter().GetResult();

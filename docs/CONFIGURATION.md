@@ -189,16 +189,17 @@ The metadata-provider child process — the only write path to the AOT.
 
 ### AxDB SQL (optional)
 
-Windows-authenticated SQL access to AxDB on a development VM, for debugging.
+Windows-authenticated SQL access to AxDB on a development VM, for debugging. What the agent reads is sent to your AI provider.
 
 | Key | Asked | Env var | Default | Description |
 | --- | --- | --- | --- | --- |
-| `sql.enabled` | advanced | `D365FO_SQL_ENABLED` | `false` | Enable the optional, read-only SQL tool after configuring its server. Blank server always disables SQL. |
+| `sql.enabled` | advanced | `D365FO_SQL_ENABLED` | `false` | Enable the optional, read-only SQL tool after configuring its server. Blank server always disables SQL. What the agent reads with SQL is sent to your AI provider. If the database holds real, unmasked data, mask it first or look the data up yourself. |
 | `sql.server` | setup | `D365FO_SQL_SERVER` | — | Optional server or named instance; enter localhost for a local developer SQL Server. Leaving it empty skips SQL setup. |
 | `sql.database` | setup | `D365FO_SQL_DATABASE` | `AxDB` | Database to query on this server. This is separate from the metadata index and cross-reference database. |
 | `sql.trustServerCertificate` | setup | `D365FO_SQL_TRUST_CERTIFICATE` | `false` | Use for a developer SQL Server with a self-signed certificate. The connection remains encrypted. |
 | `sql.commandTimeoutSeconds` | advanced | `D365FO_SQL_TIMEOUT` | `30` | Maximum time for each SQL command; a batch also has a total time budget. |
 | `sql.maxRows` | advanced | `D365FO_SQL_MAX_ROWS` | `100` | Default returned row limit. Large results are explicitly marked truncated. |
+| `sql.blockedData` | advanced | `D365FO_SQL_BLOCKED_DATA` | `default` | Comma-separated `TABLE` or `TABLE.COLUMN` entries; `*` is a wildcard. SQL goes around D365FO security roles, so sensitive data is blocked here. `default` stands for the built-in list (see AXDB_SQL.md): `default,CONTOSO*` adds to it, `default,-*.*EMAIL` takes one entry off. `none` alone switches blocking off. |
 
 ### ETW performance trace (optional)
 
@@ -218,7 +219,7 @@ Pending changes, check-in and work items for metadata under Team Foundation Vers
 | Key | Asked | Env var | Default | Description |
 | --- | --- | --- | --- | --- |
 | `tfvc.enabled` | advanced | `D365FO_TFVC_ENABLED` | `false` | Publish the optional tfvc tool: pending changes, add/delete/undo/diff and check-in with work items for a D365FO VM whose metadata is under Team Foundation Version Control (a local workspace). Also lets d365fo_file(action="undo") and get_workspace_info(changes=true) use TFVC for files outside git. |
-| `tfvc.tfPath` | advanced | `D365FO_TF_PATH` | — | Team Explorer's TF.exe. Left empty, it is found with vswhere and then in the usual Visual Studio 2022/2019 folders. |
+| `tfvc.tfPath` | advanced | `D365FO_TF_PATH` | — | Team Explorer's TF.exe. Left empty, the server tries the TF.exe of each installed Visual Studio, newest first, and uses the first that recognizes your TFVC workspace. |
 | `tfvc.collectionUrl` | advanced | `D365FO_TFVC_COLLECTION` | — | e.g. https://dev.azure.com/<organization>. Left empty, it is read from `tf vc workfold`. Used for the work item REST calls. |
 | `tfvc.extraPaths` | advanced | `D365FO_TFVC_EXTRA_PATHS` | — | By default the tool acts only inside the active model's folder (plus its descriptor) and the active .rnrproj's folder. List more folders here, e.g. the folders of other custom models. |
 | `tfvc.resolveState` | advanced | `D365FO_TFVC_RESOLVE_STATE` | — | Normally the state comes from the work item type, as Visual Studio does it: the transition from the current state whose actions contain Microsoft.VSTS.Actions.Checkin. Set this only to force one state for every resolve. |
@@ -363,7 +364,10 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "database": "AxDB",
     "trustServerCertificate": false,
     "commandTimeoutSeconds": 30,
-    "maxRows": 100
+    "maxRows": 100,
+    "blockedData": [
+      "default"
+    ]
   },
   "trace": {
     "enabled": false,

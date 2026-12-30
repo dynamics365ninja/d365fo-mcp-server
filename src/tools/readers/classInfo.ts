@@ -11,6 +11,7 @@ import { buildObjectTypeMismatchMessage } from '../../utils/metadataResolver.js'
 import { tryBridgeClass } from '../../bridge/bridgeAdapter.js';
 import { COMPACT_METHODS_HINT, SOURCE_UNAVAILABLE_HINT, INDEXED_BODIES_HINT, fullBodyHint } from '../../utils/methodBodyHint.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 import { methodOffsetPastEndNote, methodRangeText } from '../../utils/payloadBudget.js';
 import { diskFallbackNote, indexFromDisk, prependNote } from './diskFallback.js';
@@ -112,7 +113,7 @@ export async function classInfoTool(request: CallToolRequest, context: XppServer
     let classInfo: any = { success: false };
     try {
       classInfo = await Promise.race([
-        parser.parseClassFile(classSymbol.filePath),
+        parser.parseClassFile(resolveIndexedFilePath(classSymbol.filePath)),
         new Promise<{ success: false; error: string }>(resolve =>
           setTimeout(() => resolve({ success: false, error: 'timeout' }), 3000)
         ),

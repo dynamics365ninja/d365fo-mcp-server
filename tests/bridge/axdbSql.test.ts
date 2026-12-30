@@ -17,5 +17,7 @@ describe('AxDB bridge calls', () => {
     expect(client.axdbSqlAvailable).toBe(false);
     (client as any).readyPayload.axdbSqlAvailable = true;
     expect(client.axdbSqlAvailable).toBe(true);
+    // SQL support alone does not mean the bridge honours sql.blockedData.
+    expect(client.axdbBlocksData).toBe(false);
   });
 });

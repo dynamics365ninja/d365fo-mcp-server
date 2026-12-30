@@ -56,12 +56,16 @@ vi.mock('../../src/utils/operationLocks.js', () => ({
 }));
 // The drive scan reads the real filesystem, which the fs/promises mock above
 // does not serve — feed it the roots each test wants found instead.
-vi.mock('../../src/utils/packagesRoot.js', () => ({
-  packagesRoots: () => [...detectedRoots],
-  findPackagesRoot: () => detectedRoots[0] ?? null,
-  defaultPackagesRoot: () => detectedRoots[0] ?? 'C:\\AosService\\PackagesLocalDirectory',
-  describePackagesRootScan: () => `Detected packages roots: ${detectedRoots.join(', ')}`,
-}));
+vi.mock('../../src/utils/packagesRoot.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../src/utils/packagesRoot.js')>();
+  return {
+    packagesRoots: () => [...detectedRoots],
+    findPackagesRoot: () => detectedRoots[0] ?? null,
+    defaultPackagesRoot: () => detectedRoots[0] ?? 'C:\\AosService\\PackagesLocalDirectory',
+    describePackagesRootScan: () => `Detected packages roots: ${detectedRoots.join(', ')}`,
+    resolveIndexedFilePath: (file: string) => actual.resolveIndexedFilePath(file, { roots: detectedRoots }),
+  };
+});
 
 import path from 'path';
 import { runBpCheckTool } from '../../src/tools/sdlc/runBpCheck';
@@ -893,6 +897,24 @@ describe('run_bp_check — build freshness reflects THESE objects', () => {
     const text = result.content[0].text as string;
     expect(text).toContain('Stale');
     expect(text).not.toContain('✅ Compiled');
+  });
+
+  it('calls it STALE too when the index holds the package-relative path of a full build', async () => {
+    recordBuild(dataDir, 'MyModel', {
+      builtAt: new Date(Date.now() - 60_000).toISOString(),
+      fullBuild: true,
+      succeeded: true,
+    });
+    realFs.writeFileSync(objectPath, '<AxTable/>');
+    objectPath = 'ConDemoTicket.xml';
+    detectedRoots.push(dataDir);
+
+    const result = await runBpCheckTool(
+      { modelName: 'MyModel', objects: [{ objectType: 'table', objectName: 'ConDemoTicket' }] },
+      contextWithPath(),
+    );
+
+    expect(result.content[0].text as string).toContain('Stale');
   });
 
   it('still confirms a build that came after the write', async () => {

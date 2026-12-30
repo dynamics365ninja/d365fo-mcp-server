@@ -55,6 +55,48 @@ describe('index.methodSourceFts', () => {
     expect(text).toContain('Searched the complete method source');
   });
 
+  it('counts a preview and body hit once and only spends the limit on methods', async () => {
+    const ix = build(true);
+    const source = 'info(custTable.AccountNum);';
+    const base = { model: 'ContosoExt', filePath: 'K:\\ContosoPostingJob.xml', source, sourceSnippet: source };
+    ix.addSymbol({ ...base, type: 'class', name: 'ContosoOtherClass' });
+    ix.addSymbol({ ...base, type: 'method', parentName: 'ContosoPostingJob', name: 'post' });
+    ix.addSymbol({ ...base, type: 'form-method', parentName: 'ContosoPostingForm', name: 'init', sourceSnippet: 'void init()' });
+    const result = await findReferencesTool(req({ targetName: 'AccountNum', targetType: 'field', limit: 2 }), ctx(ix));
+    expect(result.content[0].text).toContain('**Caller:** ContosoPostingJob.post');
+    expect(result.content[0].text).toContain('**Caller:** ContosoPostingForm.init');
+  });
+
+  it.each([false, true])('streams FTS hits into rowid lookups with methodSourceFts=%s', async fullSource => {
+    const ix = build(fullSource);
+    // On a table of a few rows a scan is as cheap as a rowid lookup, and SQLite 3.50 (Node 24.13)
+    // picks it after ANALYZE. Enough rows make the plan the one a real index gets.
+    ix.db.transaction(() => {
+      for (let i = 0; i < 300; i++) {
+        ix.addSymbol({ name: `filler${i}`, type: 'method', parentName: 'ContosoFiller', model: 'ContosoExt',
+          filePath: 'K:\\ContosoFiller.xml', source: 'x++;', sourceSnippet: 'x++;' });
+      }
+    })();
+    const db = ix.getReadDb();
+    let query = '';
+    const reader = {
+      prepare(sql: string) {
+        if (sql.includes('symbols_fts MATCH')) query = sql;
+        return db.prepare(sql);
+      },
+    };
+    await findReferencesTool(req({ targetName: 'AccountNum', targetType: 'field' }), ctx({ getReadDb: () => reader }));
+    expect(query).toBeTruthy();
+    for (const analyze of [false, true]) {
+      if (analyze) db.exec('ANALYZE');
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${query}`).all().map((r: any) => r.detail).join('\n');
+      expect(plan).toContain('SEARCH s USING INTEGER PRIMARY KEY');
+      expect(plan).not.toMatch(/LIST SUBQUERY|USE TEMP B-TREE|MATERIALIZE/);
+      // Older SQLite removes the duplicates in a B-tree of rowids instead of merging both cursors.
+      if (fullSource) expect(plan).toMatch(/MERGE \(UNION\)|UNION USING TEMP B-TREE/);
+    }
+  });
+
   it('keeps the table in step after the build, through its triggers', async () => {
     const ix = build(true);
     const body = ['void later()', '{'].concat(Array(12).fill('    x++;'), ['    ContosoLateRef::run();', '}']).join('\n');

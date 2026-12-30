@@ -32,7 +32,7 @@ import {
 } from '../../utils/dataverseAuth.js';
 import { withOperationLock } from '../../utils/operationLocks.js';
 import type { ProgressReporter } from '../../utils/progressReporter.js';
-import { extensionFolders, parseVswhereOutput, visualStudioInstallations } from '../../utils/visualStudio.js';
+import { extensionFolders, visualStudioInstallations } from '../../utils/visualStudio.js';
 import { decideSyncScope, recordDeploy, recordSyncedDeploy } from './udeSyncScope.js';
 import { describeSyncLists, incrementalSyncArgument, type ProjectSyncScope, syncListEntries } from './udeProjectSync.js';
 import { UDE_DEPLOY_LOADER, UDE_DEPLOY_POWERSHELL } from './udeDeployPowerShell.js';
@@ -297,8 +297,6 @@ export async function failedDeployLogDetail(
 }
 
 // ── locating things ─────────────────────────────────────────────────────────
-
-export { parseVswhereOutput };
 
 /** Extension folders holding Power Platform Tools' deployment library, in any Visual Studio installation. */
 export async function findPowerPlatformToolsDirs(installations?: string[]): Promise<string[]> {

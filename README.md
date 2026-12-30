@@ -241,7 +241,7 @@ More real tool chains: [docs/USAGE_EXAMPLES.md](docs/USAGE_EXAMPLES.md).
 
 | | |
 |---|---|
-| 🗄️ **`axdb_sql`** | Read-only, parameterized queries against AxDB on the development VM, so the agent can check what the code actually persisted. Windows authentication, one SELECT validated on the parsed T-SQL tree, always rolled back. [Setup](docs/AXDB_SQL.md) |
+| 🗄️ **`axdb_sql`** | Read-only, parameterized queries against AxDB on the development VM, so the agent can check what the code actually persisted. Windows authentication, one SELECT validated on the parsed T-SQL tree, always rolled back. ⚠️ What it reads is sent to your AI provider: bank, ID, HR, pay and contact data are blocked unless you allow them, and real, unmasked data should be masked first or looked up by you. [Setup](docs/AXDB_SQL.md) |
 | 🗂️ **`tfvc`** | Pending changes, add/undo/diff and check-in for metadata under TFVC, with work items linked and resolved as Visual Studio does — confined to the active model and project, never the whole PackagesLocalDirectory. [Setup](docs/TFVC.md) |
 | ⏱️ **`trace_d365fo`** | Captures the AOS's ETW events while a slow scenario is reproduced and shows where the time goes — per X++ method, and which SQL statements run thousands of times from one caller. No timer code added. [Setup and accuracy](docs/TRACE.md) |
 
