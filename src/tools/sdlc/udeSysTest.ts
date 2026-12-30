@@ -477,6 +477,8 @@ export interface OperationRecord {
   active: boolean;
   /** The environment's own label of the status (in the caller's language), e.g. "Succeeded". */
   status?: string;
+  /** Shared with the package record of a deploy (recentPackageSyncs). */
+  correlationId?: string;
 }
 
 /**
@@ -485,7 +487,7 @@ export interface OperationRecord {
  */
 export async function recentOperations(client: DataverseClient, top = 15): Promise<OperationRecord[]> {
   const response = await call(client, 'GET',
-    'msprov_operationhistories?$select=msprov_name,createdon,modifiedon,statecode,statuscode' +
+    'msprov_operationhistories?$select=msprov_name,createdon,modifiedon,statecode,statuscode,msprov_correlationid' +
     `&$orderby=createdon desc&$top=${top}`, { formatted: true });
   type Row = Record<string, unknown>;
   const rows = ((await response.json()) as { value?: Row[] })?.value ?? [];
@@ -497,7 +499,36 @@ export async function recentOperations(client: DataverseClient, top = 15): Promi
       endedAt: typeof r.modifiedon === 'string' ? r.modifiedon : undefined,
       active: r.statecode === 0,
       status: typeof r[`statuscode${FORMATTED}`] === 'string' ? (r[`statuscode${FORMATTED}`] as string) : undefined,
+      correlationId: typeof r.msprov_correlationid === 'string' ? r.msprov_correlationid : undefined,
     }));
+}
+
+/** The database sync a deployed package asked for, as the environment recorded it. */
+export interface PackageSync {
+  correlationId: string;
+  /** `msprov_dbsyncoptions`: 0 None, 1 Full, 2 Module, 3 Incremental. */
+  option: number;
+  /** `msprov_dbsyncvalue`: the modules or object lists as JSON; absent for None and Full. */
+  value?: string;
+}
+
+/**
+ * The syncs of the most recently deployed packages, newest first, whoever deployed them (this
+ * server or Visual Studio). Read-only, asked once without retries, like recentOperations.
+ */
+export async function recentPackageSyncs(client: DataverseClient, top = 5): Promise<PackageSync[]> {
+  const response = await call(client, 'GET',
+    'msprov_fnopackages?$select=msprov_correlationid,msprov_dbsyncoptions,msprov_dbsyncvalue' +
+    `&$orderby=createdon desc&$top=${top}`);
+  const rows = ((await response.json()) as { value?: Record<string, unknown>[] })?.value ?? [];
+  return rows.flatMap(r =>
+    typeof r.msprov_correlationid === 'string' && typeof r.msprov_dbsyncoptions === 'number'
+      ? [{
+          correlationId: r.msprov_correlationid,
+          option: r.msprov_dbsyncoptions,
+          value: typeof r.msprov_dbsyncvalue === 'string' ? r.msprov_dbsyncvalue : undefined,
+        }]
+      : []);
 }
 
 /** The Finance and Operations versions an environment runs, as it reports them. */

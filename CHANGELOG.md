@@ -30,6 +30,16 @@ those are called out explicitly below.
 
 ### Added
 
+- **`get_workspace_info` says which database sync the last UDE deploy asked for.** The
+  `## UDE environment` section said that the last deploy ended and when, but not whether
+  it synced the database, so a field missing online could not be told from one that was
+  never synced. A new `Sync requested` line says none, full, whole modules, or the objects
+  by name (`only these objects - Tables: ContosoRentTable`, the first 10, then a count).
+  It is read from the environment's own package record (`msprov_fnopackage`), so it covers
+  deploys from Visual Studio too. It states the request; the `Last deploy` line above says
+  whether that deploy succeeded. The line is left out when the record cannot be read
+  within 3 seconds. Nothing to configure.
+
 - **New setting `MODEL_SCOPE` limits `search`, `find_references` and `extension_info` to the
   custom models one project uses.** One server can read several custom repositories while a
   project uses only some of them, so extensions and references from the other projects'
@@ -489,6 +499,18 @@ those are called out explicitly below.
   to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
   `properties.label` is used when the XML of a table or enum has no label.
 
+- **`object_patterns` no longer shows editable form data sources as not editable.** Form
+  files normally write `AllowEdit`, `AllowCreate` and `AllowDelete` only when they are No,
+  but the index stored a missing value as No, so almost every data source showed ❌ for
+  Edit, Create and Delete, also on `CustGroup`. A missing value is now read as Yes. To
+  correct the stored forms, extract the metadata again and rebuild the index; one form is
+  corrected by `update_symbol_index`.
+
+- **`get_knowledge` no longer describes a range and a `QueryFilter` on an outer join the wrong
+  way round.** A range on the child keeps the unmatched parents (it goes into `ON`); a filter
+  drops them (`WHERE`). The entry said the opposite, so check queries written from it. It
+  now also covers how ranges and filters combine, empty filters and filters on exists joins.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the
@@ -515,6 +537,14 @@ those are called out explicitly below.
   `totalAtMost`, and `from` on each xref row. The rows are sized so that
   `structuredContent` fits the 16,000-character cap: the default 50 fit, a large `limit`
   lists fewer than before.
+
+- **`find_references` lists each caller once in `structuredContent`, with all its lines.**
+  With the cross-reference database every reference was a row of its own, so a method that
+  reads a field on five lines repeated its caller, path and model five times. An entry of
+  `references` now has `uses`, the lines by reference type (`{"field-access": [42, 57],
+  "call": [88]}`), instead of `line` and `referenceType`; references without a line (metadata)
+  keep `referenceType`. `limit`, `total` and `listed` still count references. The rows take
+  fewer characters, so a large `limit` lists more of them; the text keeps its form.
 
 - **`find_references` reports the real total for a label with more than 500 references.** It
   gave the 500 rows the lookup returns as the total. With `referencedFrom` it now gives a
@@ -668,6 +698,14 @@ those are called out explicitly below.
   another object in it, the undo of the first object read and dropped the "this session added
   the folder" record even though the folder was still in use. The undo of the second object
   then kept the empty folder entry. The record is now read only once no object uses the folder.
+
+- **`run_bp_check` with `showKnown=true` lists the known findings in the structured result
+  too.** Only the text listed them: `structuredContent` gave their number in `knownFindings`
+  and left them out of `findings`. A client that shows the agent only `structuredContent`
+  (Claude Code does) therefore showed it `knownFindings: 6, findings: []`. `findings` now has
+  the new findings first and then the known ones, each marked `known: true`. The list still
+  ends at 100 entries; `newFindings` and `knownFindings` count all of them. Without
+  `showKnown` nothing changes.
 
 - **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
   already cleaned.** When the active project and the model's project list named the same
@@ -848,6 +886,15 @@ those are called out explicitly below.
   said "(showing 1000)", the rows the bridge returned, above a list of 5. It now gives the
   number of rows listed, and the footer says how many of the returned rows are listed and
   how far `limit` can usefully go.
+
+- **`d365fo_file(action="modify")` no longer leaves `.xml.backup-…` files in the packages
+  folder.** Outside git, where `undo` cannot revert a modify, the server copies the file
+  before each operation. The copy lay next to the metadata file, so TFVC listed every one as
+  a pending add and they had to be deleted before a check-in. Copies, also those asked for
+  with `createBackup=true`, now go to `backups/<Package>/<Model>/Ax<Type>` beside the index
+  database (`index.dbPath`), and the reply still gives the path. The server deletes copies
+  there that are older than 30 days. Files that earlier versions left in the packages folder
+  are not touched: delete them yourself when you no longer need them.
 
 ### Dependencies
 
