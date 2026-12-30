@@ -464,6 +464,27 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`search` finds fragments inside X++ names faster.** When the full-text search
+  finds nothing, the server now checks a short list of candidates from a trigram
+  index. Broad fragments and searches during the upgrade can still use the previous
+  scan. The extra index builds automatically on first open, in the background for
+  large databases. When several servers share one database, the first one builds it
+  and the others skip it. It uses additional disk space. Repeated searches reuse a
+  bounded set of results until the index changes. Model settings and file checks stay
+  live. No manual reindex needed. If the index is ever damaged,
+  `npm run db-maintenance -- repair-fts` drops it and the next start builds it again.
+
+- **Looking up labels in a large label file is faster.** `labels(action="info")`
+  reuses the list of file paths until the labels database changes. Each lookup
+  still checks the files on disk. A lookup by ID and model now seeks by ID even
+  when SQLite has no statistics yet. No reindex needed.
+
+- **`find_references` can stop after enough matching methods are found.** Without
+  a cross-reference database, the server now reads matching row IDs directly from
+  the full-text indexes. A method matching both the preview and full source counts
+  once. When a limit cuts off results, the subset can change because matches now
+  arrive in row ID order. No reindex needed.
+
 - **`get_object_info` with `include: "xml"` answers a large class with an outline.** A class
   file over 10,000 characters came back whole (up to 40,000 characters), mostly to use a few
   of its methods. It now returns the declaration and, for each of its own methods, the
@@ -499,6 +520,12 @@ those are called out explicitly below.
   its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
 
 ### Fixed
+
+- **A search right after one containing a stray quote no longer loses results.** A query
+  such as `a"b` is not valid full-text syntax, and SQLite reported its error again on the
+  next search as well, whatever that one asked for. That search then fell back to matching
+  names only and missed objects found by description, label or parent. Each search now
+  only sees its own error. No reindex needed.
 
 - **The index has the right type for table fields without an EDT or enum.** They were all stored
   as `String`: in one installation 3,396 of 5,580 such fields are another type, such as
@@ -994,22 +1021,6 @@ those are called out explicitly below.
   there that are older than 30 days. Files that earlier versions left in the packages folder
   are not touched: delete them yourself when you no longer need them.
 
-### Dependencies
-
-- **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
-  installed versions.** Runtime: `@modelcontextprotocol/sdk` 1.32.3, `@azure/msal-node` 7.2.5,
-  `@azure/storage-blob` 12.34.0, `@clack/prompts` 1.9.0, `commander` 15.1.0, `compression`
-  1.8.2, `dotenv` 18.0.10, `express` 5.3.0, `express-rate-limit` 8.7.6, `zod` 4.6.7, plus
-  transitive updates. Dev: `typescript` 7.1.2, `@biomejs/biome` 2.6.11 (config schema
-  migrated), `@types/node` 26.6.12, `esbuild` 0.28.2, `tsx` 4.23.16. `npm audit`: 0
-  vulnerabilities. No code change was needed.
-
-- **C# bridge: `System.Text.Json` 8.0.5 → 11.0.1 (bridge and binary model extractor) and
-  `Microsoft.SqlServer.TransactSql.ScriptDom` 161.8901.0 → 180.154.0.** Built with 0 warnings
-  and 0 errors; checked against a live devbox (metadata reads, the AxDB SQL policy that refuses a
-  batch, a read-only SELECT). The AxDB policy still parses with `TSql160Parser`. Rebuild the
-  bridge after updating (`d365fo-mcp update` offers it) to pick the new assemblies up.
-
 ### Security
 
 - **`axdb_sql` no longer reads bank and card numbers, government and tax IDs, birth dates
@@ -1030,20 +1041,39 @@ those are called out explicitly below.
   bridge** (`dotnet build bridge/D365MetadataBridge -c Release`) and restart: queries are
   refused with `SQL_BRIDGE_OUTDATED` until then, because an older bridge ignores the list.
   See [AXDB_SQL.md](docs/AXDB_SQL.md#sensitive-tables-and-columns). (#1600)
+
 - **Every place that offers or reports `axdb_sql` now says that what the agent reads is
   sent to your AI provider:** setup, `config sql`, `doctor`, the tool's description,
   contract and `status`, and the docs. Where you turn it on, it also says to mask real,
   unmasked data first or look it up yourself. `status` also says when `sql.blockedData` is
   switched off. The agent is told to say where rows go before its first query. (#1600)
+
 - **`d365fo-mcp config sql` asks whether to keep sensitive data blocked.** Answer no for a
   masked or demo database, and the agent can read every business table again; this writes
   `none` to `sql.blockedData`. A list of your own stays when you answer yes. (#1600)
+
 - **Agents no longer read AxDB through a terminal, a script or a SQL client on their own,
   or suggest it.** That route skips `sql.blockedData`. If you ask for it, the agent first
   says where the rows go and waits for your yes. Until now scripts were only ruled out
   because they hang in Visual Studio, which other clients can ignore. **Copy
   `.github/copilot-instructions.md` (or your `CLAUDE.md` made from it) to your workspace
   again** to get the rule; it is guidance, not a lock. (#1600)
+
+### Dependencies
+
+- **npm dependencies updated with `npm update`, and the `package.json` ranges raised to the
+  installed versions.** Runtime: `@modelcontextprotocol/sdk` 1.32.3, `@azure/msal-node` 7.2.5,
+  `@azure/storage-blob` 12.34.0, `@clack/prompts` 1.9.0, `commander` 15.1.0, `compression`
+  1.8.2, `dotenv` 18.0.10, `express` 5.3.0, `express-rate-limit` 8.7.6, `zod` 4.6.7, plus
+  transitive updates. Dev: `typescript` 7.1.2, `@biomejs/biome` 2.6.11 (config schema
+  migrated), `@types/node` 26.6.12, `esbuild` 0.28.2, `tsx` 4.23.16. `npm audit`: 0
+  vulnerabilities. No code change was needed.
+
+- **C# bridge: `System.Text.Json` 8.0.5 → 11.0.1 (bridge and binary model extractor) and
+  `Microsoft.SqlServer.TransactSql.ScriptDom` 161.8901.0 → 180.154.0.** Built with 0 warnings
+  and 0 errors; checked against a live devbox (metadata reads, the AxDB SQL policy that refuses a
+  batch, a read-only SELECT). The AxDB policy still parses with `TSql160Parser`. Rebuild the
+  bridge after updating (`d365fo-mcp update` offers it) to pick the new assemblies up.
 
 ## [1.28.0] — 2026-12-17
 

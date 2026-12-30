@@ -189,6 +189,15 @@ describe('search: streaming top-N by score', () => {
     expect(read).toBe(3);
   });
 
+  it('stops at a rank tied with the last slot and keeps the first rows', () => {
+    let read = 0;
+    function* rows() {
+      for (const id of [1, 2, 3, 4]) { read++; yield { id, fts_rank: -1, fts_score: -1 }; }
+    }
+    expect(topByFtsScore(rows() as any, 2)).toMatchObject([{ id: 1 }, { id: 2 }]);
+    expect(read).toBe(3);
+  });
+
   it('returns nothing for a zero window', () => {
     expect(topByFtsScore([{ fts_rank: -1, fts_score: -1 }], 0)).toEqual([]);
   });
