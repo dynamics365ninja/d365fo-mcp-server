@@ -25,6 +25,15 @@ describe('the prompts', () => {
     expect(refs).toContain('SysOperationLabelAttribute');
   });
 
+  it('have the agent warn before it reads AxDB around the server, and leave the choice to the user', () => {
+    for (const file of ['.github/copilot-instructions.md', 'src/prompts/systemInstructions.ts']) {
+      const rule = fs.readFileSync(file, 'utf8').split('\n').find(line => line.includes('Do not read the AxDB database through a terminal'));
+      expect(rule, file).toContain('on your own initiative, and do not suggest it');
+      expect(rule, file).toContain('sent to the AI provider');
+      expect(rule, file).toContain('go on once they confirm');
+    }
+  });
+
   it('show no X++ that validate_code calls an error', () => {
     expect(xpp.flatMap(x => runRules(x.code, 'xpp').filter(v => v.severity === 'error').map(v => `${x.at}: ${v.rule} ${v.fix}`))).toEqual([]);
   });

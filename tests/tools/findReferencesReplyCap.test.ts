@@ -116,7 +116,9 @@ describe('find_references — reply cap', () => {
     } as unknown as BridgeClient;
     const lookup = async (limit: number, budget: number) =>
       ((await tryBridgeReferences(bridge, '/Tables/ContosoTable', limit, 'ContosoTable', 'default', 'all', budget)) as any).result;
-    const size = structuredSize('find_references', await lookup(100, 1_000_000));
+    const whole = await lookup(100, 1_000_000);
+    // The larger form counts: with few callers the data is shorter than the text.
+    const size = Math.max(whole.content[0].text.length, structuredSize('find_references', whole));
     expect((await lookup(100, size)).structuredContent.listed).toBe(n);
     // A lower limit then says how many rows there are, not how many the search found to fit.
     expect((await lookup(20, size)).content[0].text).toContain(`Raise \`limit\` (up to ${n} here)`);

@@ -18,6 +18,7 @@ import { parseXppDeclaration } from '../../metadata/xppDeclaration.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 import { inheritedOwnerCandidates } from '../../utils/inheritanceChain.js';
 import { indexedPathIsMissing, renderStaleIndexNote } from '../../utils/indexedXmlLookup.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { hasTableDataMethods, lookupTableDataMethod } from '../../knowledge/tableDataMethods.js';
 
 /** Object types that can own methods. */
@@ -311,7 +312,7 @@ async function tryXmlMethodSignature(
   if (!parser || !filePath) return null;
   try {
     const parseResult = await Promise.race([
-      parseByObjectType(parser, filePath, modelName, objectType),
+      parseByObjectType(parser, resolveIndexedFilePath(filePath), modelName, objectType),
       new Promise<{ success: false; error: string }>(resolve =>
         setTimeout(() => resolve({ success: false, error: 'timeout' }), 3000)
       ),

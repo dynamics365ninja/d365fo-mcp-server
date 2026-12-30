@@ -1,3 +1,4 @@
+import { SQL_DATA_NOTICE } from '../config/axdbSql.js';
 import { settingByPath } from '../config/settings.js';
 import { isLocalSqlServer, type AosWebConfig } from './aosWebConfig.js';
 import { askSetting } from './settingsPrompt.js';
@@ -21,6 +22,7 @@ function disableSql(store: SettingsStore): void {
  */
 export async function configureSql(store: SettingsStore, detected?: AosWebConfig | null): Promise<void> {
   p.log.step('AxDB SQL — optional');
+  p.log.warn(SQL_DATA_NOTICE);
   let initialServer: string | undefined;
   if (detected?.dbServer && readSetting(store, sqlSetting('server')) === undefined) {
     const database = detected.database ?? 'AxDB';
@@ -44,4 +46,18 @@ export async function configureSql(store: SettingsStore, detected?: AosWebConfig
   await askSetting(store, sqlSetting('trustServerCertificate'), {
     initial: isLocalSqlServer(String(server)) ? 'true' : undefined,
   });
+  await askBlockedData(store);
+}
+
+/** Yes or no only: a list of one's own stays as it is unless the answer opens everything. */
+async function askBlockedData(store: SettingsStore): Promise<void> {
+  const setting = sqlSetting('blockedData');
+  const open = String(readSetting(store, setting) ?? '').trim().toLowerCase() === 'none';
+  const keep = await askConfirm(
+    'Keep bank, ID, HR, pay, contact and similar data blocked?' +
+    '\n  Answer no if the database is masked or holds demo data: the agent can then read every business table.',
+    !open,
+  );
+  if (!keep) writeSetting(store, setting, ['none']);
+  else if (open) writeSetting(store, setting, undefined);
 }

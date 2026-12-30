@@ -8,6 +8,7 @@ import '../src/bootstrapIndexEnv.js';
 import * as fsSync from 'fs';
 import * as path from 'path';
 import { XppSymbolIndex } from '../src/metadata/symbolIndex.js';
+import { loadExtractedSystemEnums } from '../src/metadata/systemEnums.js';
 
 
 import { isCustomModel, isStandardModel, getCustomModels } from '../src/utils/modelClassifier.js';
@@ -244,6 +245,16 @@ async function buildDatabase() {
     log.warn(`Incremental ${EXTRACT_MODE} build resolved to 0 models in scope — nothing to index`);
   }
   
+  // A `custom` build keeps the stored ones: the start-up pass may have read a newer platform than the last extract.
+  if (EXTRACT_MODE !== 'custom') {
+    try {
+      const systemEnums = loadExtractedSystemEnums(symbolIndex.db, INPUT_PATH);
+      if (systemEnums !== null) log.detail(`${systemEnums} system enums`);
+    } catch (error) {
+      log.warn(`Could not load the system enums (non-fatal): ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
   console.log('');
   log.step('Indexing complete, collecting statistics...');
   const endTime = Date.now();

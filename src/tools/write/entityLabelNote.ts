@@ -9,6 +9,7 @@
  */
 import { readFileSync } from 'fs';
 import type { XppSymbolIndex } from '../../metadata/symbolIndex.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { rootChild } from '../../utils/rootElementEdit.js';
 import { rootElementOf } from './serializerOmittedDefaults.js';
 
@@ -28,7 +29,7 @@ function labelsOfSameText(label: string, symbolIndex: XppSymbolIndex): { refs: s
 /** False only for an entity whose file says so: one that cannot be read may count. */
 function inDataManagement(filePath: string): boolean {
   try {
-    return rootText(readFileSync(filePath, 'utf-8'), 'DataManagementEnabled') === 'Yes';
+    return rootText(readFileSync(resolveIndexedFilePath(filePath), 'utf-8'), 'DataManagementEnabled') === 'Yes';
   } catch {
     return true;
   }

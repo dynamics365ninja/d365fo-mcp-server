@@ -54,6 +54,13 @@ Where and how:
 - Write the entry before you report the change as done, and update it if the scope of the change
   shifts during review.
 
+## Tests must pass on Linux
+
+CI runs the tests on Linux, where a backslash is an ordinary character in a file name. Build a path
+that the code under test reads or writes with `path.join('K:\\PackagesLocalDirectory', …)`, not as
+one string with backslashes. Otherwise a test with an in-memory file system passes on Windows and
+does not find its file in CI.
+
 ## Adding an object kind, or a stored value, to the symbol index
 
 A full build and a re-index of one file must store the same rows, so both go through
@@ -71,3 +78,13 @@ exception: `writeFormSymbols` in `src/metadata/symbolIndex.ts`).
 
 `tests/metadata/reindexMatchesBuild.test.ts` compares the two ways and fails when a folder, table
 or column has no example. Add to its exception lists only what does not come from an object's file.
+
+## Opening a file whose path comes from the symbol index
+
+`file_path` can be relative to the packages folder
+(`ContosoExt/ContosoExt/AxEnum/ContosoStatus.xml`): a full build stores custom models that
+way, while a re-index of one file stores the full path. Never open it as it is. Resolve it
+with `resolveIndexedFilePath` (`src/utils/packagesRoot.ts`), or read the object with
+`readIndexedXml` (`src/utils/indexedXmlLookup.ts`). A file that cannot be read means
+"unknown", not "nothing found". Test with a relative path, as in
+`tests/tools/relativeIndexedPaths.test.ts`.

@@ -75,8 +75,17 @@ export class Statement<Row = unknown> {
   }
 
   *iterate(...params: Params): IterableIterator<Row> {
-    for (const row of this.stmt.iterate(...(params as never[]))) {
-      yield reproto(row) as Row;
+    try {
+      for (const row of this.stmt.iterate(...(params as never[]))) {
+        yield reproto(row) as Row;
+      }
+    } catch (err) {
+      // Unlike run/get/all, node:sqlite does not reset a statement that fails while
+      // iterating. The next call on it then throws this same error, whatever its
+      // parameters, so a cached statement would fail one unrelated query. Starting it
+      // again resets it; nothing is read until the first row is asked for.
+      try { this.stmt.iterate(...(params as never[])); } catch { /* the same error, now cleared */ }
+      throw err;
     }
   }
 }
@@ -104,6 +113,10 @@ export class Database {
 
   get open(): boolean {
     return this.handle.isOpen;
+  }
+
+  get inTransaction(): boolean {
+    return this.handle.isTransaction;
   }
 
   /**

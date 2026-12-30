@@ -102,7 +102,10 @@ describe('searchSymbols substring fallback', () => {
     expect(index.searchSymbols('CategoryPropert', 20, undefined, { substringFallback: false })).toEqual([]);
   });
 
-  it('still scans for a plain single-token miss', () => {
-    expect(scanned(() => index.searchSymbols('CategoryPropert', 20))).toBe(true);
+  it('verifies a new single-token miss with LIKE and reuses the result on repeat', () => {
+    const search = () => index.searchSymbols('ProductCategory', 20);
+    expect(scanned(search)).toBe(true);
+    expect(scanned(search)).toBe(false);
+    expect(search().map(s => s.name)).toEqual(['ProcurementProductCategoryPropertyEntity']);
   });
 });

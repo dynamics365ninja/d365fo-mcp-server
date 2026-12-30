@@ -25,7 +25,7 @@ import { validateXppTool } from './validateXpp.js';
 import { resolveReferencesTool } from '../write/resolveReferences.js';
 import { describeDataMethodFinding, findFormDataMethodErrors } from '../write/formDataMethodGate.js';
 import { lookupSymbolNocase, type DbLike } from '../../utils/symbolLookup.js';
-import { isKernelEnum } from '../../knowledge/kernelEnums.js';
+import { findSystemEnum } from '../../metadata/systemEnums.js';
 import { isKernelEdt } from '../../knowledge/kernelEdts.js';
 import { type XmlNode, parseNodes, firstChild, textValueOf } from '../../utils/xmlNodeTree.js';
 import { getConfigManager } from '../../utils/configManager.js';
@@ -270,7 +270,7 @@ function resolveXmlReferences(
   // DefaultNoYes to "correct" it to — real enums, so the edit compiles clean and
   // means the wrong thing. See knowledge/kernelEnums.ts.
   for (const en of extractTagValues(xml, 'EnumType')) {
-    if (isKernelEnum(en) || symbolExistsInIndex(db, en, 'enum')) {
+    if (findSystemEnum(db, en) || symbolExistsInIndex(db, en, 'enum')) {
       verified++;
     } else {
       violations.push({
@@ -456,15 +456,13 @@ async function runReferenceCheck(request: CallToolRequest, context: XppServerCon
  */
 async function validateStoredObjects(request: CallToolRequest, context: XppServerContext) {
   const a = (request.params.arguments ?? {}) as Record<string, any>;
-  const entries: string[] = (Array.isArray(a.objects) ? a.objects : [a.objects])
-    .map((e: unknown) => (typeof e === 'string' ? e : (e as any)?.objectName))
-    .filter((e: unknown): e is string => typeof e === 'string' && e.trim().length > 0);
+  const entries: unknown[] = Array.isArray(a.objects) ? a.objects : [a.objects];
   if (entries.length === 0) return err('validate_code: `objects` is empty. Name AOT objects, file paths or "git:<ref>".');
 
   const workspace = getConfigManager().getWorkspacePath();
   let db: unknown;
   try { db = context.symbolIndex?.getReadDb?.(); } catch { db = undefined; }
-  const { targets, notes, error } = await resolveStoredTargets(entries, {
+  const { targets, notes, unchecked, error } = await resolveStoredTargets(entries, {
     db,
     gitCandidates: [workspace, process.env.D365FO_WORKSPACE_PATH, process.cwd()],
     baseDir: workspace ?? undefined,
@@ -492,8 +490,11 @@ async function validateStoredObjects(request: CallToolRequest, context: XppServe
       sections.push(`── ${t.label} (${t.codeType}) ──\n${text}`);
     }
   }
-  const head = `${failed > 0 ? '❌' : clean === targets.length ? '✅' : '⚠️'} validate_code on ${targets.length} stored object(s): ` +
-    `${failed} with errors, ${targets.length - failed - clean} with warnings, ${clean} clean.` +
+  const allClean = clean === targets.length && unchecked === 0;
+  const verdict = failed > 0 ? '❌' : allClean ? '✅' : '⚠️';
+  const head = `${verdict} validate_code on ${targets.length} stored object(s): ` +
+    `${failed} with errors, ${targets.length - failed - clean} with warnings, ${clean} clean` +
+    `${unchecked > 0 ? `, ${unchecked} NOT CHECKED (see below)` : ''}.` +
     (targets.some(t => t.codeType === 'xpp') ? ' Line numbers of a class count in its X++ (declaration, then methods), not in the XML file.' : '');
   return {
     content: [{
