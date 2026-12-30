@@ -12,13 +12,10 @@
  */
 import { maskXpp } from '../../utils/xppLexer.js';
 import type { ValidationViolation } from './validateXpp.js';
+import { lineNumber } from '../../utils/lineNumber.js';
 
 const LEARN_VARIABLES =
   'https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-variables-data-types';
-
-function lineNumber(code: string, index: number): number {
-  return code.slice(0, index).split('\n').length;
-}
 
 /** The initializer that starts at `from`, up to the `;` or top-level `,` that ends it. */
 function initializerFrom(masked: string, from: number): string {

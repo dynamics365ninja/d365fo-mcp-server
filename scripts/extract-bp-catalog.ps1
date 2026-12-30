@@ -349,9 +349,9 @@ $header = $header.Replace('__PACKAGES_PATH__', $PackagesPath)
 
 $footer = "];`n"
 
-Set-Content -Path $outFile -Value $header -Encoding utf8
-Add-Content -Path $outFile -Value $lines -Encoding utf8
-Add-Content -Path $outFile -Value $footer -Encoding utf8
+# Not Set-Content: Windows PowerShell adds a BOM and CRLF, which show up as a change of the module.
+$module = ((@($header) + @($lines) + @($footer.TrimEnd())) -join "`n").Replace("`r`n", "`n") + "`n"
+[System.IO.File]::WriteAllText($outFile, $module, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Section 'Catalog'
 Write-Count 'entries written' $allMonikers.Count

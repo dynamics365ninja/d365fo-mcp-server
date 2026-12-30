@@ -33,7 +33,7 @@ import { getMacroInfoTool } from './macroInfo.js';
 import { menuExtensionInfoTool, menuInfoTool } from './menuInfo.js';
 import { modelInfoTool } from './modelInfo.js';
 import {
-  tileInfoTool, kpiInfoTool, serviceGroupInfoTool, businessEventInfoTool,
+  tileInfoTool, kpiInfoTool, cueInfoTool, aggregateInfoTool, skillInfoTool, serviceGroupInfoTool, businessEventInfoTool,
   queryExtensionInfoTool, viewExtensionInfoTool, menuItemExtensionInfoTool,
 } from './aotObjectInfo.js';
 import { workflowInfoTool } from './workflowProviders.js';
@@ -119,6 +119,10 @@ export const READER_DISPATCH: Record<string, ReaderDispatch> = {
   'workflow':           { tool: workflowInfoTool,         toolName: 'get_workflow_info',          buildArgs: byName('name') },
   'tile':               { tool: tileInfoTool,             toolName: 'get_tile_info',              buildArgs: byName('name') },
   'kpi':                { tool: kpiInfoTool,              toolName: 'get_kpi_info',               buildArgs: byName('name') },
+  // A cue or a cue group; an aggregate measurement, dimension or data entity: found by name.
+  'cue':                { tool: cueInfoTool,              toolName: 'get_cue_info',               buildArgs: byName('name') },
+  'aggregate':          { tool: aggregateInfoTool,        toolName: 'get_aggregate_info',         buildArgs: byName('name') },
+  'skill':              { tool: skillInfoTool,            toolName: 'get_skill_info',             buildArgs: byName('name') },
   'service-group':      { tool: serviceGroupInfoTool,     toolName: 'get_service_group_info',     buildArgs: byName('name') },
   // A class with [BusinessEvents] / extending BusinessEventsBase, and its contract's payload.
   'business-event':     { tool: businessEventInfoTool,    toolName: 'get_business_event_info',    buildArgs: byName('name') },

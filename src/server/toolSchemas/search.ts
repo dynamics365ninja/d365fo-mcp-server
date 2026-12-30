@@ -33,7 +33,7 @@ export const searchTool = {
           description: '[single] Object type ("all" = no filter).',
           default: 'all'
         },
-        types: { type: 'array', items: { type: 'string' }, description: 'Types; also tile, kpi, menu, resource, form-part, composite-entity, business-event, workflow-type|-category|-approval|-task|-automated-task|-(participant|hierarchy|queue|due-date)-provider.' },
+        types: { type: 'array', items: { type: 'string' }, description: 'Types; also tile, kpi, cue, skill, menu, resource, form-part, composite-entity, business-event, workflow-type|-category|-approval|-task|-automated-task|-(participant|hierarchy|queue|due-date)-provider.' },
         prefix: { type: 'string', description: '[extensions] Object name prefix (e.g., ISV_, Contoso).' },
         limit: { type: 'number', description: '[single|extensions] Max rows', default: 20 },
         verbose: {

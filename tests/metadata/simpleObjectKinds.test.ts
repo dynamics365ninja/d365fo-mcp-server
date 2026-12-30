@@ -184,11 +184,83 @@ public class ContosoRentCompositeEntity
 		</AxWorkflowTemplateReference>
 	</WorkflowTemplates>
 </AxWorkflowDueDateCalculationProvider>`,
+  AxPartCue: `<?xml version="1.0" encoding="utf-8"?>
+<AxPartCue xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoRentCue</Name>
+	<Label>@ContosoExt:OpenRentals</Label>
+	<MenuItemName>ContosoRentListPage</MenuItemName>
+	<CueMax>50</CueMax>
+</AxPartCue>`,
+  AxPartCueGroup: `<?xml version="1.0" encoding="utf-8"?>
+<AxPartCueGroup xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoRentCues</Name>
+	<Label>@ContosoExt:Activities</Label>
+	<Cues>
+		<AxPartCueReference>
+			<Name>ContosoRentCueRef</Name>
+			<Cue>ContosoRentCue</Cue>
+		</AxPartCueReference>
+		<AxPartCueReference>
+			<Name>ContosoLateCueRef</Name>
+			<Cue>ContosoLateCue</Cue>
+		</AxPartCueReference>
+	</Cues>
+</AxPartCueGroup>`,
+  AxAggregateDimension: `<?xml version="1.0" encoding="utf-8"?>
+<AxAggregateDimension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+	<Name>ContosoRentDimension</Name>
+	<Label>@ContosoExt:Rent</Label>
+	<Table>ContosoRentTable</Table>
+	<Attributes>
+		<AxDimensionAttribute xmlns="">
+			<Name>Rent</Name>
+			<Label>@ContosoExt:Order</Label>
+		</AxDimensionAttribute>
+	</Attributes>
+</AxAggregateDimension>`,
+  AxAggregateMeasurement: `<?xml version="1.0" encoding="utf-8"?>
+<AxAggregateMeasurement xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+	<Name>ContosoRentMeasure</Name>
+	<MeasureGroups>
+		<AxMeasureGroup xmlns="">
+			<Name>ContosoRentClosed</Name>
+			<Table>ContosoRentTable</Table>
+		</AxMeasureGroup>
+	</MeasureGroups>
+</AxAggregateMeasurement>`,
+  AxAggregateDataEntity: `<?xml version="1.0" encoding="utf-8"?>
+<AxAggregateDataEntity xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoRentMeasureEntity</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+public class ContosoRentMeasureEntity extends common
+{
+}
+]]></Declaration>
+	</SourceCode>
+	<PublicEntityName>RentMeasure</PublicEntityName>
+	<AggregateViewDataSource>
+		<Name>DataSource</Name>
+		<Measurement>ContosoRentMeasure</Measurement>
+	</AggregateViewDataSource>
+</AxAggregateDataEntity>`,
+  AxSkill: `<?xml version="1.0" encoding="utf-8"?>
+<AxSkill xmlns="Microsoft.Dynamics.AX.Metadata.V1" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ContosoRentSkill</Name>
+	<Instructions>ContosoExt\\ContosoExt\\AxSkill\\ContosoRentSkill\\SKILL.md</Instructions>
+	<FeatureClass>ContosoRentFlight</FeatureClass>
+</AxSkill>`,
 };
 
 const EXPECTED: Record<string, { name: string; label?: string; signature?: string }> = {
   AxTile: { name: 'ContosoRentTile', label: '@ContosoExt:OpenRentals', signature: 'menu item: ContosoRentListPage; type: Count' },
   AxKPI: { name: 'ContosoRentAvgDays', label: '@ContosoExt:AvgDays', signature: 'measurement: ContosoRentMeasure; measure group: ContosoRentClosed; measure: AvgDays' },
+  AxPartCue: { name: 'ContosoRentCue', label: '@ContosoExt:OpenRentals', signature: 'menu item: ContosoRentListPage' },
+  AxPartCueGroup: { name: 'ContosoRentCues', label: '@ContosoExt:Activities', signature: 'cues: ContosoRentCue, ContosoLateCue' },
+  AxAggregateDimension: { name: 'ContosoRentDimension', label: '@ContosoExt:Rent', signature: 'table: ContosoRentTable' },
+  AxAggregateMeasurement: { name: 'ContosoRentMeasure', signature: 'tables: ContosoRentTable' },
+  AxAggregateDataEntity: { name: 'ContosoRentMeasureEntity', signature: 'measurement: ContosoRentMeasure; public name: RentMeasure' },
+  AxSkill: { name: 'ContosoRentSkill', signature: 'instructions: ContosoExt\\ContosoExt\\AxSkill\\ContosoRentSkill\\SKILL.md; feature: ContosoRentFlight' },
   AxResource: { name: 'ContosoRentLogo', signature: 'file: ContosoRentLogo.png' },
   AxFormPart: { name: 'ContosoRentPart', label: '@ContosoExt:RentPart', signature: 'form: ContosoRentPart' },
   AxCompositeDataEntityView: { name: 'ContosoRentCompositeEntity', label: '@ContosoExt:RentComposite', signature: 'entities: ContosoRentHeaderEntity, ContosoRentLineEntity' },

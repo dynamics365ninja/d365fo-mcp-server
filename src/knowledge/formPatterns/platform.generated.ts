@@ -4,7 +4,7 @@
  *
  * Every <Pattern> definition the X++ compiler validates forms against, read
  * from the embedded FormPatterns.*.xml / SubPatterns.*.xml resources of
- * Microsoft.Dynamics.AX.Metadata.Patterns.dll 7.0.8199.70.
+ * Microsoft.Dynamics.AX.Metadata.Patterns.dll 7.0.8358.21.
  * 162 definitions (102 form patterns, 60 sub-patterns, current and previous versions).
  *
  * Interpreted by src/knowledge/formPatterns/platform.ts.

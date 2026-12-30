@@ -45,6 +45,12 @@ export const SIMPLE_OBJECT_KINDS: readonly SimpleObjectKind[] = [
   { folder: 'AxWorkflowHierarchyAssignmentProvider', type: 'workflow-hierarchy-provider', outDir: 'workflow-hierarchy-providers', signature: PROVIDER_SIGNATURE },
   { folder: 'AxWorkflowQueueAssignmentProvider', type: 'workflow-queue-provider', outDir: 'workflow-queue-providers', signature: PROVIDER_SIGNATURE },
   { folder: 'AxWorkflowDueDateCalculationProvider', type: 'workflow-due-date-provider', outDir: 'workflow-due-date-providers', signature: PROVIDER_SIGNATURE },
+  { folder: 'AxPartCue', type: 'cue', outDir: 'cues', signature: [{ element: 'MenuItemName', label: 'menu item' }] },
+  { folder: 'AxPartCueGroup', type: 'cue-group', outDir: 'cue-groups', signature: [{ element: 'Cue', label: 'cues', deep: true }] },
+  { folder: 'AxAggregateDimension', type: 'aggregate-dimension', outDir: 'aggregate-dimensions', signature: [{ element: 'Table', label: 'table' }] },
+  { folder: 'AxAggregateMeasurement', type: 'aggregate-measurement', outDir: 'aggregate-measurements', signature: [{ element: 'Table', label: 'tables', deep: true }] },
+  { folder: 'AxAggregateDataEntity', type: 'aggregate-data-entity', outDir: 'aggregate-data-entities', signature: [{ element: 'Measurement', label: 'measurement', deep: true }, { element: 'PublicEntityName', label: 'public name' }] },
+  { folder: 'AxSkill', type: 'skill', outDir: 'skills', signature: [{ element: 'Instructions', label: 'instructions' }, { element: 'FeatureClass', label: 'feature' }] },
   { folder: 'AxMenu', type: 'menu', outDir: 'menus', signature: [], counts: [{ tag: /\bi:type="AxMenuElementSubMenu"/g, label: 'submenus' }, { tag: /\bi:type="AxMenuElement(?!SubMenu")\w+"/g, label: 'items' }] },
 ];
 

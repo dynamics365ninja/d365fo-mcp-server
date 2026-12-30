@@ -130,10 +130,16 @@ export function scanXpp(code: string): XppScan {
 /**
  * Masked copy of the source: literal and comment content replaced by spaces,
  * delimiters and newlines preserved, length unchanged.
+ *
+ * The last result is kept: `validate_code` runs some fifty rules over one source and
+ * each of them masks it.
  */
 export function maskXpp(code: string): string {
-  return scanXpp(code).masked;
+  if (lastMasked?.code !== code) lastMasked = { code, masked: scanXpp(code).masked };
+  return lastMasked.masked;
 }
+
+let lastMasked: { code: string; masked: string } | undefined;
 
 /** True when `offset` falls inside a string literal or a comment. */
 export function isMasked(spans: XppSpan[], offset: number): boolean {

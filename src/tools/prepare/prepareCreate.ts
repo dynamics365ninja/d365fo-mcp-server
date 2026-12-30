@@ -28,7 +28,6 @@ import { budgetRankedContext } from './prepareChange.js';
 import { findExistingTests, renderTestFirst, testFirstOffer } from './testFirst.js';
 import {
   canonicalSymbolName,
-  lookupChildSymbolsNocase,
   lookupSymbolsNocase,
   type SymbolHit,
 } from '../../utils/symbolLookup.js';
@@ -197,27 +196,6 @@ function checkCollisions(
         }
       }
     }
-    // Extension rows are INVISIBLE to the lookup above: it requires
-    // `parent_name IS NULL` (the marker of a top-level object), and every one of
-    // the index's extension rows records its BASE there instead. So
-    // `NumberSeqModule.Kitting` — present in the index as an enum-extension of
-    // NumberSeqModule, in model Kitting — came back as "✅ No collision",
-    // clearing a name that is already taken, immediately before a write (#995).
-    //
-    // Probed by exact name here rather than by relaxing the shared helper, whose
-    // top-level-only contract the rest of the server depends on.
-    for (const n of new Set([finalName, baseName])) {
-      if (!n.includes('.')) continue;
-      const taken = lookupChildSymbolsNocase(db, n);
-      for (const r of taken) {
-        const key = `${r.name} ${r.type} ${r.model ?? ''}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          rows.push(r);
-        }
-      }
-    }
-
     if (rows.length > 0) {
       return rows
         .map(r => `⚠️  "${r.name}" already exists as ${r.type} in model "${r.model}" — pick a different name or extend it instead.`)

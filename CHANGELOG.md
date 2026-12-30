@@ -40,14 +40,25 @@ those are called out explicitly below.
 
 ### Added
 
-- **Four new `validate_code` rules catch X++ and metadata that the compiler rejects.**
+- **Six new `validate_code` rules catch X++ and metadata that the compiler rejects or reports.**
   `INT002`: an abstract method or a delegate that ends with `;` instead of an empty body, which
   stops the build with "'{' expected". `SEL019`: two of `forupdate`, `optimisticlock`,
   `pessimisticlock` and `repeatableread` on one buffer, which are mutually exclusive.
-  `XML013`: an enabled table index with a field that has `SaveContents = No`, a compile error
-  from 10.0.50 on. `MOD001` (warning): the `client` or `server` modifier, also an error from
-  10.0.50 on. The three error rules report nothing on 1.1 million shipped methods and 18,474
-  shipped tables.
+  `XML013`: a table index, enabled or not, with a field that has `SaveContents = No`.
+  `MOD001`: the `client` or `server` modifier. Both are compile errors from 10.0.50 on.
+  `SEL021`: `group by` or `order by` in an `update_recordset`. `SEL020` (warning): an
+  `update_recordset` that sets a field from an aggregate of a joined table, which the 10.0.50
+  best practice check reports (BPErrorAggregateFieldInUpdateRecordsetSetting). The error rules
+  report nothing in the code shipped with 10.0.50.
+
+- **Cues, cue groups, aggregates and business skills are indexed, searchable and readable.** The
+  build did not extract `AxPartCue`, `AxPartCueGroup`, `AxAggregateMeasurement`,
+  `AxAggregateDimension`, `AxAggregateDataEntity` and `AxSkill`, so the server could create these
+  objects but not find them. `search` takes the types `cue`, `cue-group`,
+  `aggregate-measurement`, `aggregate-dimension`, `aggregate-data-entity` and `skill`, and
+  `get_object_info` has the new `objectType` values `cue` (a cue or a cue group), `aggregate`
+  (all three aggregate kinds) and `skill`. Re-extract the metadata and rebuild the index to find
+  the shipped objects; reading one by name works without it.
 
 - **Three new knowledge topics: `computed-columns`, `ai-tools-custom-api` and
   `business-logic-idioms`.** The first covers `SysComputedColumn` in views and entities,
@@ -460,9 +471,9 @@ those are called out explicitly below.
   model needs next to `aggregate-measurement`. Until now they were hand-written XML. A dimension
   takes `table` and `attributes[{name, fields?, nameField?, label?, orderBy?, usage?}]`, with
   exactly one Key attribute (the first one when none is marked). An aggregate data entity takes
-  `measurement`, `fields[{name, measure | attribute, measureGroup?, dimension?, edt?, label?}]`,
+  `measurement`, `fields[{name, measure | attribute, edt, measureGroup?, dimension?, label?}]`,
   `keyFields` (required when `isPublic`), public names, category and configuration key, and is
-  read-only by default. The shape follows the 269 shipped dimensions and 24 shipped aggregate
+  read-only by default. A field without `edt` is refused, because the compiler rejects it. The shape follows the 269 shipped dimensions and 24 shipped aggregate
   data entities. Names are written as given and checked at build.
 
 - **`d365fo_file(action="create", objectType="skill")` writes built-in business skills (AxSkill).**
@@ -544,6 +555,18 @@ those are called out explicitly below.
   can include them.
 
 ### Changed
+
+- **The best practice, compiler and knowledge data is from version 10.0.50.** The BP catalog has
+  six new monikers, among them `BPEmptyStatement`, `BPPrivateMethodNotUsed` and
+  `BPErrorAggregateFieldInUpdateRecordsetSetting`. The `client`/`server` advice now says that
+  10.0.50 rejects the modifier, the set-based advice covers aggregates and `group by` in an
+  `update_recordset`, and the `Struct` advice says that before 10.0.48 `remove()` left the value
+  in place.
+
+- **`validate_code` is up to 20 times faster on very large classes.** A class of about 1 MB took
+  9 seconds and blocked the server for that time; it now takes about half a second. Several
+  rules counted line numbers, or searched the text before a match, from the start of the class
+  for every match.
 
 - **Every list in a reply now says how many entries exist, how many it shows, what stopped it
   and how to get the rest, and the text and the JSON show the same ones.** Before, the text was
@@ -629,6 +652,15 @@ those are called out explicitly below.
   its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
 
 ### Fixed
+
+- **`validate_code` and `run_bp_check` find an extension by its name.** A name such as
+  `CustTable.ContosoExt` was reported as not in the symbol index, with or without its type,
+  although `search` found it. The lookup accepted only objects without a base object.
+
+- **FP011 no longer reports a form property that the platform ignores.** An element out of the
+  serializer's order is dropped when the form is read, so a `HeightMode` after `<Pattern>` has no
+  effect and the platform accepts the form. The rule read the dropped value and reported an error
+  on such a shipped form. `XML010` still reports the wrong order.
 
 - **A write into a model that is split over hundreds of projects is fast again.** Since
   1.28.0 every `d365fo_file` write read all project files of the model again, twice for a

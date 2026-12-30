@@ -42,6 +42,9 @@ const LOOKUP_TYPES = [
   'class', 'table', 'form', 'view', 'query', 'map', 'edt', 'enum', 'report',
   'menu-item-display', 'menu-item-action', 'menu-item-output',
   'security-privilege', 'security-duty', 'security-role',
+  'table-extension', 'form-extension', 'enum-extension', 'edt-extension', 'data-entity-extension',
+  'view-extension', 'query-extension', 'menu-extension', 'menu-item-display-extension',
+  'menu-item-action-extension', 'menu-item-output-extension', 'security-duty-extension', 'security-role-extension',
 ];
 
 /** The given symbol types that have an object with this name, in the given order. */

@@ -1194,7 +1194,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'label?, keyErrorAction? (ConvertToUnknown)',
   'aggregate-data-entity':
     'measurement (REQUIRED), measureGroup? (default for every field), fields[{name, measure | attribute (one of them), ' +
-    'measureGroup?, dimension? (when the attribute comes from a dimension), edt?, label?}], keyFields?[] (EntityKey, ' +
+    'edt (REQUIRED: xppc rejects a field without one), measureGroup?, dimension? (when the attribute comes from a dimension), label?}], keyFields?[] (EntityKey, ' +
     'REQUIRED with isPublic), isPublic? + publicEntityName + publicCollectionName, isReadOnly? (default Yes), ' +
     'entityCategory?, configurationKey?, developerDocumentation?, primaryCompanyContext?. Names are written VERBATIM and checked at build.',
   'license-code': 'label, publicKey (REQUIRED: the ISV key slot, unique across every installed model), group? (default Module), package? (default BusinessEssential)',
