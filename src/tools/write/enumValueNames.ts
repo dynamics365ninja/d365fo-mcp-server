@@ -20,7 +20,9 @@
 
 import fs from 'fs';
 import path from 'path';
+import { enumValueNamesFromXml } from '../../metadata/enumValueXml.js';
 import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 
 export interface EnumValueSet {
   /** Lower-cased value names from the enum and every indexed extension of it. */
@@ -29,18 +31,6 @@ export interface EnumValueSet {
   enumName: string;
   /** PackagesLocalDirectory roots the files came from — where compiled-only extensions live. */
   packagesRoots: readonly string[];
-}
-
-/** Each `<AxEnumValue>` block; value blocks do not nest. */
-const VALUE_BLOCK_RE = /<AxEnumValue\b[^>]*>([\s\S]*?)<\/AxEnumValue>/g;
-
-export function enumValueNamesFromXml(xml: string): string[] {
-  const names: string[] = [];
-  for (const block of xml.matchAll(VALUE_BLOCK_RE)) {
-    const name = /<Name>\s*([^<\s]+)\s*<\/Name>/.exec(block[1]);
-    if (name) names.push(name[1]);
-  }
-  return names;
 }
 
 function readText(file: string): string | null {
@@ -78,8 +68,9 @@ export function indexedEnumValueNames(db: DbLike, enumName: string): EnumValueSe
   const names = new Set<string>();
   const roots = new Set<string>();
   const files = new Set([...enumRows, ...extRows].map(r => r.file_path ?? ''));
-  for (const file of files) {
-    if (!file || !/\.xml$/i.test(file)) return null;
+  for (const indexed of files) {
+    if (!indexed || !/\.xml$/i.test(indexed)) return null;
+    const file = resolveIndexedFilePath(indexed);
     const xml = readText(file);
     if (xml === null) return null;
     for (const name of enumValueNamesFromXml(xml)) names.add(name.toLowerCase());

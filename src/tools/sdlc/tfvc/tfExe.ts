@@ -7,20 +7,10 @@
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { visualStudioInstallations } from '../../../utils/visualStudio.js';
 import { redact } from './parse.js';
 
-const TF_RELATIVE = path.win32.join('Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'TeamFoundation', 'Team Explorer', 'TF.exe');
-const VSWHERE = 'C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe';
-
-/** The usual install folders, newest first. */
-export const KNOWN_VS_ROOTS = [
-  'C:\\Program Files\\Microsoft Visual Studio\\2022\\Enterprise',
-  'C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional',
-  'C:\\Program Files\\Microsoft Visual Studio\\2022\\Community',
-  'C:\\Program Files (x86)\\Microsoft Visual Studio\\2019\\Enterprise',
-  'C:\\Program Files (x86)\\Microsoft Visual Studio\\2019\\Professional',
-  'C:\\Program Files (x86)\\Microsoft Visual Studio\\2019\\Community',
-];
+const TF_RELATIVE = path.join('Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'TeamFoundation', 'Team Explorer', 'TF.exe');
 
 export interface TfResult { code: number; stdout: string; stderr: string; timedOut: boolean }
 
@@ -42,20 +32,46 @@ function run(file: string, args: string[], options: { cwd?: string; timeoutMs: n
   });
 }
 
-let cachedTf: string | undefined;
+let cachedCandidates: string[] = [];
 
-/** TF.exe: the configured path, else vswhere's installations, else the usual folders. */
-export async function locateTf(configured: string | undefined, exists: (p: string) => boolean = fs.existsSync): Promise<string | undefined> {
-  if (configured) return exists(configured) ? configured : undefined;
-  if (cachedTf && exists(cachedTf)) return cachedTf;
-  const roots: string[] = [];
-  if (exists(VSWHERE)) {
-    const res = await run(VSWHERE, ['-all', '-prerelease', '-products', '*', '-sort', '-property', 'installationPath'], { timeoutMs: 15_000 });
-    if (res.code === 0) roots.push(...res.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean));
+/**
+ * The configured TF.exe alone (none when it does not exist), else the one of every Visual Studio,
+ * newest first.
+ */
+export async function tfCandidates(configured: string | undefined, installations?: string[]): Promise<string[]> {
+  if (configured) return fs.existsSync(configured) ? [configured] : [];
+  const find = (roots: string[]) => roots.map(root => path.join(root, TF_RELATIVE)).filter(p => fs.existsSync(p));
+  if (installations) return find(installations);
+  if (!cachedCandidates.length || !cachedCandidates.every(p => fs.existsSync(p))) cachedCandidates = find(await visualStudioInstallations());
+  return cachedCandidates;
+}
+
+const PROBE_TIMEOUT_MS = 30_000;
+/** Folder → the TF.exe that knows its workspace. Only hits: a folder can be mapped later. */
+const knownTf = new Map<string, string>();
+
+/**
+ * The first candidate that knows a workspace for one of the folders, else the first candidate.
+ * TF.exe of one Visual Studio version may not see a workspace that another version uses: it then
+ * fails with "Unable to determine the source control server." (exit 100).
+ */
+export async function chooseTf(candidates: string[], folders: string[], runner: typeof runTf = runTf): Promise<string> {
+  if (candidates.length < 2) return candidates[0];
+  const dirs = [...new Map(folders.map(d => [d.toLowerCase(), d])).entries()];
+  for (const [key] of dirs) {
+    const known = knownTf.get(key);
+    if (known && candidates.includes(known)) return known;
   }
-  roots.push(...KNOWN_VS_ROOTS);
-  cachedTf = roots.map(r => path.win32.join(r, TF_RELATIVE)).find(p => exists(p));
-  return cachedTf;
+  let timedOut = false;
+  for (const tf of candidates) {
+    const results = await Promise.all(dirs.map(([, cwd]) => runner(tf, ['vc', 'workfold', '/noprompt'], { cwd, timeoutMs: PROBE_TIMEOUT_MS })));
+    const hits = dirs.filter((_, i) => results[i].code === 0);
+    // A better candidate that was only slow this time gets another chance on the next call.
+    if (!timedOut) for (const [key] of hits) knownTf.set(key, tf);
+    if (hits.length) return tf;
+    timedOut ||= results.some(r => r.timedOut);
+  }
+  return candidates[0];
 }
 
 export interface TfRunOptions {

@@ -29,9 +29,9 @@ import {
   type ResolverDeps,
 } from '../../src/tools/write/resolveReferences';
 import {
-  enumValueNamesFromXml,
   resetCompiledEnumExtensionCache,
 } from '../../src/tools/write/enumValueNames';
+import { enumValueNamesFromXml } from '../../src/metadata/enumValueXml';
 
 const ENUM = 'RefProbeStatus';
 /** Indexed, but its XML is not on this machine (a DB built elsewhere). */

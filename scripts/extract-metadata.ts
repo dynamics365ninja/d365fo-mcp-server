@@ -20,6 +20,7 @@ import { additionalMetadataRoots } from '../src/utils/additionalMetadataPaths.js
 import { XppConfigProvider, type XppEnvironmentConfig } from '../src/utils/xppConfigProvider.js';
 import { defaultPackagesRoot } from '../src/utils/packagesRoot.js';
 import { storeObjectSourceEnabled } from '../src/metadata/objectSourceSetting.js';
+import { extractedSystemEnumsFile, extractSystemEnums } from '../src/metadata/systemEnums.js';
 import { SIMPLE_OBJECT_KINDS, parseSimpleObjectXml } from '../src/metadata/simpleObjectKinds.js';
 import { box, kv, sectionTitle, statusLine, spread, c, glyph, log, shortPath, supportsUnicode, sanitize } from '../src/utils/terminalUi.js';
 
@@ -184,6 +185,7 @@ export async function pruneOrphanedMetadata(
   written: ReadonlySet<string>,
 ): Promise<string[]> {
   const modelDir = path.join(outputPath, modelName);
+  const systemEnumsFile = path.resolve(extractedSystemEnumsFile(outputPath)); // not from an AOT file
   const removed: string[] = [];
 
   const sweep = async (dir: string): Promise<boolean> => {
@@ -211,7 +213,7 @@ export async function pruneOrphanedMetadata(
         keptAnything = true; // never touch anything we did not put there
         continue;
       }
-      if (written.has(path.resolve(full))) {
+      if (written.has(path.resolve(full)) || path.resolve(full) === systemEnumsFile) {
         keptAnything = true;
         continue;
       }
@@ -955,6 +957,17 @@ async function extractMetadata() {
     log.detail(`Wrote extract manifest (${detectedCustomModels.length} custom model(s) recorded)`);
   } catch (error) {
     log.warn(`Could not write extract manifest (non-fatal): ${error instanceof Error ? error.message : error}`);
+  }
+
+  // Platform data, so not part of a `custom` run.
+  if (EXTRACT_MODE !== 'custom') {
+    try {
+      const count = extractSystemEnums([...metadataRoots].reverse(), OUTPUT_PATH);
+      if (count === null) log.detail('No system enums: the platform DLL is not in the bin folder of the packages path');
+      else log.detail(`Wrote ${count} system enums from the platform DLL`);
+    } catch (error) {
+      log.warn(`Could not read the system enums (non-fatal): ${error instanceof Error ? error.message : error}`);
+    }
   }
 
   const totalDuration = Date.now() - extractionStart;

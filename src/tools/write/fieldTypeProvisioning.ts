@@ -34,7 +34,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { handleCreateD365File, type CreateOutcome } from './createD365File.js';
 import { heuristicEdtBaseType, resolveEdtBaseType } from '../smart/generateSmartTable.js';
 import { isKernelEdt } from '../../knowledge/kernelEdts.js';
-import { isKernelEnum } from '../../knowledge/kernelEnums.js';
+import { findSystemEnum } from '../../metadata/systemEnums.js';
 import { lookupSymbolsNocase } from '../../utils/symbolLookup.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
@@ -133,7 +133,7 @@ type Db = Parameters<typeof lookupSymbolsNocase>[0];
 
 function exists(db: Db, name: string, type: 'edt' | 'enum'): boolean {
   // Kernel types have no AOT file, so the index never lists them: NoYes is not missing.
-  if (type === 'edt' ? isKernelEdt(name) : isKernelEnum(name)) return true;
+  if (type === 'edt' ? isKernelEdt(name) : findSystemEnum(db, name)) return true;
   try {
     return lookupSymbolsNocase(db, name, { types: [type], limit: 1 }).length > 0;
   } catch {
@@ -249,7 +249,7 @@ export async function provisionFieldTypes(
     // ── An EDT the field names ──
     if (f.edt) {
       // No writer can look a kernel enum up, so say here that the field is an enum field.
-      if (isKernelEnum(f.edt)) {
+      if (findSystemEnum(db, f.edt) && !exists(db, f.edt, 'edt')) {
         f.useAsEnum(f.edt);
         result.notes.push(`Field ${f.fieldName}: ${f.edt} is an enum, not an EDT, so it is written as an enum field.`);
         continue;

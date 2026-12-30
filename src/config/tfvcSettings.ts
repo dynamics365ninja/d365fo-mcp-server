@@ -7,7 +7,7 @@ export const TFVC_SETTINGS: Setting[] = [
     default: false },
   { path: 'tfvc.tfPath', env: 'D365FO_TF_PATH', section: 'tfvc', tier: 'advanced', type: 'path',
     label: 'Path of TF.exe (leave empty to find it)',
-    description: 'Team Explorer\'s TF.exe. Left empty, it is found with vswhere and then in the usual Visual Studio 2022/2019 folders.' },
+    description: 'Team Explorer\'s TF.exe. Left empty, the server tries the TF.exe of each installed Visual Studio, newest first, and uses the first that recognizes your TFVC workspace.' },
   { path: 'tfvc.collectionUrl', env: 'D365FO_TFVC_COLLECTION', section: 'tfvc', tier: 'advanced', type: 'string',
     label: 'Azure DevOps collection URL (leave empty to read it from the workspace)',
     description: 'e.g. https://dev.azure.com/<organization>. Left empty, it is read from `tf vc workfold`. Used for the work item REST calls.' },

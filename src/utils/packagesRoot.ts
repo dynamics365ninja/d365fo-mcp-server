@@ -435,9 +435,9 @@ function joinXPlat(root: string, relative: string): string {
 /**
  * An absolute path for a `file_path` read out of the symbol index.
  *
- * The index holds both shapes. Most rows are absolute, but a measured 5,345 of
- * them are package-relative — `ContosoCore/ContosoCore/AxForm/Foo.xml` —
- * left over from an extraction that ran with the packages root as its cwd.
+ * The index holds both shapes. Most rows are absolute, but a full build stores the
+ * files of custom models package-relative — `ContosoCore/ContosoCore/AxForm/Foo.xml` —
+ * so that the index works on another machine (sourcePathReplacer in extract-metadata.ts).
  * Handing one of those to `fs.readFile` resolves it against the CURRENT cwd,
  * which for a server VS Code spawned is the user's home directory. The failure
  * is a puzzling ENOENT naming a path that could never exist:
@@ -446,7 +446,7 @@ function joinXPlat(root: string, relative: string): string {
  *
  * Absolute inputs are returned unchanged, so this is safe to apply everywhere a
  * file_path leaves the index — which is the only way to be sure a caller does
- * not hit one of the 5,345.
+ * not hit a relative one.
  *
  * `roots` is injectable for tests; it defaults to the detected packages roots,
  * tried in order, with the first existing candidate winning.
