@@ -1010,6 +1010,41 @@ those are called out explicitly below.
   batch, a read-only SELECT). The AxDB policy still parses with `TSql160Parser`. Rebuild the
   bridge after updating (`d365fo-mcp update` offers it) to pick the new assemblies up.
 
+### Security
+
+- **`axdb_sql` no longer reads bank and card numbers, government and tax IDs, birth dates
+  and other private details, HR, pay, health and leave data, email, phone and postal
+  addresses, or credentials unless you allow it.** The tool connects to SQL with Windows
+  authentication, around D365FO security roles and data security policies, so an agent
+  misled by text it had read (prompt injection) could read any table, and what it reads
+  goes to the AI provider. The new setting `sql.blockedData` (`D365FO_SQL_BLOCKED_DATA`)
+  lists tables (`VENDBANKACCOUNT*`) and columns (`*.*EMAIL`, in every table that has one)
+  that a query may not use. The built-in list also covers the content of the database log,
+  attachments and emails; names, account numbers and RecIds stay readable. A blocked query
+  fails with `AXDB_DATA_BLOCKED`, checked on the tables and columns SQL Server resolves.
+  `SELECT *` on a table with a blocked column is refused too (`CUSTTABLE`, `VENDTABLE`,
+  `SALESTABLE`, `PURCHTABLE`, `PROJTABLE` and `DIRPARTYTABLE` among them): name the
+  columns. To read such data for debugging, take one entry off (`default,-*.*EMAIL`), or
+  set `none`; `default,CONTOSO*` adds your own tables. This limits what can leak through
+  the tool; it does not detect prompt injection. **If you use `axdb_sql`, rebuild the
+  bridge** (`dotnet build bridge/D365MetadataBridge -c Release`) and restart: queries are
+  refused with `SQL_BRIDGE_OUTDATED` until then, because an older bridge ignores the list.
+  See [AXDB_SQL.md](docs/AXDB_SQL.md#sensitive-tables-and-columns). (#1600)
+- **Every place that offers or reports `axdb_sql` now says that what the agent reads is
+  sent to your AI provider:** setup, `config sql`, `doctor`, the tool's description,
+  contract and `status`, and the docs. Where you turn it on, it also says to mask real,
+  unmasked data first or look it up yourself. `status` also says when `sql.blockedData` is
+  switched off. The agent is told to say where rows go before its first query. (#1600)
+- **`d365fo-mcp config sql` asks whether to keep sensitive data blocked.** Answer no for a
+  masked or demo database, and the agent can read every business table again; this writes
+  `none` to `sql.blockedData`. A list of your own stays when you answer yes. (#1600)
+- **Agents no longer read AxDB through a terminal, a script or a SQL client on their own,
+  or suggest it.** That route skips `sql.blockedData`. If you ask for it, the agent first
+  says where the rows go and waits for your yes. Until now scripts were only ruled out
+  because they hang in Visual Studio, which other clients can ignore. **Copy
+  `.github/copilot-instructions.md` (or your `CLAUDE.md` made from it) to your workspace
+  again** to get the rule; it is guidance, not a lock. (#1600)
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

@@ -189,16 +189,17 @@ The metadata-provider child process — the only write path to the AOT.
 
 ### AxDB SQL (optional)
 
-Windows-authenticated SQL access to AxDB on a development VM, for debugging.
+Windows-authenticated SQL access to AxDB on a development VM, for debugging. What the agent reads is sent to your AI provider.
 
 | Key | Asked | Env var | Default | Description |
 | --- | --- | --- | --- | --- |
-| `sql.enabled` | advanced | `D365FO_SQL_ENABLED` | `false` | Enable the optional, read-only SQL tool after configuring its server. Blank server always disables SQL. |
+| `sql.enabled` | advanced | `D365FO_SQL_ENABLED` | `false` | Enable the optional, read-only SQL tool after configuring its server. Blank server always disables SQL. What the agent reads with SQL is sent to your AI provider. If the database holds real, unmasked data, mask it first or look the data up yourself. |
 | `sql.server` | setup | `D365FO_SQL_SERVER` | — | Optional server or named instance; enter localhost for a local developer SQL Server. Leaving it empty skips SQL setup. |
 | `sql.database` | setup | `D365FO_SQL_DATABASE` | `AxDB` | Database to query on this server. This is separate from the metadata index and cross-reference database. |
 | `sql.trustServerCertificate` | setup | `D365FO_SQL_TRUST_CERTIFICATE` | `false` | Use for a developer SQL Server with a self-signed certificate. The connection remains encrypted. |
 | `sql.commandTimeoutSeconds` | advanced | `D365FO_SQL_TIMEOUT` | `30` | Maximum time for each SQL command; a batch also has a total time budget. |
 | `sql.maxRows` | advanced | `D365FO_SQL_MAX_ROWS` | `100` | Default returned row limit. Large results are explicitly marked truncated. |
+| `sql.blockedData` | advanced | `D365FO_SQL_BLOCKED_DATA` | `default` | Comma-separated `TABLE` or `TABLE.COLUMN` entries; `*` is a wildcard. SQL goes around D365FO security roles, so sensitive data is blocked here. `default` stands for the built-in list (see AXDB_SQL.md): `default,CONTOSO*` adds to it, `default,-*.*EMAIL` takes one entry off. `none` alone switches blocking off. |
 
 ### ETW performance trace (optional)
 
@@ -363,7 +364,10 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "database": "AxDB",
     "trustServerCertificate": false,
     "commandTimeoutSeconds": 30,
-    "maxRows": 100
+    "maxRows": 100,
+    "blockedData": [
+      "default"
+    ]
   },
   "trace": {
     "enabled": false,
