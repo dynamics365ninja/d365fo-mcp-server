@@ -25,7 +25,7 @@ import {
   type XrefSourceContext,
 } from '../../xref/xrefSource.js';
 import * as fs from 'fs';
-import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
+import { findMenuItemPlacements, findMenuPlacements, renderPlacements } from '../readers/menuPlacement.js';
 import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskReferences.js';
 import {
   findIndexedLabelUses,
@@ -55,7 +55,7 @@ export const FindReferencesArgsSchema = z.object({
   // "name" is accepted as an alias for "targetName"
   targetName: singleLine().optional().describe('Name of the target. For a precise, type-scoped method where-used, qualify it as "Owner.method" (e.g. "SalesTable.initFromSalesQuotationTable") or pass an AOT path ("/Tables/SalesTable/Methods/initFromSalesQuotationTable"). A bare method name matches that name on every type. For a label, pass the label id ("@WAX2194" or "@LabelFile:LabelId").'),
   name: singleLine().optional().describe('Alias for targetName.'),
-  targetType: z.enum(['method', 'class', 'table', 'field', 'enum', 'edt', 'form', 'query', 'view', 'data-entity', 'map', 'report', 'menu-item', 'index', 'field-group', 'label', 'all']).optional().describe('Type of the target to search for. For an enum value pass "Enum::Value" (or "Enum.Value") with targetType "enum"; for a table index or field group, "Table.Name" with targetType "index" or "field-group"; for a form data source method, "Form.DataSource.method".'),
+  targetType: z.enum(['method', 'class', 'table', 'field', 'enum', 'edt', 'form', 'query', 'view', 'data-entity', 'map', 'report', 'menu-item', 'menu', 'index', 'field-group', 'label', 'all']).optional().describe('Type of the target to search for. For an enum value pass "Enum::Value" (or "Enum.Value") with targetType "enum"; for a table index or field group, "Table.Name" with targetType "index" or "field-group"; for a form data source method, "Form.DataSource.method".'),
   ownerName: singleLine().optional().describe('Declaring table/class/form that owns the method, when targetName is just the bare method name. Used to scope the where-used to a single type (matches Visual Studio xref).'),
   scope: z.enum(['all', 'workspace', 'standard', 'custom']).optional().default('all').describe('Search scope'),
   // A negative limit removed the cap (SQLite reads LIMIT -1 as "no limit") and a
@@ -108,6 +108,7 @@ const TARGET_TYPE_TO_XREF_CONTAINER: Record<string, string[]> = {
   // A menu item very often shares its name with the controller class or the report
   // it runs; without this there is no way to leave those out.
   'menu-item': ['MenuItemDisplays', 'MenuItemActions', 'MenuItemOutputs'],
+  menu: ['Menus'],
 };
 
 /**
@@ -348,6 +349,10 @@ function bridgeFallbackAdvice(
   }
 }
 
+/** What a zero for a menu covers: the lookup asks for "/Menus/<name>" only, which X++ code is recorded under. */
+const MENU_LOOKUP_SCOPE =
+  'For a menu this lookup covers X++ code only (`menuStr`); the menus that include it are read from the menu files.';
+
 /**
  * Answer for a targetType the name-based fallback cannot serve. Returning the
  * scan's empty result here would be a lie by omission: the scan reads only X++
@@ -385,10 +390,15 @@ function describeUnsearchableType(
     out += `**Target Type:** ${targetType}\n`;
     out += `**Total References Found:** 0\n`;
     out += `_Source: ${source}_\n\n`;
-    out += `The cross-reference database was queried and matched no rows. For a \`${targetType}\` `;
-    out += `that is the entire answer: its usages live in declarative metadata (table fields, form `;
-    out += `control properties, dataset bindings) that only the xref DB records, so no other source `;
-    out += `here could add to it.\n\n`;
+    out += `The cross-reference database was queried and matched no rows. `;
+    if (targetType === 'menu') {
+      out += `${MENU_LOOKUP_SCOPE}\n\n`;
+    } else {
+      out += `For a \`${targetType}\` `;
+      out += `that is the entire answer: its usages live in declarative metadata (table fields, form `;
+      out += `control properties, dataset bindings) that only the xref DB records, so no other source `;
+      out += `here could add to it.\n\n`;
+    }
     out += `Before concluding it is unused, confirm the name is written exactly as stored — a `;
     out += `misspelling is indistinguishable from a genuine miss. Check it with \`search\`/\`get_object_info\`.\n`;
     return { content: [{ type: 'text', text: out }] };
@@ -401,7 +411,7 @@ function describeUnsearchableType(
   const suggestion = targetName.startsWith('/') ? null : ({
     edt: `/Edts/${targetName}`, report: `/Reports/${targetName}`,
     form: `/Forms/${targetName}`, query: `/Queries/${targetName}`, view: `/Views/${targetName}`,
-    'data-entity': `/DataEntityViews/${targetName}`, map: `/Maps/${targetName}`,
+    'data-entity': `/DataEntityViews/${targetName}`, map: `/Maps/${targetName}`, menu: `/Menus/${targetName}`,
   } as Record<string, string>)[targetType];
 
   let out = `# References to \`${targetName}\`\n\n`;
@@ -531,7 +541,7 @@ function reportUsesOf(request: CallToolRequest, context: XppServerContext) {
 }
 
 /**
- * The menu placements a menu-item lookup appends, read before the lookup so the
+ * The menu placements a menu-item or menu lookup appends, read before the lookup so the
  * xref reply can be sized around them. Null when none are appended.
  */
 async function menuPlacementsText(
@@ -540,14 +550,17 @@ async function menuPlacementsText(
 ): Promise<{ text: string; count: number } | null> {
   const parsed = FindReferencesArgsSchema.safeParse(request.params.arguments);
   // Menu placements are declarative metadata: not part of a code-only answer.
-  if (!parsed.success || parsed.data.targetType !== 'menu-item' || parsed.data.referencedFrom === 'code') return null;
+  if (!parsed.success || parsed.data.referencedFrom === 'code') return null;
+  const { targetType } = parsed.data;
+  if (targetType !== 'menu-item' && targetType !== 'menu') return null;
   const target = (parsed.data.targetName ?? parsed.data.name)!.trim();
   if (!target || target.startsWith('/')) return null;
   try {
-    const found = await findMenuItemPlacements(target, context.symbolIndex);
-    // A placement is a reference the xref DB did not count: do not leave "0" standing alone.
-    const note = '\n> ℹ️ The cross-reference database does not record where a menu holds an item; the ' +
-      'placements below are read from the AxMenu / AxMenuExtension files.\n';
+    const found = await (targetType === 'menu' ? findMenuPlacements : findMenuItemPlacements)(target, context.symbolIndex);
+    // The xref DB lists a menu item's menus only as of the last build with cross-references, and for
+    // a menu it is not asked for them: do not leave its count standing alone.
+    const note = '\n> ℹ️ The placements below are read from the AxMenu / AxMenuExtension files' +
+      `${targetType === 'menu' ? ' and are not part of the count above' : '; the count above can include the same ones'}.\n`;
     return { text: `${note}\n${renderPlacements(target, found).join('\n')}\n`, count: found.placements.length };
   } catch {
     return null; /* the placement scan is an addition, never the reason a where-used fails */
@@ -780,7 +793,9 @@ async function findReferencesCore(
       if (status === 'empty') {
         let out = `# References to \`${targetName}\`\n\n**Total:** 0 reference(s) found\n` +
           `_Source: ${sourceLabel} — declarative metadata references_\n\n` +
-          `The cross-reference database has no references to this target, from metadata or from X++ code. ` +
+          (targetType === 'menu'
+            ? `The cross-reference database was queried and matched no rows. ${MENU_LOOKUP_SCOPE} `
+            : `The cross-reference database has no references to this target, from metadata or from X++ code. `) +
           `Resolved xref path(s):\n`;
         for (const t of bridgeTargets) out += `- \`${t}\`\n`;
         out += `\nIf you expected results, check the name and \`targetType\`. The cross-references are only as ` +

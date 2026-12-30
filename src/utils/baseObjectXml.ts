@@ -88,11 +88,12 @@ export async function findBaseObjectXml(
     if (content) return content;
   }
 
-  // 2b. A type the index build never extracts has no symbols row, so steps 1 and 3
-  //     cannot find it, and step 2 looks in the configured model only — a STANDARD
-  //     object of that type would never be read. Look in every model of every
-  //     package root instead (~3,000 probes, ~200 ms on a full PackagesLocalDirectory).
-  const unindexedFolder = UNINDEXED_AOT_FOLDERS[objectType];
+  // 2b. An index built before a type was extracted, or no index (a write-only
+  //     companion), has no symbols row, so steps 1 and 3 cannot find the object, and
+  //     step 2 looks in the configured model only — a STANDARD object of that type
+  //     would never be read. Look in every model of every package root instead
+  //     (~3,000 probes, ~200 ms on a full PackagesLocalDirectory).
+  const unindexedFolder = SCANNED_WHEN_NOT_INDEXED[objectType];
   if (unindexedFolder) {
     const fileName = `${objectName.toLowerCase()}.xml`;
     const [found] = await findAotFilesInAllPackages(unindexedFolder, n => n.toLowerCase() === fileName);
@@ -112,9 +113,5 @@ export async function findBaseObjectXml(
   return null;
 }
 
-/**
- * Object types scripts/extract-metadata.ts does not extract, so the symbol index
- * has no row for a shipped one: an AxMenu (OrganizationAdministration, …) is
- * reachable only on disk.
- */
-const UNINDEXED_AOT_FOLDERS: Record<string, string> = { menu: 'AxMenu' };
+/** Types looked up in every package when the index has no row: one built by an older version has no menus. */
+const SCANNED_WHEN_NOT_INDEXED: Record<string, string> = { menu: 'AxMenu' };
