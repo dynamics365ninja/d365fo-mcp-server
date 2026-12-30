@@ -106,6 +106,28 @@ function writeClass(w: RowWriter): void {
   }));
 }
 
+/** What the report uses and the cross-reference database does not record. */
+function writeReport(w: RowWriter): void {
+  const { name, model, data } = w.input;
+  w.symbol({});
+  // JSON from an older extract, or a file that could not be read: no row, so the report
+  // counts as not read.
+  if (!Array.isArray(data.reportReferences)) return;
+  // A report that uses nothing of the kind gets one row without a target: it was read.
+  const references = data.reportReferences.length > 0 ? data.reportReferences : [{ kind: '', target: '', place: '' }];
+  for (const { kind, target, place, uses } of references) {
+    w.row(
+      'INSERT INTO report_references (report_name, target_kind, target, place, uses, model) VALUES (?, ?, ?, ?, ?, ?)',
+      name,
+      kind,
+      target,
+      place,
+      uses ?? null,
+      model,
+    );
+  }
+}
+
 const WRITE_MAP_BINDING = `
   INSERT INTO map_mappings (map_name, mapping_table, field_connections, model)
   VALUES (?, ?, ?, ?) ON CONFLICT(map_name, mapping_table, model) DO UPDATE SET field_connections = excluded.field_connections`;
@@ -414,7 +436,7 @@ const WRITERS: Partial<Record<XppSymbol['type'], (w: RowWriter) => void>> = {
   view: writeView,
   edt: writeEdt,
   enum: w => w.symbol({}),
-  report: w => w.symbol({}),
+  report: writeReport,
   query: w => w.symbol({ description: w.input.data.title || w.input.data.label }),
   'security-privilege': writePrivilege,
   'security-duty': writeDuty,
@@ -469,6 +491,7 @@ const DETAIL_TABLES: Partial<Record<XppSymbol['type'], ReadonlyArray<readonly [t
   'service-group': [['service_group_members', 'group_name']],
   'security-policy': [['security_policies', 'policy_name']],
   macro: [['macro_defines', 'macro_name']],
+  report: [['report_references', 'report_name']],
 };
 
 /**

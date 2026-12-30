@@ -521,6 +521,17 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`find_references` lists the reports that use a table field, a table method, an enum, a
+  label or another report.** The cross-reference database records the table, query or class
+  behind a report, but not these uses, so a field that only a report shows looked unused,
+  and 16 reports were missing for the label `@GLS223107`. The index now stores them (new
+  table `report_references`). The reply lists the reports in their own section, with the
+  data set field and how often the design uses it, also without a cross-reference database.
+  `total` does not count them; `structuredContent` has their number as `reports`, or no
+  `reports` when it is not known, as for a whole table. Extract the metadata again and
+  rebuild the index to get it. Until then the reply says how many reports were not
+  searched.
+
 - **A search right after one containing a stray quote no longer loses results.** A query
   such as `a"b` is not valid full-text syntax, and SQLite reported its error again on the
   next search as well, whatever that one asked for. That search then fell back to matching
