@@ -1,3 +1,7 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   isAuthFailure, isUnmapped, parseChangesetId, parseDetectedChanges, parsePendingXml, parseWorkfold, redact, serverPathFor,
@@ -8,7 +12,7 @@ import {
 } from '../../src/tools/sdlc/tfvc/rest.js';
 import { buildScope, checkPaths, inScope, suggestTfignore } from '../../src/tools/sdlc/tfvc/scope.js';
 import { TfvcInputSchema } from '../../src/tools/sdlc/tfvc/contract.js';
-import { loginArgs } from '../../src/tools/sdlc/tfvc/tfExe.js';
+import { chooseTf, loginArgs, tfCandidates } from '../../src/tools/sdlc/tfvc/tfExe.js';
 import { planWorkItems, tfvcTool } from '../../src/tools/sdlc/tfvcTool.js';
 import { resolveTfvcConfig } from '../../src/config/tfvc.js';
 import { isToolEnabled } from '../../src/server/serverMode.js';
@@ -138,6 +142,71 @@ describe('tfvc output parsing', () => {
     expect(isUnmapped(String.raw`There is no working folder mapping for C:\Windows\Temp.`)).toBe(true);
     expect(isUnmapped('Unable to determine the workspace. You may be able to correct this by running tf workspaces /collection:...')).toBe(true);
     expect(redact('/login:.,secret-pat failed for secret-pat', 'secret-pat')).toBe('/login:.,*** failed for ***');
+  });
+});
+
+describe('tfvc choice of TF.exe', () => {
+  const TF = '\\Common7\\IDE\\CommonExtensions\\Microsoft\\TeamFoundation\\Team Explorer\\TF.exe';
+  const VS2019 = 'C:\\Program Files (x86)\\Microsoft Visual Studio\\2019\\Enterprise';
+  const VS = 'C:\\Program Files\\Microsoft Visual Studio\\2022\\Professional';
+  const VS18 = 'C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise';
+  const runner = (knows: Record<string, string>) => vi.fn(async (tf: string, _args: string[], options: { cwd?: string }) => (knows[options.cwd!] === tf
+    ? { code: 0, stdout: WORKFOLD, stderr: '', timedOut: false }
+    : { code: 100, stdout: '', stderr: 'Unable to determine the source control server.', timedOut: false }));
+
+  it('offers the TF.exe of each installation that has one, in the order of the installations', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tfvc-tf-'));
+    try {
+      const installations = ['18', 'no-team-explorer', '2022'].map(v => path.join(root, v));
+      const tf = (dir: string) => path.join(dir, ...TF.split('\\').filter(Boolean));
+      for (const dir of [installations[0], installations[2]]) {
+        fs.mkdirSync(path.dirname(tf(dir)), { recursive: true });
+        fs.writeFileSync(tf(dir), '');
+      }
+      expect(await tfCandidates(undefined, installations)).toEqual([tf(installations[0]), tf(installations[2])]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('lets a configured path win, and never replaces a wrong one', async () => {
+    const existing = fileURLToPath(import.meta.url);
+    expect(await tfCandidates(existing)).toEqual([existing]);
+    expect(await tfCandidates(path.join(path.dirname(existing), 'missing', 'TF.exe'))).toEqual([]);
+  });
+
+  it('takes the first TF.exe that knows the workspace, and remembers it for the folder', async () => {
+    const run = runner({ 'K:\\ContosoMain': VS + TF });
+    const candidates = [VS18 + TF, VS + TF, VS2019 + TF];
+    expect(await chooseTf(candidates, ['K:\\ContosoUnmapped', 'K:\\ContosoMain'], run)).toBe(VS + TF);
+    expect(run).toHaveBeenCalledTimes(4);
+    expect(await chooseTf(candidates, ['k:\\contosomain'], run)).toBe(VS + TF);
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps the first one when none knows the workspace, and asks again next time', async () => {
+    const candidates = [VS + TF, VS2019 + TF];
+    expect(await chooseTf(candidates, ['K:\\ContosoLater'], runner({}))).toBe(VS + TF);
+    expect(await chooseTf(candidates, ['K:\\ContosoLater'], runner({ 'K:\\ContosoLater': VS2019 + TF }))).toBe(VS2019 + TF);
+  });
+
+  it('does not remember an older TF.exe chosen only because a newer one timed out', async () => {
+    const candidates = [VS18 + TF, VS + TF];
+    const slow = vi.fn(async (tf: string) => ({ code: tf === VS + TF ? 0 : -1, stdout: '', stderr: '', timedOut: tf !== VS + TF }));
+    expect(await chooseTf(candidates, ['K:\\ContosoSlow'], slow)).toBe(VS + TF);
+    expect(await chooseTf(candidates, ['K:\\ContosoSlow'], runner({ 'K:\\ContosoSlow': VS18 + TF }))).toBe(VS18 + TF);
+  });
+
+  it('forgets a remembered TF.exe that is no longer a candidate', async () => {
+    const run = runner({ 'K:\\ContosoMoved': VS + TF });
+    expect(await chooseTf([VS18 + TF, VS + TF], ['K:\\ContosoMoved'], run)).toBe(VS + TF);
+    expect(await chooseTf([VS18 + TF, VS2019 + TF], ['K:\\ContosoMoved'], run)).toBe(VS18 + TF);
+  });
+
+  it('does not probe a single TF.exe', async () => {
+    const run = runner({});
+    expect(await chooseTf([VS + TF], ['K:\\ContosoSingle'], run)).toBe(VS + TF);
+    expect(run).not.toHaveBeenCalled();
   });
 });
 

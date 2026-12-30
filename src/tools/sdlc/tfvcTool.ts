@@ -22,7 +22,7 @@ import {
   workItemsBatchUrl, type Fetcher, type WorkItemSummary, type WorkItemTypeInfo,
 } from './tfvc/rest.js';
 import { buildScope, checkPaths, inScope, normalizeWindowsPath, suggestTfignore, type TfvcScope } from './tfvc/scope.js';
-import { MAX_COMMAND_CHARS, commandLength, locateTf, runTf, type TfResult } from './tfvc/tfExe.js';
+import { MAX_COMMAND_CHARS, chooseTf, commandLength, runTf, tfCandidates, type TfResult } from './tfvc/tfExe.js';
 
 type Reply = { isError?: true; content: Array<{ type: 'text'; text: string }> };
 const reply = (data: unknown, isError = false): Reply => ({
@@ -40,6 +40,12 @@ const AUTH_MESSAGE = 'The Azure DevOps server refused the request (no or invalid
 
 /** The local commands run without the PAT, so a refused sign-in cannot be answered by setting one. */
 const LOCAL_AUTH_MESSAGE = 'TF.exe needed the Azure DevOps server for this command and has no cached sign-in for it. This command does not use the PAT: ask the user to connect to the collection once in Visual Studio on this VM, then retry. Never ask for a password or token in the chat.';
+
+/** What to try when TF.exe does not know the workspace: it may be the TF.exe of another version. */
+const tfPathHint = (tf: string) =>
+  `The TF.exe used was ${tf}. If the workspace works in Visual Studio, set tfvc.tfPath (D365FO_TF_PATH) to the TF.exe of that Visual Studio and restart MCP.`;
+const withTfHint = (output: string, tf: string) =>
+  (/Unable to determine the source control server/i.test(output) ? `${output}\n${tfPathHint(tf)}` : output);
 
 /** Test seam: the REST transport. */
 export const tfvcDeps: { fetcher: Fetcher } = { fetcher: (url, init) => fetch(url, init) };
@@ -95,7 +101,7 @@ export async function scopedStatus(tf: string, scope: TfvcScope, config: TfvcCon
     const out = `${xml.stdout}\n${xml.stderr}`;
     if (xml.code !== 0 && !/<Status\b/i.test(xml.stdout)) {
       if (isUnmapped(out)) result.unmapped.push(root.path);
-      else result.errors.push(`${root.path}: ${clip(out.trim(), 600)}`);
+      else result.errors.push(`${root.path}: ${withTfHint(clip(out.trim(), 600), tf)}`);
       continue;
     }
     const detailed = await runTf(tf, [...base, '/format:detailed', '/noprompt'], options);
@@ -113,15 +119,26 @@ export async function scopedStatus(tf: string, scope: TfvcScope, config: TfvcCon
   return result;
 }
 
+/** The folders of the scope to look for a workspace in. */
+const scopeFolders = (scope: TfvcScope) => scope.roots.filter(r => r.file || fs.existsSync(r.path)).map(r => cwdFor(r.path));
+
+/** `tf vc workfold` in the folder of `dir`: answered from the local workspace cache. */
+const workfold = (tf: string, dir: string, config: TfvcConfig) =>
+  runTf(tf, ['vc', 'workfold', '/noprompt'], { cwd: cwdFor(dir), timeoutMs: config.timeoutMs });
+
+const collectionUnknown = (tf: string, res?: TfResult) => fail('TFVC_COLLECTION_UNKNOWN',
+  `The collection URL could not be read from the workspace. ${tfPathHint(tf)} Otherwise set D365FO_TFVC_COLLECTION (e.g. https://dev.azure.com/<organization>) and restart MCP.`,
+  { tf, ...(res ? { exitCode: res.code, output: tfOutput(res) } : {}) });
+
 /**
- * The collection of the workspace that maps `dir`. Read every time: the active project can change
+ * The collection of the workspace that maps `dir`, or the failure to answer with. Read every time: the active project can change
  * while the server runs, and work items must be updated in the collection the check-in went to.
  */
-async function collectionUrl(tf: string, dir: string | undefined, config: TfvcConfig): Promise<string | undefined> {
+async function collectionUrl(tf: string, dir: string | undefined, config: TfvcConfig): Promise<string | Reply> {
   if (config.collectionUrl) return config.collectionUrl;
-  if (!dir) return undefined;
-  const res = await runTf(tf, ['vc', 'workfold', '/noprompt'], { cwd: cwdFor(dir), timeoutMs: config.timeoutMs });
-  return parseWorkfold(res.stdout).collection;
+  if (!dir) return collectionUnknown(tf);
+  const res = await workfold(tf, dir, config);
+  return parseWorkfold(res.stdout).collection ?? collectionUnknown(tf, res);
 }
 
 const firstFolder = (scope: TfvcScope) =>
@@ -178,7 +195,7 @@ async function onFiles(input: Extract<TfvcInput, { action: 'add' | 'delete' | 'u
   const res = await runTf(tf, args, { cwd: cwdFor(path.dirname(check.accepted[0])), timeoutMs: config.timeoutMs });
   if (input.action === 'diff') {
     const text = stripBom(`${res.stdout}${res.stderr ? `\n${res.stderr}` : ''}`);
-    if (res.code !== 0 && !res.stdout.trim()) return signInFailure(text) ?? fail('TFVC_DIFF_FAILED', clip(text.trim()), { exitCode: res.code });
+    if (res.code !== 0 && !res.stdout.trim()) return signInFailure(text) ?? fail('TFVC_DIFF_FAILED', withTfHint(clip(text.trim()), tf), { exitCode: res.code });
     return reply({ diff: clip(text, DIFF_CHARS), ...(text.length > DIFF_CHARS ? { truncated: true } : {}) });
   }
   if (res.code !== 0) {
@@ -190,7 +207,7 @@ async function onFiles(input: Extract<TfvcInput, { action: 'add' | 'delete' | 'u
     return fail(partial ? 'TFVC_PARTIAL' : 'TFVC_COMMAND_FAILED',
       `tf ${input.action} exited ${res.code}${res.timedOut ? ' (timed out)' : ''}: it did not succeed for ` +
       `${partial ? 'some or all of the files' : check.accepted.length > 1 ? 'the files' : 'the file'}. status shows what is pending now.`,
-      { files: check.accepted, output });
+      { files: check.accepted, output: withTfHint(output, tf) });
   }
   return reply({
     done: input.action, files: check.accepted, output: tfOutput(res),
@@ -210,7 +227,7 @@ function signInFailure(output: string): Reply | undefined {
  * when the mappings cannot be read. `vc workfold` answers from the local workspace cache.
  */
 async function unmappedReply(files: string[], tf: string, config: TfvcConfig, output?: string): Promise<Reply | undefined> {
-  const res = await runTf(tf, ['vc', 'workfold', '/noprompt'], { cwd: cwdFor(path.dirname(files[0])), timeoutMs: config.timeoutMs });
+  const res = await workfold(tf, path.dirname(files[0]), config);
   if (res.code !== 0 && !isUnmapped(`${res.stdout}\n${res.stderr}`)) return undefined;
   const { mappings } = parseWorkfold(res.stdout);
   if (files.some(f => serverPathFor(f, mappings))) return undefined;
@@ -243,10 +260,17 @@ function serverFailure(out: string): Reply | undefined {
  * the workspace (which may belong to someone else), only on the server items.
  */
 async function toServer(files: string[], tf: string, config: TfvcConfig): Promise<{ items: string[]; collection: string } | Reply> {
-  const res = await runTf(tf, ['vc', 'workfold', '/noprompt'], { cwd: cwdFor(path.dirname(files[0])), timeoutMs: config.timeoutMs });
+  const res = await workfold(tf, path.dirname(files[0]), config);
+  if (res.code !== 0) {
+    // Without the mappings there is no server path, so the collection URL alone would not help.
+    const details = { tf, exitCode: res.code, output: tfOutput(res) };
+    return isUnmapped(details.output)
+      ? fail('TFVC_UNMAPPED', `Not under a TFVC working folder mapping that this TF.exe knows. ${tfPathHint(tf)}`, { unmapped: files, ...details })
+      : fail('TFVC_WORKSPACE_UNKNOWN', `The workspace of these files could not be read. ${tfPathHint(tf)}`, details);
+  }
   const wf = parseWorkfold(res.stdout);
   const collection = config.collectionUrl ?? wf.collection;
-  if (!collection) return fail('TFVC_COLLECTION_UNKNOWN', 'The collection URL could not be read from the workspace; set D365FO_TFVC_COLLECTION and restart MCP.');
+  if (!collection) return collectionUnknown(tf, res);
   const items: string[] = [];
   const unmapped: string[] = [];
   for (const f of files) {
@@ -445,8 +469,9 @@ async function checkin(input: Extract<TfvcInput, { action: 'checkin' }>, tf: str
   let collection: string | undefined;
   if (items.length) {
     if (!config.pat) return fail('TFVC_PAT_MISSING', `Work items need the Azure DevOps REST API. ${AUTH_MESSAGE}`);
-    collection = await collectionUrl(tf, path.dirname(files[0]), config);
-    if (!collection) return fail('TFVC_COLLECTION_UNKNOWN', 'The collection URL could not be read from the workspace; set D365FO_TFVC_COLLECTION (e.g. https://dev.azure.com/<organization>) and restart MCP.');
+    const found = await collectionUrl(tf, path.dirname(files[0]), config);
+    if (isReply(found)) return found;
+    collection = found;
     const planned = await planWorkItems(items, input.resolveState, collection, config.pat, config);
     if (planned.errors.length) {
       return fail('TFVC_WORKITEM_INVALID', 'Nothing was checked in: fix the work items first.', { errors: planned.errors, workItems: planned.plan.map(planView) });
@@ -495,7 +520,7 @@ async function checkin(input: Extract<TfvcInput, { action: 'checkin' }>, tf: str
 async function workitem(input: Extract<TfvcInput, { action: 'workitem' }>, tf: string, scope: TfvcScope, config: TfvcConfig) {
   if (!config.pat) return fail('TFVC_PAT_MISSING', AUTH_MESSAGE);
   const collection = await collectionUrl(tf, firstFolder(scope), config);
-  if (!collection) return fail('TFVC_COLLECTION_UNKNOWN', 'The collection URL could not be read from the workspace; set D365FO_TFVC_COLLECTION and restart MCP.');
+  if (isReply(collection)) return collection;
   const ids = [...new Set(input.ids)];
   const res = await adoRequest('GET', workItemsBatchUrl(collection, ids), config.pat, undefined, tfvcDeps.fetcher);
   if (!res.ok) return fail(res.status === 401 || res.status === 203 ? 'TFVC_AUTH' : 'TFVC_REST_FAILED', adoError(res));
@@ -520,6 +545,16 @@ function tfignore() {
   });
 }
 
+/**
+ * Where to look for the workspace: the first file of the call, for the actions that run in its
+ * folder, else the scope. A refused path (e.g. a network path) is not touched.
+ */
+function workspaceFolders(input: TfvcInput, scope: TfvcScope): string[] {
+  const paths = 'path' in input ? [input.path] : 'paths' in input && input.action !== 'checkin' ? input.paths : undefined;
+  if (!paths) return scopeFolders(scope);
+  return checkPaths(paths, null).accepted.slice(0, 1).map(p => cwdFor(path.dirname(p)));
+}
+
 export async function tfvcTool(args: unknown) {
   try {
     const parsed = TfvcInputSchema.safeParse(args);
@@ -534,14 +569,15 @@ export async function tfvcTool(args: unknown) {
     if (process.platform !== 'win32') return fail('TFVC_UNSUPPORTED', 'TF.exe runs only on the Windows D365FO VM.');
     if (input.action === 'tfignore') return tfignore();
     const config = resolveTfvcConfig();
-    const tf = await locateTf(config.tfPath);
-    if (!tf) {
+    const candidates = await tfCandidates(config.tfPath);
+    if (!candidates.length) {
       return fail('TFVC_TF_NOT_FOUND', config.tfPath
         ? `D365FO_TF_PATH points to ${config.tfPath}, which does not exist.`
-        : 'TF.exe was not found (vswhere and the Visual Studio 2022/2019 folders). Set D365FO_TF_PATH to Team Explorer\'s TF.exe and restart MCP.');
+        : 'TF.exe was not found in any Visual Studio installation. Set D365FO_TF_PATH to Team Explorer\'s TF.exe and restart MCP.');
     }
     const scope = await currentScope(config);
     if (!scope.roots.length) return fail('TFVC_NO_SCOPE', 'No folder is in scope: there is no active custom model or project, and no tfvc.extraPaths.', { notes: scope.notes });
+    const tf = await chooseTf(candidates, workspaceFolders(input, scope), runTf);
     switch (input.action) {
       case 'status': return await status(tf, scope, config);
       case 'add':
@@ -562,13 +598,16 @@ export async function tfvcTool(args: unknown) {
 
 // ── TFVC fallbacks for d365fo_file(action="undo") and get_workspace_info(changes=true) ──
 
-/** TF.exe, when the tool is enabled and TF.exe exists; else undefined (callers keep their git-only path). */
-async function enabledTf(): Promise<{ tf: string; config: TfvcConfig } | undefined> {
+/**
+ * TF.exe for the workspace of the folders, when the tool is enabled and TF.exe exists; else
+ * undefined (callers keep their git-only path).
+ */
+async function enabledTf(folders: (config: TfvcConfig) => string[] | Promise<string[]>): Promise<{ tf: string; config: TfvcConfig } | undefined> {
   if (!isTfvcEnabled() || process.platform !== 'win32') return undefined;
   try {
     const config = resolveTfvcConfig();
-    const tf = await locateTf(config.tfPath);
-    return tf ? { tf, config } : undefined;
+    const candidates = await tfCandidates(config.tfPath);
+    return candidates.length ? { tf: await chooseTf(candidates, await folders(config), runTf), config } : undefined;
   } catch {
     return undefined;
   }
@@ -579,7 +618,7 @@ async function enabledTf(): Promise<{ tf: string; config: TfvcConfig } | undefin
  * whether the file is one the tool may change: undo through d365fo_file obeys the same scope.
  */
 export async function tfvcPendingChange(filePath: string): Promise<{ tf: string; config: TfvcConfig; change: TfPendingChange; inScope: boolean } | undefined> {
-  const env = await enabledTf();
+  const env = await enabledTf(() => [cwdFor(path.dirname(filePath))]);
   if (!env) return undefined;
   const res = await runTf(env.tf, ['vc', 'status', filePath, '/format:xml', '/noprompt'], { cwd: cwdFor(path.dirname(filePath)), timeoutMs: env.config.timeoutMs });
   if (!/<Status\b/i.test(res.stdout)) return undefined;
@@ -600,7 +639,7 @@ export async function tfvcUndoFile(tf: string, config: TfvcConfig, filePath: str
  * scope is mapped.
  */
 export async function tfvcWorkspaceChanges(): Promise<string | undefined> {
-  const env = await enabledTf();
+  const env = await enabledTf(async config => scopeFolders(await currentScope(config)));
   if (!env) return undefined;
   const scope = await currentScope(env.config);
   if (!scope.roots.length) return undefined;

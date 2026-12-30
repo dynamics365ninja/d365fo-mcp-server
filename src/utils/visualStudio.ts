@@ -4,41 +4,96 @@
  * extension is recognised by a file it ships.
  */
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-/** Installation folders from `vswhere -property installationPath`, one per line. */
-export function parseVswhereOutput(stdout: string): string[] {
-  return stdout.split(/\r?\n/).map(l => l.trim()).filter(l => /^[A-Za-z]:\\/.test(l));
+/**
+ * SQL Server Management Studio 21+ is a Visual Studio based product that vswhere lists too, even
+ * before Visual Studio. It has no F&O tools, and its TF.exe does not see Visual Studio's workspaces.
+ */
+const SSMS_PRODUCT_ID = 'Microsoft.VisualStudio.Product.Ssms';
+
+/** Installation folders from `vswhere -format json`, in its order, without Management Studio. */
+export function parseVswhereOutput(json: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return (parsed as Array<{ installationPath?: unknown; productId?: unknown }>)
+    .filter(i => i.productId !== SSMS_PRODUCT_ID)
+    .map(i => i.installationPath)
+    .filter((p): p is string => typeof p === 'string' && /^[A-Za-z]:\\/.test(p));
+}
+
+/** Folders were named by the product year up to Visual Studio 2022, by the major version since. */
+const YEAR_TO_MAJOR: Record<string, number> = { 2010: 10, 2012: 11, 2013: 12, 2015: 14, 2017: 15, 2019: 16, 2022: 17 };
+
+/** The major version behind a folder name such as "18", "2022" or "Visual Studio 18"; undefined for other names. */
+export function visualStudioMajor(folderName: string): number | undefined {
+  const version = /^(?:Visual Studio )?(\d+)$/i.exec(folderName)?.[1];
+  if (!version) return undefined;
+  // An unknown year must not pass for a version far newer than any other.
+  return YEAR_TO_MAJOR[version] ?? (version.length < 4 ? Number(version) : undefined);
+}
+
+/** Version folders directly under `parent`, newest version first; none when it cannot be read. */
+export function visualStudioVersionFolders(parent: string, minMajor = 0): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(parent);
+  } catch {
+    return [];
+  }
+  return names
+    .map(name => ({ name, major: visualStudioMajor(name) ?? -1 }))
+    .filter(v => v.major >= minMajor)
+    .sort((a, b) => b.major - a.major)
+    .map(v => path.join(parent, v.name));
+}
+
+/** `<Program Files>\Microsoft Visual Studio\<version>\<edition>` of any version, newest first. */
+function standardInstallations(programFiles: string[]): string[] {
+  return programFiles
+    .flatMap(root => visualStudioVersionFolders(path.join(root, 'Microsoft Visual Studio')))
+    .sort((a, b) => visualStudioMajor(path.basename(b))! - visualStudioMajor(path.basename(a))!)
+    .flatMap(version => {
+      try {
+        return readdirSync(version).map(edition => path.join(version, edition));
+      } catch {
+        return [];
+      }
+    })
+    .filter(dir => existsSync(path.join(dir, 'Common7', 'IDE')));
 }
 
 /**
- * Visual Studio installation folders: every instance vswhere knows (2022, 2026, previews, any
- * edition), else the standard paths.
+ * Visual Studio installation folders, newest version first: every instance vswhere knows (previews
+ * and any edition included), then the standard folders. SQL Server Management Studio is left out.
  */
 export async function visualStudioInstallations(): Promise<string[]> {
+  const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files';
   const programFilesX86 = process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)';
   const vswhere = path.join(programFilesX86, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
-  const found = new Set<string>();
+  let known: string[] = [];
   if (existsSync(vswhere)) {
     try {
-      const { stdout } = await execFileAsync(vswhere, ['-all', '-prerelease', '-products', '*', '-property', 'installationPath'],
-        { timeout: 15_000, windowsHide: true });
-      for (const p of parseVswhereOutput(stdout)) found.add(p);
-    } catch { /* fall back to the standard paths */ }
+      const { stdout } = await execFileAsync(vswhere, ['-all', '-prerelease', '-products', '*', '-sort', '-format', 'json', '-utf8'],
+        { timeout: 15_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+      known = parseVswhereOutput(stdout);
+    } catch { /* fall back to the standard folders */ }
   }
-  const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files';
-  for (const version of ['18', '2022']) {
-    for (const edition of ['Enterprise', 'Professional', 'Community']) {
-      const p = path.join(programFiles, 'Microsoft Visual Studio', version, edition);
-      if (existsSync(p)) found.add(p);
-    }
+  const found = new Map<string, string>();
+  for (const dir of [...known, ...standardInstallations([programFiles, programFilesX86])]) {
+    if (!found.has(dir.toLowerCase())) found.set(dir.toLowerCase(), dir);
   }
-  return [...found];
+  return [...found.values()];
 }
 
 /** Extension folders of the given installations, in installation order. */

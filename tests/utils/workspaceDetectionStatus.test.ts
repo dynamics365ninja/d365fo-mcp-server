@@ -48,7 +48,7 @@ describe('workspace detection status', () => {
     // The pass is one route among several; the packagePath and solutions-path
     // scans run after it and .mcp.json may settle the model outright.
     // Priority 4 (well-known VS project directories) reads the real
-    // %USERPROFILE%\Documents\Visual Studio 2022\Projects on the dev's own
+    // %USERPROFILE%\Documents\Visual Studio <version>\Projects on the dev's own
     // machine — override it, and unset the env-var routes, so a real D365FO
     // solution sitting there doesn't leak a false positive into the test.
     const empty = await makeTempWorkspace();

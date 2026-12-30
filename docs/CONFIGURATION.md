@@ -218,7 +218,7 @@ Pending changes, check-in and work items for metadata under Team Foundation Vers
 | Key | Asked | Env var | Default | Description |
 | --- | --- | --- | --- | --- |
 | `tfvc.enabled` | advanced | `D365FO_TFVC_ENABLED` | `false` | Publish the optional tfvc tool: pending changes, add/delete/undo/diff and check-in with work items for a D365FO VM whose metadata is under Team Foundation Version Control (a local workspace). Also lets d365fo_file(action="undo") and get_workspace_info(changes=true) use TFVC for files outside git. |
-| `tfvc.tfPath` | advanced | `D365FO_TF_PATH` | — | Team Explorer's TF.exe. Left empty, it is found with vswhere and then in the usual Visual Studio 2022/2019 folders. |
+| `tfvc.tfPath` | advanced | `D365FO_TF_PATH` | — | Team Explorer's TF.exe. Left empty, the server tries the TF.exe of each installed Visual Studio, newest first, and uses the first that recognizes your TFVC workspace. |
 | `tfvc.collectionUrl` | advanced | `D365FO_TFVC_COLLECTION` | — | e.g. https://dev.azure.com/<organization>. Left empty, it is read from `tf vc workfold`. Used for the work item REST calls. |
 | `tfvc.extraPaths` | advanced | `D365FO_TFVC_EXTRA_PATHS` | — | By default the tool acts only inside the active model's folder (plus its descriptor) and the active .rnrproj's folder. List more folders here, e.g. the folders of other custom models. |
 | `tfvc.resolveState` | advanced | `D365FO_TFVC_RESOLVE_STATE` | — | Normally the state comes from the work item type, as Visual Studio does it: the transition from the current state whose actions contain Microsoft.VSTS.Actions.Checkin. Set this only to force one state for every resolve. |
