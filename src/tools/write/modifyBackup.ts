@@ -6,8 +6,11 @@
  * createBackup=false. The copy is taken BEFORE the operation runs, as it always was,
  * so a write can never land without one; what changed is that it is removed again
  * when the call ends without having changed the file. A refused operation used to
- * leave a copy of an untouched file beside the AOT source on every call — four
- * refused calls on one view, four copies.
+ * leave a copy of an untouched file on every call — four refused calls on one view,
+ * four copies.
+ *
+ * The copies live beside the index database, never in the packages folder: there TFVC
+ * listed each one as a pending add. They expire after BACKUP_DAYS.
  */
 
 import * as fs from 'fs/promises';
@@ -15,8 +18,50 @@ import { constants as FS_CONSTANTS } from 'fs';
 import path from 'path';
 import util from 'util';
 import { execFile } from 'child_process';
+import { traceStateDir } from '../../config/trace.js';
 import { sayOncePerSession } from '../../utils/repeatedNotes.js';
 import { lookupCreatedArtifact } from '../../workspace/createdArtifactLedger.js';
+
+const BACKUP_DAYS = 30;
+
+const backupRoot = (): string => path.join(traceStateDir(), 'backups');
+
+/** The folder for a file's copies: `<state>/backups/<Package>/<Model>/Ax<Type>`. */
+export function backupDirFor(filePath: string): string {
+  const folders = path.dirname(path.resolve(filePath)).split(/[\\/]/).filter(f => f && !f.includes(':'));
+  return path.join(backupRoot(), ...folders.slice(-3));
+}
+
+const BACKUP_NAME = /\.xml\.backup-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})(?:-\d+)?$/i;
+
+/**
+ * When a backup was taken, from its name; NaN for any other file. Not from the file's
+ * date: Windows gives a copy the modified date of its original, so a new backup of an old
+ * object would look expired.
+ */
+function backupTime(name: string): number {
+  const m = BACKUP_NAME.exec(name);
+  return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) : NaN;
+}
+
+/** Deletes the expired backups below `dir`. What cannot be read or deleted is left. */
+async function deleteExpiredBackups(dir: string, before: number): Promise<void> {
+  try {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) await deleteExpiredBackups(full, before);
+      else if (entry.isFile() && backupTime(entry.name) < before) {
+        // Locked, or another server was first.
+        try { await fs.rm(full, { force: true }); } catch { /* the next server start tries again */ }
+      }
+    }
+  } catch { /* not readable: the backup just taken does not depend on it */ }
+}
+
+let cleanup: Promise<void> | undefined;
+
+/** Resolves when the clean-up this process started is done (at once when it started none). */
+export const expiredBackupsDeleted = (): Promise<void> => cleanup ?? Promise.resolve();
 
 /**
  * Create file backup and verify it was written successfully.
@@ -34,17 +79,21 @@ import { lookupCreatedArtifact } from '../../workspace/createdArtifactLedger.js'
  */
 export async function createFileBackup(filePath: string): Promise<string> {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace(/Z$/, '');
-  const base = `${filePath}.backup-${timestamp}`;
+  const dir = backupDirFor(filePath);
+  const base = path.join(dir, `${path.basename(filePath)}.backup-${timestamp}`);
 
   for (let attempt = 0; ; attempt++) {
     const backupPath = attempt === 0 ? base : `${base}-${attempt}`;
     try {
+      await fs.mkdir(dir, { recursive: true });
       await fs.copyFile(filePath, backupPath, FS_CONSTANTS.COPYFILE_EXCL);
       // Confirm the backup has non-zero size before proceeding
       const stat = await fs.stat(backupPath);
       if (stat.size === 0) {
         throw new Error('Backup file was created but is empty');
       }
+      // Once per process, in the background: the modify does not wait for it.
+      cleanup ??= deleteExpiredBackups(backupRoot(), Date.now() - BACKUP_DAYS * 24 * 60 * 60 * 1000);
       return backupPath;
     } catch (error: any) {
       if (error?.code === 'EEXIST' && attempt < 100) {
@@ -137,7 +186,7 @@ export function keptBackupNote(pending: PendingBackup): string {
   return sayOncePerSession(
     'git-backup',
     path.win32.dirname(path.win32.dirname(pending.filePath)),
-    `\n\nℹ️ Target is not under git — kept a copy of the original: ${pending.backupPath}. ` +
+    `\n\nℹ️ Target is not under git — kept a copy of the original for ${BACKUP_DAYS} days: ${pending.backupPath}. ` +
       `Outside git, d365fo_file(action="undo") only removes files created in this session; ` +
       `it cannot revert a modify, so restore from that copy if one is needed.`,
     `\n\nℹ️ Backup: ${pending.backupPath}`,
