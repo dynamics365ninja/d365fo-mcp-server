@@ -19,6 +19,7 @@ import { ENUM_OP_SPECS } from '../write/ops/enum/specs.js';
 import { SECURITY_OP_SPECS } from '../write/ops/security/specs.js';
 import { FORM_OP_SPECS } from '../write/ops/form/specs.js';
 import { SERVICE_OP_SPECS } from '../write/ops/service/specs.js';
+import { MENU_OP_SPECS } from '../write/ops/menu/specs.js';
 
 /** Type + description for a single op parameter, keyed by parameter name. */
 export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description: string }> = {
@@ -713,8 +714,9 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
   },
   parentMenuElement: {
     type: 'string',
-    description: 'Submenu the item or submenu goes under, plain name (e.g. "Inquiries", nested ones too). Omit for the top level.',
+    description: 'Submenu the item or submenu goes under, plain name (e.g. "Inquiries", nested ones too). Omit for the top level. remove-menu-element: the submenu the element must be under.',
   },
+  menuElementName: { type: 'string', description: 'Name of the menu element to remove, or of the menu item it opens (e.g. "ContosoRentOrder").' },
   submenuName: { type: 'string', description: 'Name of the submenu to add (e.g. "ContosoRentals").' },
   submenuLabel: { type: 'string', description: 'Label id of the new submenu (e.g. "@ContosoRental:Rentals").' },
   controlNames: { type: 'string[]', description: 'Existing controls to wrap, all children of one parent (e.g. ["ClaimId","Description"]).' },
@@ -1025,6 +1027,7 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'name): one that exists elsewhere is refused, the same one under the same parent again is skipped. ' +
       'Then fill it with add-menu-item-to-menu, parentMenuElement=<submenuName>.',
   },
+  'remove-menu-element': MENU_OP_SPECS['remove-menu-element'],
   'move-control': FORM_OP_SPECS['move-control'],
   'wrap-controls': FORM_OP_SPECS['wrap-controls'],
   'add-part': FORM_OP_SPECS['add-part'],

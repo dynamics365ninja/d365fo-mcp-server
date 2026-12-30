@@ -305,7 +305,7 @@ interface ExtractionStats {
   maps: number;
   configurationKeys: number;
   licenseCodes: number;
-  /** Tiles, KPIs, resources, form parts, composite entities, workflow kinds (SIMPLE_OBJECT_KINDS). */
+  /** Menus, tiles, KPIs, resources, form parts, composite entities, workflow kinds (SIMPLE_OBJECT_KINDS). */
   otherObjects: number;
   securityPolicies: number;
   macros: number;

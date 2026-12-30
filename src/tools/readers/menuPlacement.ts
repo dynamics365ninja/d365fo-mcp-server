@@ -1,10 +1,10 @@
 /**
- * Where a menu item is placed: which menu or menu extension holds an element that
- * points at it, and under which submenu.
+ * Where a menu item, or a whole menu, is placed: which menu or menu extension holds an
+ * element that points at it, and under which submenu.
  *
- * The cross-reference database does not answer this: a menu or menu-extension
- * element names its item in <MenuItemName>, and where-used on the item came back
- * empty even though a menu extension held it. The AxMenu / AxMenuExtension files
+ * Where-used in the cross-reference database is no substitute: it came back empty for an
+ * item that a menu extension held, it is only as current as the last build with
+ * cross-references, and for a menu it asks for the uses in X++ code alone. The AxMenu / AxMenuExtension files
  * are small and there are few of them, so they are read directly — through
  * findAotFilesInAllPackages, so a standard menu and a write-only companion (no
  * index) are covered too. A read-only server has the index rows of extensions it
@@ -34,8 +34,8 @@ export interface MenuPlacement {
   /** The element's own name inside the menu. */
   elementName: string;
   menuItemType: string;
-  /** What names the item: a menu item element, a submenu that opens it, or the menu itself. */
-  via: 'item' | 'submenu' | 'menu';
+  /** What names the target: a menu item element, a submenu that opens it, the menu itself, or a reference to a menu. */
+  via: 'item' | 'submenu' | 'menu' | 'reference';
   /** Submenus from the top of the menu down to the one holding the item; empty = top level. */
   parentPath: string[];
   /** false when the top of parentPath is a submenu no read file defines (its base menu was not read). */
@@ -151,15 +151,27 @@ interface RawHit {
   file: MenuFile; elementName: string; menuItemType: string; directParent: string; via: MenuPlacement['via'];
 }
 
-const itemMatches = (xml: string, el: ElementSpan, item: string, itemType: string | undefined) => {
-  if (!same(childText(xml, el, 'MenuItemName'), item)) return null;
-  const kind = childText(xml, el, 'MenuItemType') ?? 'Display';
-  return itemType && !same(kind, itemType) ? null : kind;
+/** How an element (`type` = its i:type, null for the menu itself) names the target; null when it does not. */
+type Match = (xml: string, el: ElementSpan, type: string | null) => Pick<RawHit, 'menuItemType' | 'via'> | null;
+
+const VIA_OF_TYPE: Record<string, MenuPlacement['via']> = { AxMenuElementMenuItem: 'item', AxMenuElementSubMenu: 'submenu' };
+
+/** Elements that open a menu item. A submenu and a menu can open one too (a workspace). */
+const opensItem = (item: string, itemType: string | undefined): Match => (xml, el, type) => {
+  const via = type === null ? 'menu' : VIA_OF_TYPE[type];
+  if (!via || !same(childText(xml, el, 'MenuItemName'), item)) return null;
+  const menuItemType = childText(xml, el, 'MenuItemType') ?? 'Display';
+  return itemType && !same(menuItemType, itemType) ? null : { menuItemType, via };
 };
 
+/** Elements that include another menu. */
+const includesMenu = (menu: string): Match => (xml, el, type) =>
+  (type === 'AxMenuElementMenuReference' && same(childText(xml, el, 'MenuName'), menu)
+    ? { menuItemType: '', via: 'reference' }
+    : null);
+
 function scanCollection(
-  file: MenuFile, collection: ElementSpan | null, item: string, itemType: string | undefined,
-  parent: string, out: RawHit[],
+  file: MenuFile, collection: ElementSpan | null, target: string, match: Match, parent: string, out: RawHit[],
 ): void {
   if (!collection || collection.selfClosed) return;
   const xml = file.xml;
@@ -169,35 +181,38 @@ function scanCollection(
     if (!el) continue;
     const here = wrapped ? (childText(xml, c, 'Parent') ?? '') : parent;
     const type = iType(xml, el);
+    const hit = match(xml, el, type ?? '');
+    if (hit) out.push({ file, elementName: childText(xml, el, 'Name') ?? target, directParent: here, ...hit });
     if (type === 'AxMenuElementSubMenu') {
-      // A submenu can open a menu item itself (a workspace), besides holding elements.
-      const opens = itemMatches(xml, el, item, itemType);
-      if (opens) {
-        out.push({ file, elementName: childText(xml, el, 'Name') ?? item, menuItemType: opens, directParent: here, via: 'submenu' });
-      }
-      scanCollection(file, child(xml, el, 'Elements'), item, itemType, childText(xml, el, 'Name') ?? '', out);
-    } else if (type === 'AxMenuElementMenuItem') {
-      const kind = itemMatches(xml, el, item, itemType);
-      if (kind) out.push({ file, elementName: childText(xml, el, 'Name') ?? item, menuItemType: kind, directParent: here, via: 'item' });
+      scanCollection(file, child(xml, el, 'Elements'), target, match, childText(xml, el, 'Name') ?? '', out);
     }
   }
 }
 
 /** The placements of `menuItem` among already-read menu files. Pure: no file access. */
 export function placementsInFiles(files: MenuFile[], menuItem: string, itemType?: string): MenuPlacement[] {
+  return matchesInFiles(files, menuItem, opensItem(menuItem, itemType));
+}
+
+/** The elements among already-read menu files that include the menu `menu`. */
+export function menuReferencesInFiles(files: MenuFile[], menu: string): MenuPlacement[] {
+  return matchesInFiles(files, menu, includesMenu(menu));
+}
+
+function matchesInFiles(files: MenuFile[], target: string, match: Match): MenuPlacement[] {
   const hits: RawHit[] = [];
   for (const f of files) {
-    if (!f.xml.toLowerCase().includes(menuItem.toLowerCase())) continue; // cheap pre-filter
+    if (!f.xml.toLowerCase().includes(target.toLowerCase())) continue; // cheap pre-filter
     const rootTag = f.kind === 'menu' ? 'AxMenu' : 'AxMenuExtension';
     const m = new RegExp(`<${rootTag}\\b[^>]*>`).exec(f.xml);
     if (!m) continue;
     const root: ElementSpan = { tag: rootTag, open: m.index, openEnd: m.index + m[0].length, close: 0, end: 0, selfClosed: false };
     if (f.kind === 'menu') {
       // A menu can itself open an item (<MenuItemName> directly under AxMenu).
-      const opens = itemMatches(f.xml, root, menuItem, itemType);
-      if (opens) hits.push({ file: f, elementName: f.name, menuItemType: opens, directParent: '', via: 'menu' });
+      const hit = match(f.xml, root, null);
+      if (hit) hits.push({ file: f, elementName: f.name, directParent: '', ...hit });
     }
-    scanCollection(f, child(f.xml, root, 'Elements'), menuItem, itemType, '', hits);
+    scanCollection(f, child(f.xml, root, 'Elements'), target, match, '', hits);
   }
   const byBase = new Map<string, Map<string, string>>();
   return hits.map(h => {
@@ -232,10 +247,19 @@ export interface MenuPlacementResult {
 export async function findMenuItemPlacements(
   menuItem: string, symbolIndex: unknown, itemType?: string,
 ): Promise<MenuPlacementResult> {
+  return placementsOf(files => placementsInFiles(files, menuItem, itemType), symbolIndex);
+}
+
+/** The menus and menu extensions that include the menu `menu`. */
+export async function findMenuPlacements(menu: string, symbolIndex: unknown): Promise<MenuPlacementResult> {
+  return placementsOf(files => menuReferencesInFiles(files, menu), symbolIndex);
+}
+
+async function placementsOf(find: (files: MenuFile[]) => MenuPlacement[], symbolIndex: unknown): Promise<MenuPlacementResult> {
   const files = await readAllMenuFiles();
   const have = new Set(files.filter(f => f.kind === 'menu-extension').map(f => f.name.toLowerCase()));
   return {
-    placements: placementsInFiles(files, menuItem, itemType),
+    placements: find(files),
     filesRead: files.length,
     notRead: indexedExtensionRows(symbolIndex).filter(r => !have.has(r.name.toLowerCase())),
   };
@@ -248,22 +272,23 @@ const where = (p: MenuPlacement) => {
 };
 
 const how = (p: MenuPlacement) => {
+  if (p.via === 'reference') return `menu reference \`${p.elementName}\``;
   const type = p.menuItemType !== 'Display' ? ` (${p.menuItemType})` : '';
   if (p.via === 'submenu') return `opened by submenu \`${p.elementName}\`${type}`;
   if (p.via === 'menu') return `opened by the menu itself${type}`;
   return `element \`${p.elementName}\`${type}`;
 };
 
-/** Markdown for the placements; the same text for find_references and get_object_info. */
-export function renderPlacements(menuItem: string, r: MenuPlacementResult): string[] {
+/** Markdown for the placements of a menu item or a menu; the same text for find_references and get_object_info. */
+export function renderPlacements(target: string, r: MenuPlacementResult): string[] {
   const out = [`## Placed in menus (${r.placements.length})`, ''];
   if (r.filesRead === 0) {
     // Nothing was read, so nothing can be said about a menu: not even "not placed".
-    out.push('This server has no AxMenu / AxMenuExtension files, so where menus place this item cannot be told here. ' +
+    out.push('This server has no AxMenu / AxMenuExtension files, so where menus place this cannot be told here. ' +
       'Ask a server that runs on the dev machine (the local companion).');
   } else if (r.placements.length === 0) {
     out.push(`No menu or menu extension in the ${r.filesRead} AxMenu/AxMenuExtension files read holds an element ` +
-      `for \`${menuItem}\`.`);
+      `for \`${target}\`.`);
   } else {
     for (const p of r.placements) {
       out.push(`- ${p.container === 'menu' ? 'menu' : 'menu extension'} \`${p.name}\` (model ${p.model}): ` +

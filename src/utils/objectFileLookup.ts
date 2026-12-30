@@ -384,7 +384,7 @@ export function resetPackageFolderCache(): void {
  *
  * findD365FileOnDisk looks in the configured model only, which is right for a write
  * and leaves a STANDARD object out of reach when the index has no row for it: an
- * AxMenu, which the index build never extracts (findBaseObjectXml), and on a
+ * AxMenu in an index built before menus were extracted (findBaseObjectXml), and on a
  * write-only companion (no index) the other extensions of a menu too. Menus have no
  * bridge read either, so this is the only way to them. Every model folder counts —
  * package == model is not the rule (AxMenu OrganizationAdministration is in

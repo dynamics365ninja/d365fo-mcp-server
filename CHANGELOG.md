@@ -462,6 +462,29 @@ those are called out explicitly below.
   unchanged. No `outputSchema` is published (MCP does not require one), so the tool list
   does not grow.
 
+- **The index holds menus, so `search` finds them and labels used only in a menu no longer
+  look unused.** The extraction never read the `AxMenu` folders: `search` could not find a
+  shipped menu, and `find_references` and the unused-label audit (`labels` with
+  `audit=true`) missed the labels in it. `search` now takes `menu` in `types`, and a server
+  without the metadata files can read a menu with `get_object_info(menu)`. Extract the
+  metadata again and rebuild the whole index (`EXTRACT_MODE=all`) to get them. The result
+  line of a menu also says how many submenus and items (tiles, separators and references to
+  other menus included) it has.
+
+- **`d365fo_file(action="modify")` can take an element out of a menu or menu extension.** The
+  new operation `remove-menu-element` (`menuElementName`, optional `parentMenuElement`)
+  removes a menu item, tile, menu reference, separator or empty submenu. Before, only
+  adding was possible, so removing one entry meant overwriting the whole file. It writes
+  nothing when a submenu still holds elements, also ones that another extension places
+  there, or when the element belongs to the base menu or another extension; the reply says
+  which file has it.
+
+- **`find_references` takes `targetType="menu"`.** It lists the X++ code that names the menu
+  (from the cross-reference database) and the menus and menu extensions that include it
+  (from their files). Before, no call answered which menus include a menu. For a menu item
+  the reply no longer says that the cross-reference database leaves out menus: the count
+  can include them.
+
 ### Changed
 
 - **`search` finds fragments inside X++ names faster.** When the full-text search
@@ -520,6 +543,12 @@ those are called out explicitly below.
   its `DataSource.Field` mapping, and the footer names the next offset. No reindex needed.
 
 ### Fixed
+
+- **The menu operations no longer say that a missing submenu fails the build.** The refusals
+  of `add-menu-item-to-menu` and `add-submenu` and the menu knowledge topic said so, but a
+  build can pass without reporting that the `<Parent>` of an extension element names no
+  submenu. The element is then missing from the menu in the client. The operations refuse the
+  same calls as before; the texts now say both.
 
 - **`find_references` no longer reports a used label as unused, and lists the uses the
   cross-reference database does not have.** That database has no row for a label in

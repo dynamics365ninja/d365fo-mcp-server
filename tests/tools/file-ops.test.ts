@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import path from 'path';
 import { validateObjectNamingTool } from '../../src/tools/analysis/validateObjectNaming';
 import { getExtensionNamingStyle } from '../../src/utils/modelClassifier';
 import { verifyD365ProjectTool } from '../../src/tools/sdlc/verifyD365Project';
@@ -2019,6 +2020,49 @@ describe('modify_d365fo_file', () => {
     expect(writtenContent).toContain('i:type="AxMenuElementMenuItem"');
     expect(writtenContent).toContain('<MenuItemType>Action</MenuItemType>');
     expect(writtenContent).not.toContain('<AxMenuElement ');
+  });
+
+  it('moves an item of a menu-extension: remove-menu-element, then add-menu-item-to-menu', async () => {
+    const fsMod = await import('fs/promises');
+    let xml =
+      `<?xml version="1.0" encoding="utf-8"?>\n` +
+      `<AxMenuExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V1">\n` +
+      `\t<Name>ContosoMain.ContosoExtension</Name>\n\t<Customizations />\n\t<Elements>\n` +
+      `\t\t<AxMenuExtensionElement xmlns="">\n\t\t\t<Parent>Setup</Parent>\n\t\t\t<MenuElement xmlns="" i:type="AxMenuElementMenuItem">\n` +
+      `\t\t\t\t<Name>ContosoRentOrder</Name>\n\t\t\t\t<MenuItemName>ContosoRentOrder</MenuItemName>\n\t\t\t</MenuElement>\n\t\t</AxMenuExtensionElement>\n` +
+      `\t</Elements>\n</AxMenuExtension>`;
+    (ctx as any).bridge = { isReady: true, metadataAvailable: true, addMenuItemToMenu: vi.fn(), refreshProvider: vi.fn() };
+    const modify = async (args: Record<string, string>) => {
+      (fsMod.readFile as any).mockResolvedValue(xml);
+      const result = await modifyD365FileTool(
+        req('modify_d365fo_file', {
+          objectType: 'menu-extension',
+          objectName: 'ContosoMain.ContosoExtension',
+          filePath: path.join('K:\\PackagesLocalDirectory', 'MyPackage', 'MyModel', 'AxMenuExtension', 'ContosoMain.ContosoExtension.xml'),
+          ...args,
+        }),
+        ctx,
+      );
+      const writes = (fsMod.writeFile as any).mock.calls.filter((c: any[]) => c[0].includes('ContosoMain.ContosoExtension.xml'));
+      if (writes.length) xml = writes[writes.length - 1][1];
+      return result;
+    };
+
+    const removed = await modify({ operation: 'remove-menu-element', menuElementName: 'ContosoRentOrder' });
+    expect(removed.isError).toBeFalsy();
+    expect(removed.content[0].text).toContain("Menu item 'ContosoRentOrder' (under submenu 'Setup') removed");
+    expect(xml).toContain('<Elements />');
+    expect(xml).toContain('<Customizations />');
+
+    const added = await modify({ operation: 'add-menu-item-to-menu', menuItemToAdd: 'ContosoRentOrder' });
+    expect(added.isError).toBeFalsy();
+    // The name is free again, so the element is not named ContosoRentOrder1.
+    expect(xml.match(/<Name>ContosoRentOrder<\/Name>/g)).toHaveLength(1);
+    expect(xml).not.toContain('<Parent>');
+
+    const missing = await modify({ operation: 'remove-menu-element' });
+    expect(missing.isError).toBe(true);
+    expect(missing.content[0].text).toContain('menuElementName');
   });
 
   it('add-submenu on a menu-extension and an item into a submenu of a menu never call the bridge', async () => {

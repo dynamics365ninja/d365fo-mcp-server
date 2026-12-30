@@ -39,6 +39,8 @@ beforeAll(async () => {
   await fs.writeFile(fixture.file,
     '<AxMenuExtension xmlns:i="x"><Elements><AxMenuExtensionElement><MenuElement i:type="AxMenuElementMenuItem">' +
     '<Name>ContosoOrderHeader</Name><MenuItemName>ContosoOrderHeader</MenuItemName></MenuElement>' +
+    '</AxMenuExtensionElement><AxMenuExtensionElement><Parent>Modules</Parent><MenuElement i:type="AxMenuElementMenuReference">' +
+    '<Name>ContosoRentals</Name><MenuName>ContosoRentMenu</MenuName></MenuElement>' +
     '</AxMenuExtensionElement></Elements></AxMenuExtension>');
 });
 afterAll(async () => { await fs.rm(path.dirname(path.dirname(path.dirname(fixture.file))), { recursive: true, force: true }); });
@@ -48,10 +50,41 @@ describe('find_references targetType menu-item', () => {
     const out = (await call({ targetName: 'ContosoOrderHeader', targetType: 'menu-item' })).content[0].text;
     expect(out).toContain('## Placed in menus (1)');
     expect(out).toContain('menu extension `ContosoMain.ContosoExt` (model ContosoExt): top level');
+    expect(out).toContain('the count above can include the same ones');
   });
 
   it('adds nothing for another target type', async () => {
     const out = (await call({ targetName: 'ContosoOrderHeader', targetType: 'class' })).content[0].text;
+    expect(out).not.toContain('Placed in menus');
+  });
+});
+
+describe('find_references targetType menu', () => {
+  it('asks the cross-references for the menu and lists the menus that include it', async () => {
+    bridge.findReferences.mockClear();
+    const out = (await call({ targetName: 'contosorentmenu', targetType: 'menu' })).content[0].text;
+    expect(bridge.findReferences.mock.calls.map(c => c[0])).toEqual(['/Menus/contosorentmenu']);
+    expect(out).toContain('## Placed in menus (1)');
+    expect(out).toContain('menu extension `ContosoMain.ContosoExt` (model ContosoExt): under **Modules**');
+    expect(out).toContain('menu reference `ContosoRentals`');
+    expect(out).toContain('covers X++ code only');
+    expect(out).toContain('confirm the name is written exactly as stored');
+  });
+
+  it('does not take a menu item of the same name for the menu', async () => {
+    const out = (await call({ targetName: 'ContosoOrderHeader', targetType: 'menu' })).content[0].text;
+    expect(out).toContain('## Placed in menus (0)');
+  });
+
+  it('does not claim there are no metadata references', async () => {
+    const out = (await call({ targetName: 'ContosoRentMenu', targetType: 'menu', referencedFrom: 'metadata' })).content[0].text;
+    expect(out).toContain('covers X++ code only');
+    expect(out).not.toContain('from metadata or from X++ code');
+    expect(out).toContain('## Placed in menus (1)');
+  });
+
+  it('leaves the menus out of a code-only answer', async () => {
+    const out = (await call({ targetName: 'ContosoRentMenu', targetType: 'menu', referencedFrom: 'code' })).content[0].text;
     expect(out).not.toContain('Placed in menus');
   });
 });

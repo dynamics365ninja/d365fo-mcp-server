@@ -64,6 +64,12 @@ describe('a name without a type', () => {
       { name: 'ContosoRent', type: 'menu-item-display' }, { name: 'ContosoRent', type: 'form' },
     ]))).toEqual({ elementType: 'form' });
   });
+
+  it('a class is not ambiguous with a menu of the same name, and a menu is still found', () => {
+    expect(resolveElementType('Tax', index([{ name: 'Tax', type: 'menu' }, { name: 'Tax', type: 'class' }])))
+      .toEqual({ elementType: 'class' });
+    expect(resolveElementType('ContosoMenu', index([{ name: 'ContosoMenu', type: 'menu' }]))).toEqual({ elementType: 'menu' });
+  });
 });
 
 describe('an object xppbp does not find', () => {

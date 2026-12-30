@@ -359,6 +359,7 @@ describe('directXmlAddMenuItemToMenuExtension', () => {
     const r = await directXmlAddMenuItemToMenuExtension(file, { menuItemToAdd: 'ContosoRentForm', parentMenuElement: 'Periodic' }, {});
     expect(r.success).toBe(false);
     expect(r.message).toContain("Submenu 'Periodic' is not in menu 'ContosoMain'");
+    expect(r.message).toContain('A build can pass without reporting a <Parent> that names no submenu, and the element is then missing from the menu');
     expect(r.message).toContain('Workspaces, Setup, EInvoice, SATclassifications, ContosoIntentLetters, ContosoPlanningPolicies');
     expect(await fs.readFile(file, 'utf-8')).toBe(before);
   });
