@@ -482,6 +482,11 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`get_knowledge` no longer describes a range and a `QueryFilter` on an outer join the wrong
+  way round.** A range on the child keeps the unmatched parents (it goes into `ON`); a filter
+  drops them (`WHERE`). The entry said the opposite, so check queries written from it. It
+  now also covers how ranges and filters combine, empty filters and filters on exists joins.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the
