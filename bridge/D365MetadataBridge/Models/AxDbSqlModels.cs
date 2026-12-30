@@ -15,6 +15,7 @@ namespace D365MetadataBridge.Models
         public bool TrustCertificate { get; set; }
         public int TimeoutSeconds { get; set; } = 30;
         public int MaxRows { get; set; } = 100;
+        public Services.AxDbBlockedData Blocked { get; set; } = new Services.AxDbBlockedData();
         public bool Enabled => !string.IsNullOrWhiteSpace(Server);
 
         public string ConnectionString()

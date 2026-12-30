@@ -4,13 +4,14 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // TF.exe and the configuration stand in for the VM: nothing here runs tf or reaches Azure DevOps.
-const env = vi.hoisted(() => ({ root: '', calls: [] as Array<{ args: string[]; pat?: string }>, checkinOutput: '', statusXml: '', statusDetailed: '', historyOutput: '', checkinCode: 0, fail: {} as Record<string, { code: number; stderr: string }>, mappings: true }));
+const env = vi.hoisted(() => ({ root: '', candidates: ['TF.exe'], blindTf: '', calls: [] as Array<{ tf: string; args: string[]; pat?: string }>, checkinOutput: '', statusXml: '', statusDetailed: '', historyOutput: '', checkinCode: 0, fail: {} as Record<string, { code: number; stderr: string }>, mappings: true }));
 
 vi.mock('../../src/tools/sdlc/tfvc/tfExe.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../src/tools/sdlc/tfvc/tfExe.js')>()),
-  locateTf: vi.fn(async () => 'TF.exe'),
-  runTf: vi.fn(async (_tf: string, args: string[], options: { pat?: string }) => {
-    env.calls.push({ args, pat: options.pat });
+  tfCandidates: vi.fn(async () => env.candidates),
+  runTf: vi.fn(async (tf: string, args: string[], options: { pat?: string }) => {
+    env.calls.push({ tf, args, pat: options.pat });
+    if (tf === env.blindTf) return { code: 100, stdout: '', stderr: 'Unable to determine the source control server.', timedOut: false };
     const failure = env.fail[args[1]];
     if (failure) return { stdout: '', timedOut: false, ...failure };
     if (args[1] === 'workfold' && !env.mappings) {
@@ -60,6 +61,7 @@ vi.mock('../../src/metadata/modelInventory.js', async importOriginal => {
 });
 
 const { tfvcTool, tfvcDeps } = await import('../../src/tools/sdlc/tfvcTool.js');
+const { tfvcWorkspaceChanges } = await import('../../src/tools/sdlc/tfvcTool.js');
 const { undoLastModificationTool } = await import('../../src/tools/sdlc/undoLastModification.js');
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text);
 
@@ -87,6 +89,8 @@ $/Proj/ContosoNew.xml
 `;
     env.checkinOutput = 'Checking in edit: ContosoRentHelper.xml\r\n\r\nChangeset #4711 checked in.\r\n';
     env.calls = [];
+    env.candidates = ['TF.exe'];
+    env.blindTf = '';
     env.checkinCode = 0;
     env.fail = {};
     env.mappings = true;
@@ -343,6 +347,63 @@ $/Proj/ContosoNew.xml
     expect(r.nextStep).toMatch(/nothing to pend or check in/);
     env.fail = {};
     expect(parse(await tfvcTool({ action: 'status' })).nextStep).toMatch(/checkin/);
+  });
+
+  it('works with the TF.exe that knows the workspace, not with one listed before it', async () => {
+    env.candidates = ['blind\\TF.exe', 'TF.exe'];
+    env.blindTf = 'blind\\TF.exe';
+    const s = parse(await tfvcTool({ action: 'status' }));
+    expect(s.errors).toBeUndefined();
+    expect(s.pending).toHaveLength(1);
+    expect((await tfvcTool({ action: 'history', path: file })).isError).toBeUndefined();
+    expect((await undoLastModificationTool({ filePath: file }, {} as never)).isError).toBeUndefined();
+    expect(env.calls.filter(c => c.tf === env.blindTf).every(c => c.args[1] === 'workfold')).toBe(true);
+  });
+
+  it('reads the workspace changes with the TF.exe that knows the workspace', async () => {
+    env.candidates = ['blind\\TF.exe', 'TF.exe'];
+    env.blindTf = 'blind\\TF.exe';
+    const text = await tfvcWorkspaceChanges();
+    expect(text).toContain('## Pending (1)');
+    expect(text).not.toMatch(/status failed/);
+  });
+
+  it('answers history of a file without a workspace as unmapped, with the TF.exe that said so', async () => {
+    env.fail.workfold = { code: 100, stderr: 'Unable to determine the workspace.' };
+    const r = parse(await tfvcTool({ action: 'history', path: file }));
+    expect(r).toMatchObject({ code: 'TFVC_UNMAPPED', unmapped: [file], tf: 'TF.exe', exitCode: 100 });
+    expect(r.message).toMatch(/tfvc\.tfPath/);
+  });
+
+  it('adds the tfPath hint to a failed local command', async () => {
+    env.blindTf = 'TF.exe';
+    const add = parse(await tfvcTool({ action: 'add', paths: [file] }));
+    expect(add).toMatchObject({ code: 'TFVC_COMMAND_FAILED', output: expect.stringMatching(/tfvc\.tfPath/) });
+    const diff = parse(await tfvcTool({ action: 'diff', paths: [file] }));
+    expect(diff).toMatchObject({ code: 'TFVC_DIFF_FAILED', message: expect.stringMatching(/tfvc\.tfPath/) });
+  });
+
+  it('never looks for a workspace on a network path', async () => {
+    env.candidates = ['blind\\TF.exe', 'TF.exe'];
+    const r = parse(await tfvcTool({ action: 'history', path: '\\\\contoso-host\\share\\a.xml' }));
+    expect(r.code).toBe('TFVC_PATH_REFUSED');
+    expect(env.calls).toEqual([]);
+  });
+
+  it('names the TF.exe that does not know the workspace, with its output and the setting to change', async () => {
+    env.blindTf = 'TF.exe';
+    const output = 'Unable to determine the source control server.';
+    const r = parse(await tfvcTool({ action: 'history', path: file }));
+    expect(r).toMatchObject({ code: 'TFVC_WORKSPACE_UNKNOWN', tf: 'TF.exe', exitCode: 100, output });
+    expect(r.message).toMatch(/tfvc\.tfPath/);
+    const w = parse(await tfvcTool({ action: 'workitem', ids: [10] }));
+    expect(w).toMatchObject({ code: 'TFVC_COLLECTION_UNKNOWN', tf: 'TF.exe', output });
+    expect(w.message).toMatch(/tfvc\.tfPath.*D365FO_TFVC_COLLECTION/);
+    const s = parse(await tfvcTool({ action: 'status' }));
+    expect(s.errors[0]).toMatch(/source control server[\s\S]*tfvc\.tfPath/);
+    // The collection URL does not replace the mappings.
+    vi.stubEnv('D365FO_TFVC_COLLECTION', 'https://dev.azure.com/contoso');
+    expect(parse(await tfvcTool({ action: 'history', path: file })).code).toBe('TFVC_WORKSPACE_UNKNOWN');
   });
 
   it('explains a workspace owned by another user instead of calling it a failed login', async () => {

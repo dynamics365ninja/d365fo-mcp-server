@@ -430,7 +430,12 @@ export function readModelObjectNames(db: ModelNameReadDb, model: string, limit =
   return [...extensionNames, ...regularNames];
 }
 
+/** How many skipped objects the end of a build names. */
+const MAX_SKIPPED_LISTED = 50;
+
 export class XppSymbolIndex {
+  /** Objects the running build could not store, with the reason. */
+  private skippedObjects: string[] = [];
   public db: Database; // Public for direct pragma access in build scripts
   public labelsDb: Database; // Separate DB for labels (performance optimization)
   private stmtCache: Map<string, Statement> = new Map();
@@ -1010,6 +1015,14 @@ export class XppSymbolIndex {
         model TEXT NOT NULL COLLATE NOCASE
       );
       CREATE INDEX IF NOT EXISTS idx_indexed_files_model ON indexed_files(model);
+    `);
+
+    // Enums the platform itself defines, with a JSON array of value names: see systemEnums.ts.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS system_enums (
+        name TEXT PRIMARY KEY COLLATE NOCASE,
+        value_names TEXT NOT NULL
+      );
     `);
 
     // Property stats: distribution of metadata property values across STANDARD models,
@@ -2643,6 +2656,7 @@ export class XppSymbolIndex {
     }
 
     const startTime = Date.now();
+    this.skippedObjects = [];
 
     if (incrementalFts) {
       // Keep the FTS triggers live so each touched row maintains symbols_fts itself.
@@ -2739,8 +2753,25 @@ export class XppSymbolIndex {
       log.ok(`Indexed ${models.length} model(s) in ${duration}s (FTS rebuilt in ${ftsDuration}s)`);
     }
 
+    // Again at the end: the line at the object itself is lost between those of the models.
+    if (this.skippedObjects.length > 0) {
+      // One warning, not log.detail: the stdio server drops that.
+      const shown = this.skippedObjects.slice(0, MAX_SKIPPED_LISTED);
+      const more = this.skippedObjects.length - shown.length;
+      log.warn(
+        `${this.skippedObjects.length} object(s) could not be indexed and are missing or incomplete:\n` +
+          [...shown, ...(more > 0 ? [`and ${more} more`] : [])].map(line => `    ${line}`).join('\n'),
+      );
+    }
+
     this.touchLastIndexed();
     for (const model of models) this.setModelSyncedAt(model, startedAt);
+  }
+
+  private reportSkipped(object: string, error: unknown): void {
+    const line = `${object}: ${error instanceof Error ? error.message : error}`;
+    this.skippedObjects.push(line);
+    log.warn(`Skipped ${line}`);
   }
 
   /**
@@ -2857,7 +2888,7 @@ export class XppSymbolIndex {
         // Mine property distribution for data-driven BP rules (standard models only)
         if (type === 'table') this.recordTablePropertyStats(data, model);
       } catch (error) {
-        log.warn(`Skipped ${type} ${file}: ${error instanceof Error ? error.message : error}`);
+        this.reportSkipped(`${type} ${file}`, error);
       }
     }
   }
@@ -2885,7 +2916,7 @@ export class XppSymbolIndex {
           { recordStats: true },
         );
       } catch (error) {
-        log.warn(`Skipped form ${file}: ${error instanceof Error ? error.message : error}`);
+        this.reportSkipped(`form ${file}`, error);
       }
     }
   }

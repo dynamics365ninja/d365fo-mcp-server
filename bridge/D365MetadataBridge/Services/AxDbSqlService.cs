@@ -26,7 +26,8 @@ namespace D365MetadataBridge.Services
     ///     should have refused, or a parse the engine reads differently from ScriptDom, can still not
     ///     leave a change behind: there is no path in this class that commits.
     /// Catalog access is limited to an allow-list of database-scoped sys views (<see cref="CatalogViews"/>),
-    /// so server-level secrets such as sys.sql_logins stay out of reach.
+    /// so server-level secrets such as sys.sql_logins stay out of reach. Business tables and columns named
+    /// in <see cref="AxDbBlockedData"/> are refused too.
     /// </summary>
     public sealed class AxDbSqlService
     {
@@ -102,6 +103,7 @@ WHERE s.name=@schema AND o.name=@table ORDER BY c.column_id";
                             await Read(command, result, 1, deadline.Token).ConfigureAwait(false);
                         result["available"] = true; result["readOnly"] = true;
                         result["timeoutSeconds"] = options.TimeoutSeconds; result["maxRows"] = options.MaxRows;
+                        result["blockedData"] = options.Blocked.Entries;
                     }
                     else if (normalized == "axdbschema")
                     {
@@ -115,7 +117,8 @@ WHERE s.name=@schema AND o.name=@table ORDER BY c.column_id";
                     }
                     else
                     {
-                        await CheckTables(connection, planned!.Tables, watch, deadline.Token).ConfigureAwait(false);
+                        var resolved = await CheckTables(connection, planned!.Tables, watch, deadline.Token).ConfigureAwait(false);
+                        options.Blocked.Check(request.Sql, resolved);
                         using (var command = Command(connection, request.Sql, watch))
                         {
                             command.Parameters.AddRange(planned.Parameters);
@@ -183,14 +186,17 @@ WHERE s.name=@schema AND o.name=@table ORDER BY c.column_id";
             return new SqlCommand(sql, connection) { CommandTimeout = Math.Max(1, Math.Min(options.TimeoutSeconds, (int)Math.Ceiling(remaining))) };
         }
 
-        private async Task CheckTables(SqlConnection connection, IEnumerable<AxDbTableReference> tables, Stopwatch watch, CancellationToken token)
+        private async Task<List<AxDbResolvedTable>> CheckTables(SqlConnection connection, IEnumerable<AxDbTableReference> tables, Stopwatch watch, CancellationToken token)
         {
+            var resolved = new List<AxDbResolvedTable>();
             foreach (var table in tables.GroupBy(t => t.Schema + "\0" + t.Table, StringComparer.Ordinal).Select(g => g.First()))
             {
                 using (var command = Command(connection, @"SELECT o.type, o.is_ms_shipped,
 CASE WHEN EXISTS (SELECT 1 FROM sys.external_tables e WHERE e.object_id=o.object_id) THEN 1 ELSE 0 END AS externalTable, s.name, o.name
 FROM sys.all_objects o JOIN sys.schemas s ON o.schema_id=s.schema_id
-WHERE (@schema='' AND o.object_id=OBJECT_ID(QUOTENAME(@table))) OR (s.name=@schema AND o.name=@table)", watch))
+WHERE (@schema='' AND o.object_id=OBJECT_ID(QUOTENAME(@table))) OR (s.name=@schema AND o.name=@table);
+SELECT c.name FROM sys.all_columns c JOIN sys.all_objects o ON c.object_id=o.object_id JOIN sys.schemas s ON o.schema_id=s.schema_id
+WHERE (@schema='' AND o.object_id=OBJECT_ID(QUOTENAME(@table))) OR (s.name=@schema AND o.name=@table);", watch))
                 {
                     command.Parameters.Add("@schema", SqlDbType.NVarChar, 128).Value = table.Schema;
                     command.Parameters.Add("@table", SqlDbType.NVarChar, 128).Value = table.Table;
@@ -203,9 +209,16 @@ WHERE (@schema='' AND o.object_id=OBJECT_ID(QUOTENAME(@table))) OR (s.name=@sche
                             throw new ArgumentException("sys." + reader.GetString(4) + " is not readable here. Catalog views allowed for debugging: sys." + string.Join(", sys.", CatalogViews.OrderBy(v => v, StringComparer.Ordinal)) + ".");
                         if (reader.GetInt32(2) != 0 || !(type == "U" || catalog))
                             throw new ArgumentException("Only local base tables and the allowed sys catalog views are supported; views, synonyms and external tables are rejected: " + table.Schema + "." + table.Table);
+                        if (catalog) continue;
+                        var name = reader.GetString(4);
+                        var columns = new List<string>();
+                        await reader.NextResultAsync(token).ConfigureAwait(false);
+                        while (await reader.ReadAsync(token).ConfigureAwait(false)) columns.Add(reader.GetString(0));
+                        resolved.Add(new AxDbResolvedTable(name, columns));
                     }
                 }
             }
+            return resolved;
         }
 
         private static async Task Read(SqlCommand command, Dictionary<string, object?> result, int maxRows, CancellationToken token)
@@ -382,10 +395,11 @@ WHERE (@schema='' AND o.object_id=OBJECT_ID(QUOTENAME(@table))) OR (s.name=@sche
             public IReadOnlyList<AxDbTableReference> Tables { get; set; } = null!;
             public SqlParameter[] Parameters { get; set; } = null!;
         }
-        private sealed class AxDbFailure : Exception
-        {
-            public string Code { get; }
-            public AxDbFailure(string code, string message) : base(message) { Code = code; }
-        }
+    }
+
+    internal sealed class AxDbFailure : Exception
+    {
+        public string Code { get; }
+        public AxDbFailure(string code, string message) : base(message) { Code = code; }
     }
 }

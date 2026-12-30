@@ -188,7 +188,7 @@ describe('build_d365fo_project deploy', () => {
     await finish();
     const result = await collect();
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain('✅ Build succeeded');
+    expect(result.content[0].text).toContain('⚠️ Build succeeded; deployment FAILED');
   });
 
   it('does not deploy a failed build', async () => {

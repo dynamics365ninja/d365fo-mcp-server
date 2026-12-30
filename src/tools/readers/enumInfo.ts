@@ -14,7 +14,8 @@ import { parseStringPromise } from '../../utils/xml.js';
 import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeEnum } from '../../bridge/bridgeAdapter.js';
 import { readEnumRawXml, buildObjectTypeMismatchMessage } from '../../utils/metadataResolver.js';
-import { describeKernelEnum } from '../../knowledge/kernelEnums.js';
+import { describeSystemEnum, isKernelEnum } from '../../knowledge/kernelEnums.js';
+import { findSystemEnum } from '../../metadata/systemEnums.js';
 import {
   resolveIndexedObject,
   readXmlFile,
@@ -45,8 +46,12 @@ export async function getEnumInfoTool(request: CallToolRequest, context: XppServ
     //    spellings and running update_symbol_index on a file that cannot exist —
     //    while the EDT reader hands out the name (NoYesId -> "Enum Type: NoYes")
     //    in the first place. Answered up front instead of bottoming out.
-    const kernel = describeKernelEnum(args.enumName);
-    if (kernel) return { content: [{ type: 'text' as const, text: kernel }] };
+    const systemEnumReply = () => {
+      const found = findSystemEnum(context.symbolIndex.getReadDb(), args.enumName);
+      return found && { content: [{ type: 'text' as const, text: describeSystemEnum(found) }] };
+    };
+    const kernel = isKernelEnum(args.enumName) ? systemEnumReply() : null;
+    if (kernel) return kernel;
 
     // 1. C# bridge (IMetadataProvider — live D365FO metadata)
     const bridgeResult = await tryBridgeEnum(context.bridge, args.enumName);
@@ -91,6 +96,10 @@ export async function getEnumInfoTool(request: CallToolRequest, context: XppServ
       );
       if (formatted) return formatted;
     }
+
+    // 4. One of the platform's other enums. Last, because an AOT enum of the same name goes first.
+    const system = systemEnumReply();
+    if (system) return system;
 
     let text = `Enum "${args.enumName}" not found via bridge, symbol index, or on disk.\n`;
     text += bridgeUnavailableNote(context);

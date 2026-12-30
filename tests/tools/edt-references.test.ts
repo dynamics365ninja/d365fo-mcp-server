@@ -429,7 +429,8 @@ describe('find_references — structuredContent', () => {
       { symbolIndex: emptyIndex, bridge: bridgeWithRows() } as any);
     expect(result.structuredContent.source).toBe('xref');
     expect(result.structuredContent.references).toHaveLength(2);
-    expect(result.structuredContent.references[0]).toMatchObject({ path: expect.stringContaining('/'), line: expect.any(Number) });
+    expect(result.structuredContent.listed).toBe(2);
+    expect(Object.values(result.structuredContent.references[0].uses)).toEqual([[expect.any(Number)]]);
   });
 
   it('lists the index-scan rows, with the source named', async () => {

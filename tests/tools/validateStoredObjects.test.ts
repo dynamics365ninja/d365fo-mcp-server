@@ -2,13 +2,14 @@
  * validate_code objects: [...] — the validator over stored objects: file paths, AOT names
  * and "git:<ref>" (src/tools/analysis/validateStored.ts).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import nodePath from 'path';
-import { classSource, resolveStoredTargets, targetFor, MAX_STORED_OBJECTS } from '../../src/tools/analysis/validateStored.js';
+import { classSource, resolveStoredTargets, targetFor, MAX_STORED_OBJECTS, type StoredTarget } from '../../src/tools/analysis/validateStored.js';
 import { validateCodeTool } from '../../src/tools/analysis/validateCode.js';
+import { XppSymbolIndex } from '../../src/metadata/symbolIndex.js';
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' }).toString();
@@ -97,7 +98,142 @@ describe('validate_code on stored objects', () => {
   it('names an AOT name it cannot find, without an index', async () => {
     const { targets, notes } = await resolveStoredTargets(['ContosoRentMissing'], { gitCandidates: [] });
     expect(targets).toHaveLength(0);
-    expect(notes[0]).toContain('not found in the symbol index');
+    expect(notes[0]).toContain('Not found in the symbol index');
+  });
+
+  describe('an AOT name that several objects share', () => {
+    const NAME = 'ContosoRentHeader';
+    const KINDS = {
+      table: { folder: 'AxTable', codeType: 'xml-table' },
+      form: { folder: 'AxForm', codeType: 'xml-form' },
+      'menu-item-display': { folder: 'AxMenuItemDisplay', codeType: 'xml-any' },
+      'menu-item-action': { folder: 'AxMenuItemAction', codeType: 'xml-any' },
+    };
+    type Kind = keyof typeof KINDS;
+    let index: XppSymbolIndex;
+    const fileOf = (kind: Kind) => nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', KINDS[kind].folder, `${NAME}.xml`);
+    const addObjects = (...kinds: Kind[]) => {
+      for (const kind of kinds) {
+        fs.mkdirSync(nodePath.dirname(fileOf(kind)), { recursive: true });
+        fs.writeFileSync(fileOf(kind), `<${KINDS[kind].folder}><Name>${NAME}</Name></${KINDS[kind].folder}>`);
+        index.addSymbol({ name: NAME, type: kind, filePath: fileOf(kind), model: 'ContosoExt' });
+      }
+    };
+    const resolve = (...entries: unknown[]) => resolveStoredTargets(entries, { db: index.getReadDb(), gitCandidates: [] });
+    const typesOf = (r: { targets: StoredTarget[] }) => r.targets.map(t => t.codeType);
+    const validate = async (...objects: unknown[]) => {
+      const res = await validateCodeTool(req({ mode: 'syntax', objects }), { symbolIndex: index } as any);
+      return (res as any).content[0].text as string;
+    };
+
+    beforeEach(() => { index = new XppSymbolIndex(':memory:'); });
+    afterEach(() => {
+      index.close();
+      for (const kind of Object.keys(KINDS) as Kind[]) fs.rmSync(fileOf(kind), { force: true });
+    });
+
+    it('asks for the type instead of picking one', async () => {
+      addObjects('form', 'table', 'menu-item-display');
+      const r = await resolve(NAME);
+      expect(r.targets).toEqual([]);
+      expect(r.unchecked).toBe(1);
+      expect(r.notes).toHaveLength(1);
+      expect(r.notes[0]).toContain('NOT CHECKED');
+      expect(r.notes[0]).toContain('table, form, menu-item-display');
+      expect(r.notes[0]).toContain(`{ "objectType": "table", "objectName": "${NAME}" }`);
+    });
+
+    it.each(Object.keys(KINDS) as Kind[])('checks only the %s when the type says so', async kind => {
+      addObjects('form', 'table', 'menu-item-display', 'menu-item-action');
+      const r = await resolve({ objectType: kind, objectName: NAME.toLowerCase() });
+      expect(typesOf(r)).toEqual([KINDS[kind].codeType]);
+      expect(r.targets[0].label).toContain(KINDS[kind].folder);
+      expect(r.notes).toEqual([]);
+    });
+
+    it.each(['Table', 'AxTable', 'axtable', ' table '])('takes the spelling "%s"', async type => {
+      addObjects('form', 'table');
+      expect(typesOf(await resolve({ objectType: type, objectName: NAME }))).toEqual(['xml-table']);
+    });
+
+    it.each(['AxMenuItemDisplay', 'menuitemdisplay', 'MenuItemDisplay'])('takes the spelling "%s"', async objectType => {
+      addObjects('form', 'menu-item-display');
+      expect((await resolve({ objectType, objectName: NAME })).targets[0].label).toContain('AxMenuItemDisplay');
+    });
+
+    it('asks which menu item when both kinds have the name', async () => {
+      addObjects('menu-item-display', 'menu-item-action');
+      const r = await resolve({ objectType: 'menu-item', objectName: NAME });
+      expect(r.targets).toEqual([]);
+      expect(r.notes[0]).toContain('menu-item-display, menu-item-action');
+    });
+
+    it('says what the name is when the type is wrong', async () => {
+      addObjects('form', 'table');
+      const r = await resolve({ objectType: 'class', objectName: NAME });
+      expect(r.targets).toEqual([]);
+      expect(r.unchecked).toBe(1);
+      expect(r.notes[0]).toContain('no class');
+      expect(r.notes[0]).toContain('table, form');
+    });
+
+    it('asks also when the form shares its name only with a menu item', async () => {
+      addObjects('menu-item-display', 'form');
+      const r = await resolve(NAME);
+      expect(r.targets).toEqual([]);
+      expect(r.unchecked).toBe(1);
+      expect(r.notes[0]).toContain('form, menu-item-display');
+    });
+
+    it('needs no type when only one object has the name', async () => {
+      addObjects('menu-item-display');
+      const r = await resolve(NAME);
+      expect(r.targets).toHaveLength(1);
+      expect(r.notes).toEqual([]);
+    });
+
+    it('checks an object once when it is named by name, by type and by path', async () => {
+      addObjects('table');
+      const r = await resolve(NAME, { objectType: 'table', objectName: NAME }, fileOf('table'), fileOf('table').replaceAll('\\', '/'));
+      expect(r.targets).toHaveLength(1);
+    });
+
+    it('says when the XML cannot be read', async () => {
+      addObjects('table');
+      fs.rmSync(fileOf('table'));
+      const r = await resolve({ objectType: 'table', objectName: NAME });
+      expect(r.targets).toEqual([]);
+      expect(r.unchecked).toBe(1);
+      expect(r.notes[0]).toContain('could not be read. Pass its file path');
+    });
+
+    it('checks the other entries and does not report a clean pass', async () => {
+      addObjects('form', 'table');
+      const text = await validate(NAME, { objectType: 'form', objectName: NAME });
+      expect(text).toMatch(/^⚠️ validate_code on 1 stored object\(s\): .*1 clean, 1 NOT CHECKED/);
+    });
+
+    it.each([{ objectType: 'table', name: NAME }, 42, null])('reports the entry %j as not checked', async entry => {
+      addObjects('form');
+      const text = await validate(entry, NAME);
+      expect(text).toMatch(/^⚠️ .*1 NOT CHECKED/);
+      expect(text).toContain('An entry is a name');
+    });
+
+    it('reports a name given twice once', async () => {
+      addObjects('form', 'table');
+      const r = await resolve(NAME, NAME);
+      expect(r.notes).toHaveLength(1);
+      expect(r.unchecked).toBe(1);
+    });
+
+    it('takes { objectType, objectName } through validate_code', async () => {
+      addObjects('form', 'table');
+      const text = await validate({ objectType: 'form', objectName: NAME });
+      expect(text).toContain('validate_code on 1 stored object(s)');
+      expect(text).toContain('AxForm');
+      expect(text).not.toContain('NOT CHECKED');
+    });
   });
 
   it('checks what changed since a git ref', async () => {
@@ -113,8 +249,9 @@ describe('validate_code on stored objects', () => {
   it('caps one call at the object limit and says so', async () => {
     const many = Array.from({ length: MAX_STORED_OBJECTS + 2 }, (_, i) => nodePath.join(ws.model, `Copy${i}.xml`));
     for (const f of many) fs.writeFileSync(f, classXml(nodePath.basename(f, '.xml'), CLEAN));
-    const { targets, notes } = await resolveStoredTargets(many, { gitCandidates: [] });
+    const { targets, notes, unchecked } = await resolveStoredTargets(many, { gitCandidates: [] });
     expect(targets).toHaveLength(MAX_STORED_OBJECTS);
+    expect(unchecked).toBe(2);
     expect(notes.at(-1)).toContain('2 more object(s) were not checked');
     for (const f of many) fs.rmSync(f);
   });

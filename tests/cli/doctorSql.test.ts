@@ -31,6 +31,7 @@ describe('doctor — SQL switch', () => {
       expect(result?.severity).toBe('warn');
       expect(result?.message).toContain('axdb_sql is not published');
       expect(result?.fix).toContain('config sql');
+      expect(result?.fix).toContain('AI provider');
     }
   });
 
