@@ -12,6 +12,8 @@ import type { Statement } from '../database/sqlite.js';
 import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { integerText } from '../utils/integerText.js';
+import { labelUses, type LabelUse } from './labelUses.js';
+import { STORED_SOURCE_TYPES } from './symbolIndex.js';
 
 /** What the writers need of the symbol index. */
 export interface ObjectRowStore {
@@ -473,8 +475,36 @@ export function writeObjectRows(store: ObjectRowStore, input: ObjectRowInput): n
   const write = WRITERS[input.type] ?? (isExtensionType(input.type) ? writeExtension : undefined);
   if (write) write(w);
   else w.symbol({ description: input.data.label || undefined, signature: input.data.signature || undefined });
+  writeLabelUses(store.db, input.type, input.name, input.model, input.xml, input.data.labelUses);
   store.writeObjectSource?.(input.type, input.name, input.model, input.xml);
   return w.symbols;
+}
+
+/**
+ * The labels the object uses, read from its XML, or by the extractor when the JSON has no XML
+ * (extensions). An object with neither gets one row without a label: it was not searched.
+ */
+export function writeLabelUses(
+  db: ObjectRowStore['db'],
+  type: string,
+  name: string,
+  model: string,
+  xml: unknown,
+  extracted?: LabelUse[],
+): void {
+  // The same file as its class, which has the rows.
+  if (type === 'class-extension') return;
+  // A re-index also takes a kind that the build leaves out (a menu); its rows would go with the next build.
+  if (!STORED_SOURCE_TYPES.has(type) && !type.endsWith('-extension')) return;
+  const uses = typeof xml === 'string' && xml ? labelUses(xml) : extracted;
+  for (const u of uses ?? [{ label: '', kind: 'unread', member: '', property: '', uses: 0 }]) {
+    run(
+      db,
+      `INSERT INTO label_uses (label, kind, object_type, object_name, member, property, uses, model)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [u.label, u.kind, type, name, u.member, u.property, u.uses, model],
+    );
+  }
 }
 
 /** Detail tables per object type: the column that names the object. */
@@ -504,7 +534,7 @@ export function clearObjectRows(db: ObjectRowStore['db'], type: string, name: st
   const remove = (table: string, where: string, ...params: string[]) =>
     run(db, `DELETE FROM ${table} WHERE ${where} AND model = ? COLLATE NOCASE`, [...params, model]);
 
-  let removed = 0;
+  let removed = remove('label_uses', 'object_name = ? AND object_type = ?', name, type);
   for (const [table, column] of DETAIL_TABLES[type as XppSymbol['type']] ?? []) {
     removed += remove(table, `${column} = ?`, name);
   }

@@ -27,6 +27,15 @@ import {
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
 import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskReferences.js';
+import {
+  findIndexedLabelUses,
+  indexedLabelUsesText,
+  LABEL_TOTAL_CHARS,
+  labelAnswerFromIndex,
+  whyNotIndexed,
+  withIndexedLabelUses,
+  withoutRecorded,
+} from './indexedLabelUses.js';
 import { findReportUses, REPORT_TOTAL_CHARS, reportTarget, reportUsesText, withReportUses } from './reportUses.js';
 import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
@@ -499,8 +508,8 @@ export async function findReferencesTool(
   const inReports = reportUsesOf(request, context);
   const reportsSize = inReports ? noteSize(reportUsesText(inReports.found, inReports.limit)) + REPORT_TOTAL_CHARS : 0;
   const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize - reportsSize;
-  const { modelsRead, ...reply }: any = await findReferencesCore(request, context, mode, budget);
-  const result: any = inReports ? withReportUses(reply, inReports.found, inReports.limit, modelsRead) : reply;
+  const reply: any = await findReferencesCore(request, context, mode, budget);
+  const result: any = inReports ? withReportUses(reply, inReports.found, inReports.limit) : reply;
   if (!placements) return result;
   const first = result?.content?.[0];
   if (first?.type === 'text' && !(result.isError && placements.count === 0)) {
@@ -567,34 +576,49 @@ async function findReferencesCore(
     const labelPath = resolveLabelTarget(targetName, targetType);
     if (labelPath) {
       const gap = coverageGapText(await getXrefCoverage(xref, symbolIndex?.getReadDb?.()), null, targetName, limit, false);
-      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom, budget - noteSize(gap));
-      if (outcome.status === 'ok') return appendText(outcome.result, gap);
+      // Neither a total nor a 0 of the database stands without the uses it does not record.
+      const indexDb = symbolIndex?.getReadDb?.();
+      const indexed = findIndexedLabelUses(indexDb, targetName);
+      const notIndexed = indexed ? '' : whyNotIndexed(indexDb);
+      let more = indexed;
+      const outcome = await tryBridgeReferences(xref, labelPath, limit, targetName, 'label', referencedFrom, (references, complete) => {
+        more = indexed && withoutRecorded(indexed, references, complete);
+        return budget - noteSize(gap) - noteSize(more ? indexedLabelUsesText(more, referencedFrom, limit) : notIndexed) - LABEL_TOTAL_CHARS;
+      });
+      if (outcome.status === 'ok') return appendText(more ? withIndexedLabelUses(outcome.result, more, referencedFrom, limit) : outcome.result, notIndexed + gap);
       if (outcome.status === 'empty') {
+        if (indexed) {
+          return labelAnswerFromIndex(targetName, indexed, {
+            from: referencedFrom, limit, budget, source: `symbol index (${sourceLabel} has none)`, note: gap });
+        }
         return { content: [{ type: 'text', text:
           `# References to label \`${targetName}\`\n\n**Total References Found:** 0\n` +
           `_Source: ${sourceLabel}_\n\n` +
           `No references found. Verify the label id is written exactly as stored — ` +
           `\`@WAX2194\` (old format) or \`@LabelFile:LabelId\` (new format, e.g. \`@ApplicationPlatform:AbortButtonText\`). ` +
-          `Use labels(action="search") to find the exact id from label text.\n${gap}` }] };
+          `Use labels(action="search") to find the exact id from label text.\n${notIndexed}${gap}` }] };
       }
-      // error / unavailable — label where-used needs the xref DB. The name-only
-      // FTS scan can't see declarative metadata references, so don't fake a
-      // partial answer by falling through to it.
+      // error / unavailable — the index has the uses in properties too, which the name-only
+      // FTS scan below cannot see.
       const why = outcome.status === 'unavailable'
         ? `Here, ${bridgeFallbackReason('unavailable', context)}.`
         : isSqliteXref(xref)
           ? `The query on the xref SQLite file failed. ${SQLITE_ERROR_ADVICE}.`
           : 'The cross-reference query failed — check the bridge log.';
       const advice = bridgeFallbackAdvice(outcome.status, context);
-      // The developer's own models are small and on disk: read them for the id rather than
-      // answer nothing. Standard models stay unsearched, and the answer says so.
+      if (indexed) {
+        return labelAnswerFromIndex(targetName, indexed, {
+          from: referencedFrom, limit, budget, source: 'symbol index (no answer from a cross-reference database)',
+          note: `\n> ${why}\n${advice ? `\n${advice}\n` : ''}` });
+      }
+      // An index from before label_uses. The developer's own models are small and on disk:
+      // read them for the id rather than answer nothing. Standard models stay unsearched,
+      // and the answer says so.
       if (scope !== 'standard') {
         const scan = await scanLabelReferencesOnDisk(targetName, symbolIndex as any).catch(() => null);
         if (scan && scan.filesRead > 0) {
           return { content: [{ type: 'text', text:
-            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') }],
-            // For findReferencesTool: the reports of these models are listed already.
-            modelsRead: scan.models };
+            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') }] };
         }
       }
       return { content: [{ type: 'text', text:
@@ -602,9 +626,7 @@ async function findReferencesCore(
         `⚠️ Label where-used requires the cross-reference database (DYNAMICSXREFDB), available when ` +
         `the server runs in full mode with a UDE/local xref DB configured, or from an xref SQLite ` +
         `export (D365FO_XREF_SQLITE_PATH). ${why}\n\n` +
-        `Unlike code symbols, label references live mostly in declarative metadata (form captions, ` +
-        `field/EDT labels, menu-item captions, …) that is not in the text index — so there is no ` +
-        `reliable fallback.\n` +
+        `${notIndexed.trim()}\n` +
         (advice ? `\n${advice}\n` : '') }], isError: outcome.status === 'error' };
     }
 

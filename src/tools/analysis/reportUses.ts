@@ -1,5 +1,6 @@
 /**
- * The reports that use a field, table method, enum, label or report, for find_references.
+ * The reports that use a field, table method, enum or report, for find_references. Labels are
+ * in label_uses (indexedLabelUses.ts).
  *
  * The cross-reference database does not record these uses (src/metadata/reportReferences.ts
  * says which), so a field that only a report shows looked unused. The index holds them in
@@ -10,7 +11,7 @@ import type { ReportReference } from '../../metadata/reportReferences.js';
 import { detectObjectTypeInDb } from '../../utils/metadataResolver.js';
 import { isCustomModel } from '../../utils/modelClassifier.js';
 import { applyModelScope, modelScopeNote, type ScopedList } from '../../utils/modelScope.js';
-import { normalizeLabelToken } from './labelDiskReferences.js';
+import { fitRows, shownOf } from './replyRows.js';
 
 type Kind = ReportReference['kind'];
 
@@ -27,8 +28,6 @@ export interface ReportUses extends Pick<ScopedList<unknown>, 'hidden' | 'hidden
   reportsCanUse: boolean;
 }
 
-/** The rows share the reply with those of the cross-reference database. */
-const MAX_ROW_CHARS = 5000;
 const MAX_PLACES = 3;
 /** Characters withReportUses adds besides the section, in the text or in structuredContent. */
 export const REPORT_TOTAL_CHARS = 200;
@@ -39,7 +38,7 @@ export const REPORT_TOTAL_CHARS = 200;
  */
 export function reportTarget(target: string, targetType?: string, ownerName?: string): ReportTarget | null {
   const label = target.startsWith('@') || /^\/Labels\//i.test(target) || targetType === 'label';
-  if (label) return { kinds: ['label'], name: normalizeLabelToken(target) };
+  if (label) return null;
 
   const path = /^\/(\w+)\/(\w+)(?:\/(Fields|Methods)\/(\w+))?$/i.exec(target);
   if (path) {
@@ -94,7 +93,7 @@ export function findReportUses(db: any, target: ReportTarget): ReportUses {
 }
 
 function placeText({ kind, place, uses }: Pick<ReportReference, 'kind' | 'place' | 'uses'>): string {
-  if (kind === 'label' || kind === 'report') return uses === 1 ? place : `${place} (${uses})`;
+  if (kind === 'report') return uses === 1 ? place : `${place} (${uses})`;
   if (uses === null) return `${place}, in the design under a name that several data sets have`;
   return uses === 0 ? `${place}, not used in the design` : `${place}, used ${uses}x in the design`;
 }
@@ -120,27 +119,17 @@ function unreadReports(db: any): number {
 /** The section that lists the reports, and what could not be searched. */
 export function reportUsesText(found: ReportUses, limit: number): string {
   const total = found.uses.length;
-  const shown: string[] = [];
-  let size = 0;
-  for (const { report, model, places } of found.uses.slice(0, limit)) {
-    const more = places.length > MAX_PLACES ? `; and ${places.length - MAX_PLACES} more` : '';
-    const row = `- ${report} [${model}]: ${places.slice(0, MAX_PLACES).join('; ')}${more}`;
-    size += row.length + 1;
-    if (size > MAX_ROW_CHARS) break;
-    shown.push(row);
-  }
-  const cut =
-    size > MAX_ROW_CHARS
-      ? '\n_The other reports do not fit in the reply._\n'
-      : shown.length < total
-        ? '\n_Raise `limit` to see the other reports._\n'
-        : '';
+  const all = found.uses.map(({ report, model, places }) => {
+    const rest = places.length > MAX_PLACES ? `; and ${places.length - MAX_PLACES} more` : '';
+    return `- ${report} [${model}]: ${places.slice(0, MAX_PLACES).join('; ')}${rest}`;
+  });
+  const { rows, more } = fitRows(all, limit, 'reports');
   const list =
     total === 0
       ? ''
-      : `\n## Reports (${shown.length < total ? `${shown.length} of ${total}` : total})\n\n` +
+      : `\n## Reports (${shownOf(rows.length, total)})\n\n` +
         '_Not recorded in the cross-reference database. Read from the report files into the symbol index._\n\n' +
-        `${shown.join('\n')}\n${cut}`;
+        `${rows.join('\n')}\n${more}`;
   const unread =
     found.unread === 0 || !found.reportsCanUse
       ? ''
@@ -151,20 +140,17 @@ export function reportUsesText(found: ReportUses, limit: number): string {
 
 /** Sentences of a reply without references that are wrong when a report uses the target. */
 const NOTHING_FOUND = [
-  /^No references found\. Verify the label id .*$/m,
   /^No callers found for this specific member\.$/m,
   /^The cross-reference database was queried and matched no rows\. For a `(?:report|enum)` .*$/m,
 ];
 
 /**
  * The reply with the reports named under its total, which does not count them, as `reports`
- * in structuredContent, and listed at the end. `listedModels`: the models whose reports the
- * reply lists already.
+ * in structuredContent, and listed at the end.
  */
-export function withReportUses(result: any, all: ReportUses, limit: number, listedModels: string[] = []): any {
+export function withReportUses(result: any, found: ReportUses, limit: number): any {
   const [first, ...rest] = result?.content ?? [];
   if (typeof first?.text !== 'string') return result;
-  const found = { ...all, uses: all.uses.filter(u => !listedModels.includes(u.model)) };
   const reports = found.uses.length;
   if (reports === 0 && result.isError) return result;
   const section = reportUsesText(found, limit);

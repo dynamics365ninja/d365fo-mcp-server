@@ -1,7 +1,7 @@
 /**
  * What a report uses and the cross-reference database does not record: the table fields and
- * table methods behind its data set fields, the enums it converts to a name or label, the
- * labels in expressions and the reports it opens.
+ * table methods behind its data set fields, the enums it converts to a name or label and the
+ * reports it opens. Labels in expressions are read here too, for label_uses (labelUses.ts).
  *
  * The database does record the data source as a whole (table, query, data provider class,
  * enum) and a caption or prompt that is only a label, so those are left out here.
@@ -11,8 +11,8 @@
  */
 
 export interface ReportReference {
-  kind: 'field' | 'method' | 'enum' | 'label' | 'report';
-  /** "CustTrans.AmountCur", "InventTable.itemName", "NoYes", "@SYS5209", "CustInvoice" */
+  kind: 'field' | 'method' | 'enum' | 'report';
+  /** "CustTrans.AmountCur", "InventTable.itemName", "NoYes", "CustInvoice" */
   target: string;
   /** "DataSet.Field" for a data set field, else the element that holds it: Value, Hidden, … */
   place: string;
@@ -39,7 +39,7 @@ const OPENS_REPORT = /^(?:Drillthrough|Subreport)$/;
 const OPENED_REPORT = /(?:&lt;|<)ReportName(?:&gt;|>)\s*(\w+)/g;
 
 export function reportReferences(xml: string): ReportReference[] {
-  return [...dataSetReferences(xml), ...labelReferences(xml), ...openedReports(xml)];
+  return [...dataSetReferences(xml), ...openedReports(xml)];
 }
 
 function dataSetReferences(xml: string): ReportReference[] {
@@ -73,12 +73,13 @@ function dataSetReferences(xml: string): ReportReference[] {
   });
 }
 
-function labelReferences(xml: string): ReportReference[] {
+/** The labels in the expressions of a report design, per element. */
+export function reportLabelExpressions(xml: string): Array<{ target: string; place: string; uses: number }> {
   return counted(
     [...xml.matchAll(LABEL_IN_EXPRESSION)].map(match => {
       const before = xml.slice(Math.max(0, match.index - LOOK_BACK), match.index);
       const place = [...before.matchAll(OPENING_TAG)].at(-1)?.[1] ?? 'expression';
-      return { kind: 'label', target: match[1], place };
+      return { target: match[1], place };
     }),
   );
 }
@@ -91,14 +92,14 @@ function openedReports(xml: string): ReportReference[] {
         .map(tag => tag[1])
         .filter(tag => OPENS_REPORT.test(tag))
         .at(-1);
-      return { kind: 'report', target: match[1], place: place ?? 'ReportName' };
+      return { kind: 'report' as const, target: match[1], place: place ?? 'ReportName' };
     }),
   );
 }
 
 /** One reference per target and place, with the number of uses. */
-function counted(uses: Array<Omit<ReportReference, 'uses'>>): ReportReference[] {
-  const found = new Map<string, ReportReference & { uses: number }>();
+function counted<T extends { target: string; place: string }>(uses: T[]): Array<T & { uses: number }> {
+  const found = new Map<string, T & { uses: number }>();
   for (const use of uses) {
     const key = `${use.target.toLowerCase()} ${use.place}`;
     const known = found.get(key);
