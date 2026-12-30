@@ -589,6 +589,14 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **A tile, menu, KPI or workflow object is indexed when a comment in its file holds the text
+  `<![CDATA[`.** The index build removed code, comments and processing instructions one after
+  the other, so such a comment took everything up to the end of the next code block with it,
+  the name included, and the object was left out. They are now found in one pass. No re-index
+  is needed unless an object is missing. The calls suggested by `generate_object` for a
+  report and by a write that could not update the index now give their values as JSON strings,
+  so a path has doubled backslashes there.
+
 - **The server no longer deletes a good symbol index because of the word "malformed" in its
   path.** Any error at startup that named such a path, for example that the index is locked,
   was taken for a damaged file, and the server replaced the index with an empty one. Now only

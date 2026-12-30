@@ -209,6 +209,11 @@ beforeEach(async () => { tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'simple-k
 afterEach(async () => { await fs.rm(tmp, { recursive: true, force: true }); });
 
 describe('parseSimpleObjectXml', () => {
+  it('reads a file whose comment holds the start of a CDATA section', () => {
+    const xml = '<AxTile><!-- code goes into <![CDATA[ --><Name>ContosoRentTile</Name><Code><![CDATA[<Name>x</Name>]]></Code></AxTile>';
+    expect(parseSimpleObjectXml(xml, simpleKindForFolder('AxTile')!)).toEqual({ name: 'ContosoRentTile' });
+  });
+
   for (const kind of SIMPLE_OBJECT_KINDS) {
     it(`reads name, label and signature of an ${kind.folder}`, () => {
       expect(parseSimpleObjectXml(XML[kind.folder], kind)).toEqual(EXPECTED[kind.folder]);
