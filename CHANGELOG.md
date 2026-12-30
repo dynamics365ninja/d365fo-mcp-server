@@ -500,6 +500,31 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`tfvc` no longer picks the TF.exe of SQL Server Management Studio when Visual Studio is
+  installed.** SSMS 22 ships its own TF.exe and `vswhere` can list it before Visual Studio, but
+  it does not know the workspace: `history` and `workitem` failed with
+  `TFVC_COLLECTION_UNKNOWN` and `status` with "Unable to determine the source control
+  server.". SSMS is now ignored. With several versions of Visual Studio installed, the server
+  uses the first whose TF.exe knows the workspace of the files, trying the newest first.
+  `d365fo_file(action="undo")` and `get_workspace_info(changes=true)` do the same. A
+  configured `tfvc.tfPath` still wins, and one set only to work around this can be removed.
+
+- **`tfvc` says which TF.exe failed to read the workspace, and why.** It only asked for
+  `D365FO_TFVC_COLLECTION`, which does not help `history`, `view` and `diff` with a version:
+  they need the folder mappings too. The answer now has the path of the TF.exe, its exit code
+  and output, and points to `tfvc.tfPath`. When the mappings cannot be read, these three
+  actions answer `TFVC_WORKSPACE_UNKNOWN` (or `TFVC_UNMAPPED` when TF.exe finds no
+  workspace for the folder).
+
+- **Every installed Visual Studio version is found, and the newest is tried first.** Without
+  `vswhere`, `tfvc` looked only in the folders of Visual Studio 2022 and 2019, so it missed
+  Visual Studio 2026, whose folder is named `18`. The lookup now reads the version folders
+  instead of a fixed list, so a later version needs no update. The Power Platform Tools and
+  project template lookups use the same list. Project auto-detection also looks in
+  `Documents\Visual Studio 18\Projects`, no longer only in the folder of Visual Studio 2022,
+  and most messages and instructions that apply to any version no longer name Visual Studio
+  2022.
+
 - **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
   uses.** It made one from the name of the table or enum, or from `properties.label`, even
   when the XML had a label, and could add that label file to the project. Now a new table or
@@ -673,6 +698,7 @@ those are called out explicitly below.
   `REINDEX_CHANGED_ON_STARTUP=false`. Azure gets them with the next platform pipeline run, if the
   packages zip contains `bin`. A wrong value such as `NoYes::Maybe` is now an error; until the
   enums are read, a built-in list answers and it is only a warning.
+
 - **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
   `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
   call runs on every path and the compiler accepts it, but the rule saw an `if` on the line
@@ -790,6 +816,7 @@ those are called out explicitly below.
   declaration, with its parent classes and extensions, from the copy in the index or from the
   file. A misspelled constant is still an error and names the closest one. When no declaration
   can be read, it is a warning that does not refuse the write. No re-index needed.
+
 - **`validate_code` accepts the short names of the report attributes.** RPT001 and RPT002
   looked only for `SRSReportParameterAttribute` and `SRSReportDataSetAttribute`, so a data
   provider that wrote `[SRSReportParameter(...)]` or `[SRSReportDataSet(...)]`, which X++

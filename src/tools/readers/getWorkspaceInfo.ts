@@ -511,7 +511,7 @@ export async function getWorkspaceInfoTool(
     // Best-effort, like the freshness check.
   }
 
-  // Stdio session info — what VS 2022 sent during the MCP handshake. Debugging aid only.
+  // Stdio session info — what the IDE sent during the MCP handshake. Debugging aid only.
   if (diagnostics) {
   const sio = getStdioSessionInfo();
   lines.push(``);
@@ -534,7 +534,7 @@ export async function getWorkspaceInfoTool(
     }
     lines.push(``);
     if (sio.rootsListChangedCount === 0) {
-      lines.push(`roots/list_changed events: 0 (VS 2022 has NOT changed solution since startup)`);
+      lines.push(`roots/list_changed events: 0 (Visual Studio has NOT changed solution since startup)`);
       if (sio.supportsRootsListChanged) {
         lines.push(`  ℹ️  Client declared roots.listChanged=true — it WILL send this notification`);
         lines.push(`     when you open/switch a solution. Switch now and call get_workspace_info again.`);
@@ -545,7 +545,7 @@ export async function getWorkspaceInfoTool(
     } else {
       lines.push(`roots/list_changed events: ${sio.rootsListChangedCount} ✅`);
       lines.push(`Last change at  : ${sio.rootsListChangedLastAt}`);
-      lines.push(`✅ VS 2022 IS sending roots/list_changed — solution switching IS detectable.`);
+      lines.push(`✅ Visual Studio IS sending roots/list_changed — solution switching IS detectable.`);
     }
   }
   }

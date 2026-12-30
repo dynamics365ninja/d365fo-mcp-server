@@ -23,7 +23,7 @@ export async function selectXppConfig(store: SettingsStore): Promise<boolean> {
   const configs = listXppConfigs();
   if (configs.length === 0) {
     p.log.error(`No XPP config files found${xppConfigDir() ? ` in ${xppConfigDir()}` : ''}.\n` +
-      '   This directory is created by Power Platform Tools in VS2022 (Windows only).');
+      '   This directory is created by Power Platform Tools for Visual Studio (Windows only).');
     return false;
   }
   const current = String(readSetting(store, xppConfigNameSetting) ?? '');
