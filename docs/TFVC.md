@@ -61,7 +61,7 @@ working on January 27, 2027.
 | Setting | Env var | |
 |---|---|---|
 | `tfvc.enabled` | `D365FO_TFVC_ENABLED` | Publish the tool. |
-| `tfvc.tfPath` | `D365FO_TF_PATH` | TF.exe. Empty: vswhere, then the VS 2022/2019 folders. |
+| `tfvc.tfPath` | `D365FO_TF_PATH` | Path of TF.exe. Empty: the server tries the TF.exe of each installed Visual Studio, newest first, and uses the first that recognizes your TFVC workspace. |
 | `tfvc.collectionUrl` | `D365FO_TFVC_COLLECTION` | Empty: read from `tf vc workfold`. |
 | `tfvc.extraPaths` | `D365FO_TFVC_EXTRA_PATHS` | More folders in scope (comma-separated). |
 | `tfvc.resolveState` | `D365FO_TFVC_RESOLVE_STATE` | Optional override of the derived resolve state. |
@@ -72,6 +72,8 @@ working on January 27, 2027.
 run without the PAT. When TF.exe needs the server for one of them and has no cached sign-in, the
 tool answers `TFVC_AUTH`: connect to the collection once in Visual Studio on the VM.
 A file outside every working folder mapping is answered with `TFVC_UNMAPPED`.
+`TFVC_WORKSPACE_UNKNOWN`, or "Unable to determine the source control server.", usually means that the
+TF.exe used does not know the workspace: set `tfvc.tfPath` to the TF.exe of the Visual Studio you use.
 `checkin`, the work item calls, `history`, `view` and `diff` with a version need the server: without cached credentials on the VM, set the PAT. It is passed
 to TF.exe as `/login` only for the commands that reach the server, sent to the REST API only as a Basic authorization
 header, and masked in every output. Never paste it into the chat. TF.exe is given the token on its

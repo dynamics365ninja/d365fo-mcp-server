@@ -71,8 +71,8 @@ const formCode = (form: string[], dataSource: string, field: string, control: st
   `<Fields><Field><DataField>${field}</DataField><Methods>${STOP}</Methods></Field></Fields></DataSource></DataSources>` +
   `<DataControls xmlns=""><Control><Name>${control}</Name><Type>Button</Type><Methods>${STOP}</Methods></Control></DataControls></SourceCode>`;
 
-const formDataSource = (name: string, table: string) =>
-  `<AxFormDataSource xmlns=""><Name>${name}</Name><Table>${table}</Table><AllowEdit>Yes</AllowEdit><AllowCreate>Yes</AllowCreate><AllowDelete>Yes</AllowDelete></AxFormDataSource>`;
+const formDataSource = (name: string, table: string, settings = '') =>
+  `<AxFormDataSource xmlns=""><Name>${name}</Name><Table>${table}</Table>${settings}</AxFormDataSource>`;
 
 const formGroup = (name: string, pattern: string) =>
   `<Controls><AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>${name}</Name><Pattern>${pattern}</Pattern><PatternVersion>1.1</PatternVersion><Type>Group</Type><Controls><AxFormControl i:type="AxFormStringControl"><Name>${name}_OrderId</Name><Type>String</Type></AxFormControl></Controls></AxFormControl></Controls>`;
@@ -138,7 +138,7 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
   both(
     'AxForm',
     'ContosoRentOrder',
-    `${formCode([RUN], 'Orders', 'OrderId', 'PostButton')}<DataSources>${formDataSource('Orders', 'ContosoRentOrderTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:Order</Caption><Pattern xmlns="">SimpleList</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Filter', 'CustomAndQuickFilters')}</Design>`,
+    `${formCode([RUN], 'Orders', 'OrderId', 'PostButton')}<DataSources>${formDataSource('Orders', 'ContosoRentOrderTable', '<AllowCreate>No</AllowCreate><AllowDelete>No</AllowDelete><AllowEdit>No</AllowEdit>')}</DataSources><Design><Caption xmlns="">@ContosoExt:Order</Caption><Pattern xmlns="">SimpleList</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Filter', 'CustomAndQuickFilters')}</Design>`,
     `${formCode([RUN, STOP], 'Customers', 'AccountNum', 'CloseButton')}<DataSources>${formDataSource('Customers', 'CustTable')}</DataSources><Design><Caption xmlns="">@ContosoExt:RentOrder</Caption><Pattern xmlns="">ListPage</Pattern><PatternVersion xmlns="">1.1</PatternVersion>${formGroup('Fields', 'FieldsFieldGroups')}</Design>`,
   ),
   both('AxQuery', 'ContosoRentQuery', '<Title>@ContosoExt:Order</Title>', '<Title>@ContosoExt:RentOrder</Title>'),

@@ -158,7 +158,7 @@ export function blankCommentsAndStrings(src: string): string {
  * comment/string-blanked twin of `paramSrc` used for structural decisions;
  * slices are taken from the original so default values stay verbatim.
  */
-function splitTopLevelParams(paramSrc: string, blanked: string): string[] {
+export function splitTopLevelParams(paramSrc: string, blanked: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;

@@ -7,6 +7,7 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { GetPromptRequestSchema, ListPromptsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
+import { resolveIndexedFilePath } from '../utils/packagesRoot.js';
 import { getSystemInstructionsPromptDefinition, handleSystemInstructionsPrompt } from './systemInstructions.js';
 
 const CodeReviewArgsSchema = z.object({
@@ -192,7 +193,7 @@ ${args.code}
 
       if (classSymbol) {
         try {
-          const classInfo = await parser.parseClassFile(classSymbol.filePath);
+          const classInfo = await parser.parseClassFile(resolveIndexedFilePath(classSymbol.filePath));
           if (classInfo.success && classInfo.data) {
             classSource = [
               classInfo.data.declaration,

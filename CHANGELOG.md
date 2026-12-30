@@ -30,6 +30,16 @@ those are called out explicitly below.
 
 ### Added
 
+- **`get_workspace_info` says which database sync the last UDE deploy asked for.** The
+  `## UDE environment` section said that the last deploy ended and when, but not whether
+  it synced the database, so a field missing online could not be told from one that was
+  never synced. A new `Sync requested` line says none, full, whole modules, or the objects
+  by name (`only these objects - Tables: ContosoRentTable`, the first 10, then a count).
+  It is read from the environment's own package record (`msprov_fnopackage`), so it covers
+  deploys from Visual Studio too. It states the request; the `Last deploy` line above says
+  whether that deploy succeeded. The line is left out when the record cannot be read
+  within 3 seconds. Nothing to configure.
+
 - **New setting `MODEL_SCOPE` limits `search`, `find_references` and `extension_info` to the
   custom models one project uses.** One server can read several custom repositories while a
   project uses only some of them, so extensions and references from the other projects'
@@ -454,6 +464,14 @@ those are called out explicitly below.
 
 ### Changed
 
+- **`get_object_info` with `include: "xml"` answers a large class with an outline.** A class
+  file over 10,000 characters came back whole (up to 40,000 characters), mostly to use a few
+  of its methods. It now returns the declaration and, for each of its own methods, the
+  signature, line range and size. Read the methods with `{"method": …, "include": "source"}`,
+  or the exact XML with `startLine`/`endLine`; add `"full": true` to get the whole file as
+  before. Smaller classes, classes with one or two methods and all other object types are
+  returned as before.
+
 - **`extension_info(mode="coc")` lists custom models first, with every class named in one
   compact line before the details, and an untyped `search` ranks objects above fields and
   methods.** `extension_info` is capped at 6,000 characters, and its lists came sorted
@@ -496,11 +514,71 @@ those are called out explicitly below.
 - **The index build lists the objects it could not store after the last model.** Before, each
   was only named between the progress lines of the models, where it was easy to miss.
 
+- **`tfvc` no longer picks the TF.exe of SQL Server Management Studio when Visual Studio is
+  installed.** SSMS 22 ships its own TF.exe and `vswhere` can list it before Visual Studio, but
+  it does not know the workspace: `history` and `workitem` failed with
+  `TFVC_COLLECTION_UNKNOWN` and `status` with "Unable to determine the source control
+  server.". SSMS is now ignored. With several versions of Visual Studio installed, the server
+  uses the first whose TF.exe knows the workspace of the files, trying the newest first.
+  `d365fo_file(action="undo")` and `get_workspace_info(changes=true)` do the same. A
+  configured `tfvc.tfPath` still wins, and one set only to work around this can be removed.
+
+- **`tfvc` says which TF.exe failed to read the workspace, and why.** It only asked for
+  `D365FO_TFVC_COLLECTION`, which does not help `history`, `view` and `diff` with a version:
+  they need the folder mappings too. The answer now has the path of the TF.exe, its exit code
+  and output, and points to `tfvc.tfPath`. When the mappings cannot be read, these three
+  actions answer `TFVC_WORKSPACE_UNKNOWN` (or `TFVC_UNMAPPED` when TF.exe finds no
+  workspace for the folder).
+
+- **Every installed Visual Studio version is found, and the newest is tried first.** Without
+  `vswhere`, `tfvc` looked only in the folders of Visual Studio 2022 and 2019, so it missed
+  Visual Studio 2026, whose folder is named `18`. The lookup now reads the version folders
+  instead of a fixed list, so a later version needs no update. The Power Platform Tools and
+  project template lookups use the same list. Project auto-detection also looks in
+  `Documents\Visual Studio 18\Projects`, no longer only in the folder of Visual Studio 2022,
+  and most messages and instructions that apply to any version no longer name Visual Studio
+  2022.
+
+- **`d365fo_file(action="create")` with `xmlContent` no longer creates a label nobody
+  uses.** It made one from the name of the table or enum, or from `properties.label`, even
+  when the XML had a label, and could add that label file to the project. Now a new table or
+  enum without a label gets one made from its name, also with `xmlContent`, and it is written
+  to the file. An existing object, overwritten or refused, gets no label you didn't ask for.
+  `properties.label` is used when the XML of a table or enum has no label.
+
+- **`object_patterns` no longer shows editable form data sources as not editable.** Form
+  files normally write `AllowEdit`, `AllowCreate` and `AllowDelete` only when they are No,
+  but the index stored a missing value as No, so almost every data source showed ❌ for
+  Edit, Create and Delete, also on `CustGroup`. A missing value is now read as Yes. To
+  correct the stored forms, extract the metadata again and rebuild the index; one form is
+  corrected by `update_symbol_index`.
+
+- **`get_knowledge` no longer describes a range and a `QueryFilter` on an outer join the wrong
+  way round.** A range on the child keeps the unmatched parents (it goes into `ON`); a filter
+  drops them (`WHERE`). The entry said the opposite, so check queries written from it. It
+  now also covers how ranges and filters combine, empty filters and filters on exists joins.
+
 - **`build_d365fo_project` with a very short `waitTimeoutMs` no longer says that a build
   "keeps compiling" while the AOS restart is already running.** When the window ended
   before the first look at the build state, the reply was written without it, and the
   advice that collecting the result does not restart the AOS again was missing. The state
   is now read at least once, however short the window.
+
+- **`build_d365fo_project` says in `structuredContent` how the steps after the compile ended.**
+  Claude Code hands the model that part instead of the text, so an agent that asked for
+  `dbSync`, `bpCheck` or `xref` could not tell whether they ran. The new field `steps` has
+  an entry per step asked for, also for `deploy` and `restartAos`: `"ok"`, or an object
+  with `status` (`ok`, `findings`, `failed`, `notRun`, `unconfirmed`) and what to act on.
+  `bpCheck` lists the first 20 findings (with a baseline: the new ones, plus the counts
+  `newFindings` and `knownFindings`), `dbSync: true` the tables it synced, a failed step
+  the reason and, when there is one, its log file. A failed sync or deployment is now also
+  in the first line of the reply, which said "✅ Build succeeded".
+
+- **`build_d365fo_project` gives the number of known compiler warnings in
+  `structuredContent`.** On a green build `warnings` counts only those that no earlier green
+  build had. The known ones were counted only in the text, so an agent that reads
+  `structuredContent` took `"warnings": 0` for a model without warnings. The new field
+  `knownWarnings` has their number.
 
 - **`find_references` no longer has its reply cut short under a count of rows it never
   sent.** The tool had no reply cap of its own, so the general 5,000-character cap applied,
@@ -522,6 +600,14 @@ those are called out explicitly below.
   `totalAtMost`, and `from` on each xref row. The rows are sized so that
   `structuredContent` fits the 16,000-character cap: the default 50 fit, a large `limit`
   lists fewer than before.
+
+- **`find_references` lists each caller once in `structuredContent`, with all its lines.**
+  With the cross-reference database every reference was a row of its own, so a method that
+  reads a field on five lines repeated its caller, path and model five times. An entry of
+  `references` now has `uses`, the lines by reference type (`{"field-access": [42, 57],
+  "call": [88]}`), instead of `line` and `referenceType`; references without a line (metadata)
+  keep `referenceType`. `limit`, `total` and `listed` still count references. The rows take
+  fewer characters, so a large `limit` lists more of them; the text keeps its form.
 
 - **`find_references` reports the real total for a label with more than 500 references.** It
   gave the 500 rows the lookup returns as the total. With `referencedFrom` it now gives a
@@ -573,6 +659,17 @@ those are called out explicitly below.
   server start (no re-index; about 12 s on a 2.9 GB index), and older versions can still open
   it. If another process keeps the index locked for 30 s, the start fails and says why.
 
+- **Tools can open the files of custom models after a full index build.** A full build stores
+  those paths relative to the packages folder. Several tools opened them as they are, could
+  not read the file and did not say so. Now `labels(action="list")` with `audit=true` counts
+  the labels used in all indexed files of the custom models, and `validate_code` reports a
+  wrong value of a custom enum, or of a standard enum that a custom model extends.
+  `run_bp_check` says when a model was built before the object changed, a new table field
+  gets the EDT its model already uses for that name, and a data entity outside data
+  management no longer causes a duplicate label note. Without the C# bridge,
+  `find_references`, class reads and method signatures also use the file. The class resource
+  returns the source. No re-index needed.
+
 - **Overwriting an existing table or menu item with `xmlContent` no longer changes
   properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
   the best-practice defaults of a new object: `OperationalDomain`, a
@@ -606,6 +703,15 @@ those are called out explicitly below.
   getters to its concrete subclasses (shipped: `CustVendAdvanceInvoiceDP`), so the warning
   that no getter exists was wrong there. RPT001 already exempted abstract bases. Concrete
   DPs without a getter are still reported.
+
+- **The server knows all enums that the platform itself defines, such as `SelectionField` or
+  `FormViewOption`.** It knew only 20, so `validate_code` reported correct code as an error,
+  `get_object_info` answered "not found", and a new field could get a new enum of the same name.
+  They now come from the installed platform (`bin` in the packages path), shortly after the server
+  starts and after a platform update, or with the next full build when
+  `REINDEX_CHANGED_ON_STARTUP=false`. Azure gets them with the next platform pipeline run, if the
+  packages zip contains `bin`. A wrong value such as `NoYes::Maybe` is now an error; until the
+  enums are read, a built-in list answers and it is only a warning.
 
 - **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
   `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
@@ -676,6 +782,14 @@ those are called out explicitly below.
   the folder" record even though the folder was still in use. The undo of the second object
   then kept the empty folder entry. The record is now read only once no object uses the folder.
 
+- **`run_bp_check` with `showKnown=true` lists the known findings in the structured result
+  too.** Only the text listed them: `structuredContent` gave their number in `knownFindings`
+  and left them out of `findings`. A client that shows the agent only `structuredContent`
+  (Claude Code does) therefore showed it `knownFindings: 6, findings: []`. `findings` now has
+  the new findings first and then the known ones, each marked `known: true`. The list still
+  ends at 100 entries; `newFindings` and `knownFindings` count all of them. Without
+  `showKnown` nothing changes.
+
 - **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
   already cleaned.** When the active project and the model's project list named the same
   `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
@@ -698,9 +812,24 @@ those are called out explicitly below.
   create reported that no project exists. The match is now case-insensitive, as Windows file
   names are.
 
+- **`validate_code` no longer checks the wrong object when several share a name.** For a name in
+  `objects` only the first index row was read, so a changed table could be reported as "no
+  findings" when only its form was checked. An entry can now be `{objectType, objectName}` (the
+  type was ignored before). A name that several objects share, for example a form and its menu
+  item, is not checked without a type, and the answer lists the types to choose from. The answer
+  no longer starts with ✅ when something you asked for was not checked. `run_bp_check` now also
+  takes type spellings like `AxTable` and `data_entity`.
+
 - **`validate_code` no longer reports SEL001 for `today()` in a comment or a string.** The rule
   matched the raw text, so a trailing comment that named the old call, as in "ToDate = today()",
   was reported as a deprecated call. It now matches code only, like the other select rules.
+
+- **`validate_code` accepts a class constant or static field used as `Class::Name`.** It looked
+  the name up among the methods only and reported valid code as the error "Static method not
+  found", which also refused the write with `GROUNDING_ENFORCE=true`. It now reads the class
+  declaration, with its parent classes and extensions, from the copy in the index or from the
+  file. A misspelled constant is still an error and names the closest one. When no declaration
+  can be read, it is a warning that does not refuse the write. No re-index needed.
 
 - **`validate_code` accepts the short names of the report attributes.** RPT001 and RPT002
   looked only for `SRSReportParameterAttribute` and `SRSReportDataSetAttribute`, so a data
@@ -855,6 +984,15 @@ those are called out explicitly below.
   said "(showing 1000)", the rows the bridge returned, above a list of 5. It now gives the
   number of rows listed, and the footer says how many of the returned rows are listed and
   how far `limit` can usefully go.
+
+- **`d365fo_file(action="modify")` no longer leaves `.xml.backup-…` files in the packages
+  folder.** Outside git, where `undo` cannot revert a modify, the server copies the file
+  before each operation. The copy lay next to the metadata file, so TFVC listed every one as
+  a pending add and they had to be deleted before a check-in. Copies, also those asked for
+  with `createBackup=true`, now go to `backups/<Package>/<Model>/Ax<Type>` beside the index
+  database (`index.dbPath`), and the reply still gives the path. The server deletes copies
+  there that are older than 30 days. Files that earlier versions left in the packages folder
+  are not touched: delete them yourself when you no longer need them.
 
 ### Dependencies
 

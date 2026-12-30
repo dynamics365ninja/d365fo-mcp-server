@@ -503,6 +503,22 @@ describe('a modify outside git keeps a copy only when it changed the file', () =
     expect(textOf(r)).not.toContain('Backup:');
   });
 
+  it('a backup that cannot be written refuses the call and leaves the file alone', async () => {
+    vi.mocked(fs.copyFile).mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
+    mockWriteFile.mockClear();
+    const r = await modifyD365FileTool(
+      req({
+        objectType: 'table', objectName: 'ConProbeTable', operation: 'add-index',
+        indexName: 'IdxNoBackup', indexFields: [{ fieldName: 'ProbeId' }], filePath: FILE_PATH,
+      }),
+      ctx(),
+    );
+    expect(r.isError).toBe(true);
+    // The path and the reason: what the caller needs to fix it.
+    expect(textOf(r)).toMatch(/Failed to create backup at ".*ConProbeTable\.xml\.backup-.*": ENOSPC/);
+    expect(mockWriteFile).not.toHaveBeenCalled();
+  });
+
   it('a call that wrote keeps its copy', async () => {
     const r = await modifyD365FileTool(
       req({
