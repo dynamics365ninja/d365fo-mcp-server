@@ -669,6 +669,7 @@ those are called out explicitly below.
   the new findings first and then the known ones, each marked `known: true`. The list still
   ends at 100 entries; `newFindings` and `knownFindings` count all of them. Without
   `showKnown` nothing changes.
+
 - **`d365fo_file(action="delete")` no longer reports a failed project removal for a project it
   already cleaned.** When the active project and the model's project list named the same
   `.rnrproj` with another case or separator (`K:\Projects\A.rnrproj` and
