@@ -6,6 +6,10 @@
  * here. A step looks at the database itself to see whether there is work, not at a version
  * stamp, so a restored or downloaded older file is covered too. It must do nothing on a
  * database that is up to date: all steps run at every open.
+ *
+ * A step that removes, renames or reinterprets what older servers read also needs a line in
+ * BREAKING_INDEX_CHANGES (breakingIndexChanges.ts). It must cope with an empty old table next
+ * to the new one: an older server that starts at the same moment can create it again.
  */
 
 import { isCorruptDatabaseError } from '../database/corruption.js';
