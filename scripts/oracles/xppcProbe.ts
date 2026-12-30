@@ -38,6 +38,7 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { maskXpp } from '../../src/utils/xppLexer.js';
 import { PACKAGES_ROOT, parseArgs, REPO_ROOT } from './aotSource.js';
 
 export interface Probe {
@@ -71,7 +72,7 @@ export interface ProbeResult extends Probe {
   surprise: boolean;
 }
 
-const MODEL = process.env.PROBE_MODEL ?? 'ContosoEvalSandbox';
+export const MODEL = process.env.PROBE_MODEL ?? 'ContosoEvalSandbox';
 const CLASS_DIR = `${PACKAGES_ROOT}/${MODEL}/${MODEL}/AxClass`;
 /**
  * Where xppc writes the metadata it generates for each compiled class.
@@ -99,10 +100,10 @@ const CONTROL: Probe = {
 
 /** Derive the X++ method name from its source. Refuses anything it cannot read. */
 export function methodNameOf(source: string): string {
-  // Skip attributes and doc comments, then read the identifier before the '('.
-  const cleaned = source
-    .replace(/\/\/\/[^\n]*/g, '')
-    .replace(/^\s*\[[^\]]*\]\s*$/gm, '');
+  // Skip comments and leading attributes, then read the identifier before the '('.
+  const cleaned = maskXpp(source)
+    .replace(/\/\/[^\n]*|\/\*[\s*/]*/g, '')
+    .replace(/^(?:\s*\[[^\]]*\])+/, '');
   const m = /(?:^|\n)\s*(?:[A-Za-z_][\w:<>.]*\s+)*?([A-Za-z_]\w*)\s*\(/.exec(cleaned);
   if (!m) {
     throw new Error(
@@ -128,7 +129,7 @@ export function classNameOf(probe: Probe): string {
   // below, and produce an artifact whose <Name> disagrees with its own source —
   // the exact mismatch over which xppc silently ignores the body, and the reason
   // this harness derives names instead of accepting them.
-  const declared = probe.declaration ? /\b(?:class|interface)\s+(\S+)/.exec(probe.declaration) : null;
+  const declared = probe.declaration ? /\b(?:class|interface)\s+(\S+)/.exec(maskXpp(probe.declaration)) : null;
   const name = declared ? declared[1] : `ConProbe${probe.id}`;
   // An X++ class name is an identifier, and this one is interpolated into both a
   // file path and a regex. Anything else is a probe-authoring mistake, and the
@@ -172,6 +173,25 @@ ${methodXml}
 `;
 }
 
+/**
+ * Packages the sandbox does not reference, added to its descriptor for the time of one
+ * build. Without the reference xppc answers "does not denote a class" for a class that
+ * exists, which reads like a defect of the probe.
+ */
+function withReferences<T>(packages: string[], run: () => T): T {
+  const file = `${PACKAGES_ROOT}/${MODEL}/Descriptor/${MODEL}.xml`;
+  const original = fs.readFileSync(file, 'utf8');
+  const missing = packages.filter(p => !original.includes(`<d2p1:string>${p}</d2p1:string>`));
+  if (!missing.length) return run();
+  try {
+    fs.writeFileSync(file, original.replace('</ModuleReferences>',
+      `${missing.map(p => `<d2p1:string>${p}</d2p1:string>`).join('')}</ModuleReferences>`));
+    return run();
+  } finally {
+    fs.writeFileSync(file, original);
+  }
+}
+
 function build(logPath: string): string {
   try { fs.unlinkSync(logPath); } catch { /* fresh run */ }
   spawnSync(XPPC, [
@@ -183,7 +203,7 @@ function build(logPath: string): string {
 }
 
 /** Compile one batch of probes and read the diagnostics back per probe. */
-export function runProbeBatch(probes: Probe[], passName: string): ProbeResult[] {
+export function runProbeBatch(probes: Probe[], passName: string, references: string[] = []): ProbeResult[] {
   fs.mkdirSync(TMP, { recursive: true });
   fs.mkdirSync(CLASS_DIR, { recursive: true });
   const batch = [...probes, CONTROL];
@@ -197,7 +217,7 @@ export function runProbeBatch(probes: Probe[], passName: string): ProbeResult[] 
     }
 
     process.stderr.write(`  building ${batch.length} probe classes (${passName})…\n`);
-    const log = build(path.join(TMP, `${passName}.log`));
+    const log = withReferences(references, () => build(path.join(TMP, `${passName}.log`)));
     const lines = log.split(/\r?\n/);
 
     /**

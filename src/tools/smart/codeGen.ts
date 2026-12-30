@@ -297,14 +297,8 @@ final class ${className}
         next close();
     }
 
-    /// <summary>
-    /// Data source active event handler
-    /// </summary>
-    [FormDataSourceEventHandler(formDataSourceStr(${baseName}, DataSourceName), FormDataSourceEventType::Activated)]
-    public static void DataSourceName_OnActivated(FormDataSource sender, FormDataSourceEventArgs e)
-    {
-        // TODO: Handle data source activation
-    }
+    // Data source events (activated, written, …): use pattern="form-datasource-extension", or an event
+    // handler in an ordinary class. xppbp advises against event handlers in an extension class.
 }`;
 }
 
@@ -1653,11 +1647,14 @@ public class ${name}DP extends SRSReportDataProviderBase
 
         delete_from tmpTable;
 
+        // TODO: SourceTable and the fields are placeholders for your table
+        SourceTable sourceTable;
+
         insert_recordset tmpTable (Field1, Field2)
             select Field1, Field2
-            from SourceTable
-            where SourceTable.TransDate >= fromDate
-               && SourceTable.TransDate <= toDate;
+            from sourceTable
+            where sourceTable.TransDate >= fromDate
+               && sourceTable.TransDate <= toDate;
     }
 }
 
@@ -1785,83 +1782,60 @@ public class ${name}Dialog
 }`;
 }
 
-// DimensionDefaultingController pattern
+// Default and ledger dimensions in code. The form side is a control (DimensionEntryControl), not a class:
+// there is no DimensionDefaultingController in finance and operations.
 function dimensionControllerTemplate(name: string): string {
   return `/// <summary>
-/// Handles financial dimension defaulting for ${name} form.
-/// Add this to the form's init() and datasource active() methods.
+/// Reads and changes the financial dimensions of a ${name} record.
 /// </summary>
-public class ${name}DimensionController
+public final class ${name}DimensionHelper
 {
-    private DimensionDefaultingController   dimensionDefaultingController;
-    private FormRun                         formRun;
-    private ${name}                         callerRecord;
-
-    private void new()
+    /// <summary>
+    /// Sets one dimension of a default dimension and keeps the others.
+    /// </summary>
+    /// <param name = "_defaultDimension">The default dimension to change; 0 starts an empty one.</param>
+    /// <param name = "_dimensionAttribute">The dimension, read from a parameter field: its name is setup.</param>
+    /// <param name = "_value">The value to set; it is created in the value set when it is new there.</param>
+    /// <returns>The default dimension to store in the record.</returns>
+    public static DimensionDefault setValue(
+        DimensionDefault        _defaultDimension,
+        DimensionAttributeRecId _dimensionAttribute,
+        DimensionValue          _value)
     {
-    }
+        DimensionAttributeValueSetStorage storage = DimensionAttributeValueSetStorage::find(_defaultDimension);
 
-    public static ${name}DimensionController construct(
-        FormRun _formRun,
-        ${name}  _record)
-    {
-        ${name}DimensionController ctrl = new ${name}DimensionController();
-        ctrl.formRun      = _formRun;
-        ctrl.callerRecord = _record;
-        ctrl.initController();
-        return ctrl;
-    }
+        storage.addItem(DimensionAttributeValue::findByDimensionAttributeAndValue(
+            DimensionAttribute::find(_dimensionAttribute),
+            _value,
+            false,      // _forUpdate
+            true));     // _createIfNecessary
 
-    private void initController()
-    {
-        // Create controller bound to the DefaultDimension field on the datasource
-        dimensionDefaultingController =
-            DimensionDefaultingController::constructInTabWithValues(
-                true,                                               // show account
-                true,                                              // show dimensions
-                0,                                                 // location (0 = auto)
-                formRun,
-                formDataSourceStr(${name}, DefaultDimension),      // datasource field binding
-                formControlStr(${name}Form, DimensionDefaultingControl)); // segment control
+        return storage.save();
     }
 
     /// <summary>
-    /// Call from datasource active() to refresh dimension values when record changes.
+    /// Fills the dimensions that are empty in the first value from the second one.
     /// </summary>
-    public void datasourceActive()
+    public static DimensionDefault merge(DimensionDefault _own, DimensionDefault _fallback)
     {
-        dimensionDefaultingController.activated();
+        return LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(_own, _fallback);
     }
 
     /// <summary>
-    /// Call from form close() to clean up resources.
+    /// Combines a main account with default dimensions into the ledger dimension a posting needs.
     /// </summary>
-    public void formClosing()
+    public static LedgerDimensionAccount ledgerDimension(
+        LedgerDimensionDefaultAccount _mainAccount,
+        DimensionDefault              _defaultDimension)
     {
-        dimensionDefaultingController.deleted();
+        return LedgerDimensionFacade::serviceCreateLedgerDimension(_mainAccount, _defaultDimension);
     }
 }
 
-// ── Usage in form classDeclaration / init() ──────────────────────────────
-// [Form]
-// public class ${name}Form extends FormRun
-// {
-//     ${name}DimensionController dimCtrl;
-//
-//     public void init()
-//     {
-//         super();
-//         dimCtrl = ${name}DimensionController::construct(this, ${name}_ds.getFirst());
-//     }
-// }
-//
-// ── Usage in datasource active() ────────────────────────────────────────
-// public int active()
-// {
-//     int ret = super();
-//     dimCtrl.datasourceActive();
-//     return ret;
-// }`;
+// ── On the form ─────────────────────────────────────────────────────────
+// Users edit the dimensions in a DimensionEntryControl on a tab page or group, bound in the
+// form design: Data Source = ${name}, Value Data Field = DefaultDimension.
+// It loads and saves with the record, so no code in init(), active() or close() is needed.`;
 }
 
 // NumberSeqFormHandler pattern
@@ -1958,54 +1932,41 @@ final class CompanyInfo_${name}_Extension
 // Display Menu Controller pattern
 function displayMenuControllerTemplate(name: string): string {
   return `/// <summary>
-/// Menu controller for ${name}. Handles Args-based routing when a menu item
-/// points to this class instead of directly to a form or report.
+/// Entry point of an action menu item for ${name}: opens the form that fits the caller's record.
 /// </summary>
-public class ${name}Controller extends MenuFunction
+public class ${name}Controller
 {
-    Args    args;
-    MenuFunction menuFunction;
-
     /// <summary>
-    /// Entry point — called by the menu item.
+    /// Called by the menu item (Object Type = Class, Object = ${name}Controller).
     /// </summary>
     public static void main(Args _args)
     {
         ${name}Controller controller = new ${name}Controller();
-        controller.args = _args;
-        controller.run();
-    }
-
-    private void run()
-    {
-        // Determine which form/report to open based on caller context
-        FormName targetForm;
-
-        // Example: route based on record type or calling context
-        if (args && args.record() && args.record().TableId == tableNum(SalesTable))
-        {
-            targetForm = formStr(SalesTable);
-        }
-        else
-        {
-            targetForm = formStr(${name}Form);
-        }
-
-        menuFunction = new MenuFunction(targetForm, MenuItemType::Display);
-        menuFunction.run(args);
+        controller.openForm(_args);
     }
 
     /// <summary>
-    /// Override canRun() to control when this menu item is available.
+    /// Opens the form for the record the caller passed.
     /// </summary>
-    public boolean canRun(Args _args)
+    public void openForm(Args _args)
     {
-        // Return false to disable the menu item in certain contexts
-        if (!_args || !_args.record())
+        MenuItemName menuItemName;
+
+        // Example: route by the table of the caller's record
+        switch (_args.dataset())
         {
-            return false;
+            case tableNum(SalesTable):
+                menuItemName = menuItemDisplayStr(SalesTable);
+                break;
+            case tableNum(CustTable):
+                menuItemName = menuItemDisplayStr(CustTable);
+                break;
+            default:
+                throw error(Error::wrongUseOfFunction(funcName()));
         }
-        return true;
+
+        // Runs through the menu item, so the user's access to it is checked
+        new MenuFunction(menuItemName, MenuItemType::Display).run(_args);
     }
 }`;
 }
@@ -2299,7 +2260,7 @@ public final class ${name}BusinessEventContract extends BusinessEventsContract
     /// <summary>
     /// Creates a new contract from a source record.
     /// </summary>
-    public static ${name}BusinessEventContract newFromRecord(/* SourceTable _record */)
+    public static ${name}BusinessEventContract newFromRecord(Common _record)   // ← type it as your table
     {
         ${name}BusinessEventContract contract = new ${name}BusinessEventContract();
 
@@ -2384,74 +2345,69 @@ public final class ${name}BusinessEvent extends BusinessEventsBase
 // Custom Telemetry pattern
 function customTelemetryTemplate(name: string): string {
   return `/// <summary>
-/// Custom telemetry signal for ${name}.
-/// Emits events to Application Insights via the monitoring framework.
+/// Sends custom events and metrics of ${name} to Application Insights.
 /// </summary>
 /// <remarks>
-/// Prerequisites:
-///   1. Enable Monitoring and telemetry in Feature management
-///   2. Configure Application Insights connection string in LCS / Power Platform admin
-///   3. After deployment, signals appear in App Insights → customEvents / traces
+/// The model needs a reference to the MonitoringAndTelemetry package. Data arrives once the
+/// connection string is set in System administration > Setup > Monitoring and telemetry parameters.
 /// </remarks>
 public final class ${name}Telemetry
 {
+    private const str EventId = '${name}001';
+
     /// <summary>
-    /// Emits a custom event to Application Insights with structured properties.
+    /// Sends a custom event.
     /// </summary>
-    public static void emitEvent(
-        str   _eventName,
-        str   _contextId = '',
-        str   _detail    = '')
+    /// <param name = "_eventName">What happened, a fixed name to query on.</param>
+    /// <param name = "_contextId">The id of the job or document; never personal data.</param>
+    public static void emitEvent(str _eventName, str _contextId = '')
     {
-        SysApplicationInsightsEventLogger logger =
-            SysApplicationInsightsEventLogger::construct();
+        SysApplicationInsightsEventTelemetry eventTelemetry =
+            SysApplicationInsightsEventTelemetry::newFromEventIdName(EventId, _eventName);
 
-        // Set custom properties (appear as customDimensions in KQL)
-        Map customProperties = new Map(Types::String, Types::String);
-        customProperties.insert('EventName',  _eventName);
-        customProperties.insert('ContextId',  _contextId);
-        customProperties.insert('Detail',     _detail);
-        customProperties.insert('UserId',     curUserId());
-        customProperties.insert('Company',    curExt());
+        if (_contextId)
+        {
+            eventTelemetry.addProperty(${name}ContextIdProperty::newFromValue(_contextId));
+        }
 
-        logger.logCustomEvent('${name}', customProperties);
+        SysApplicationInsightsTelemetryLogger::instance().trackEvent(eventTelemetry);
     }
 
     /// <summary>
-    /// Emits a custom metric (numeric measurement) to Application Insights.
+    /// Sends a measurement, with the company as its dimension.
     /// </summary>
-    public static void emitMetric(
-        str   _metricName,
-        real  _value,
-        str   _dimension = '')
+    public static void emitMetric(str _metricId, real _value)
     {
-        SysApplicationInsightsMetricLogger metricLogger =
-            SysApplicationInsightsMetricLogger::construct();
-
-        Map customDimensions = new Map(Types::String, Types::String);
-        customDimensions.insert('Dimension', _dimension);
-        customDimensions.insert('Company',   curExt());
-
-        metricLogger.logMetricValue(_metricName, _value, customDimensions);
+        SysApplicationInsightsTelemetryLogger::instance().trackMetricWithDimensions(
+            _metricId, _value, 'Company', curExt());
     }
 }
 
-// ── Usage examples ──────────────────────────────────────────────────────
-// After a batch job completes:
-//   ${name}Telemetry::emitEvent('BatchCompleted', batchId, strFmt('%1 records processed', count));
-//
-// Track processing duration:
-//   ${name}Telemetry::emitMetric('ProcessingDurationMs', durationMs, 'OrderImport');
-//
-// KQL query to find events in Application Insights:
-//   customEvents
-//   | where name == "${name}"
-//   | extend EventName = tostring(customDimensions.EventName)
-//   | where EventName == "BatchCompleted"
-//   | project timestamp, EventName, tostring(customDimensions.ContextId)`;
+/// <summary>
+/// The contextId property of the ${name} events.
+/// </summary>
+public final class ${name}ContextIdProperty extends SysApplicationInsightsProperty
+{
+    public static ${name}ContextIdProperty newFromValue(str _value)
+    {
+        return new ${name}ContextIdProperty(_value);
+    }
+
+    /// <summary>
+    /// The key and the data classification; only SystemMetadata and OII are sent by default.
+    /// </summary>
+    protected container initialize()
+    {
+        return ['contextId', SysApplicationInsightsComplianceDataType::SystemMetadata];
+    }
 }
 
-
+// ── Usage ───────────────────────────────────────────────────────────────
+//   ${name}Telemetry::emitEvent('BatchCompleted', batchId);
+//   ${name}Telemetry::emitMetric('ProcessingDurationMs', durationMs);
+//
+// In Application Insights: customEvents | where name == 'BatchCompleted'`;
+}
 
 // Feature Class pattern — same shape as the L2-feature-management-flight golden and the
 // shipped IFeatureMetadata classes: [ExportAttribute] + implements IFeatureMetadata, a
@@ -2546,7 +2502,8 @@ public final class ${name}Feature implements IFeatureMetadata
     [Hookable(false)]
     public static boolean isEnabled()
     {
-        return FeatureStateProvider::isFeatureEnabled(${name}Feature::instance());
+        // Qualified: the imported FeatureExposure namespace has a FeatureStateProvider too
+        return Dynamics.AX.Application.FeatureStateProvider::isFeatureEnabled(${name}Feature::instance());
     }
 }`;
 }
@@ -2776,70 +2733,44 @@ public class ${name}Service
 // ER Custom Function pattern
 function erCustomFunctionTemplate(name: string): string {
   return `/// <summary>
-/// Electronic Reporting custom function provider for ${name}.
-/// Extends the ER formula designer with custom functions usable in ER configurations.
+/// Calculations of ${name} for Electronic reporting formulas.
 /// </summary>
 /// <remarks>
-/// After deployment, the function appears in the ER formula designer
-/// under the "Functions" list and can be used in ER format/model mappings.
-///
-/// Registration: The class is auto-discovered via [ERExpressionCustomFunctionProvider].
+/// Adding functions to the ER expression language (classes that extend ERExpression) is no longer
+/// supported. ER calls the public methods of an ordinary class through a data source instead.
 /// </remarks>
-[ERExpressionCustomFunctionProvider]
 public final class ${name}ERFunctions
 {
     /// <summary>
-    /// Custom string formatting function usable from ER formula designer.
-    /// ER formula usage: ${name}.FormatValue(value, format)
+    /// Formats a value for the document.
     /// </summary>
-    [ERExpressionCustomFunction('FormatValue',
-        '@MyModel:${name}FormatValueDescription')]
     public static str formatValue(str _value, str _format)
     {
-        // TODO: Implement custom formatting logic
-        if (_format == 'upper')
+        switch (_format)
         {
-            return strUpr(_value);
+            case 'upper':
+                return strUpr(_value);
+            case 'trim':
+                return strLRTrim(_value);
+            default:
+                return _value;
         }
-        else if (_format == 'trim')
-        {
-            return strLTrim(strRTrim(_value));
-        }
-        return _value;
     }
 
     /// <summary>
-    /// Custom lookup function — retrieves a value from D365FO tables.
-    /// ER formula usage: ${name}.LookupDescription(id)
+    /// Tells whether a value can be written to the document.
     /// </summary>
-    [ERExpressionCustomFunction('LookupDescription',
-        '@MyModel:${name}LookupDescDescription')]
-    public static str lookupDescription(str _id)
-    {
-        // TODO: Replace with actual table lookup
-        // Example: return InventTable::find(_id).itemName();
-        return '';
-    }
-
-    /// <summary>
-    /// Custom validation function returning boolean.
-    /// ER formula usage: ${name}.IsValid(value)
-    /// </summary>
-    [ERExpressionCustomFunction('IsValid',
-        '@MyModel:${name}IsValidDescription')]
     public static boolean isValid(str _value)
     {
-        // TODO: Implement validation logic
+        // TODO: Implement the validation
         return _value != '';
     }
 }
 
-// ── Usage in ER formula designer ────────────────────────────────────────
-// After deployment:
-//   1. Open Organizational administration > Electronic reporting > Configurations
-//   2. In format/model mapping designer, open the formula editor
-//   3. Find ${name}.FormatValue in the functions list
-//   4. Apply: ${name}.FormatValue(model.CustomerName, "upper")`;
+// ── In the ER model mapping or format mapping ───────────────────────────
+//   1. Add a data source of the type "Dynamics 365 for Operations\\Class", class ${name}ERFunctions,
+//      and name it, for example, functions
+//   2. Call its methods in a formula: functions.formatValue(model.CustomerName, "upper")`;
 }
 
 const EXTENSION_PATTERNS = new Set([

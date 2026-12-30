@@ -7,6 +7,7 @@
  *   SEL013  delete_from with a join that is not exists join / notexists join
  *   SEL014  a literal in the field list of the select that feeds insert_recordset
  *   SEL015  a select expression ((select … ).Field) that joins another table
+ *   SEL019  two lock hints on one buffer (forUpdate, optimisticLock, pessimisticLock, repeatableRead)
  *
  * Kept in its own module, like entityXmlRules.ts, so the rules carry their own
  * helpers and validateXpp.ts only registers them.
@@ -177,6 +178,36 @@ export function checkSelectExpressionJoin(code: string): ValidationViolation[] {
         'A select expression reads one table: a join inside "(select … ).Field" does not compile. Declare ' +
         'the buffers and use a select statement with the join, then read the field from the buffer. ' +
         `See ${LEARN_DATA}xpp-select-expression.`,
+    });
+  }
+  return violations;
+}
+
+const FIND_OPTION = '(?:firstonly\\d*|firstfast|forupdate|nofetch|reverse|generateonly|forceplaceholders|forceliterals|' +
+  'forceselectorder|forcenestedloop|optimisticlock|pessimisticlock|repeatableread|crosscompany(?:\\s*:\\s*\\w+)?)';
+const FIND_OPTIONS = new RegExp(`\\b(?:select|join)((?:\\s+${FIND_OPTION}\\b)+)`, 'gi');
+
+/**
+ * SEL019 — two lock hints on one buffer.
+ *
+ * xppc 7.0.7996.33 answers "The optimisticLock, pessimisticLock, repeatableRead, and forUpdate
+ * hints are mutually exclusive" to every pair. The language reference does not say so, and
+ * `select forupdate optimisticlock` reads like the careful version of `select forupdate`.
+ */
+export function checkExclusiveLockHints(code: string): ValidationViolation[] {
+  const masked = maskXpp(code);
+  const violations: ValidationViolation[] = [];
+  for (const m of masked.matchAll(FIND_OPTIONS)) {
+    const hints = m[1].match(/\b(?:forupdate|optimisticlock|pessimisticlock|repeatableread)\b/gi) ?? [];
+    if (new Set(hints.map(h => h.toLowerCase())).size < 2) continue;
+    violations.push({
+      rule: 'SEL019',
+      severity: 'error',
+      line: lineNumber(code, m.index),
+      excerpt: code.slice(m.index, m.index + m[0].length).replace(/\s+/g, ' '),
+      fix: `Keep one of ${hints.join(', ')}: xppc answers that these hints are mutually exclusive. forUpdate alone ` +
+        "follows the table's OccEnabled property; optimisticLock and pessimisticLock override it and select " +
+        'for update too.',
     });
   }
   return violations;

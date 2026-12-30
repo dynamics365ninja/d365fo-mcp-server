@@ -725,16 +725,18 @@ another full build.
 
 ---
 
-## Knowledge examples are not compiled
+## Knowledge examples are compiled by hand, not in CI
 
-**Status:** open gap · **Area:** `tests/knowledge`
+**Status:** closed for the knowledge base and the `generate_object` templates, open for the
+skill files · **Area:** `scripts/oracles/knowledgeExamples.ts`
 
-**What.** `tests/knowledge/exampleValidation.test.ts` runs only the offline
-best-practice slice over knowledge code examples. Proving that they compile needs a
-real build on a VM. The `d365fo-cli` skill files (separate repository) have never
-had the `apiSymbols` treatment either.
+**What.** `npm run oracle:examples` compiles every knowledge example with xppc on a VM, and
+`npm run oracle:examples -- --templates` the code templates. It is a manual run: CI has no
+compiler, and about 30 examples show diagnostics that come from their context (a `next`
+outside its class, a field of a table the reader has yet to create), so a person reads the
+list. The `d365fo-cli` skill files (separate repository) have never been compiled.
 
-**Trigger.** A knowledge example reported as not compiling.
+**Trigger.** A knowledge example reported as not compiling, or a new platform version.
 
 ---
 
