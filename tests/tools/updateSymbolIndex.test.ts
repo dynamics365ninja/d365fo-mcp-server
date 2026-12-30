@@ -562,8 +562,8 @@ describe('update_symbol_index security object re-indexing populates coverage tab
   // single-file indexer had no branch for security-privilege/-duty/-role (or
   // menu-item-*), so any of these objects created/re-indexed in the current
   // session fell into the generic tx() fallback, which only inserts a bare
-  // symbols row. security_info(mode="coverage") and the security_duty_privileges
-  // / security_role_duties / security_privilege_entries tables it queries were
+  // symbols row. security_info(mode="coverage") and the security_grants
+  // / security_privilege_entries tables it queries were
   // never populated for same-session objects, so a privilege->duty->role chain
   // that was correctly wired in the XML (verified by direct read) was reported
   // as "0 privileges/duties/roles found" — a false negative in our own index,
@@ -634,7 +634,7 @@ describe('update_symbol_index security object re-indexing populates coverage tab
     ]);
   });
 
-  it('populates security_duty_privileges from a security-duty file', async () => {
+  it('populates security_grants from a security-duty file', async () => {
     const filePath = 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxSecurityDuty\\MyDuty.xml';
     existsSyncMock.mockReturnValue(true);
     readFilePromiseMock.mockResolvedValue(`<?xml version="1.0" encoding="utf-8"?>
@@ -651,15 +651,15 @@ describe('update_symbol_index security object re-indexing populates coverage tab
 
     expect(result.isError).toBeFalsy();
     const insertCalls = recording.calls.filter(c =>
-      c.sql.includes('INSERT OR IGNORE INTO security_duty_privileges'));
+      c.sql.includes('INSERT OR IGNORE INTO security_grants'));
     expect(insertCalls).toHaveLength(2);
     expect(insertCalls.map(c => c.args)).toEqual([
-      ['MyDuty', 'MyPrivilegeOne', 'MyModel'],
-      ['MyDuty', 'MyPrivilegeTwo', 'MyModel'],
+      ['duty', 'MyDuty', 'privilege', 'MyPrivilegeOne', 'MyModel', null],
+      ['duty', 'MyDuty', 'privilege', 'MyPrivilegeTwo', 'MyModel', null],
     ]);
   });
 
-  it('populates security_role_duties from a security-role file', async () => {
+  it('populates security_grants from a security-role file', async () => {
     const filePath = 'K:\\PackagesLocalDirectory\\MyPackage\\MyModel\\AxSecurityRole\\MyRole.xml';
     existsSyncMock.mockReturnValue(true);
     readFilePromiseMock.mockResolvedValue(`<?xml version="1.0" encoding="utf-8"?>
@@ -678,9 +678,9 @@ describe('update_symbol_index security object re-indexing populates coverage tab
 
     expect(result.isError).toBeFalsy();
     const insertCall = recording.calls.find(c =>
-      c.sql.includes('INSERT OR IGNORE INTO security_role_duties'));
+      c.sql.includes('INSERT OR IGNORE INTO security_grants'));
     expect(insertCall).toBeDefined();
-    expect(insertCall!.args).toEqual(['MyRole', 'MyDuty', 'MyModel']);
+    expect(insertCall!.args).toEqual(['role', 'MyRole', 'duty', 'MyDuty', 'MyModel', null]);
   });
 
   it('populates menu_item_targets from a menu-item-display file', async () => {

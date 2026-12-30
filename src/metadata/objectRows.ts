@@ -12,6 +12,7 @@ import type { Statement } from '../database/sqlite.js';
 import type { XppSymbol } from './types.js';
 import { renderMethodSignature } from './xppDeclaration.js';
 import { integerText } from '../utils/integerText.js';
+import { grantsOf, insertGrant } from './securityGrantRows.js';
 import { labelUses, type LabelUse } from './labelUses.js';
 import { STORED_SOURCE_TYPES } from './symbolIndex.js';
 
@@ -275,38 +276,29 @@ function writePrivilege(w: RowWriter): void {
   }
 }
 
+function writeGrants(w: RowWriter): void {
+  const { type, name, model, data } = w.input;
+  for (const grant of grantsOf(type, name, data)) w.row(...insertGrant(grant, model));
+}
+
 function writeDuty(w: RowWriter): void {
-  const { data, name, model } = w.input;
+  const { data } = w.input;
   const privileges = list(data.privileges);
   w.symbol({
     description: data.label || undefined,
     signature: privileges.length > 0 ? `${privileges.length} privilege(s)` : undefined,
   });
-  for (const privilege of privileges) {
-    w.row(
-      'INSERT OR IGNORE INTO security_duty_privileges (duty_name, privilege_name, model) VALUES (?, ?, ?)',
-      name,
-      privilege,
-      model,
-    );
-  }
+  writeGrants(w);
 }
 
 function writeRole(w: RowWriter): void {
-  const { data, name, model } = w.input;
+  const { data } = w.input;
   const duties = list(data.duties);
   w.symbol({
     description: data.description || data.label || undefined,
     signature: duties.length > 0 ? `${duties.length} duty(ies)` : undefined,
   });
-  for (const duty of duties) {
-    w.row(
-      'INSERT OR IGNORE INTO security_role_duties (role_name, duty_name, model) VALUES (?, ?, ?)',
-      name,
-      duty,
-      model,
-    );
-  }
+  writeGrants(w);
 }
 
 /** menu_item_targets holds the short type: `display`, not `menu-item-display`. */
@@ -431,28 +423,7 @@ function writeExtension(w: RowWriter): void {
     model,
   );
   // Stored under the duty or role it extends, so that every reader of the chain finds them.
-  if (type === 'security-duty-extension') {
-    for (const privilege of list(data.privileges)) {
-      w.row(
-        'INSERT OR IGNORE INTO security_duty_privileges (duty_name, privilege_name, model, extension_name) VALUES (?, ?, ?, ?)',
-        base,
-        privilege,
-        model,
-        name,
-      );
-    }
-  }
-  if (type === 'security-role-extension') {
-    for (const duty of list(data.duties)) {
-      w.row(
-        'INSERT OR IGNORE INTO security_role_duties (role_name, duty_name, model, extension_name) VALUES (?, ?, ?, ?)',
-        base,
-        duty,
-        model,
-        name,
-      );
-    }
-  }
+  if (type === 'security-duty-extension' || type === 'security-role-extension') writeGrants(w);
 }
 
 const WRITERS: Partial<Record<XppSymbol['type'], (w: RowWriter) => void>> = {
@@ -543,10 +514,10 @@ const DETAIL_TABLES: Partial<
   ],
   edt: [['edt_metadata', 'edt_name']],
   'security-privilege': [['security_privilege_entries', 'privilege_name']],
-  'security-duty': [['security_duty_privileges', 'duty_name', 'extension_name IS NULL']],
-  'security-duty-extension': [['security_duty_privileges', 'extension_name']],
-  'security-role': [['security_role_duties', 'role_name', 'extension_name IS NULL']],
-  'security-role-extension': [['security_role_duties', 'extension_name']],
+  'security-duty': [['security_grants', 'from_name', "from_type = 'duty' AND extension_name IS NULL"]],
+  'security-duty-extension': [['security_grants', 'extension_name', "from_type = 'duty'"]],
+  'security-role': [['security_grants', 'from_name', "from_type = 'role' AND extension_name IS NULL"]],
+  'security-role-extension': [['security_grants', 'extension_name', "from_type = 'role'"]],
   service: [['service_operations', 'service_name']],
   'service-group': [['service_group_members', 'group_name']],
   'security-policy': [['security_policies', 'policy_name']],

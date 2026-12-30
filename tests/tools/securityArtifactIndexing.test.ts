@@ -9,7 +9,7 @@
  * only. A STANDARD AxSecurityRole lists duties as `<AxSecurityDutyReference>`
  * (see finding #31, where the same element-name confusion made the created
  * chain dead), so a correctly shaped role parsed as ZERO duties and
- * security_role_duties stayed empty. Same for AxSecurityDuty →
+ * the role's duties stayed empty. Same for AxSecurityDuty →
  * `<AxSecurityPrivilegeReference>`.
  *
  * Second defect, same finding: "none indexed" reads as "this role has no
@@ -94,8 +94,9 @@ function makeSecurityDb() {
     );
     CREATE INDEX idx_name_type ON symbols(name, type);
     CREATE VIRTUAL TABLE symbols_fts USING fts5(name, type, parent_name, signature, description, tags);
-    CREATE TABLE security_role_duties (role_name TEXT, duty_name TEXT, model TEXT, extension_name TEXT);
-    CREATE TABLE security_duty_privileges (duty_name TEXT, privilege_name TEXT, model TEXT, extension_name TEXT);
+    CREATE TABLE security_grants (
+      from_type TEXT, from_name TEXT, to_type TEXT, to_name TEXT, model TEXT, extension_name TEXT
+    );
     CREATE TABLE security_privilege_entries (
       privilege_name TEXT, entry_point_name TEXT, object_type TEXT, access_level TEXT, model TEXT
     );
@@ -139,7 +140,7 @@ describe('security_info(mode=artifact) reports missing data as missing (#34)', (
 
   it('still lists duties normally when the table IS fed', async () => {
     const db = makeSecurityDb();
-    db.prepare(`INSERT INTO security_role_duties VALUES ('ConDemoNoteReaderRole', 'ConDemoNoteMaintainDuty', 'Contoso', NULL)`).run();
+    db.prepare(`INSERT INTO security_grants VALUES ('role', 'ConDemoNoteReaderRole', 'duty', 'ConDemoNoteMaintainDuty', 'Contoso', NULL)`).run();
     const context = { symbolIndex: { getReadDb: () => db }, bridge: undefined } as any;
 
     const result = await securityArtifactInfoTool(artifactReq('ConDemoNoteReaderRole', 'role'), context);

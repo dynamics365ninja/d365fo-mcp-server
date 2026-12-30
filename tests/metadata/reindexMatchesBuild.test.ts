@@ -236,6 +236,18 @@ describe('re-indexing one file leaves the rows of a full build', () => {
     }
   });
 
+  it('clears every row of a model before the model is built again', async () => {
+    writeModel('new', AOT_OBJECT_VERSIONS);
+    const index = await build();
+    try {
+      index.clearModels([MODEL]);
+      const left = Object.entries(rowsOf(index)).filter(([, rows]) => rows.length > 0);
+      expect(left.map(([table]) => table)).toEqual([]);
+    } finally {
+      index.close();
+    }
+  });
+
   it('stores no label of an object kind that the build does not index', async () => {
     const xml = '<AxPartCue><Name>ContosoCue</Name><Label>@SYS1</Label></AxPartCue>';
     const cue = { folder: 'AxPartCue', name: 'ContosoCue', old: xml, new: xml };

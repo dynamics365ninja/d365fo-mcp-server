@@ -48,8 +48,9 @@ beforeEach(() => {
     INSERT INTO menu_item_targets (menu_item_name, menu_item_type, target_object, model) VALUES ('ContosoOrderItem', 'display', 'contosoORDER', 'ContosoCore');
     INSERT INTO security_privilege_entries (privilege_name, entry_point_name, object_type, access_level, model)
       VALUES ('ContosoView', 'contosoORDERitem', 'MenuItemDisplay', 'Read:Allow', 'ContosoCore');
-    INSERT INTO security_duty_privileges (duty_name, privilege_name, model) VALUES ('ContosoDuty', 'contosoVIEW', 'ContosoCore');
-    INSERT INTO security_role_duties (role_name, duty_name, model) VALUES ('ContosoRole', 'contosoDUTY', 'ContosoCore');
+    INSERT INTO security_grants (from_type, from_name, to_type, to_name, model) VALUES
+      ('duty', 'ContosoDuty', 'privilege', 'contosoVIEW', 'ContosoCore'),
+      ('role', 'ContosoRole', 'duty', 'contosoDUTY', 'ContosoCore');
   `);
 });
 

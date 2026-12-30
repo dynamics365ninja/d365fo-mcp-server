@@ -10,6 +10,8 @@
  * first (utils/symbolLookup.ts). Never join a name column of these tables to it: with the
  * NOCASE column on the left the join cannot use the index on symbols and scans the table.
  *
+ * What duties and roles grant is in a table of its own (securityGrantRows.ts).
+ *
  * These are the definitions of today. schemaUpgrades.ts brings an older database to them.
  */
 
@@ -118,38 +120,6 @@ export const REFERENCE_TABLES: readonly ReferenceTable[] = [
       idx_spe_entry: 'entry_point_name',
       idx_spe_model: 'model',
       idx_spe_privilege: 'privilege_name',
-    },
-  },
-  {
-    // Duty → privilege. With extension_name: added to the duty by that duty extension.
-    name: 'security_duty_privileges',
-    columns: `
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      duty_name ${NAME} NOT NULL,
-      privilege_name ${NAME} NOT NULL,
-      model TEXT NOT NULL,
-      extension_name ${NAME}`,
-    indexes: {
-      idx_sdp_duty: 'duty_name',
-      idx_sdp_extension: 'extension_name',
-      idx_sdp_model: 'model',
-      idx_sdp_privilege: 'privilege_name',
-    },
-  },
-  {
-    // Role → duty. With extension_name: added to the role by that role extension.
-    name: 'security_role_duties',
-    columns: `
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      role_name ${NAME} NOT NULL,
-      duty_name ${NAME} NOT NULL,
-      model TEXT NOT NULL,
-      extension_name ${NAME}`,
-    indexes: {
-      idx_srd_duty: 'duty_name',
-      idx_srd_extension: 'extension_name',
-      idx_srd_model: 'model',
-      idx_srd_role: 'role_name',
     },
   },
   {

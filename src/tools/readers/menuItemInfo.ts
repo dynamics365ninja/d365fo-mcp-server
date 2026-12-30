@@ -9,7 +9,10 @@ import type { XppServerContext } from '../../types/context.js';
 import { tryBridgeMenuItem } from '../../bridge/index.js';
 import { findMenuItemPlacements, renderPlacements } from './menuPlacement.js';
 import { groupByName } from '../../utils/groupByName.js';
-import { dutiesOfPrivileges, type Granted, grantText, rolesOfDuties } from './securityGrants.js';
+import {
+  containingRolesText, distinctNames, dutiesOfPrivileges, grantText, rolesContaining, rolesOfDuties,
+  rolesOfPrivileges,
+} from './securityGrants.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const MenuItemInfoArgsSchema = z.object({
@@ -97,7 +100,7 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
       return { content: [{ type: 'text', text: notFoundText }] };
     }
 
-    // Batch-fetch security chain for all symbols at once (3 queries total, avoids per-privilege/per-duty nesting).
+    // Batch-fetch security chain for all symbols at once (one query per step, avoids per-privilege/per-duty nesting).
     const symNames = symbols.map(s => s.name);
     const symPH = symNames.map(() => '?').join(',');
 
@@ -111,24 +114,9 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
     const privilegesBySymbol = groupByName(symNames, allPrivEntries, pe => pe.entry_point_name, pe => pe);
 
     const allPrivNames = [...new Set(allPrivEntries.map(pe => pe.privilege_name))];
-    let dutiesByPriv = new Map<string, Granted[]>();
-    const dutiesCountByPriv = new Map<string, number>();
-    let rolesByDutyName = new Map<string, Granted[]>();
-    const rolesCountByDuty = new Map<string, number>();
-
-    if (allPrivNames.length > 0) {
-      dutiesByPriv = dutiesOfPrivileges(db, allPrivNames);
-      const allDutyNames = [...new Set([...dutiesByPriv.values()].flat().map(d => d.name))];
-      rolesByDutyName = rolesOfDuties(db, allDutyNames);
-      for (const [k, v] of dutiesByPriv) {
-        dutiesCountByPriv.set(k, v.length);
-        dutiesByPriv.set(k, v.slice(0, 5));
-      }
-      for (const [k, v] of rolesByDutyName) {
-        rolesCountByDuty.set(k, v.length);
-        rolesByDutyName.set(k, v.slice(0, 5));
-      }
-    }
+    const dutiesByPriv = dutiesOfPrivileges(db, allPrivNames);
+    const rolesByDuty = rolesOfDuties(db, distinctNames([...dutiesByPriv.values()].flat()));
+    const rolesByPriv = rolesOfPrivileges(db, allPrivNames);
 
     let output = '';
 
@@ -169,26 +157,25 @@ async function menuItemDetails(request: CallToolRequest, context: XppServerConte
         for (const priv of privileges) {
           output += `  Privilege: ${priv.privilege_name} [${priv.access_level}]\n`;
 
-          const duties = dutiesByPriv.get(priv.privilege_name) || [];
-          const totalDuties = dutiesCountByPriv.get(priv.privilege_name) ?? 0;
+          const direct = rolesByPriv.get(priv.privilege_name) ?? [];
+          for (const role of direct.slice(0, 5)) output += `    → Role (direct): ${grantText(role)}\n`;
+          if (direct.length > 5) output += `    → ... and ${direct.length - 5} more direct roles\n`;
 
-          for (const duty of duties) {
+          const duties = dutiesByPriv.get(priv.privilege_name) ?? [];
+          for (const duty of duties.slice(0, 5)) {
             output += `    → Duty: ${grantText(duty)}\n`;
 
-            const roles = rolesByDutyName.get(duty.name) || [];
-            const totalRoles = rolesCountByDuty.get(duty.name) ?? 0;
-
-            for (const role of roles) {
-              output += `      → Role: ${grantText(role)}\n`;
-            }
-            if (totalRoles > 5) {
-              output += `      → ... and ${totalRoles - 5} more roles\n`;
-            }
+            const roles = rolesByDuty.get(duty.name) ?? [];
+            for (const role of roles.slice(0, 5)) output += `      → Role: ${grantText(role)}\n`;
+            if (roles.length > 5) output += `      → ... and ${roles.length - 5} more roles\n`;
           }
-          if (totalDuties > 5) {
-            output += `    → ... and ${totalDuties - 5} more duties\n`;
-          }
+          if (duties.length > 5) output += `    → ... and ${duties.length - 5} more duties\n`;
         }
+        const roles = privileges.flatMap(({ privilege_name: p }) => [
+          ...(rolesByPriv.get(p) ?? []),
+          ...(dutiesByPriv.get(p) ?? []).flatMap(d => rolesByDuty.get(d.name) ?? []),
+        ]);
+        output += containingRolesText(rolesContaining(db, distinctNames(roles)));
       }
 
       // Check if a form/class with the same name exists
