@@ -30,6 +30,14 @@ those are called out explicitly below.
 
 ### Added
 
+- **`d365fo_file(action="create")` writes workflow providers.** New object types
+  `workflow-participant-provider`, `workflow-hierarchy-provider`, `workflow-queue-provider` and
+  `workflow-due-date-provider`; before, the create was refused and the XML had to be written by
+  hand. `properties`: `providerClass` (required), `label`, `helpText`, `associationType` and
+  `workflowTypes`, the workflow types that may use the provider. Without `workflowTypes` it is
+  offered for all types, and the reply says so. `get_knowledge` (topic `workflow`) names the
+  interface each kind implements.
+
 - **`get_workspace_info` says which database sync the last UDE deploy asked for.** The
   `## UDE environment` section said that the last deploy ended and when, but not whether
   it synced the database, so a field missing online could not be told from one that was

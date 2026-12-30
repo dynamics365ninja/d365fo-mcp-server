@@ -69,6 +69,10 @@ export const AOT_FOLDER_BY_OBJECT_TYPE: Readonly<Record<string, string>> = {
   resource: 'AxResource',
   'workflow-task': 'AxWorkflowTask',
   'workflow-automated-task': 'AxWorkflowAutomatedTask',
+  'workflow-participant-provider': 'AxWorkflowParticipantAssignmentProvider',
+  'workflow-hierarchy-provider': 'AxWorkflowHierarchyAssignmentProvider',
+  'workflow-queue-provider': 'AxWorkflowQueueAssignmentProvider',
+  'workflow-due-date-provider': 'AxWorkflowDueDateCalculationProvider',
   // A built-in business skill: the element here, its SKILL.md and resources in AxSkill/<Name>/.
   skill: 'AxSkill',
 };

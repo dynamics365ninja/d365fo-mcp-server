@@ -49,9 +49,10 @@ export const d365foFileTool = {
             'service', 'service-group',
             'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
             'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task', 'aggregate-dimension', 'aggregate-data-entity', 'skill',
+            'workflow-participant-provider', 'workflow-hierarchy-provider', 'workflow-queue-provider', 'workflow-due-date-provider',
           ],
           description:
-            'Security/menu-item types are separate AOT folders — NEVER security-privilege for duty/role. ' +
+            'NEVER security-privilege for duty/role. ' +
             '[modify]/[generate] cover core families + *-extension variants.'
         },
         objectName: {
@@ -64,7 +65,7 @@ export const d365foFileTool = {
         },
         sourceCode: {
           type: 'string',
-          description: 'X++ source. FOR CLASSES auto-split: <Declaration> = class line + member vars; <Methods> = each method after the closing }.'
+          description: 'X++ source. A class: its declaration with member vars, then each method after the closing }.'
         },
         properties: {
           type: 'object',
@@ -117,17 +118,17 @@ export const d365foFileTool = {
           maxItems: 20,
           description:
             '[modify|create] PREFERRED for 2+ edits to the SAME object — ONE call. ' +
-            'On create they run on the new object (its final name). ' +
-            'Entries are {operation, …op-spec params}; objectType/objectName/modelName stay top-level. ' +
-            'Applied in order up to the first failure, a result per operation.',
+            'On create they run on the new object. ' +
+            'Entries: {operation, …op-spec params}; objectType/objectName/modelName stay top-level. ' +
+            'Applied in order up to the first failure, one result each.',
           items: { type: 'object', additionalProperties: true },
         },
         params: {
           type: 'object',
           additionalProperties: true,
           description:
-            '[modify|project] The operation\'s parameters as ONE object, per its op-spec. ' +
-            'A missing/wrong one returns the COMPLETE spec.',
+            '[modify|project] The operation\'s parameters, per its op-spec ' +
+            '(returned whole when one is missing or wrong).',
         },
         createBackup: { type: 'boolean', description: '[modify] Keep a copy for 30 days.', default: false },
         filePath: { type: 'string', description: '[modify|delete] Absolute XML path, no index lookup (objects just created). [undo] REQUIRED: the file to roll back.' },

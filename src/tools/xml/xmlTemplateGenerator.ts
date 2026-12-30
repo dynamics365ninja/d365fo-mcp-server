@@ -76,6 +76,7 @@ import { buildAxDataEntityXml, assertDataEntityIsFunctional } from './dataEntity
 import { buildAxQueryXml, buildAxViewXml } from './queryViewXml.js';
 import { buildAxTileXml } from './tileXml.js';
 import { buildWorkflowXml } from './workflowXml.js';
+import { buildWorkflowProviderXml } from './workflowProviderXml.js';
 import { buildAxViewExtensionXml } from './viewExtensionXml.js';
 import { buildAxCompositeDataEntityXml } from './compositeDataEntityXml.js';
 import { buildAxAggregateDataEntityXml, buildAxAggregateDimensionXml } from './aggregateXml.js';
@@ -1283,6 +1284,11 @@ ${defaultParamGroupXml}
       case 'workflow-task':
       case 'workflow-automated-task':
         return buildWorkflowXml(objectType, objectName, properties);
+      case 'workflow-participant-provider':
+      case 'workflow-hierarchy-provider':
+      case 'workflow-queue-provider':
+      case 'workflow-due-date-provider':
+        return buildWorkflowProviderXml(objectType, objectName, properties);
       case 'form-part':
         return buildAxFormPartXml(objectName, properties);
       case 'cue':
