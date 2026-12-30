@@ -665,6 +665,14 @@ those are called out explicitly below.
   that no getter exists was wrong there. RPT001 already exempted abstract bases. Concrete
   DPs without a getter are still reported.
 
+- **The server knows all enums that the platform itself defines, such as `SelectionField` or
+  `FormViewOption`.** It knew only 20, so `validate_code` reported correct code as an error,
+  `get_object_info` answered "not found", and a new field could get a new enum of the same name.
+  They now come from the installed platform (`bin` in the packages path), shortly after the server
+  starts and after a platform update, or with the next full build when
+  `REINDEX_CHANGED_ON_STARTUP=false`. Azure gets them with the next platform pipeline run, if the
+  packages zip contains `bin`. A wrong value such as `NoYes::Maybe` is now an error; until the
+  enums are read, a built-in list answers and it is only a warning.
 - **COC004 no longer reports `if (next validateWrite())` as SYS10028.** When `next` is the
   `if` condition itself (also `!next`, or `next` as the first operand of `&&`/`||`), the
   call runs on every path and the compiler accepts it, but the rule saw an `if` on the line
