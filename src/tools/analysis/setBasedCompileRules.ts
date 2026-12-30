@@ -214,6 +214,8 @@ export function checkExclusiveLockHints(code: string): ValidationViolation[] {
   return violations;
 }
 
+const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
 /** `sum(` … `maxof(` with the field it reads. */
 const AGGREGATE = /\b(?:sum|avg|count|minof|maxof)\s*\(\s*([A-Za-z_]\w*)\s*\)/gi;
 
@@ -253,9 +255,10 @@ export function checkUpdateRecordsetAggregates(code: string): ValidationViolatio
     const joinAt = statement.search(/\bjoin\b/i);
     if (settingAt < 0 || joinAt < settingAt) continue;
     const setting = statement.slice(settingAt, joinAt);
+    const fieldUses = [...setting.matchAll(/\b([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)/g)];
     for (const join of statement.matchAll(/\bjoin\b((?:(?!\b(?:join|where|from)\b)[\s\S])*)\bfrom\s+([A-Za-z_]\w*)/gi)) {
       for (const [aggregate, field] of join[1].matchAll(AGGREGATE)) {
-        const use = new RegExp(`\\b${join[2]}\\s*\\.\\s*${field}\\b`, 'i').exec(setting);
+        const use = fieldUses.find(u => sameName(u[1], join[2]) && sameName(u[2], field));
         if (!use) continue;
         report('SEL020', 'warning', settingAt + use.index, use[0].length,
           `${use[0]} is ${aggregate.replace(/\s+/g, '')} from the joined buffer. An update_recordset setting cannot use ` +
