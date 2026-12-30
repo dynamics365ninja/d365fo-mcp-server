@@ -7,6 +7,10 @@ import { BlobServiceClient } from '@azure/storage-blob';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import Database from './sqlite.js';
+import { unknownIndexChanges } from '../metadata/breakingIndexChanges.js';
+
+/** The published index has a change that this server does not know, so it stays where it is. */
+class PublishedIndexRefusedError extends Error {}
 
 interface DownloadOptions {
   connectionString?: string;
@@ -164,6 +168,15 @@ export async function downloadDatabaseFromBlob(options?: DownloadOptions): Promi
       
       console.log(`   ✅ Symbols database validation passed`);
 
+      // Before the swap: this server could not open such an index, and the local one works.
+      const unknown = unknownIndexChanges(tmpPath);
+      if (unknown.length > 0) {
+        throw new PublishedIndexRefusedError(
+          `The published index "${blobName}" has a change that this version of the server does not know ` +
+            `(${unknown.join(', ')}). It was not used, and a local index stays as it is. Update this server.`,
+        );
+      }
+
       // Atomic move: rename temp to final (dropping the old database's WAL files)
       await swapDownloadedDatabase(tmpPath, localPath);
       
@@ -231,7 +244,8 @@ export async function downloadDatabaseFromBlob(options?: DownloadOptions): Promi
       // transient network outage into total data loss.
       await cleanupTempFiles(tmpPath);
 
-      if (attempt === maxRetries) {
+      // Another download would bring the same file.
+      if (attempt === maxRetries || error instanceof PublishedIndexRefusedError) {
         throw error;
       }
       
