@@ -84,6 +84,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       totalIsLowerBound: BOOL,
       /** With a lower bound: the most references there can be, when that is known. */
       totalAtMost: INT,
+      /** Reports that use the target, from the symbol index; not part of `total`. */
+      reports: INT,
       source: STR,
       listed: INT,
       bySide: {

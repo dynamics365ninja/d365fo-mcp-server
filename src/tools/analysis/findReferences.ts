@@ -27,6 +27,7 @@ import {
 import * as fs from 'fs';
 import { findMenuItemPlacements, renderPlacements } from '../readers/menuPlacement.js';
 import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskReferences.js';
+import { findReportUses, REPORT_TOTAL_CHARS, reportTarget, reportUsesText, withReportUses } from './reportUses.js';
 import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
@@ -495,14 +496,29 @@ export async function findReferencesTool(
   const cap = getCapForTool('find_references');
   // The room is taken as `notes`, the larger form of the placements.
   const placementsSize = noteSize(placements?.text);
-  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize;
-  const result: any = await findReferencesCore(request, context, mode, budget);
+  const inReports = reportUsesOf(request, context);
+  const reportsSize = inReports ? noteSize(reportUsesText(inReports.found, inReports.limit)) + REPORT_TOTAL_CHARS : 0;
+  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize - reportsSize;
+  const { modelsRead, ...reply }: any = await findReferencesCore(request, context, mode, budget);
+  const result: any = inReports ? withReportUses(reply, inReports.found, inReports.limit, modelsRead) : reply;
   if (!placements) return result;
   const first = result?.content?.[0];
   if (first?.type === 'text' && !(result.isError && placements.count === 0)) {
     first.text = `${first.text}${placements.text}`;
   }
   return result;
+}
+
+/** The reports that use the target. Null for a target or question that reports are no part of. */
+function reportUsesOf(request: CallToolRequest, context: XppServerContext) {
+  const parsed = FindReferencesArgsSchema.safeParse(request.params.arguments);
+  // A report is declarative metadata: not part of a code-only answer.
+  if (!parsed.success || parsed.data.referencedFrom === 'code') return null;
+  const { targetName, name, targetType, ownerName, limit } = parsed.data;
+  const target = reportTarget((targetName ?? name)!, targetType, ownerName);
+  const db = target && context.symbolIndex?.getReadDb?.();
+  if (!db) return null;
+  return { found: findReportUses(db, target), limit };
 }
 
 /**
@@ -576,7 +592,9 @@ async function findReferencesCore(
         const scan = await scanLabelReferencesOnDisk(targetName, symbolIndex as any).catch(() => null);
         if (scan && scan.filesRead > 0) {
           return { content: [{ type: 'text', text:
-            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') }] };
+            renderLabelDiskScan(targetName, scan, limit, why) + (advice ? `\n${advice}\n` : '') }],
+            // For findReferencesTool: the reports of these models are listed already.
+            modelsRead: scan.models };
         }
       }
       return { content: [{ type: 'text', text:
