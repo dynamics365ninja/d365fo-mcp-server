@@ -6,6 +6,7 @@
  */
 
 import type { XppServerContext } from '../types/context.js';
+import { resolveIndexedFilePath } from '../utils/packagesRoot.js';
 
 export const CLASS_URI_PREFIX = 'xpp://class/';
 
@@ -31,7 +32,7 @@ export async function readClassSource(
     throw new Error(`Class "${className}" not found`);
   }
 
-  const classInfo = await parser.parseClassFile(classSymbol.filePath);
+  const classInfo = await parser.parseClassFile(resolveIndexedFilePath(classSymbol.filePath));
   if (!classInfo.success || !classInfo.data) {
     throw new Error(`Failed to parse class: ${classInfo.error || 'Unknown error'}`);
   }

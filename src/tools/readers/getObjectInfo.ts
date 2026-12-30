@@ -48,7 +48,8 @@ const OPTIONS_DESCRIPTION =
   '{ "relations": true } for the relation list, { "compact": false } for method bodies + relations. ' +
   'Report: { "includeRdl": true }. Form: { "searchControl": "AccountNum" }, { "maxControls": 300 }. Macro: { "filter": "Path" }. ignore-diagnostic-list: { "path": "MyTable", "moniker": "BPError" } filters entries (name = list file or model name). ' +
   'Any type: { "include": "xml" } returns the raw AOT XML and its path — use it instead of shelling out to ' +
-  'Get-ChildItem/Get-Content; page it with { "startLine": 1, "endLine": 200 }.';
+  'Get-ChildItem/Get-Content; page it with { "startLine": 1, "endLine": 200 }. ' +
+  'A large class comes back as an outline (declaration, methods with line ranges) that says how to read the rest.';
 
 /**
  * One entry of the plural `objects[]` form. The name lives in `objectName` —
@@ -298,6 +299,7 @@ async function readObjectUnchecked(ref: ObjectRef, context: XppServerContext, al
       startLine: options.startLine as number | undefined,
       endLine: options.endLine as number | undefined,
       maxChars: options.maxChars as number | undefined,
+      full: options.full === true || options.full === 'true',
     });
     return { content: [{ type: 'text', text: xml.text }], ...(xml.isError ? { isError: true } : {}) };
   }

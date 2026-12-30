@@ -330,6 +330,8 @@ export class BridgeClient extends EventEmitter {
   /** Whether the bridge process is running and the metadata provider initialized */
   get isReady(): boolean { return this._isReady && !this._disposed; }
   get axdbSqlAvailable(): boolean { return this.readyPayload?.axdbSqlAvailable ?? false; }
+  /** False for a bridge built before sql.blockedData existed: it ignores the list it is given. */
+  get axdbBlocksData(): boolean { return this.readyPayload?.axdbBlocksData ?? false; }
   /** The binary this client started, for one-shot modes such as --analyze-trace; undefined before the first start. */
   get exePath(): string | undefined { return this.startedExePath; }
 
@@ -392,6 +394,7 @@ export class BridgeClient extends EventEmitter {
       args.push('--axdb-server', sql.server, '--axdb-database', sql.database,
         '--axdb-timeout', String(sql.commandTimeoutSeconds), '--axdb-max-rows', String(sql.maxRows));
       if (sql.trustServerCertificate) args.push('--axdb-trust-certificate');
+      if (sql.blockedData.length > 0) args.push('--axdb-blocked-data', sql.blockedData.join(','));
     }
 
     console.error(`[BridgeClient] Spawning: ${exePath} ${args.join(' ')}`);

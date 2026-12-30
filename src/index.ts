@@ -1081,7 +1081,7 @@ async function main() {
           { name: 'update_symbol_index',          desc: 'Re-index a file changed outside this server (create/modify refresh it themselves)' },
           { name: 'build_d365fo_project',         desc: 'Compile the model locally; bpCheck/dbSync fold the BP check and the database sync into the same call' },
           { name: 'run_bp_check',                 desc: 'Run Microsoft Best Practices (xppbp.exe) analysis' },
-          { name: 'axdb_sql',                     desc: 'Optional: query AxDB on the dev VM (shown only when SQL is configured)' },
+          { name: 'axdb_sql',                     desc: 'Optional: query AxDB on the dev VM; rows go to your AI provider (shown only when SQL is configured)' },
           { name: 'trace_d365fo',                 desc: 'Optional: ETW trace of X++/SQL time on the dev VM (shown only when tracing is enabled)' },
           { name: 'tfvc',                         desc: 'Optional: TFVC pending changes and check-in with work items (shown only when TFVC is enabled)' },
           { name: 'run_systest_class',            desc: 'Execute unit tests using SysTestConsole' },

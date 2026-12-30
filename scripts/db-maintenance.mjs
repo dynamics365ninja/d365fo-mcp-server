@@ -38,7 +38,8 @@ Commands:
   check                Health check: integrity, FTS tables, symbol count,
                        model distribution, optional prefix filter.
   repair-fts           Drop and recreate FTS virtual table + triggers,
-                       rebuild index from existing symbols.
+                       rebuild index from existing symbols. Also drops the
+                       name fragment index, rebuilt at the next start.
   repair-fts-surgical  Emergency writable_schema removal of FTS entries
                        when DROP TABLE fails due to corruption.
   repair-dump          Full dump-and-restore: read all data from corrupt DB,
@@ -131,6 +132,14 @@ function cmdRepairFts() {
     db.exec('DROP TRIGGER IF EXISTS symbols_au;');
     db.exec('DROP TRIGGER IF EXISTS symbols_ad;');
     console.log('   ✅ Dropped triggers');
+
+    // The trigram index over names: its triggers run on every write to symbols, so a
+    // corrupt one blocks them all. Dropped only: the next server start or build finds it
+    // missing and builds it again (ensureDeferredIndexes in src/metadata/symbolIndex.ts).
+    console.log('🗑️  Dropping the name fragment index (rebuilt at the next start)...');
+    for (const suffix of ['ai', 'ad', 'au']) db.exec(`DROP TRIGGER IF EXISTS symbols_name_${suffix};`);
+    db.exec('DROP TABLE IF EXISTS symbols_name_fts;');
+    console.log('   ✅ Dropped symbols_name_fts and its triggers');
 
     console.log('🏗️  Recreating symbols_fts virtual table...');
     db.exec(`

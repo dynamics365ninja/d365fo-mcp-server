@@ -30,7 +30,9 @@ export const INDEX_TABLES: Record<string, string> = {
   symbols:
     'id name type parent_name signature file_path model package_name description tags source_snippet source complexity used_types method_calls inline_comments extends_class implements_interfaces visibility usage_example usage_frequency pattern_type typical_usages called_by_count related_methods api_patterns',
   symbols_fts: 'name type parent_name signature description tags source_snippet inline_comments',
+  symbols_name_fts: 'name',
   symbols_source_fts: 'source',
+  system_enums: 'name value_names',
   table_indexes: 'id table_name index_name fields is_unique is_primary is_clustered model',
   table_relations: 'id source_table target_table relation_name constraint_fields model',
 };

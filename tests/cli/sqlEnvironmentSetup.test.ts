@@ -43,6 +43,7 @@ it('does not offer SQL on a classic VM with no local AOS web.config', async () =
   await configureSqlForEnvironment(store(), 'traditional', undefined);
   expect(configureSql).not.toHaveBeenCalled();
   expect(info.mock.calls.flat().join(' ')).toContain('config sql');
+  expect(info.mock.calls.flat().join(' ')).toContain('AI provider');
 });
 
 it('does not offer SQL when the web.config names no database server', async () => {
@@ -60,4 +61,5 @@ it('skips SQL on UDE and says how to configure it later', async () => {
   await configureSqlForEnvironment(store(), 'ude');
   expect(configureSql).not.toHaveBeenCalled();
   expect(info.mock.calls.flat().join(' ')).toContain('config sql');
+  expect(info.mock.calls.flat().join(' ')).toContain('AI provider');
 });

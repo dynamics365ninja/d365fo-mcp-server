@@ -8,6 +8,7 @@
 import * as fs from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { p } from '../ui.js';
+import { SQL_DATA_NOTICE } from '../../config/axdbSql.js';
 import { serializeValue, settingByPath } from '../../config/settings.js';
 import { xrefSetupAdvice } from '../../config/xrefSetup.js';
 import { SqliteXrefProvider } from '../../xref/sqliteXrefProvider.js';
@@ -632,8 +633,8 @@ export function checkSqlSwitch(
       `${label}: ${where(server.fromEnv, 'sql.server')} is set (${server.value}) but ` +
       `${where(enabled.fromEnv, 'sql.enabled')} is not true — axdb_sql is not published`,
     fix: enabled.fromEnv
-      ? 'set D365FO_SQL_ENABLED=true in the environment that starts the server, or remove it so the config file decides'
-      : `set sql.enabled to true in ${store.configPath}, or run: d365fo-mcp config sql`,
+      ? 'set D365FO_SQL_ENABLED=true in the environment that starts the server, or remove it so the config file decides. ' + SQL_DATA_NOTICE
+      : `set sql.enabled to true in ${store.configPath}, or run: d365fo-mcp config sql. ${SQL_DATA_NOTICE}`,
   };
 }
 

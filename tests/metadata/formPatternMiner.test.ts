@@ -164,6 +164,32 @@ describe('XppMetadataParser.parseFormFile', () => {
     expect(result.data.dataSources[0].fields).toEqual(['CustGroup', 'Name']);
   });
 
+  it('reads a missing AllowEdit, AllowCreate or AllowDelete of a data source as Yes', async () => {
+    const dataSource = (name: string, settings: string) =>
+      `<AxFormDataSource xmlns=""><Name>${name}</Name><Table>CustGroup</Table>${settings}</AxFormDataSource>`;
+    const filePath = await writeFixture(
+      'FpmTestDsAllow',
+      '<AxForm xmlns="Microsoft.Dynamics.AX.Metadata.V6"><Name>FpmTestDsAllow</Name><DataSources>' +
+        dataSource('Missing', '') +
+        dataSource('NoCreate', '<AllowCreate>No</AllowCreate>') +
+        dataSource('NoDelete', '<AllowDelete>No</AllowDelete>') +
+        dataSource('NoEdit', '<AllowEdit>No</AllowEdit>') +
+        dataSource('Written', '<AllowCreate>Yes</AllowCreate><AllowDelete>Yes</AllowDelete><AllowEdit>Yes</AllowEdit>') +
+        '</DataSources></AxForm>',
+    );
+    const result = await parser.parseFormFile(filePath, 'TestModel');
+
+    expect(
+      result.data.dataSources.map((ds: any) => [ds.name, ds.allowEdit, ds.allowCreate, ds.allowDelete]),
+    ).toEqual([
+      ['Missing', true, true, true],
+      ['NoCreate', true, false, true],
+      ['NoDelete', true, true, false],
+      ['NoEdit', false, true, true],
+      ['Written', true, true, true],
+    ]);
+  });
+
   it('extracts design tree, pattern, and patternNodes', async () => {
     const xml = FormPatternTemplates.buildSimpleList({
       formName: 'FpmTestDesign',
