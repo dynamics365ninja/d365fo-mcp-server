@@ -8,6 +8,7 @@
  * measurements to record.
  */
 
+import { REPLY_BUDGET } from '../utils/replyList.js';
 import { truncateOnBlockBoundary } from '../utils/payloadBudget.js';
 
 /**
@@ -43,6 +44,10 @@ const TOOL_CAP_SIZES: Record<string, number | 'uncapped'> = {
   // mid-row with advice naming parameters labels does not have.
   labels:                           12000,
   security_info:                    8000,
+  // Both size their own lists (utils/replyList.ts), so these caps are safety nets: for a
+  // search batch (queries[], types[]), and for xppbp output without a finding the parser reads.
+  search:                           REPLY_BUDGET.batch,
+  run_bp_check:                     REPLY_BUDGET.structured,
   // The 5,000 default cut CustTable's default limit-50 reply (~7,900 chars) after
   // ~34 rows, under a Total line that still counted 50. The xref reply sizes its
   // own rows to stay under this (findReferencesTool reads it through

@@ -24,6 +24,8 @@ import { indexedPathIsMissing, renderStaleSearchRowsNote } from '../../utils/ind
 import { lookupSymbolsNocase } from '../../utils/symbolLookup.js';
 import { rankCustomFirst, isExactNameMatch } from '../../utils/exactMatchRanking.js';
 import { isCustomModel } from '../../utils/modelClassifier.js';
+import { factsText, fitCount, listFacts, REPLY_BUDGET, type ListFacts } from '../../utils/replyList.js';
+import { searchAdvice, SEARCH_MAX_LIMIT, withinLimit } from '../../utils/searchLimits.js';
 
 /**
  * Index-safe probe for symbols whose name EQUALS the query (#15).
@@ -59,6 +61,9 @@ export function probeExactMatches(
   }
 }
 
+/** Rows the custom-model probe asks for. */
+const CUSTOM_PROBE_LIMIT = 15;
+
 /**
  * Probe the SQLite index for keyword matches that live in CUSTOM/ISV models.
  *
@@ -76,7 +81,7 @@ export function probeCustomMatches(
   symbolIndex: any,
   query: string,
   types?: string[],
-  limit = 15,
+  limit = CUSTOM_PROBE_LIMIT,
 ): Array<{ name: string; type: string; model?: string; parentName?: string; filePath?: string }> {
   if (!query) return [];
   try {
@@ -155,7 +160,7 @@ const SearchArgsSchema = z.object({
   // 20, not 50: the PUBLISHED schema has always said `default: 20`, so a caller
   // that omits `limit` budgets its context for 20 rows and was handed 50. The
   // contract the caller can see is the one that has to be true.
-  limit: z.number().max(100).optional().default(20).describe('Maximum results to return'),
+  limit: z.number().max(SEARCH_MAX_LIMIT).optional().default(20).describe('Maximum results to return'),
   workspacePath: z.string().optional().describe('Optional workspace path to search local project files in addition to external metadata'),
   includeWorkspace: z.boolean().optional().default(false).describe('Whether to include workspace files in search results (workspace-aware search)'),
   verbose: z.boolean().optional().default(false).describe('Include related-searches/patterns/tips sections in the output'),
@@ -270,7 +275,7 @@ const BUSINESS_EVENT_BASE = 'BusinessEventsBase';
 export function findBusinessEvents(
   symbolIndex: { getReadDb(): { prepare(sql: string): { all(...p: unknown[]): unknown[] } } },
   query: string,
-  limit: number,
+  limit = Number.POSITIVE_INFINITY,
 ): Array<{ name: string; model: string; extendsClass: string; description?: string }> {
   const db = symbolIndex.getReadDb();
   const rows: Array<{ name: string; model: string; extendsClass: string; description?: string }> = [];
@@ -297,21 +302,27 @@ export function findBusinessEvents(
     .slice(0, limit);
 }
 
-export async function searchTool(request: CallToolRequest, context: XppServerContext) {
+/** `budget`: the characters this answer may take; a batch gives a long one less (fitBatch). */
+export async function searchTool(request: CallToolRequest, context: XppServerContext, budget: number = REPLY_BUDGET.text) {
   try {
     const args = SearchArgsSchema.parse(request.params.arguments);
     const { symbolIndex } = context;
     if (args.type === 'business-event') {
-      const hits = findBusinessEvents(symbolIndex as any, args.query, args.limit);
+      const hits = findBusinessEvents(symbolIndex as any, args.query);
+      const render = (n: number) => {
+        const facts = factsFor(args, { total: hits.length, listed: n });
+        return `Found ${hits.length} business event(s) (classes deriving from ${BUSINESS_EVENT_BASE}):\n` +
+          (facts.limitedBy ? `${factsText(facts)}\n\n` : '\n') +
+          hits.slice(0, n).map(h => `- ${h.name} (class) in ${h.model}, extends ${h.extendsClass}` +
+            `${h.description ? ` — ${h.description}` : ''}`).join('\n');
+      };
       const text = hits.length === 0
         ? `No business event (subclass of ${BUSINESS_EVENT_BASE}) matches "${args.query}".`
-        : `Found ${hits.length} business event(s) (classes deriving from ${BUSINESS_EVENT_BASE}):\n\n` +
-          hits.map(h => `- ${h.name} (class) in ${h.model}, extends ${h.extendsClass}` +
-            `${h.description ? ` — ${h.description}` : ''}`).join('\n');
+        : render(fitCount(Math.min(args.limit, hits.length), budget, n => render(n).length));
       return { content: [{ type: 'text', text }] };
     }
     if (args.includeWorkspace && args.workspacePath) {
-      return await performHybridSearch(args, context);
+      return await performHybridSearch(args, context, budget);
     }
 
     const startedAt = Date.now();
@@ -341,6 +352,7 @@ export async function searchTool(request: CallToolRequest, context: XppServerCon
         exactMatches,
         customMatches,
         resolveMeta: buildBridgeMetaResolver(symbolIndex),
+        budget,
       };
     };
 
@@ -358,7 +370,7 @@ export async function searchTool(request: CallToolRequest, context: XppServerCon
       }
       const answer = await collectIndexAnswer(args, symbolIndex, probes);
       logSearchRoute('index-bridge-unavailable', args.query, args.type, answer.results.length, startedAt);
-      return renderIndexAnswer(args, symbolIndex, answer);
+      return renderIndexAnswer(args, symbolIndex, answer, budget);
     }
 
     // UNTYPED/BROAD → index. This is the 18-second case, and the index holds the
@@ -377,7 +389,7 @@ export async function searchTool(request: CallToolRequest, context: XppServerCon
     const liveHits = answer.results.length - answer.staleCount;
     if (liveHits > 0) {
       logSearchRoute('index', args.query, args.type, answer.results.length, startedAt);
-      return renderIndexAnswer(args, symbolIndex, answer);
+      return renderIndexAnswer(args, symbolIndex, answer, budget);
     }
 
     // Nothing live under that name. THIS is where live metadata earns its
@@ -392,7 +404,7 @@ export async function searchTool(request: CallToolRequest, context: XppServerCon
       return bridgeResult;
     }
     logSearchRoute('index-after-confirm', args.query, args.type, answer.results.length, startedAt);
-    return renderIndexAnswer(args, symbolIndex, answer);
+    return renderIndexAnswer(args, symbolIndex, answer, budget);
   } catch (error) {
     return {
       content: [
@@ -404,6 +416,14 @@ export async function searchTool(request: CallToolRequest, context: XppServerCon
       isError: true,
     };
   }
+}
+
+/** The facts of a search list, with advice that fits the call. */
+function factsFor(
+  args: { limit: number; type: string },
+  list: { total: number; listed: number; totalIsLowerBound?: boolean },
+): ListFacts {
+  return listFacts({ ...list, limit: args.limit, advice: searchAdvice(args.limit, args.type !== 'all') });
 }
 
 /**
@@ -422,7 +442,8 @@ function ownerPrefix(parentName: string | undefined, type: string | undefined): 
  */
 async function performHybridSearch(
   args: z.infer<typeof SearchArgsSchema>,
-  context: XppServerContext
+  context: XppServerContext,
+  budget: number,
 ) {
   const { hybridSearch } = context;
 
@@ -511,7 +532,7 @@ async function performHybridSearch(
   const tips = args.verbose ? generateContextualTips(args.query, symbols, args.type) : [];
 
   // Format results with source indicators
-  const formatted = results
+  const rows = results
     .map((r) => {
       const source = r.source === 'workspace' ? '🔹 WORKSPACE' : '📦 EXTERNAL';
       if (r.symbol) {
@@ -524,13 +545,18 @@ async function performHybridSearch(
       }
       return '';
     })
-    .filter(Boolean)
-    .join('\n');
+    .filter(Boolean);
 
   const workspaceCount = results.filter((r) => r.source === 'workspace').length;
   const externalCount = results.filter((r) => r.source === 'external').length;
 
-  let output = `Found ${results.length} matches (${workspaceCount} workspace, ${externalCount} external):\n\n${formatted}`;
+  const list = (n: number) => {
+    const facts = factsFor(args, { total: rows.length, listed: n, totalIsLowerBound: results.length >= args.limit });
+    return `Found ${facts.totalIsLowerBound ? 'at least ' : ''}${rows.length} matches ` +
+      `(${workspaceCount} workspace, ${externalCount} external):\n` +
+      `${facts.limitedBy ? `${factsText(facts)}\n` : ''}\n${rows.slice(0, n).join('\n')}`;
+  };
+  let output = list(fitCount(rows.length, budget, n => list(n).length));
 
   if (relatedSearches.length > 0) {
     output += '\n\n## 🔍 Related Searches\n';
@@ -587,6 +613,8 @@ interface IndexAnswer {
    * could not look".
    */
   indexFailed: boolean;
+  /** A lookup returned as many rows as it was asked for, so there can be more matches. */
+  windowFull?: boolean;
   /** Rows MODEL_SCOPE left out (custom models outside the scope). */
   scopeHidden?: ScopedList<unknown>;
 }
@@ -675,7 +703,13 @@ async function collectIndexAnswer(
       ...ranked.filter(r => !r.staleIndexRow),
       ...ranked.filter(r => r.staleIndexRow),
     ];
-    return { results, staleCount: results.filter(r => r.staleIndexRow).length, indexFailed: false, scopeHidden: scoped };
+    return {
+      results,
+      staleCount: results.filter(r => r.staleIndexRow).length,
+      indexFailed: false,
+      windowFull: raw.length >= args.limit || customProbe.length >= CUSTOM_PROBE_LIMIT,
+      scopeHidden: scoped,
+    };
   } catch (e) {
     // An index read that throws is treated as "no rows" for ROUTING — the untyped
     // route decides on the row count, and going to the bridge is exactly the right
@@ -688,6 +722,9 @@ async function collectIndexAnswer(
   }
 }
 
+/** Exact matches named in the line above the rows. A method name can have a hundred, all listed below it. */
+const EXACT_CALLOUT = 10;
+
 /**
  * Render an index answer — including the no-match case, where the suggestions
  * ARE the value.
@@ -696,6 +733,7 @@ function renderIndexAnswer(
   args: z.infer<typeof SearchArgsSchema>,
   symbolIndex: any,
   answer: IndexAnswer,
+  budget: number,
 ) {
   try {
     const { results, staleCount } = answer;
@@ -766,47 +804,54 @@ function renderIndexAnswer(
     const commonPatterns = args.verbose ? detectCommonPatterns(results) : [];
     const tips = args.verbose ? generateContextualTips(args.query, results, args.type) : [];
 
-    let output = `Found ${results.length} matches:\n`;
+    const isCustomRow = (r: any) => !!r.model && isCustomModel(String(r.model));
+    const rows = withinLimit(results, args.limit, r => isCustomRow(r) && !isExactNameMatch(args.query, String(r.name)));
+    const render = (n: number): string => {
+      const facts = factsFor(args, { total: results.length, listed: n, totalIsLowerBound: answer.windowFull });
+      let output = facts.limitedBy ? `${factsText(facts, 'matches')}\n` : `Found ${results.length} matches:\n`;
 
-    // #15: the grouped renderer below hides ordering, so call the exact match out
-    // explicitly — that is the whole point of the exact-first repair. A stale exact
-    // match is still called out (hiding it is what this used to get wrong) but it
-    // says so right here, where the caller is most likely to act on that one line
-    // without reading further.
-    const exactHits = results.filter(r => isExactNameMatch(args.query, String(r.name)));
-    if (exactHits.length > 0) {
-      // Owner + model on each hit, and deduplicated on all three: without the
-      // owner, three fields called SalesLine on three different tables render as
-      // the same row printed three times, which reads as a rendering bug rather
-      // than as three distinct objects. Members only (ownerPrefix).
-      const seen = new Set<string>();
-      const rendered: string[] = [];
-      for (const r of exactHits) {
-        const owner = ownerPrefix(r.parentName, r.type);
-        const line =
-          `${owner}${r.name} (${r.type})${r.model ? ` in ${r.model}` : ''}` +
-          `${r.staleIndexRow ? ' — ⚠️ STALE index row, no file on this machine' : ''}`;
-        if (seen.has(line)) continue;
-        seen.add(line);
-        rendered.push(line);
+      // #15: the grouped renderer below hides ordering, so call the exact match out
+      // explicitly — that is the whole point of the exact-first repair. A stale exact
+      // match is still called out (hiding it is what this used to get wrong) but it
+      // says so right here, where the caller is most likely to act on that one line
+      // without reading further.
+      const exactHits = results.filter(r => isExactNameMatch(args.query, String(r.name)));
+      if (exactHits.length > 0) {
+        // Owner + model on each hit, and deduplicated on all three: without the
+        // owner, three fields called SalesLine on three different tables render as
+        // the same row printed three times, which reads as a rendering bug rather
+        // than as three distinct objects. Members only (ownerPrefix).
+        const seen = new Set<string>();
+        const rendered: string[] = [];
+        for (const r of exactHits) {
+          const owner = ownerPrefix(r.parentName, r.type);
+          const line =
+            `${owner}${r.name} (${r.type})${r.model ? ` in ${r.model}` : ''}` +
+            `${r.staleIndexRow ? ' — ⚠️ STALE index row, no file on this machine' : ''}`;
+          if (seen.has(line)) continue;
+          seen.add(line);
+          rendered.push(line);
+        }
+        output += `\n⭐ **Exact name match:** ${rendered.slice(0, EXACT_CALLOUT).join(', ')}` +
+          `${rendered.length > EXACT_CALLOUT ? ` and ${rendered.length - EXACT_CALLOUT} more` : ''}\n`;
       }
-      output += `\n⭐ **Exact name match:** ${rendered.join(', ')}\n`;
-    }
 
-    output += formatRichContext(args.query, results, {
-      relatedSearches,
-      commonPatterns,
-      tips
-    });
+      output += formatRichContext(args.query, rows.slice(0, n), {
+        relatedSearches,
+        commonPatterns,
+        tips
+      });
 
-    if (staleCount > 0) output += `\n${renderStaleSearchRowsNote(staleCount)}`;
-    if (answer.scopeHidden) output += modelScopeNote(answer.scopeHidden);
+      if (staleCount > 0) output += `\n${renderStaleSearchRowsNote(staleCount)}`;
+      if (answer.scopeHidden) output += modelScopeNote(answer.scopeHidden);
+      return output;
+    };
 
     return {
       content: [
         {
           type: 'text',
-          text: output,
+          text: render(fitCount(rows.length, budget, n => render(n).length)),
         },
       ],
     };

@@ -35,6 +35,8 @@ import { parseXppDeclaration, parseXppClassHeader } from '../metadata/xppDeclara
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE } from '../metadata/binaryModelImport.js';
 import { rankCustomFirst, isExactNameMatch } from '../utils/exactMatchRanking.js';
 import { compactNameList, customFirst } from '../utils/customFirstList.js';
+import { factsText, fitCount, listFacts } from '../utils/replyList.js';
+import { searchAdvice, withinLimit } from '../utils/searchLimits.js';
 import { COMPACT_METHODS_HINT, fullBodyHint } from '../utils/methodBodyHint.js';
 import { subscriberAccessLevelValue } from '../utils/subscriberAccessLevel.js';
 import { extensibleText, sharedEnumNumbersNote } from '../utils/axEnumProperties.js';
@@ -1101,6 +1103,8 @@ export interface BridgeSearchOptions {
   resolveMeta?: (
     rows: Array<{ name: string; type: string }>,
   ) => Map<string, { model?: string }>;
+  /** Characters the answer may take; without it every row within `maxResults` is listed. */
+  budget?: number;
 }
 
 /** Key of the resolveMeta map — must match tools/analysis/search.ts#metaKey. */
@@ -1183,39 +1187,47 @@ export async function tryBridgeSearch(
     if (scoped.kept.length === 0 && scoped.hidden === 0) return null;
 
     // Exact name matches first — the bridge itself returns provider order (#15).
-    const ranked = rankCustomFirst(query, scoped.kept, r => r.name, r => !!r.custom)
-      .slice(0, Math.max(maxResults, spliced.length + splicedCustom));
-
-    let out = `# Search: "${query}"${objectType ? ` (type: ${objectType})` : ''}\n\n`;
-    out += `**Results:** ${ranked.length}\n`;
-    out += `_Source: C# bridge (IMetadataProvider)_\n\n`;
-
-    // Model on every row, and the owning object on a method/field row.
-    //
-    // These rows used to render as `- **Name** (type)` while the tool's own
-    // schema promised "returns name, type, model" — so the caller either guessed
-    // the model or spent a get_object_info call to find out where the hit lives,
-    // which is the expensive half of an answer the server already had.
+    const found = rankCustomFirst(query, scoped.kept, r => r.name, r => !!r.custom);
+    const ranked = withinLimit(found, maxResults, r => !!r.custom && !isExactNameMatch(query, r.name));
     const meta = opts?.resolveMeta?.(ranked) ?? new Map<string, { model?: string }>();
-    for (const r of ranked) {
-      const exact = isExactNameMatch(query, r.name) ? ' ⭐ exact match' : '';
-      const model = r.model ?? meta.get(searchMetaKey(r.name, r.type))?.model;
-      const owner = r.parentName ? `${r.parentName}.` : '';
-      out += `- **${owner}${r.name}** (${r.type})${model ? ` — ${model}` : ''}${exact}\n`;
-    }
+    const render = (n: number): string => {
+      // The bridge stops at maxResults, so a full window says nothing about how many there are.
+      const facts = listFacts({
+        total: found.length, listed: n, limit: maxResults, totalIsLowerBound: rawBridgeHits.length >= maxResults,
+        advice: searchAdvice(maxResults, !!objectType && objectType !== 'all'),
+      });
+      let out = `# Search: "${query}"${objectType ? ` (type: ${objectType})` : ''}\n\n`;
+      out += facts.limitedBy ? `**Results:** ${factsText(facts)}\n` : `**Results:** ${found.length}\n`;
+      out += `_Source: C# bridge (IMetadataProvider)_\n\n`;
 
-    if (spliced.length > 0) {
-      out += `\n_${spliced.length} exact match(es) came from the SQLite symbol index — ` +
-        `the bridge's result window (maxResults=${maxResults}) did not contain them._\n`;
-    }
+      // Model on every row, and the owning object on a method/field row.
+      //
+      // These rows used to render as `- **Name** (type)` while the tool's own
+      // schema promised "returns name, type, model" — so the caller either guessed
+      // the model or spent a get_object_info call to find out where the hit lives,
+      // which is the expensive half of an answer the server already had.
+      for (const r of ranked.slice(0, n)) {
+        const exact = isExactNameMatch(query, r.name) ? ' ⭐ exact match' : '';
+        const model = r.model ?? meta.get(searchMetaKey(r.name, r.type))?.model;
+        const owner = r.parentName ? `${r.parentName}.` : '';
+        out += `- **${owner}${r.name}** (${r.type})${model ? ` — ${model}` : ''}${exact}\n`;
+      }
 
-    if (splicedCustom > 0) {
-      out += `\n_${splicedCustom} custom/ISV-model match(es) were spliced in from the ` +
-        `SQLite symbol index and prioritized (bridge window maxResults=${maxResults} had truncated them)._\n`;
-    }
+      if (spliced.length > 0) {
+        out += `\n_${spliced.length} exact match(es) came from the SQLite symbol index — ` +
+          `the bridge's result window (maxResults=${maxResults}) did not contain them._\n`;
+      }
 
-    out += modelScopeNote(scoped);
-    return { content: [{ type: 'text', text: out }] };
+      if (splicedCustom > 0) {
+        out += `\n_${splicedCustom} custom/ISV-model match(es) were spliced in from the ` +
+          `SQLite symbol index and prioritized (bridge window maxResults=${maxResults} had truncated them)._\n`;
+      }
+
+      out += modelScopeNote(scoped);
+      return out;
+    };
+    const rows = opts?.budget === undefined ? ranked.length : fitCount(ranked.length, opts.budget, n => render(n).length);
+    return { content: [{ type: 'text', text: render(rows) }] };
   } catch (e) {
     recordBridgeFailure(`searchObjects(${query})`, e);
     return null;

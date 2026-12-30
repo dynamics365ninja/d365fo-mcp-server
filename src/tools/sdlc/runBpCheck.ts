@@ -9,7 +9,8 @@ import { lookupSymbolsNocase, lookupSymbolNocase, type DbLike } from '../../util
 import { compileModelLabels } from '../write/compileLabels.js';
 import { buildFreshness, type BuildFreshnessStatus } from '../../utils/buildMarker.js';
 import { validateMoniker, BP_MONIKER_CATALOG } from '../../knowledge/bpMonikers/index.js';
-import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
+import { structuredSize } from '../../utils/structuredOutput.js';
+import { factsText, fitCount, listFacts, REPLY_BUDGET, type ListFacts } from '../../utils/replyList.js';
 import { bpFixFor } from '../../knowledge/bpMonikers/fixes.js';
 import { pipelineParitySections } from './bpPipelineParity.js';
 import { formDataSourcesAllLocal } from '../xml/formDataSourceDomain.js';
@@ -387,6 +388,14 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
   const findings: ParsedBpFinding[] = [];
   /** Monikers a DETAIL line already reported, so the tally line can be dropped. */
   const detailed = new Set<string>();
+  // Once per rule: for a rule the catalog lacks, validateMoniker compares it with every entry,
+  // and a thousand findings of one such rule took 8 s.
+  const validations = new Map<string, ReturnType<typeof validateMoniker>>();
+  const validated = (moniker: string) => {
+    const known = validations.get(moniker) ?? validateMoniker(moniker);
+    validations.set(moniker, known);
+    return known;
+  };
 
   for (const rawLine of output.split('\n')) {
     // Detail shape first: it is strictly richer, and its line never matches
@@ -395,7 +404,7 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
     if (detail) {
       const [, severity, locus, moniker, message] = detail;
       const { elementType, path, position } = splitLocus(locus);
-      const validation = validateMoniker(moniker);
+      const validation = validated(moniker);
       detailed.add(moniker.toLowerCase());
       findings.push({
         moniker,
@@ -422,7 +431,7 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
       findings.push({ moniker: null, target, description: null, knownMoniker: false });
       continue;
     }
-    const validation = validateMoniker(name);
+    const validation = validated(name);
     findings.push({
       moniker: name,
       target,
@@ -537,8 +546,12 @@ function recoverTallyPaths(findings: ParsedBpFinding[], output: string): ParsedB
 export function renderFindingsSection(output: string): string {
   const findings = parseBpFindings(output);
   if (findings.length === 0) return '';
-  return `\n\nFindings (moniker-checked against ${BP_MONIKER_CATALOG.length} known monikers):\n${renderFindingLines(findings)}`;
+  return findingsSection(findings);
 }
+
+const FINDINGS_HEADING = `Findings (moniker-checked against ${BP_MONIKER_CATALOG.length} known monikers):`;
+
+const findingsSection = (findings: ParsedBpFinding[]): string => `\n\n${FINDINGS_HEADING}\n${renderFindingLines(findings)}`;
 
 /** Identity of a finding for the baseline: rule, element path and message — never the position.
  * Not the rule where it is inferred: which one it is depends on what else the run counted. */
@@ -550,13 +563,18 @@ export function bpFindingKey(f: ParsedBpFinding): string {
  * What `run_bp_check` says once a baseline exists: the counts, then the new findings. With
  * `known` (showKnown=true) the already-reported ones follow, each with its path and message.
  */
-export function describeBpDelta(delta: KeyedDelta<ParsedBpFinding>, known?: ParsedBpFinding[]): string {
+export function describeBpDelta(
+  delta: KeyedDelta<ParsedBpFinding>,
+  known?: ParsedBpFinding[],
+  /** The new findings to list when not all of them fit. */
+  fresh: ParsedBpFinding[] = delta.fresh,
+): string {
   const head = `BP findings: ${delta.fresh.length} new, ${delta.knownCount} known ` +
     (known
       ? `(listed below; they are kept in ${delta.file})`
       : `(known ones are not listed; pass showKnown=true to list them, or read ${delta.file})`);
   const parts = [head];
-  if (delta.fresh.length > 0) parts.push(renderFindingLines(delta.fresh));
+  if (fresh.length > 0) parts.push(renderFindingLines(fresh));
   if (known && known.length > 0) parts.push(`Known findings (already reported):\n${renderFindingLines(known)}`);
   return parts.join('\n');
 }
@@ -572,18 +590,33 @@ export function knownBpFindings(all: ParsedBpFinding[], freshKeys: Set<string>):
   });
 }
 
+/** A finding of the reply; `known` only with showKnown=true, for one an earlier run reported. */
+interface ReplyFinding { finding: ParsedBpFinding; known?: boolean }
+
+/** xppbp's own totals (`Errors: 3`), which can be higher than what the parser recognises. */
+const totalLines = (output: string): string[] =>
+  output.split('\n').map(l => l.trim()).filter(l => /^(Errors|Warnings)\s*:\s*\d+$/i.test(l));
+
 /**
- * run_bp_check's structuredContent: the counts and the findings (the new ones when a baseline
- * exists), then the `known` ones (showKnown=true), each marked `known: true`. Bounded like every
- * structured list; the counts are of all findings.
+ * Stands in for xppbp's raw output when both do not fit: the findings below it are parsed from
+ * that output, so it goes before any of them does.
+ */
+function rawOutputLeftOut(output: string): string {
+  return [`(xppbp's raw output, ${output.length} characters, is left out: the findings below are read from it)`,
+    ...totalLines(output)].join('\n');
+}
+
+/**
+ * run_bp_check's structuredContent: the counts, the facts of the list, and the findings the text
+ * lists: the new ones when a baseline exists, then the `known` ones, each marked `known: true`.
  */
 function structuredBp(
   model: string,
   checked: number,
   notChecked: number,
   delta: KeyedDelta<ParsedBpFinding> | undefined,
-  findings: ParsedBpFinding[],
-  known: ParsedBpFinding[] = [],
+  facts: ListFacts,
+  listed: ReplyFinding[],
 ): Record<string, unknown> {
   const entry = (f: ParsedBpFinding) => ({
     ...(f.moniker ? { moniker: f.moniker } : {}),
@@ -597,8 +630,8 @@ function structuredBp(
     checked,
     notChecked,
     ...(delta ? { newFindings: delta.fresh.length, knownFindings: delta.knownCount } : {}),
-    findings: [...findings.map(entry), ...known.map(f => ({ ...entry(f), known: true }))]
-      .slice(0, STRUCTURED_LIST_CAP),
+    ...facts,
+    findings: listed.map(({ finding, known }) => ({ ...entry(finding), ...(known ? { known: true } : {}) })),
   };
 }
 
@@ -724,7 +757,12 @@ export function splitSharedPreamble(outputs: string[]): { preamble: string[]; bo
   return { preamble, bodies: lineSets.map(lines => lines.slice(i)) };
 }
 
-export const runBpCheckTool = async (params: any, context: any) => {
+export const runBpCheckTool = async (
+  params: any,
+  context: any,
+  /** `complete`: list every finding, for a caller that keeps the output in a file (the post-build check). */
+  { complete = false }: { complete?: boolean } = {},
+) => {
   try {
     // `objects: ["git:<ref>"]` = only what changed since the ref (bpChangedSince.ts).
     const { ref: changedRef, rest } = splitChangedSince(params);
@@ -1106,11 +1144,13 @@ export const runBpCheckTool = async (params: any, context: any) => {
     const baselineSound = !!dataDir
       && combinedByTarget.every((o, i) => !nonRunByTarget[i]
         && (perTarget[i].length > 0 || !hasIssues(o)));
+    let baselineFile: string | undefined;
     let view: { delta: KeyedDelta<ParsedBpFinding>; freshKeys: Set<string> } | undefined;
     if (baselineSound) {
       const delta = compareAndStoreBaseline(dataDir!, bpBaselineEntry(modelName),
         // A run that skipped objects says nothing about their findings either.
         perTarget.flat(), bpFindingKey, runTargets[0] === null && !skippedByXppbp);
+      baselineFile = delta.file;
       if (delta.hadBaseline) view = { delta, freshKeys: new Set(delta.fresh.map(bpFindingKey)) };
     }
     const freshOf = (i: number) => perTarget[i].filter(f => view!.freshKeys.has(bpFindingKey(f)));
@@ -1118,6 +1158,36 @@ export const runBpCheckTool = async (params: any, context: any) => {
     const showKnown = params?.showKnown === true || params?.showKnown === 'true';
     const knownFindings = view && showKnown ? knownBpFindings(perTarget.flat(), view.freshKeys) : undefined;
     const knownOf = (i: number) => knownBpFindings(perTarget[i], view!.freshKeys);
+
+    // One choice of findings for the text and the JSON (#1569): errors first among the new ones,
+    // then the known ones, as many as keep the larger of the two within the budget.
+    const isError = (f: ParsedBpFinding) => f.severity?.toLowerCase() === 'error' || /^BPError/i.test(f.moniker ?? '');
+    const current = view ? view.delta.fresh : perTarget.flat();
+    const all: ReplyFinding[] = [
+      ...current.filter(isError).map(finding => ({ finding })),
+      ...current.filter(f => !isError(f)).map(finding => ({ finding })),
+      ...(knownFindings ?? []).map(finding => ({ finding, known: true })),
+    ];
+    const advice = {
+      size: [
+        baselineFile ? `Every finding of this run is recorded in ${baselineFile}.` : '',
+        runTargets.length > 1 ? 'Pass fewer `objects[]` per call to see the rest.'
+          : runTargets[0] === null ? 'Pass `objects[]` to check one object at a time.' : '',
+        // A cut finding is recorded like a listed one, so the next run does not call it new.
+        baselineFile ? 'The next run counts all of them as known, so pass showKnown=true as well.' : '',
+      ].filter(Boolean).join(' '),
+    };
+    const fitFindings = (render: (listed: ReplyFinding[], facts: ListFacts, withRaw: boolean) => any) => {
+      const reply = (n: number, withRaw: boolean) =>
+        render(all.slice(0, n), listFacts({ total: all.length, listed: n, advice }), withRaw);
+      const size = (r: any) => Math.max(r.content[0].text.length, structuredSize('run_bp_check', r));
+      const whole = reply(all.length, true);
+      // Without a parsed finding the raw output is the answer; the response cap bounds it.
+      if (complete || all.length === 0 || size(whole) <= REPLY_BUDGET.structured) return whole;
+      return reply(fitCount(all.length, REPLY_BUDGET.structured, n => size(reply(n, false))), false);
+    };
+    const cutNote = (facts: ListFacts) => (facts.limitedBy ? `\n\n✂️ ${factsText(facts, 'findings')}` : '');
+
     const noNewVerdict = freshness?.status === 'never' || freshness?.status === 'stale' || skippedByXppbp
       ? cleanVerdict : '✅ BP Check: no new findings';
 
@@ -1144,26 +1214,31 @@ export const runBpCheckTool = async (params: any, context: any) => {
       // #25: report honestly whether the requested scope actually took effect —
       // attribution used to require reading rule names and guessing.
       const scopeNote = target ? describeScope(target.name, combined) : '';
-      return {
-        content: [{
-          type: 'text',
-          text: `${view ? (view.delta.fresh.length > 0 ? '⚠️ BP Check completed with issues' : noNewVerdict)
-            : hasIssues(combined) ? '⚠️ BP Check completed with issues' : cleanVerdict}` +
-            coverageNote +
-            buildNote +
-            `\n\n${header}` +
-            (target ? `\nFilter: ${selector(target)}` : '') +
-            changedNote +
-            scopeNote +
-            labelNote +
-            (view
-              ? `\n\n${describeBpDelta(view.delta, knownFindings)}`
-              : `\n\n${combined || '(no output)'}` + renderFindingsSection(combined)) +
-            parity.notes[0]
-        }],
-        structuredContent: structuredBp(modelName, 1, 0, view?.delta,
-          view ? view.delta.fresh : parseBpFindings(combined), knownFindings),
-      };
+      return fitFindings((listed, facts, withRaw) => {
+        const fresh = listed.filter(l => !l.known).map(l => l.finding);
+        const known = knownFindings && listed.filter(l => l.known).map(l => l.finding);
+        return {
+          content: [{
+            type: 'text',
+            text: `${view ? (view.delta.fresh.length > 0 ? '⚠️ BP Check completed with issues' : noNewVerdict)
+              : hasIssues(combined) ? '⚠️ BP Check completed with issues' : cleanVerdict}` +
+              coverageNote +
+              buildNote +
+              `\n\n${header}` +
+              (target ? `\nFilter: ${selector(target)}` : '') +
+              changedNote +
+              scopeNote +
+              labelNote +
+              cutNote(facts) +
+              (view
+                ? `\n\n${describeBpDelta(view.delta, known, fresh)}`
+                : `\n\n${withRaw ? combined || '(no output)' : rawOutputLeftOut(combined)}` +
+                  (withRaw ? renderFindingsSection(combined) : findingsSection(fresh))) +
+              parity.notes[0],
+          }],
+          structuredContent: structuredBp(modelName, 1, 0, view?.delta, facts, listed),
+        };
+      });
     }
 
     // Batch: one preamble, findings grouped per object (#828).
@@ -1172,7 +1247,14 @@ export const runBpCheckTool = async (params: any, context: any) => {
     const issueCount = combinedByTarget.filter((o, i) => !nonRunByTarget[i]
       && (view ? freshOf(i).length > 0 : hasIssues(o))).length;
 
-    const groups = runTargets.map((target, i) => {
+    const groupsOf = (listed: ReplyFinding[], withRaw: boolean) => runTargets.map((target, i) => {
+      const keys = new Set(listed.map(l => bpFindingKey(l.finding)));
+      const shown = (findings: ParsedBpFinding[]) => findings.filter(f => keys.has(bpFindingKey(f)));
+      const lines = (findings: ParsedBpFinding[]) => {
+        const some = shown(findings);
+        const rest = findings.length - some.length;
+        return [...(some.length > 0 ? [renderFindingLines(some)] : []), ...(rest > 0 ? [`  … ${rest} more not listed`] : [])].join('\n');
+      };
       const combined = combinedByTarget[i];
       const body = bodies[i].join('\n').trim();
       const notRun = nonRunByTarget[i];
@@ -1186,16 +1268,17 @@ export const runBpCheckTool = async (params: any, context: any) => {
         return (
           `── ${selector(target)} ── ${fresh.length > 0 ? '⚠️ new findings' : '✅ no new findings'}` +
           (target ? describeScope(target.name, combined) : '') +
-          (fresh.length > 0 ? `\n${renderFindingLines(fresh)}` : '') +
-          (showKnown && knownOf(i).length > 0 ? `\nKnown findings (already reported):\n${renderFindingLines(knownOf(i))}` : '') +
+          (fresh.length > 0 ? `\n${lines(fresh)}` : '') +
+          (showKnown && knownOf(i).length > 0 ? `\nKnown findings (already reported):\n${lines(knownOf(i))}` : '') +
           parity.notes[i]
         );
       }
       return (
         `── ${selector(target)} ── ${hasIssues(combined) ? '⚠️ issues' : '✅ clean'}` +
         (target ? describeScope(target.name, combined) : '') +
-        `\n${body || '(no findings)'}` +
-        renderFindingsSection(combined) +
+        (withRaw || perTarget[i].length === 0
+          ? `\n${body || '(no findings)'}` + renderFindingsSection(combined)
+          : `\n${rawOutputLeftOut(body)}\n\n${FINDINGS_HEADING}\n${lines(perTarget[i])}`) +
         parity.notes[i]
       );
     });
@@ -1205,7 +1288,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
       : issueCount > 0 ? '⚠️ BP Check completed with issues'
       : cleanVerdict;
 
-    return {
+    return fitFindings((listed, facts, withRaw) => ({
       content: [{
         type: 'text',
         text: `${verdict} — ` +
@@ -1215,6 +1298,7 @@ export const runBpCheckTool = async (params: any, context: any) => {
           `\n\n${header}` +
           changedNote +
           labelNote +
+          cutNote(facts) +
           (view ? `\n\nBP findings: ${view.delta.fresh.length} new, ${view.delta.knownCount} known ` +
             (showKnown
               ? `(listed per object below; they are kept in ${view.delta.file})`
@@ -1222,12 +1306,11 @@ export const runBpCheckTool = async (params: any, context: any) => {
           (preamble.length > 0
             ? `\n\nShared xppbp preamble (identical for all ${runTargets.length} objects, shown once):\n${preamble.join('\n').trim()}`
             : '') +
-          `\n\n${groups.join('\n\n')}`
+          `\n\n${groupsOf(listed, withRaw).join('\n\n')}`
       }],
-      structuredContent: structuredBp(modelName, runTargets.length - notRunCount, notRunCount, view?.delta,
-        view ? view.delta.fresh : perTarget.flat(), knownFindings),
+      structuredContent: structuredBp(modelName, runTargets.length - notRunCount, notRunCount, view?.delta, facts, listed),
       ...(notRunCount > 0 ? { isError: true } : {}),
-    };
+    }));
   } catch (error: any) {
     console.error('Error running BP Check:', error);
     const output = [error.stdout, error.stderr, error.message].filter(Boolean).join('\n');

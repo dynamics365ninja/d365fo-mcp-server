@@ -12,10 +12,8 @@
  * session's tool list while the text an agent reads stays the same. They document the
  * shape, pick the tools withStructuredContent applies to, and are what the tests check
  * results against. Every result of these tools passes through withStructuredContent, which
- * always adds `ok` and `summary`; the tool adds the rest on its main paths. Lists are bounded
- * here, because structuredContent is not cut by the response cap that bounds the text; the
- * exception is find_references on the xref route, whose list is the rows of its text, which
- * that route already sizes to the cap.
+ * always adds `ok` and `summary`; the tool adds the rest on its main paths. Each tool sizes
+ * its list itself (replyList.ts), because structuredContent is not cut by the response cap.
  *
  * The schemas name the fields a caller acts on. The tools return a few more (mode,
  * durationSec, kind, column, elementType, model, referenceType).
@@ -25,7 +23,18 @@ const STR = { type: 'string' } as const;
 const INT = { type: 'integer' } as const;
 const BOOL = { type: 'boolean' } as const;
 
-/** Most items a structured list carries. The text says how many there are in all. */
+/** The facts of a list (replyList.ts). */
+const listFields = {
+  total: INT,
+  totalIsLowerBound: BOOL,
+  listed: INT,
+  limit: INT,
+  /** limit, size or source; absent when the list is complete. */
+  limitedBy: STR,
+  notes: { type: 'array', items: STR },
+} as const;
+
+/** Most references the index scan of find_references lists as data. */
 export const STRUCTURED_LIST_CAP = 100;
 
 const common = {
@@ -44,6 +53,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       warnings: INT,
       /** Green build: warnings that an earlier green build already had; `warnings` counts the others. */
       knownWarnings: INT,
+      /** Of `diagnostics`: errors first, a repeated message once. */
+      ...listFields,
       diagnostics: {
         type: 'array',
         items: {
@@ -64,6 +75,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       notChecked: INT,
       newFindings: INT,
       knownFindings: INT,
+      /** Of `findings`: the new ones, errors first, then the known ones with showKnown=true. */
+      ...listFields,
       findings: {
         type: 'array',
         items: {

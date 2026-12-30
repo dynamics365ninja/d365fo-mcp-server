@@ -6,6 +6,7 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
+import { factsText, fitCount, listFacts, REPLY_BUDGET } from '../../utils/replyList.js';
 
 const ExtensionSearchArgsSchema = z.object({
   query: z.string().describe('Search query (class name, method name, etc.)'),
@@ -51,38 +52,48 @@ export async function extensionSearchTool(request: CallToolRequest, context: Xpp
       };
     }
 
-    // Group results by model for better readability
-    const byModel = results.reduce((acc: Record<string, typeof results>, symbol: typeof results[0]) => {
-      if (!acc[symbol.model]) {
-        acc[symbol.model] = [];
+    const render = (n: number): string => {
+      // Group results by model for better readability
+      const byModel = results.slice(0, n).reduce((acc: Record<string, typeof results>, symbol: typeof results[0]) => {
+        if (!acc[symbol.model]) {
+          acc[symbol.model] = [];
+        }
+        acc[symbol.model].push(symbol);
+        return acc;
+      }, {} as Record<string, typeof results>);
+
+      const narrow = 'pass `types` or `prefix`, or make the query more specific';
+      const facts = listFacts({
+        total: results.length, listed: n, limit: args.limit, totalIsLowerBound: results.length >= args.limit,
+        advice: { limit: `Raise \`limit\`, or ${narrow}.`, size: `A higher \`limit\` lists no more rows: ${narrow}.` },
+      });
+      let output = facts.limitedBy
+        ? `${factsText(facts, 'matches in custom models')}\n\n`
+        : `Found ${results.length} matches in custom models:\n\n`;
+
+      for (const [model, symbols] of Object.entries(byModel)) {
+        output += `**${model}** (${(symbols as typeof results).length} symbols)\n`;
+        for (const s of (symbols as typeof results)) {
+          const parentPrefix = s.parentName ? `${s.parentName}.` : '';
+          const signature = s.signature ? ` - ${s.signature}` : '';
+          output += `  [${s.type.toUpperCase()}] ${parentPrefix}${s.name}${signature}\n`;
+        }
+        output += '\n';
       }
-      acc[symbol.model].push(symbol);
-      return acc;
-    }, {} as Record<string, typeof results>);
 
-    let output = `Found ${results.length} matches in custom models:\n\n`;
-
-    for (const [model, symbols] of Object.entries(byModel)) {
-      output += `**${model}** (${(symbols as typeof results).length} symbols)\n`;
-      for (const s of (symbols as typeof results)) {
-        const parentPrefix = s.parentName ? `${s.parentName}.` : '';
-        const signature = s.signature ? ` - ${s.signature}` : '';
-        output += `  [${s.type.toUpperCase()}] ${parentPrefix}${s.name}${signature}\n`;
+      // List available custom models
+      const customModels = symbolIndex.getCustomModels();
+      if (customModels.length > 0) {
+        output += `\n\u26a0\ufe0f Available Custom Models (READ-ONLY reference \u2014 these are SOURCE models of existing objects. Do NOT use these as the target model for new objects. Always use the model from .mcp.json): ${customModels.join(', ')}`;
       }
-      output += '\n';
-    }
-
-    // List available custom models
-    const customModels = symbolIndex.getCustomModels();
-    if (customModels.length > 0) {
-      output += `\n\u26a0\ufe0f Available Custom Models (READ-ONLY reference \u2014 these are SOURCE models of existing objects. Do NOT use these as the target model for new objects. Always use the model from .mcp.json): ${customModels.join(', ')}`;
-    }
+      return output;
+    };
 
     return {
       content: [
         {
           type: 'text',
-          text: output,
+          text: render(fitCount(results.length, REPLY_BUDGET.text, n => render(n).length)),
         },
       ],
     };

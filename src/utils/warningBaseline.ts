@@ -130,11 +130,12 @@ export function bpBaselineEntry(modelName: string): string {
 }
 
 /** The reply block for a delta; empty on the first build, where there is nothing to say. */
-export function describeWarningDelta(delta: WarningDelta): string {
+/** `listed`: the new warnings to name when not all of them fit; the counts are of all. */
+export function describeWarningDelta(delta: WarningDelta, listed = delta.newWarnings): string {
   if (!delta.hadBaseline) return '';
   const lines = [`Warnings: ${delta.newWarnings.length} new, ${delta.knownCount} known ` +
     `(known ones are not listed; they are kept in ${delta.file})`];
-  for (const w of delta.newWarnings) {
+  for (const w of listed) {
     const where = w.object
       ? `${w.object}${w.member ? `.${w.member}` : ''}${w.line ? ` (line ${w.line})` : ''}`
       : '(no location)';
