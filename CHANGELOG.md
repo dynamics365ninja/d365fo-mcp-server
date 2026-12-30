@@ -604,6 +604,17 @@ those are called out explicitly below.
   server start (no re-index; about 12 s on a 2.9 GB index), and older versions can still open
   it. If another process keeps the index locked for 30 s, the start fails and says why.
 
+- **Tools can open the files of custom models after a full index build.** A full build stores
+  those paths relative to the packages folder. Several tools opened them as they are, could
+  not read the file and did not say so. Now `labels(action="list")` with `audit=true` counts
+  the labels used in all indexed files of the custom models, and `validate_code` reports a
+  wrong value of a custom enum, or of a standard enum that a custom model extends.
+  `run_bp_check` says when a model was built before the object changed, a new table field
+  gets the EDT its model already uses for that name, and a data entity outside data
+  management no longer causes a duplicate label note. Without the C# bridge,
+  `find_references`, class reads and method signatures also use the file. The class resource
+  returns the source. No re-index needed.
+
 - **Overwriting an existing table or menu item with `xmlContent` no longer changes
   properties nobody asked for.** `d365fo_file(action="create", overwrite=true)` applied
   the best-practice defaults of a new object: `OperationalDomain`, a
