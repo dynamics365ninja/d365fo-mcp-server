@@ -4,7 +4,7 @@ import { XppMetadataParser, buildClassExtensionRecord } from '../../metadata/xml
 import { parseLabelFile } from '../../metadata/labelParser.js';
 import type { XppServerContext } from '../../types/context.js';
 import type { XppSymbol } from '../../metadata/types.js';
-import { clearObjectRows, clearOrphanedRows, writeObjectRows } from '../../metadata/objectRows.js';
+import { clearObjectRows, clearOrphanedRows, writeLabelUses, writeObjectRows } from '../../metadata/objectRows.js';
 import { reportReferences } from '../../metadata/reportReferences.js';
 import { bridgeRefreshProvider } from '../../bridge/index.js';
 import { getLastRefreshStartedAt } from '../../bridge/debouncedRefresh.js';
@@ -574,6 +574,8 @@ export async function indexOneFile(
       if (!data) {
         // Did not parse: the object exists, but nothing more can be said about it.
         symbolIndex.addSymbol({ name, type: objectType, filePath, model });
+        clearObjectRows(symbolIndex.db, objectType, name, model);
+        writeLabelUses(symbolIndex.db, objectType, name, model, sourceXml);
         symbolIndex.writeObjectSource?.(objectType, name, model, sourceXml);
         insertedCount = 1;
         return;

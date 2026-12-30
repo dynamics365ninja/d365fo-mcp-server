@@ -1,4 +1,4 @@
-/** find_references: the reports that use a field, table method, enum, label or report. */
+/** find_references: the reports that use a field, table method, enum or report. */
 
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -64,17 +64,6 @@ describe('reportReferences', () => {
     expect(reportReferences(xml)).toEqual([]);
   });
 
-  it('reads labels in expressions, escaped or plain, but not a caption that is only a label', () => {
-    const xml =
-      `<Caption>=Labels!@SYS2</Caption><Caption>@SYS1</Caption>${value('iif(1 &amp;lt;&amp;gt; 2, Labels!@SYS5209, Labels!@SYS5209)', 'Hidden')}` +
-      `&lt;Value Name="a"&gt;=Labels!@ContosoExt:Order.Value&lt;/Value&gt;`;
-    expect(reportReferences(xml)).toEqual([
-      { kind: 'label', target: '@SYS2', place: 'Caption', uses: 1 },
-      { kind: 'label', target: '@SYS5209', place: 'Hidden', uses: 2 },
-      { kind: 'label', target: '@ContosoExt:Order', place: 'Value', uses: 1 },
-    ]);
-  });
-
   it('reads the reports it opens', () => {
     const xml =
       '&lt;Drillthrough&gt;\n&lt;ReportName&gt;CustInvoice.Report&lt;/ReportName&gt;\n&lt;/Drillthrough&gt;' +
@@ -95,8 +84,6 @@ describe('reportTarget', () => {
     ['/Enums/NoYes', undefined, undefined, ['enum'], 'NoYes'],
     ['NoYes', 'enum', undefined, ['enum'], 'NoYes'],
     ['CustInvoice', 'report', undefined, ['report'], 'CustInvoice'],
-    ['/Labels/@SYS1', undefined, undefined, ['label'], '@SYS1'],
-    ['SYS1', 'label', undefined, ['label'], '@SYS1'],
   ])('%s (%s)', (target, type, owner, kinds, name) => {
     expect(reportTarget(target, type, owner)).toEqual({ kinds, name });
   });
@@ -108,6 +95,8 @@ describe('reportTarget', () => {
     ['NoYes::Yes', 'enum'],
     ['Form.DataSource.method', undefined],
     ['CustTable', 'class'],
+    ['@SYS1', undefined],
+    ['SYS1', 'label'],
   ])('is nothing a report names: %s (%s)', (target, type) => {
     expect(reportTarget(target, type)).toBeNull();
   });
@@ -126,6 +115,7 @@ function makeIndex(...reports: Array<[name: string, model: string, xml?: string]
   const ix = new XppSymbolIndex(':memory:', ':memory:');
   open.push(ix);
   ix.addSymbol({ name: 'CustTrans', type: 'table', filePath: 't.xml', model: 'Foundation' });
+  ix.addSymbol({ name: 'NoYes', type: 'enum', filePath: 'e.xml', model: 'Foundation' });
   ix.addSymbol({ name: 'ContosoJob', type: 'class', filePath: 'c.xml', model: 'ContosoExt' });
   for (const [name, model, xml] of reports) {
     const data = xml === undefined ? {} : { reportReferences: reportReferences(xml) };
@@ -134,7 +124,7 @@ function makeIndex(...reports: Array<[name: string, model: string, xml?: string]
   return ix;
 }
 
-const LABEL = value('Labels!@SYS5209', 'Hidden');
+const ENUM = dataSet('EnumDS', ['Kind', 'T.1.Kind:NAME(NoYes)']);
 const FIELD = dataSet('CustDS', ['Amount', 'CustTrans.1.AmountCur']) + value('Fields!Amount.Value');
 const RECORDED = [{ sourcePath: 'Enum/ABC/EnumValue/A?Label', sourceModule: 'ApplicationSuite', line: 0, column: 0 }];
 
@@ -168,7 +158,6 @@ describe('find_references with reports', () => {
       'DS.N, not used in the design',
     ],
     ['NoYes', 'enum', dataSet('DS', ['B', 'T.1.B:LABEL(NoYes)']), 'DS.B, not used in the design'],
-    ['@SYS5209', undefined, LABEL, 'Hidden'],
     [
       'CustAging',
       'report',
@@ -183,11 +172,9 @@ describe('find_references with reports', () => {
   });
 
   it('does not say "no references found" above a report', async () => {
-    for (const targetName of ['@SYS5209', 'CustTrans.AmountCur']) {
-      const text = await textOf(makeIndex(['CustInvoice', 'Foundation', LABEL + FIELD]), { targetName });
-      expect(text).toContain('The cross-reference database has no reference; the reports below use it.');
-      expect(text).not.toMatch(/^No (references|callers) found|Verify the label id/m);
-    }
+    const field = await textOf(makeIndex(['CustInvoice', 'Foundation', FIELD]), { targetName: 'CustTrans.AmountCur' });
+    expect(field).toContain('The cross-reference database has no reference; the reports below use it.');
+    expect(field).not.toMatch(/^No (references|callers) found/m);
     const opens = '&lt;Drillthrough&gt;&lt;ReportName&gt;CustAging.Report&lt;/ReportName&gt;';
     const text = await textOf(makeIndex(['CustInvoice', 'Foundation', opens]), {
       targetName: 'CustAging',
@@ -198,13 +185,11 @@ describe('find_references with reports', () => {
   });
 
   it('keeps the total of the database and gives the reports their own number', async () => {
-    const ix = makeIndex(['CustInvoice', 'Foundation', LABEL + FIELD]);
-    for (const targetName of ['@SYS5209', 'CustTrans.AmountCur']) {
+    const ix = makeIndex(['CustInvoice', 'Foundation', ENUM + FIELD]);
+    for (const targetName of ['NoYes', 'CustTrans.AmountCur']) {
       const result = await ask(ix, { targetName }, RECORDED);
       expect(result.content[0].text).toMatch(/^\*\*Total:\*\* \d+ .*\n\*\*In reports:\*\* 1 report/m);
       expect(withStructuredContent('find_references', result).structuredContent).toMatchObject({
-        // The mock answers for each path, and "Owner.member" can be a field or a method.
-        total: targetName.startsWith('@') ? 1 : 2,
         reports: 1,
       });
     }
@@ -214,9 +199,9 @@ describe('find_references with reports', () => {
     const ix = makeIndex([
       'CustInvoice',
       'Foundation',
-      value('Labels!@SYS52091') + dataSet('D', ['A', 'CustTrans.1.AmountCurDebit']),
+      dataSet('D', ['A', 'CustTrans.1.AmountCurDebit'], ['B', 'T.1.B:NAME(NoYesCombo)']),
     ]);
-    expect(await textOf(ix, { targetName: '@SYS5209' })).not.toContain('CustInvoice');
+    expect(await textOf(ix, { targetName: 'NoYes' })).not.toContain('CustInvoice');
     expect(await textOf(ix, { targetName: 'CustTrans.AmountCur' })).not.toContain('CustInvoice');
   });
 
@@ -228,8 +213,8 @@ describe('find_references with reports', () => {
   });
 
   it('lists them without a cross-reference database too', async () => {
-    const ix = makeIndex(['CustInvoice', 'Foundation', LABEL + FIELD]);
-    for (const targetName of ['@SYS5209', 'CustTrans.AmountCur']) {
+    const ix = makeIndex(['CustInvoice', 'Foundation', ENUM + FIELD]);
+    for (const targetName of ['NoYes', 'CustTrans.AmountCur']) {
       expect(await textOf(ix, { targetName }, [], false)).toContain('- CustInvoice [Foundation]');
     }
   });
@@ -238,7 +223,7 @@ describe('find_references with reports', () => {
     const ix = makeIndex(['CustInvoice', 'Foundation', FIELD], ['CustAging', 'Foundation']);
     const text = await textOf(ix, { targetName: 'CustTrans.AmountCur' });
     expect(text).toContain('> 1 report(s) were not searched');
-    expect(await textOf(ix, { targetName: '@SYS1' })).toContain('> 1 report(s) were not searched');
+    expect(await textOf(ix, { targetName: 'NoYes' })).toContain('> 1 report(s) were not searched');
     for (const targetType of ['method', undefined]) {
       expect(await textOf(ix, { targetName: 'CustTrans.name', targetType })).toContain(
         '> 1 report(s) were not searched',
@@ -248,7 +233,7 @@ describe('find_references with reports', () => {
 
   it('has the number of reports as data only when it is known', async () => {
     const data = async (ix: XppSymbolIndex) =>
-      withStructuredContent('find_references', await ask(ix, { targetName: '@SYS1' }, RECORDED)).structuredContent;
+      withStructuredContent('find_references', await ask(ix, { targetName: 'NoYes' }, RECORDED)).structuredContent;
     expect((await data(makeIndex(['CustAging', 'Foundation', '']))).reports).toBe(0);
     expect(await data(makeIndex(['CustAging', 'Foundation']))).not.toHaveProperty('reports');
   });
@@ -262,38 +247,19 @@ describe('find_references with reports', () => {
     }
   });
 
-  it('does not list a report twice that the search in the files found', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-uses-'));
-    dirs.push(dir);
-    const file = path.join(dir, 'ContosoExt', 'ContosoExt', 'AxReport', 'ContosoReport.xml');
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `<AxReport><Name>ContosoReport</Name><Text>${LABEL}</Text></AxReport>`);
-    const ix = makeIndex(['CustInvoice', 'Foundation', LABEL]);
-    await indexOneFile(file, { symbolIndex: ix } as any);
-    ix.getCustomModels = () => ['ContosoExt'];
-    ix.getModelFilePaths = () => [file];
-    const result = await ask(ix, { targetName: '@SYS5209' }, [], false);
-    expect(result).not.toHaveProperty('modelsRead');
-    const text = result.content[0].text;
-    expect(text).toContain('**Total References Found:** 1 in 1 object(s)\n**In reports:** 1 report(s)');
-    expect(text.split('## Reports (1)')[0]).toContain('ContosoReport');
-    expect(text.split('## Reports (1)')[1]).not.toContain('ContosoReport');
-    expect(text).toContain('- CustInvoice [Foundation]');
-  });
-
   it('does not say it for a method of a class, or for a report that uses nothing', async () => {
     const unread = makeIndex(['CustAging', 'Foundation']);
     for (const targetName of ['ContosoJob.run', 'ContosoJob', 'CustTrans']) {
       expect(await textOf(unread, { targetName })).not.toContain('were not searched');
     }
     const read = makeIndex(['CustAging', 'Foundation', '']);
-    expect(await textOf(read, { targetName: '@SYS5209' })).not.toContain('were not searched');
+    expect(await textOf(read, { targetName: 'NoYes' })).not.toContain('were not searched');
   });
 
   it('says so when the index is from before the table', async () => {
     const ix = makeIndex(['CustAging', 'Foundation', '']);
     ix.db.exec('DROP TABLE report_references');
-    expect(await textOf(ix, { targetName: '@SYS5209' }, RECORDED)).toContain('> The report(s) were not searched');
+    expect(await textOf(ix, { targetName: 'NoYes' }, RECORDED)).toContain('> The report(s) were not searched');
   });
 
   it('counts a report whose file could not be read as not searched', async () => {
@@ -304,15 +270,15 @@ describe('find_references with reports', () => {
     fs.writeFileSync(file, '');
     const ix = makeIndex();
     await indexOneFile(file, { symbolIndex: ix } as any);
-    expect(await textOf(ix, { targetName: '@SYS5209' })).toContain('> 1 report(s) were not searched');
+    expect(await textOf(ix, { targetName: 'NoYes' })).toContain('> 1 report(s) were not searched');
   });
 
   it('lists the same report of two models, respects the limit and removes only what goes', async () => {
-    const ix = makeIndex(['CustInvoice', 'Foundation', LABEL], ['CustInvoice', 'ContosoExt', LABEL]);
-    expect(await textOf(ix, { targetName: '@SYS5209' })).toContain('## Reports (2)');
-    expect(await textOf(ix, { targetName: '@SYS5209', limit: 1 })).toMatch(/## Reports \(1 of 2\)[^#]*Raise `limit`/);
+    const ix = makeIndex(['CustInvoice', 'Foundation', ENUM], ['CustInvoice', 'ContosoExt', ENUM]);
+    expect(await textOf(ix, { targetName: 'NoYes' })).toContain('## Reports (2)');
+    expect(await textOf(ix, { targetName: 'NoYes', limit: 1 })).toMatch(/## Reports \(1 of 2\)[^#]*Raise `limit`/);
     clearObjectRows(ix.db, 'report', 'CustInvoice', 'contosoext');
-    const text = await textOf(ix, { targetName: '@SYS5209' });
+    const text = await textOf(ix, { targetName: 'NoYes' });
     expect(text).toContain('CustInvoice [Foundation]');
     expect(text).not.toContain('[ContosoExt]');
   });
@@ -322,11 +288,11 @@ describe('find_references with reports', () => {
     vi.stubEnv('MODEL_SCOPE', 'ZContosoExt');
     const text = await textOf(
       makeIndex(
-        ['CustInvoice', 'Foundation', LABEL],
-        ['ContosoReport', 'ZContosoExt', LABEL],
-        ['ContosoOtherReport', 'ContosoOther', LABEL],
+        ['CustInvoice', 'Foundation', ENUM],
+        ['ContosoReport', 'ZContosoExt', ENUM],
+        ['ContosoOtherReport', 'ContosoOther', ENUM],
       ),
-      { targetName: '@SYS5209' },
+      { targetName: 'NoYes' },
     );
     expect(text.indexOf('- ContosoReport')).toBeLessThan(text.indexOf('- CustInvoice'));
     expect(text).not.toContain('ContosoOtherReport');

@@ -72,7 +72,8 @@ exception: `writeFormSymbols` in `src/metadata/symbolIndex.ts`).
   `src/tools/sdlc/updateSymbolIndex.ts`. A kind that needs only a name, a label and a signature
   is one line in `src/metadata/simpleObjectKinds.ts` instead.
 - **New table:** give it a `model` column, fill it in `WRITERS` and list it in `DETAIL_TABLES`,
-  so a re-index removes the old rows.
+  so a re-index removes the old rows. A table with rows for every kind (`label_uses`) is
+  cleared in `clearObjectRows` itself.
 - **Every new kind, table or column:** add the value to an object in
   `tests/fixtures/aotObjectVersions.ts`, different in the `old` and the `new` version.
 
