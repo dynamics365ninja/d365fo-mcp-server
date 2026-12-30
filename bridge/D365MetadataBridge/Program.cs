@@ -94,6 +94,10 @@ namespace D365MetadataBridge
                         { Log.WriteLine("[FATAL] --axdb-max-rows must be 1..1000."); return 1; }
                         AxDbOptions.MaxRows = maxRows;
                         break;
+                    case "--axdb-blocked-data" when i + 1 < args.Length:
+                        try { AxDbOptions.Blocked = new Services.AxDbBlockedData(args[++i]); }
+                        catch (ArgumentException error) { Log.WriteLine("[FATAL] --axdb-blocked-data: " + error.Message); return 1; }
+                        break;
                     case "--help":
                         PrintUsage();
                         return 0;
@@ -192,7 +196,8 @@ namespace D365MetadataBridge
                     additionalPackagesPaths = _additionalPackagesPaths,
                     metadataAvailable = metadataService != null,
                     xrefAvailable = xrefService != null,
-                    axdbSqlAvailable = axdbService.Enabled
+                    axdbSqlAvailable = axdbService.Enabled,
+                    axdbBlocksData = true
                 })
             };
             await WriteResponse(readyResponse);
@@ -576,6 +581,7 @@ Options:
   --axdb-trust-certificate          Trust the SQL certificate (encryption remains enabled)
   --axdb-timeout <seconds>          Per-command timeout, 1..30 (default: 30)
   --axdb-max-rows <rows>            Default SQL query row cap, 1..1000 (default: 100)
+  --axdb-blocked-data <list>        Comma-separated TABLE or TABLE.COLUMN entries queries may not read (* = wildcard)
   --log-file <path>                 Write all diagnostic logs to this file (append mode)
   --help                            Show this help
 

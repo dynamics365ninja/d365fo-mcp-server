@@ -24,8 +24,15 @@ vi.mock('../../src/tools/write/modifyD365File', () => ({
 }));
 vi.mock('../../src/tools/write/createD365File', () => ({ handleCreateD365File: vi.fn() }));
 vi.mock('../../src/tools/xml/generateD365Xml', () => ({ handleGenerateD365Xml: vi.fn() }));
+// add-data-source on a form extension reads the base form first (formDataSourceQueryGate.ts).
+// Without this it looks for the form in every package folder of the machine running the test.
+vi.mock('../../src/utils/baseObjectXml', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/baseObjectXml')>()),
+  findBaseFormXml: vi.fn(async (name: string) => `<AxForm><Name>${name}</Name></AxForm>`),
+}));
 
 import { d365foFileTool } from '../../src/tools/d365foFile';
+import { getConfigManager } from '../../src/utils/configManager';
 
 const ctx = {} as any;
 const ok = (text: string) => ({ content: [{ type: 'text', text }] });
@@ -45,6 +52,8 @@ describe('d365fo_file(action="modify") with operations[]', () => {
   beforeEach(() => {
     mockModify.mockReset();
     mockModify.mockImplementation(async () => ok('applied'));
+    // A batch that wrote a file looks up the project, by default in the machine's own folders.
+    vi.spyOn(getConfigManager(), 'getProjectPath').mockResolvedValue(null);
   });
 
   it('runs every operation in one call, in order', async () => {

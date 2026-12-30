@@ -35,6 +35,7 @@ describe('xppbp element types', () => {
 
   it('an EDT is an ExtendedDataType: `edt` is refused', () => {
     expect(normalizeElementType('edt')).toBe('extendeddatatype');
+    expect(normalizeElementType('AxEdt')).toBe('extendeddatatype');
     expect(elementTypeForFolder('AxEdt')).toBe('extendeddatatype');
   });
 

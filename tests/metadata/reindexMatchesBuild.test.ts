@@ -18,7 +18,7 @@ const NOT_COMPARED = new Set(['property_stats', 'indexed_files']);
 /** Row numbers, time of writing, and the path (relative or absolute, by design). */
 const VOLATILE = new Set(['id', 'symbol_id', 'indexed_at', 'file_path']);
 /** Tables that hold nothing about one object, so they have no model column to compare by. */
-const NOT_PER_OBJECT = new Set(['sqlite_sequence', '_index_meta', 'code_patterns']);
+const NOT_PER_OBJECT = new Set(['sqlite_sequence', '_index_meta', 'code_patterns', 'system_enums']);
 /**
  * Columns that do not come from an object's own file: nothing fills them, or, for the two
  * counts, computeUsageStatistics does after a build. Any other needs an example that fills it.

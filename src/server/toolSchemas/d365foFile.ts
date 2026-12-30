@@ -130,7 +130,7 @@ export const d365foFileTool = {
             '[modify|project] The operation\'s parameters, per its op-spec ' +
             '(returned whole when one is missing or wrong).',
         },
-        createBackup: { type: 'boolean', description: '[modify]', default: false },
+        createBackup: { type: 'boolean', description: '[modify] Keep a copy for 30 days.', default: false },
         filePath: { type: 'string', description: '[modify|delete] Absolute XML path, no index lookup (objects just created). [undo] REQUIRED: the file to roll back.' },
       },
       required: ['action'],

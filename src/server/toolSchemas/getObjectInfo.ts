@@ -40,7 +40,7 @@ export const getObjectInfoTool = {
         },
         options: {
           type: 'object',
-          description: 'Type-specific reader flags: includeRdl (report), searchControl/maxControls/methodOffset (form), compact/methodOffset (class+table), fieldsOffset/fieldFilter (table, data-entity), relations (table), filter (macro), mode (edt), includeFields, includeOperations, modelName, path/moniker (ignore-diagnostic-list). On class/table/view/data-entity, {"method":"validateWrite","include":"signature"} returns ONE method (include: signature | source | both) — required before writing a CoC extension. {"include":"xml"} returns raw AOT XML + its path (page: startLine/endLine) — never shell out to find or read a file.',
+          description: 'Type-specific reader flags: includeRdl (report), searchControl/maxControls/methodOffset (form), compact/methodOffset (class+table), fieldsOffset/fieldFilter (table, data-entity), relations (table), filter (macro), mode (edt), includeFields, includeOperations, modelName, path/moniker (ignore-diagnostic-list). On class/table/view/data-entity, {"method":"validateWrite","include":"signature"} returns ONE method (include: signature | source | both) — required before writing a CoC extension. {"include":"xml"} returns raw AOT XML + its path (page: startLine/endLine; large class: outline first) — never shell out for a file.',
         },
       },
     },

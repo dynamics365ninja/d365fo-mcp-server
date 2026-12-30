@@ -39,7 +39,9 @@ import {
 import { resolveEdtBaseType } from '../smart/generateSmartTable.js';
 import { isKernelEdt } from '../../knowledge/kernelEdts.js';
 import { axTableFieldElement, normalizeFieldBaseType } from '../../utils/axFieldTypes.js';
-import { lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
+import { indexedFieldBaseType } from '../../utils/indexedFieldType.js';
+import { readTableField } from '../../utils/tableFieldXml.js';
+import { hasSymbol, lookupSymbolsNocase, type DbLike } from '../../utils/symbolLookup.js';
 import { findD365FileViaIndex } from '../../utils/objectFileLookup.js';
 import { normalizeObjectName } from '../../utils/objectNaming.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
@@ -92,14 +94,6 @@ function edtEnumType(db: DbLike, edt: string, depth = 0): string | undefined {
   }
 }
 
-function hasSymbol(db: DbLike, name: string, type: string): boolean {
-  try {
-    return lookupSymbolsNocase(db, name, { types: [type], limit: 1 }).length > 0;
-  } catch {
-    return false;
-  }
-}
-
 /** The staging field for an EDT or enum NAME, as the index knows it. */
 function fieldFromTypeName(db: DbLike | undefined, name: string, typeName: string): StagingFieldResolution {
   if (db && hasSymbol(db, typeName, 'enum')) {
@@ -115,15 +109,6 @@ function fieldFromTypeName(db: DbLike | undefined, name: string, typeName: strin
   return enumType
     ? { field: { name, fieldType: 'AxTableFieldEnum', extendedDataType: typeName, enumType } }
     : { reason: `the enum behind EDT ${typeName} is not in the symbol index` };
-}
-
-/** `<AxTableField>` named `fieldName` in a table document: its i:type and the children a staging field copies. */
-function readTableField(tableXml: string, fieldName: string): { fieldType: string; body: string } | undefined {
-  const escaped = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = new RegExp(
-    `<AxTableField\\b[^>]*?i:type="(AxTableField\\w+)"[^>]*>\\s*<Name>${escaped}</Name>([\\s\\S]*?)</AxTableField>`, 'i',
-  ).exec(tableXml);
-  return m ? { fieldType: m[1], body: m[2] } : undefined;
 }
 
 const child = (body: string, name: string): string | undefined =>
@@ -193,9 +178,7 @@ async function resolveMappedField(
   if (!signature) return { reason: `${source} is not in the symbol index` };
 
   // The index stores the bare base type for a field that has neither an EDT nor an enum.
-  const primitive = hasSymbol(db, signature, 'edt') || hasSymbol(db, signature, 'enum') || isKernelEdt(signature)
-    ? undefined
-    : normalizeFieldBaseType(signature);
+  const primitive = indexedFieldBaseType(db, signature);
   if (primitive === 'Enum') return { reason: `${source} is an enum field and the index does not say which enum` };
   if (primitive === 'String') return { reason: `${source} is a string without an EDT, so its size is unknown` };
   if (primitive) return { field: { name: f.name, fieldType: axTableFieldElement(primitive) } };

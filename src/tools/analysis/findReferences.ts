@@ -40,6 +40,7 @@ import { findReportUses, REPORT_TOTAL_CHARS, reportTarget, reportUsesText, withR
 import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
 // No maximum: a larger limit lists more where more rows exist (several declaring
@@ -1164,14 +1165,21 @@ function ftsMethodSearch(db: any, term: string, limit: number, extraColumns?: st
   // With index.methodSourceFts the complete method body is searched as well, so a
   // call on line 11 or later of its caller is found.
   const fullSource = methodSourceFtsReady(db);
+  // Let FTS drive the join. Two OR-ed IN lists can make SQLite walk every method
+  // by type for a rare name, and even one IN list collects every hit before LIMIT.
+  // Both FTS cursors yield ordered rowids, so SQLite can merge the UNION as it
+  // goes, counting a method found in both its preview and body only once.
+  const hits = fullSource
+    ? `SELECT rowid AS id FROM symbols_fts WHERE symbols_fts MATCH ?
+       UNION
+       SELECT rowid AS id FROM ${METHOD_SOURCE_FTS_TABLE} WHERE ${METHOD_SOURCE_FTS_TABLE} MATCH ?
+       ORDER BY id`
+    : 'SELECT rowid AS id FROM symbols_fts WHERE symbols_fts MATCH ?';
   try {
     const stmt = db.prepare(`
       SELECT s.name, s.parent_name, s.file_path, s.model, s.source_snippet, s.source
-      FROM symbols s
+      FROM (${hits}) hits CROSS JOIN symbols s ON s.id = hits.id
       WHERE s.type IN ('method', 'form-method')
-        AND (s.id IN (SELECT rowid FROM symbols_fts WHERE symbols_fts MATCH ?)${fullSource
-          ? `\n             OR s.id IN (SELECT rowid FROM ${METHOD_SOURCE_FTS_TABLE} WHERE ${METHOD_SOURCE_FTS_TABLE} MATCH ?)`
-          : ''})
       LIMIT ?
     `);
     return (fullSource ? stmt.all(ftsQuery, `"${safe}"`, limit) : stmt.all(ftsQuery, limit)) as any[];
@@ -1277,10 +1285,11 @@ function scanDeclaringTypeSource(
       // very cost this guard exists to refuse, just on a different source.
       let refusedByGuard = false;
       try {
-        const stat = fs.statSync(owner.file_path);
+        const file = resolveIndexedFilePath(owner.file_path);
+        const stat = fs.statSync(file);
         // An AOT class file is source; anything enormous is not worth the read.
         if (stat.isFile() && stat.size <= 8_000_000) {
-          source = fs.readFileSync(owner.file_path, 'utf-8');
+          source = fs.readFileSync(file, 'utf-8');
         } else {
           refusedByGuard = true;
         }

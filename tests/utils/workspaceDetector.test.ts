@@ -9,7 +9,7 @@
  * mocking fs, since the behavior under test is directory-tree traversal.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -152,5 +152,38 @@ describe('detectD365Project', () => {
     const result = await detectD365Project(workspace);
 
     expect(result).toBeNull();
+  });
+});
+
+describe.runIf(process.platform === 'win32')('autoDetectD365Project in the Documents folder', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** A user profile with one project under Documents\<folder>\Projects for each folder. */
+  async function profileWith(folders: string[]): Promise<Map<string, string>> {
+    const profile = await makeTempWorkspace();
+    vi.stubEnv('USERPROFILE', profile);
+    vi.stubEnv('WORKSPACE_PATH', '');
+    vi.stubEnv('D365FO_SOLUTIONS_PATH', '');
+    const projects = new Map<string, string>();
+    for (const [i, folder] of folders.entries()) {
+      projects.set(folder, await makeProject(profile, path.join('Documents', folder, 'Projects', 'Rent'), `ContosoModel${i}`));
+    }
+    return projects;
+  }
+
+  it('takes the project of the newest Visual Studio, whatever the folder names sort like', async () => {
+    const projects = await profileWith(['Visual Studio 2015', 'Visual Studio 2022', 'Visual Studio 18', 'Visual Studio 19']);
+    expect((await autoDetectD365Project())?.projectPath).toBe(projects.get('Visual Studio 19'));
+  });
+
+  it('prefers Visual Studio 2022 to leftovers of older versions', async () => {
+    const projects = await profileWith(['Visual Studio 2015', 'Visual Studio 2017', 'Visual Studio 2022']);
+    expect((await autoDetectD365Project())?.projectPath).toBe(projects.get('Visual Studio 2022'));
+  });
+
+  it('does not take a project of a version older than Visual Studio 2022', async () => {
+    const projects = await profileWith(['Visual Studio 2015', 'Visual Studio 2019']);
+    // The machine's own well-known folders may still give a project.
+    expect([...projects.values()]).not.toContain((await autoDetectD365Project())?.projectPath);
   });
 });

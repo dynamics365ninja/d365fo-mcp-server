@@ -132,7 +132,7 @@ export const SECTIONS: Section[] = [
   {
     id: 'sql',
     title: 'AxDB SQL (optional)',
-    description: 'Windows-authenticated SQL access to AxDB on a development VM, for debugging.',
+    description: 'Windows-authenticated SQL access to AxDB on a development VM, for debugging. What the agent reads is sent to your AI provider.',
   },
   {
     id: 'trace',

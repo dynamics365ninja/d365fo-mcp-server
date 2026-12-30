@@ -154,7 +154,7 @@ async function pickXppConfig(currentConfig: string | null): Promise<XppConfig | 
   if (configs.length === 0) {
     const dir = xppConfigDir();
     p.log.error(`No XPP config files found${dir ? ` in ${dir}` : ''}.\n` +
-      '   This directory is created by Power Platform Tools in VS2022 (Windows only).');
+      '   This directory is created by Power Platform Tools for Visual Studio (Windows only).');
     return null;
   }
   const fullName = await askSelect(

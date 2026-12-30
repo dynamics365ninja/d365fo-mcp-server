@@ -330,7 +330,8 @@ const TOTAL_BUDGET = 46_000;
 // install does: measured 324 chars for the tool (its schema, description and
 // annotations), 45,078 -> 45,402. That is an allowance for an opt-in surface,
 // not headroom for the default one: it is asserted separately below.
-const SQL_CONFIGURED_ALLOWANCE = 330;
+// 330 -> 365: the description now says that rows go to the AI provider. Measured 358 chars.
+const SQL_CONFIGURED_ALLOWANCE = 365;
 // trace_d365fo likewise: published only once trace.enabled is true, so it is an
 // allowance for an opt-in surface asserted on its own, not part of TOTAL_BUDGET.
 // Measured 381 chars for the tool (schema, description, annotations).

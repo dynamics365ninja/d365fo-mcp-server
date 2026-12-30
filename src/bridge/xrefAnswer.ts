@@ -18,9 +18,8 @@ export interface Fit {
 /**
  * The answer for `limit` of the `available` rows, or for as many as keep it within
  * `budget` (the characters the caller has for it: the find_references reply cap less what
- * it appends). Measured on the larger of the two forms a client may show the model, which
- * is structuredContent unless the list is very short: a row as data takes about twice the
- * characters.
+ * it appends). Measured on the larger of the two forms a client may show the model: usually
+ * structuredContent, but the text when a few callers make most of the references.
  */
 export function fitAnswer(answer: (rows: number, fit: Fit) => ToolResult, limit: number, available: number, budget: number): ToolResult {
   const wanted = Math.min(limit, available);
@@ -64,7 +63,7 @@ export interface XrefTotals {
   lowerBound: boolean;
 }
 
-/** One reference as data. */
+/** One reference: a row of the text. As data the rows go out as {@link XrefEntry}. */
 export interface XrefRow {
   from: 'code' | 'metadata';
   caller: string;
@@ -72,6 +71,48 @@ export interface XrefRow {
   line?: number;
   model?: string;
   referenceType?: string;
+}
+
+/** Every reference one caller makes, as `structuredContent.references` carries them. */
+export interface XrefEntry {
+  from: 'code' | 'metadata';
+  caller: string;
+  path: string;
+  model?: string;
+  /** Lines by reference type, one per reference: `{ call: [12, 40] }`. */
+  uses?: Record<string, number[]>;
+  /** Instead of `uses` where a reference has no line (metadata). */
+  referenceType?: string;
+  /** References without a line that are otherwise the same, when more than one. */
+  count?: number;
+}
+
+/**
+ * One entry per caller, in the order of the rows. A row per reference repeated the caller,
+ * path and model for each line of one method.
+ */
+export function groupByCaller(rows: XrefRow[]): XrefEntry[] {
+  const entries = new Map<string, XrefEntry>();
+  for (const r of rows) {
+    const hasLine = r.line !== undefined;
+    const key = JSON.stringify([r.from, r.caller, r.path, r.model, hasLine || r.referenceType]);
+    const entry = entries.get(key);
+    if (!entry) {
+      entries.set(key, {
+        from: r.from,
+        caller: r.caller,
+        path: r.path,
+        ...(r.model ? { model: r.model } : {}),
+        ...(r.line !== undefined ? { uses: { [r.referenceType ?? 'reference']: [r.line] } }
+          : r.referenceType ? { referenceType: r.referenceType } : {}),
+      });
+    } else if (entry.uses && r.line !== undefined) {
+      (entry.uses[r.referenceType ?? 'reference'] ??= []).push(r.line);
+    } else {
+      entry.count = (entry.count ?? 1) + 1;
+    }
+  }
+  return [...entries.values()];
 }
 
 const sideTotal = (total: number | undefined) => (total === undefined ? {} : { total });
@@ -96,7 +137,7 @@ export function xrefData(
     searched: true,
     total: t.total,
     ...(t.lowerBound ? { totalIsLowerBound: true } : {}),
-    // Every row the text lists, so `notes` can leave them out (answerNotes).
+    // References, not entries: every row the text lists, so `notes` can leave them out (answerNotes).
     listed: rows.length,
     bySide: [
       ...(from === 'code' ? [] : [{ from: 'metadata', ...sideTotal(t.metadataTotal), listed: metadataListed }]),
@@ -106,7 +147,7 @@ export function xrefData(
     ],
     returnedByType: Object.fromEntries([...byType].sort((a, b) => b[1] - a[1])),
     ...(callersAddSomething ? { topCallers: topCallers.map(([caller, count]) => ({ caller, count })) } : {}),
-    references: rows,
+    references: groupByCaller(rows),
   };
 }
 
