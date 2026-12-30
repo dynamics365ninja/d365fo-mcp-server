@@ -899,7 +899,7 @@ function referenceCaller(r: BridgeReferenceInfo): string {
   return r.sourcePath;
 }
 
-/** A reference as `structuredContent.references` carries it. */
+/** A reference as data; `xrefData` groups these by caller. */
 function toXrefRow(r: BridgeReferenceInfo): XrefRow {
   return {
     from: isMetadataSource(r.sourcePath) ? 'metadata' : 'code',
