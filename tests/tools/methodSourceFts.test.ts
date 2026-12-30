@@ -69,6 +69,14 @@ describe('index.methodSourceFts', () => {
 
   it.each([false, true])('streams FTS hits into rowid lookups with methodSourceFts=%s', async fullSource => {
     const ix = build(fullSource);
+    // On a table of a few rows a scan is as cheap as a rowid lookup, and SQLite 3.50 (Node 24.13)
+    // picks it after ANALYZE. Enough rows make the plan the one a real index gets.
+    ix.db.transaction(() => {
+      for (let i = 0; i < 300; i++) {
+        ix.addSymbol({ name: `filler${i}`, type: 'method', parentName: 'ContosoFiller', model: 'ContosoExt',
+          filePath: 'K:\\ContosoFiller.xml', source: 'x++;', sourceSnippet: 'x++;' });
+      }
+    })();
     const db = ix.getReadDb();
     let query = '';
     const reader = {
@@ -83,8 +91,9 @@ describe('index.methodSourceFts', () => {
       if (analyze) db.exec('ANALYZE');
       const plan = db.prepare(`EXPLAIN QUERY PLAN ${query}`).all().map((r: any) => r.detail).join('\n');
       expect(plan).toContain('SEARCH s USING INTEGER PRIMARY KEY');
-      expect(plan).not.toMatch(/LIST SUBQUERY|TEMP B-TREE|MATERIALIZE/);
-      if (fullSource) expect(plan).toContain('MERGE (UNION)');
+      expect(plan).not.toMatch(/LIST SUBQUERY|USE TEMP B-TREE|MATERIALIZE/);
+      // Older SQLite removes the duplicates in a B-tree of rowids instead of merging both cursors.
+      if (fullSource) expect(plan).toMatch(/MERGE \(UNION\)|UNION USING TEMP B-TREE/);
     }
   });
 
