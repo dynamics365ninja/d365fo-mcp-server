@@ -47,7 +47,7 @@ vi.mock('../../src/tools/readers/menuPlacement.js', async importOriginal => ({
 import { findReferencesTool } from '../../src/tools/analysis/findReferences';
 import { capToolResponse } from '../../src/tools/responseCaps';
 import { tryBridgeReferences } from '../../src/bridge/bridgeAdapter';
-import { structuredSize } from '../../src/utils/structuredOutput';
+import { structuredSize, withStructuredContent } from '../../src/utils/structuredOutput';
 import type { BridgeClient } from '../../src/bridge/bridgeClient';
 
 const emptyIndex = { getReadDb: () => ({ prepare: () => ({ all: () => [], get: () => undefined }) }) };
@@ -84,12 +84,14 @@ function busyTableBridge(): BridgeClient {
   } as unknown as BridgeClient;
 }
 
-/** The reply as the agent receives it: through the dispatcher's cap. */
-const run = async (args: Record<string, unknown>) => {
-  const raw = await findReferencesTool(
+const lookupRaw = (args: Record<string, unknown>) =>
+  findReferencesTool(
     { method: 'tools/call', params: { name: 'find_references', arguments: args } } as any,
     { symbolIndex: emptyIndex, bridge: busyTableBridge() } as any,
   );
+/** The reply as the agent receives it: through the dispatcher's cap. */
+const run = async (args: Record<string, unknown>) => {
+  const raw = await lookupRaw(args);
   return (capToolResponse('find_references', raw) as { content: Array<{ text: string }> }).content[0].text;
 };
 
@@ -156,6 +158,18 @@ describe('find_references — reply cap', () => {
     expect(codeRows(text)).toBeGreaterThan(0);
     expect(metadataRows(text)).toBeGreaterThan(0);
     expect(Math.abs(codeRows(text) - metadataRows(text))).toBeLessThanOrEqual(1);
+  });
+
+  it('names the limit and what stopped the list as data', async () => {
+    const facts = async (limit: number) => {
+      const r = withStructuredContent('find_references', await lookupRaw({ targetName: 'CustTable', targetType: 'table', limit }));
+      expect(structuredSize('find_references', r)).toBeLessThanOrEqual(16_000);
+      return r.structuredContent;
+    };
+    const large = await facts(1000);
+    expect(large).toMatchObject({ limit: 1000, limitedBy: 'size' });
+    expect(large.listed).toBeLessThan(large.total);
+    expect(await facts(5)).toMatchObject({ limit: 5, listed: 5, limitedBy: 'limit' });
   });
 
   it('says that the reply size, not limit, stopped the list, and what to do', async () => {

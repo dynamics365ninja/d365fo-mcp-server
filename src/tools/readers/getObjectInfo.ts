@@ -15,6 +15,8 @@
  * returns a clear "not found / needs index / needs VM" message.
  */
 
+import { fitText } from '../../utils/fitText.js';
+import { REPLY_BUDGET, shareBudget } from '../../utils/replyList.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
@@ -427,14 +429,19 @@ async function readObjects(refs: ObjectRef[], context: XppServerContext) {
   // response format that exists to save round trips. Keep the first, drop the
   // rest.
   let hintShown = false;
-  const sections = results.map((r, i) => {
+  const objects = results.map((r, i) => {
     let text = r.text;
     if (text.includes(COMPACT_METHODS_HINT)) {
       if (hintShown) text = text.split(`${COMPACT_METHODS_HINT}\n\n`).join('').split(COMPACT_METHODS_HINT).join('');
       hintShown = true;
     }
-    return `## ${i + 1}. ${r.name} [${r.objectType.toUpperCase()}] ${r.success ? '' : '❌'}\n\n${text}`;
+    return { title: `## ${i + 1}. ${r.name} [${r.objectType.toUpperCase()}] ${r.success ? '' : '❌'}`, text };
   });
+  // The whole reply has a ceiling: a client moves a longer one to a file. The longest objects are
+  // shortened first, and each keeps its section (#1569).
+  const share = shareBudget(objects.map(o => o.text.length), REPLY_BUDGET.batch - 1_500);
+  const sections = objects.map((o, i) =>
+    `${o.title}\n\n${fitText(o.text, share[i], 'For all of it, read this object in a call of its own.')}`);
 
   const header =
     `# Object Info\n\n` +

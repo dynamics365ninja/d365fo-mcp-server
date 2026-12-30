@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'child_process';
-import { STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
+import { structuredSize } from '../../utils/structuredOutput.js';
+import { factsText, fitCount, listFacts, REPLY_BUDGET } from '../../utils/replyList.js';
 import {
   bpCheckStep, bpNeedsLog, dbSyncStep, deploySteps, failedStep, mergeOwnSteps, mergeSyncSteps, restartStep, stepsField, syncFailureText,
   xrefStep,
@@ -202,19 +203,35 @@ export function renderUnexplainedFailure(
   return lines.join('\n');
 }
 
+/** The diagnostics a reply lists: errors first, and a repeated message once. */
+export function distinctDiagnostics(diagnostics: XppcDiagnostic[]): XppcDiagnostic[] {
+  const seen = new Set<string>();
+  return [...diagnostics.filter(d => d.severity === 'error'), ...diagnostics.filter(d => d.severity !== 'error')]
+    .filter(d => {
+      const key = `${d.object ?? ''}|${d.member ?? ''}|${d.line ?? ''}|${d.message}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
 /**
  * Render diagnostics as a numbered, machine-actionable block. Errors come
  * first; duplicate messages are collapsed; the first few distinct errors are
  * enriched with a fix hint from the get_d365fo_error_help knowledge base so
  * the model can correct everything in one round.
  */
-export function formatStructuredDiagnostics(diagnostics: XppcDiagnostic[], maxItems = 25): string {
+export function formatStructuredDiagnostics(
+  diagnostics: XppcDiagnostic[],
+  maxItems = 25,
+  /** The line under a list that is not complete. */
+  cutNote = (total: number, listed: number) => `… and ${total - listed} more.`,
+): string {
   if (diagnostics.length === 0) return '';
   const errors = diagnostics.filter(d => d.severity === 'error');
   const warnings = diagnostics.filter(d => d.severity === 'warning');
-  const ordered = [...errors, ...warnings];
+  const ordered = distinctDiagnostics(diagnostics);
 
-  const seen = new Set<string>();
   const lines: string[] = [
     `📋 Structured diagnostics: ${errors.length} error(s), ${warnings.length} warning(s)`,
     '',
@@ -222,11 +239,8 @@ export function formatStructuredDiagnostics(diagnostics: XppcDiagnostic[], maxIt
   let shown = 0;
   let enriched = 0;
   for (const d of ordered) {
-    const key = `${d.object ?? ''}|${d.member ?? ''}|${d.line ?? ''}|${d.message}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
     if (shown >= maxItems) {
-      lines.push(`… and ${ordered.length - shown} more (see raw log below).`);
+      lines.push(cutNote(ordered.length, shown));
       break;
     }
     shown++;
@@ -1812,7 +1826,6 @@ async function renderFinishedBuildResult(
     : '?';
   const wholeLog      = succeeded ? '' : await readWholeLog(finalState.logFile);
   const parsed        = succeeded ? [] : parseXppcDiagnostics(wholeLog);
-  const structured    = succeeded ? '' : formatStructuredDiagnostics(parsed);
   const unexplained   = succeeded ? '' : renderUnexplainedFailure(parsed, wholeLog);
   // Parse FIRST: how much raw log is worth carrying depends on whether the
   // diagnostics already explain the failure — see renderFailureLog.
@@ -1896,49 +1909,60 @@ async function renderFinishedBuildResult(
     xrefFailed ? '⚠️ Build succeeded; cross-references not refreshed' :
     hasWarnings ? '⚠️ Build succeeded with warnings' : '✅ Build succeeded';
 
-  return {
-    content: [{
-      type: 'text',
-      text: `${statusIcon} (${finalState.tool}, ${buildMode}, ${duration}s)\n\nModel: ${targetModel}\n` +
-        odataSection +
-        incrementalScopeCaveat(succeeded, !!finalState.fullBuild) + '\n' +
-        (!succeeded && finalState.uncompiledReferences ? `${describeUncompiledReferences(finalState.uncompiledReferences)}\n\n` : '') +
-        (unexplained ? `${unexplained}\n\n` : '') +
-        (structured ? `${structured}\n\n` : '') +
-        (warningDelta ? describeWarningDelta(warningDelta) : '') +
-        `${logContent || '(no output)'}` + xrefSection + bp.section + syncSection + runtimeSection,
-    }],
-    structuredContent: {
-      // The summary is the first line of the text, which can be a note put before this result
-      // ("Collected the result of…"). A failure of a step has to show there in any case.
-      ...(sync.failed || deployment.failed ? { summary: statusIcon } : {}),
-      status: succeeded ? 'succeeded' : 'failed',
-      model: targetModel,
-      mode: buildMode,
-      ...(typeof duration === 'number' ? { durationSec: duration } : {}),
-      errors: parsed.filter(d => d.severity === 'error').length,
-      // On a green build with a baseline: the warnings it did not know, and how many it did, or
-      // `warnings: 0` reads as a model without any.
-      ...(succeeded
-        ? (warningDelta?.hadBaseline
-          ? { warnings: warningDelta.newWarnings.length, knownWarnings: warningDelta.knownCount } : {})
-        : { warnings: parsed.filter(d => d.severity === 'warning').length }),
-      diagnostics: (succeeded ? warningDelta?.newWarnings ?? [] : parsed)
-        .slice(0, STRUCTURED_LIST_CAP)
-        .map(d => ({ ...d })),
-      // Not after a failed compile: no step ran, and the diagnostics are what to act on.
-      ...(succeeded ? stepsField({
-        xref: xrefStep(finalState.xref, asksFor(params?.xref)),
-        bpCheck: bp.step,
-        dbSync: sync.step,
-        ...(deploying ? deploySteps(deployment.section, deployment.failed, syncScope(postParams.dbSync) !== undefined, deployLog) : {}),
-        restartAos: workflow ? restartStep(workflow.result) : undefined,
-      }) : {}),
-    },
-    // A failed sync is an error even though the compile passed: the caller asked
-    // for "build and sync", and half of that did not happen.
-    ...((!succeeded || sync.failed || deployment.failed || runtimeWarning || patternsBlock) ? { isError: true } : {}),
+  // The text and the JSON list the same diagnostics, as many as fit (#1569).
+  const diagnostics = succeeded ? warningDelta?.newWarnings ?? [] : distinctDiagnostics(parsed);
+  const reply = (n: number) => {
+    const facts = listFacts({
+      total: diagnostics.length,
+      listed: n,
+      advice: { size: `The complete log is ${finalState.logFile}.` },
+    });
+    const cut = facts.limitedBy ? `✂️ ${factsText(facts, succeeded ? 'new warnings' : 'diagnostics')}` : '';
+    const structured = succeeded ? '' : formatStructuredDiagnostics(parsed, n, () => cut);
+    return {
+      content: [{
+        type: 'text',
+        text: `${statusIcon} (${finalState.tool}, ${buildMode}, ${duration}s)\n\nModel: ${targetModel}\n` +
+          odataSection +
+          incrementalScopeCaveat(succeeded, !!finalState.fullBuild) + '\n' +
+          (!succeeded && finalState.uncompiledReferences ? `${describeUncompiledReferences(finalState.uncompiledReferences)}\n\n` : '') +
+          (unexplained ? `${unexplained}\n\n` : '') +
+          (structured ? `${structured}\n\n` : '') +
+          (warningDelta ? describeWarningDelta(warningDelta, warningDelta.newWarnings.slice(0, n)) + (cut && `${cut}\n`) : '') +
+          `${logContent || '(no output)'}` + xrefSection + bp.section + syncSection + runtimeSection,
+      }],
+      structuredContent: {
+        // The summary is the first line of the text, which can be a note put before this result
+        // ("Collected the result of…"). A failure of a step has to show there in any case.
+        ...(sync.failed || deployment.failed ? { summary: statusIcon } : {}),
+        status: succeeded ? 'succeeded' : 'failed',
+        model: targetModel,
+        mode: buildMode,
+        ...(typeof duration === 'number' ? { durationSec: duration } : {}),
+        errors: parsed.filter(d => d.severity === 'error').length,
+        // On a green build with a baseline: the warnings it did not know, and how many it did, or
+        // `warnings: 0` reads as a model without any.
+        ...(succeeded
+          ? (warningDelta?.hadBaseline
+            ? { warnings: warningDelta.newWarnings.length, knownWarnings: warningDelta.knownCount } : {})
+          : { warnings: parsed.filter(d => d.severity === 'warning').length }),
+        ...facts,
+        diagnostics: diagnostics.slice(0, n).map(d => ({ ...d })),
+        // Not after a failed compile: no step ran, and the diagnostics are what to act on.
+        ...(succeeded ? stepsField({
+          xref: xrefStep(finalState.xref, asksFor(params?.xref)),
+          bpCheck: bp.step,
+          dbSync: sync.step,
+          ...(deploying ? deploySteps(deployment.section, deployment.failed, syncScope(postParams.dbSync) !== undefined, deployLog) : {}),
+          restartAos: workflow ? restartStep(workflow.result) : undefined,
+        }) : {}),
+      },
+      // A failed sync is an error even though the compile passed: the caller asked
+      // for "build and sync", and half of that did not happen.
+      ...((!succeeded || sync.failed || deployment.failed || runtimeWarning || patternsBlock) ? { isError: true } : {}),
+    };
   };
+  return reply(fitCount(diagnostics.length, REPLY_BUDGET.structured, n => structuredSize('build_d365fo_project', reply(n))));
 }
 
 /**
@@ -2121,6 +2145,8 @@ async function runPostBuildBpCheck(
     const result: any = await bp.runBpCheckTool(
       { modelName: targetModel, projectPath: params?.projectPath, packagePath: params?.packagePath, showKnown: params?.showKnown },
       context,
+      // Complete: the output goes to a file, and the summary and the step pick from all of it.
+      { complete: true },
     );
     const text = (result?.content ?? [])
       .filter((c: any) => c?.type === 'text' && typeof c.text === 'string')

@@ -14,6 +14,7 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
+import { fitBatch } from '../../utils/replyList.js';
 import { searchTool } from './search.js';
 import { batchSearchTool, SYMBOL_TYPES } from './batchSearch.js';
 import { extensionSearchTool } from './extensionSearch.js';
@@ -72,8 +73,11 @@ export async function searchUnifiedTool(request: CallToolRequest, context: XppSe
   // One type is a plain filtered search; several run one search per type.
   if (types) {
     if (wanted.length === 1) return searchTool(subRequest('search', { ...rest, type: wanted[0] }), context);
-    const parts = [];
-    for (const t of wanted) parts.push({ t, r: await searchTool(subRequest('search', { ...rest, type: t }), context) });
+    const parts = await fitBatch(
+      wanted.map(t => async (budget: number) =>
+        ({ t, r: await searchTool(subRequest('search', { ...rest, type: t }), context, budget) })),
+      p => (p.r as any).content?.[0]?.text?.length ?? 0,
+    );
     return {
       content: [{ type: 'text', text: parts.map(p => `## type: ${p.t}\n\n${(p.r as any).content?.[0]?.text ?? ''}`).join('\n\n') }],
       ...(parts.every(p => (p.r as any).isError) ? { isError: true } : {}),

@@ -7,6 +7,7 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
+import { fitBatch, REPLY_BUDGET } from '../../utils/replyList.js';
 import { searchTool } from './search.js';
 
 /** Valid D365FO symbol type values (mirrors SearchArgsSchema) */
@@ -178,16 +179,20 @@ export async function batchSearchTool(request: CallToolRequest, context: XppServ
 
     // Execute all sub-searches in parallel
     const rawResults: Array<SubSearch & { success: boolean; result?: any; error?: string }> =
-      await Promise.all(
-        subSearches.map(async (sub) => {
+      await fitBatch(
+        subSearches.map(sub => async (budget: number) => {
           const req = makeSearchRequest(sub.queryArgs, sub.overrideType);
           try {
-            const result = await searchTool(req, context);
+            const result = await searchTool(req, context, budget);
             return { ...sub, success: !result.isError, result };
           } catch (err) {
             return { ...sub, success: false, error: err instanceof Error ? err.message : 'Unknown error' };
           }
-        })
+        }),
+        r => (r as { result?: any }).result?.content?.[0]?.text?.length ?? 0,
+        REPLY_BUDGET.text,
+        // The headings and the cross-reference summary come on top of the answers.
+        REPLY_BUDGET.batch - 2_000,
       );
 
     // Merge fan-out sub-searches back per original query

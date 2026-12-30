@@ -251,21 +251,31 @@ async function scanned(n: number, args: Record<string, unknown>) {
 }
 
 describe('find_references on the index scan', () => {
-  it('sends no row twice when it lists more rows than the data carries', async () => {
-    const sc = (await scanned(150, { limit: 150 })).structuredContent;
-    expect(sc).toMatchObject({ source: 'index-scan', total: 150, listed: 100 });
-    expect(sc.references).toHaveLength(100);
+  it('lists the same rows in the text and the data, as many as fit', async () => {
+    const result = await scanned(150, { limit: 150 });
+    const text: string = result.content[0].text;
+    const sc = result.structuredContent;
+    expect(sc).toMatchObject({ source: 'index-scan', total: 150, limit: 150, limitedBy: 'size' });
+    expect(sc.listed).toBeLessThan(150);
+    expect(sc.references).toHaveLength(sc.listed);
+    expect(text.match(/^### .* in `/gm)).toHaveLength(sc.listed);
+    expect(text).toContain(`Listed ${sc.listed} of 150 (limit 150, stopped by reply size).`);
+    expect(text).not.toContain('Response truncated');
+    expect(JSON.stringify(sc).length).toBeLessThanOrEqual(16_000);
     expect(said(sc)).not.toContain('### ');
-    // The text shows 150; the data has 100, and says so once.
-    expect(said(sc)).not.toContain('**Showing:**');
   });
 
-  it('says that only the text was cut when the data has every row', async () => {
-    const result = await scanned(100, { limit: 100 });
-    expect(result.content[0].text).toContain('✂️ Response truncated');
-    expect(result.structuredContent.references).toHaveLength(100);
-    expect(said(result.structuredContent)).not.toContain('Response truncated');
-    expect(said(result.structuredContent)).toContain('`references` holds every row listed');
+  it('names limit as what stopped a short list', async () => {
+    const sc = (await scanned(40, { limit: 5 })).structuredContent;
+    expect(sc).toMatchObject({ total: 6, totalIsLowerBound: true, listed: 5, limit: 5, limitedBy: 'limit' });
+    expect(said(sc)).toContain('Raise `limit`');
+  });
+
+  it('does not call a list cut when limit is exactly its length', async () => {
+    const sc = (await scanned(5, { limit: 5 })).structuredContent;
+    expect(sc).toMatchObject({ total: 5, listed: 5 });
+    expect(sc).not.toHaveProperty('limitedBy');
+    expect(sc).not.toHaveProperty('totalIsLowerBound');
   });
 });
 

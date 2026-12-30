@@ -4,7 +4,8 @@
  * Critical for understanding impact before making changes
  */
 
-import { answerNotes, STRUCTURED_LIST_CAP } from '../../utils/structuredOutput.js';
+import { answerNotes } from '../../utils/structuredOutput.js';
+import { factsText, fitCount, listFacts } from '../../utils/replyList.js';
 import { applyModelScope, modelScopeNote } from '../../utils/modelScope.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -502,6 +503,18 @@ function refuseUnknownArguments(args: unknown) {
  * back 0 although one did), so a menu-item lookup also reports its placements,
  * read from the AxMenu / AxMenuExtension files.
  */
+/** Whether a query of the index scan stopped before its last row, so that the count is a lower bound. */
+interface ScanState { cut: boolean }
+
+/** Room of an index-scan answer for all but its rows: its notes, the summaries and the forms. */
+const SCAN_NOTES_CHARS = 4_000;
+
+/** Forms listed beside the references to a table; the answer gives their total. */
+const SCAN_FORM_ROWS = 20;
+
+/** `"limit":1000,"limitedBy":"source",` in structuredContent, which the sized answer does not have yet. */
+const LIMIT_FACTS_CHARS = 40;
+
 export async function findReferencesTool(
   request: CallToolRequest,
   context: XppServerContext,
@@ -517,8 +530,10 @@ export async function findReferencesTool(
   const placementsSize = noteSize(placements?.text);
   const inReports = reportUsesOf(request, context);
   const reportsSize = inReports ? noteSize(reportUsesText(inReports.found, inReports.limit)) + REPORT_TOTAL_CHARS : 0;
-  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize - reportsSize;
+  const budget = cap === 'uncapped' ? Number.POSITIVE_INFINITY : cap - placementsSize - reportsSize - LIMIT_FACTS_CHARS;
   const reply: any = await findReferencesCore(request, context, mode, budget);
+  const limit = FindReferencesArgsSchema.safeParse(request.params.arguments).data?.limit;
+  if (limit !== undefined && reply?.structuredContent?.listed !== undefined) reply.structuredContent.limit = limit;
   const result: any = inReports ? withReportUses(reply, inReports.found, inReports.limit) : reply;
   if (!placements) return result;
   const first = result?.content?.[0];
@@ -848,28 +863,31 @@ async function findReferencesCore(
       : memberName;
     const references: Reference[] = [];
     let totalReferences = 0;
+    // The queries stop at a number of rows. One more than `limit` tells a full list from a cut one.
+    const scan: ScanState = { cut: false };
+    const scanRows = limit + 1;
 
     // 1. Search for method calls
     if (!targetType || targetType === 'method' || targetType === 'all') {
-      const methodRefs = findMethodReferences(symbolIndex, ftsName, scope, limit);
+      const methodRefs = findMethodReferences(symbolIndex, ftsName, scope, scanRows, scan);
       references.push(...methodRefs);
     }
 
     // 2. Search for class references (extends, implements, instantiations)
     if (!targetType || targetType === 'class' || targetType === 'all') {
-      const classRefs = findClassReferences(symbolIndex, ftsName, scope, limit);
+      const classRefs = findClassReferences(symbolIndex, ftsName, scope, scanRows, scan);
       references.push(...classRefs);
     }
 
     // 3. Search for table references (select statements, table buffers)
     if (!targetType || targetType === 'table' || targetType === 'all') {
-      const tableRefs = findTableReferences(symbolIndex, ftsName, scope, limit);
+      const tableRefs = findTableReferences(symbolIndex, ftsName, scope, scanRows, scan);
       references.push(...tableRefs);
     }
 
     // 4. Search for field references
     if (!targetType || targetType === 'field' || targetType === 'all') {
-      const fieldRefs = findFieldReferences(symbolIndex, ftsName, scope, limit);
+      const fieldRefs = findFieldReferences(symbolIndex, ftsName, scope, scanRows, scan);
       references.push(...fieldRefs);
     }
 
@@ -877,8 +895,8 @@ async function findReferencesCore(
     if (!targetType || targetType === 'enum' || targetType === 'all') {
       // An enum value is written "Enum::Value" in code: search the enum, keep that value.
       const enumRefs = enumValueOwner
-        ? findEnumReferences(symbolIndex, enumValueOwner, scope, limit, memberName)
-        : findEnumReferences(symbolIndex, ftsName, scope, limit);
+        ? findEnumReferences(symbolIndex, enumValueOwner, scope, scanRows, scan, memberName)
+        : findEnumReferences(symbolIndex, ftsName, scope, scanRows, scan);
       references.push(...enumRefs);
     }
 
@@ -908,12 +926,36 @@ async function findReferencesCore(
     references.splice(0, references.length, ...scopedRefs.kept);
 
     totalReferences = references.length;
-    const limitedReferences = references.slice(0, limit);
+    // The text and the JSON list the same rows, as many as fit beside the rest of the answer (#1569).
+    const asData = (r: Reference) => ({
+      file: r.file,
+      model: r.model,
+      ...(r.line ? { line: r.line } : {}),
+      ...(r.caller ? { caller: r.caller } : {}),
+      referenceType: r.referenceType,
+      ...(includeContext && r.context ? { context: r.context } : {}),
+    });
+    const wantedReferences = references.slice(0, limit);
+    // The markdown of a row in the text is about as long as its field names in the JSON.
+    const rowSizes = wantedReferences.map(r => JSON.stringify(asData(r)).length + 5);
+    const limitedReferences = wantedReferences.slice(0, fitCount(wantedReferences.length, budget - SCAN_NOTES_CHARS,
+      n => rowSizes.slice(0, n).reduce((a, b) => a + b, 0)));
+    const atLeast = scan.cut && totalReferences > 0;
+    const scanFacts = listFacts({
+      total: totalReferences, listed: limitedReferences.length, limit, totalIsLowerBound: atLeast,
+      advice: {
+        limit: 'Raise `limit`, or narrow the target (`Owner.member`, `targetType`).',
+        source: 'The scan stopped at a number of methods that depends on `limit`: raise it to read more of them.',
+        size: 'A higher `limit` lists no more rows. Narrow the target (`Owner.member`, `targetType`)' +
+          `${includeContext ? ', or pass `includeContext=false`' : ''}.`,
+      },
+    });
     const summary = generateReferenceSummary(limitedReferences);
 
     let output = `# References to \`${targetName}\`\n\n`;
-    output += `**Total References Found:** ${totalReferences}\n`;
+    output += `**Total References Found:** ${atLeast ? 'at least ' : ''}${totalReferences}\n`;
     output += `**Showing:** ${limitedReferences.length} results\n`;
+    if (scanFacts.limitedBy) output += `> ✂️ ${factsText(scanFacts).replace(/\n/g, '\n> ')}\n`;
     if (targetType) {
       output += `**Target Type:** ${targetType}\n`;
     }
@@ -946,7 +988,7 @@ async function findReferencesCore(
     // them; form extensions are not indexed.
     // Form data sources are metadata: left out of a code-only answer.
     const formsUsingTable = tableTarget && referencedFrom !== 'code'
-      ? findFormsUsingTable(symbolIndex.getReadDb(), ftsName, limit)
+      ? findFormsUsingTable(symbolIndex.getReadDb(), ftsName, Math.min(limit, SCAN_FORM_ROWS))
       : null;
     if (tableTarget && referencedFrom !== 'code') {
       output += `> ⚠️ For a table this counts X++ code only. Its declarative references — ` +
@@ -1042,22 +1084,12 @@ async function findReferencesCore(
       ],
       structuredContent: {
         source: 'index-scan',
-        // The rows `references` carries: the text can list more of them than the data does.
-        listed: Math.min(limitedReferences.length, STRUCTURED_LIST_CAP),
+        listed: limitedReferences.length,
         ...(limitedReferences.length > 0 ? {
           returnedByType: Object.fromEntries(
             Object.entries(groupByReferenceType(limitedReferences)).map(([type, refs]) => [type, refs.length])),
-          // The rows of the data give the callers, unless the text lists more rows.
-          ...(limitedReferences.length > STRUCTURED_LIST_CAP ? { topCallers: summary.topCallers.slice(0, 10) } : {}),
         } : {}),
-        references: limitedReferences.slice(0, STRUCTURED_LIST_CAP).map(r => ({
-          file: r.file,
-          model: r.model,
-          ...(r.line ? { line: r.line } : {}),
-          ...(r.caller ? { caller: r.caller } : {}),
-          referenceType: r.referenceType,
-          ...(includeContext && r.context ? { context: r.context } : {}),
-        })),
+        references: limitedReferences.map(asData),
       },
     };
 
@@ -1156,7 +1188,7 @@ function indexMatchesInModels(
  * all surrounding call patterns (.name(, ::name(, new name(, etc.).
  * Falls back to an empty array when the FTS query fails (e.g. single-char or reserved word).
  */
-function ftsMethodSearch(db: any, term: string, limit: number, extraColumns?: string): any[] {
+function ftsMethodSearch(db: any, term: string, limit: number, scan: ScanState, extraColumns?: string): any[] {
   // Strip chars that would break FTS5 query syntax
   const safe = term.replace(/["\(\)\\]/g, '').trim();
   if (!safe) return [];
@@ -1182,7 +1214,9 @@ function ftsMethodSearch(db: any, term: string, limit: number, extraColumns?: st
       WHERE s.type IN ('method', 'form-method')
       LIMIT ?
     `);
-    return (fullSource ? stmt.all(ftsQuery, `"${safe}"`, limit) : stmt.all(ftsQuery, limit)) as any[];
+    const rows = (fullSource ? stmt.all(ftsQuery, `"${safe}"`, limit) : stmt.all(ftsQuery, limit)) as any[];
+    if (rows.length >= limit) scan.cut = true;
+    return rows;
   } catch {
     return [];
   }
@@ -1337,11 +1371,11 @@ function scanDeclaringTypeSource(
   return found;
 }
 
-function findMethodReferences(symbolIndex: any, methodName: string, _scope: string, limit: number): Reference[] {
+function findMethodReferences(symbolIndex: any, methodName: string, _scope: string, limit: number, scan: ScanState): Reference[] {
   const references: Reference[] = [];
   const rdb = symbolIndex.getReadDb();
 
-  const rows = ftsMethodSearch(rdb, methodName, limit * 3, 'signature');
+  const rows = ftsMethodSearch(rdb, methodName, limit * 3, scan, 'signature');
 
   for (const row of rows) {
     // Match on the preview, render from the whole body. FTS can only find a
@@ -1439,7 +1473,7 @@ function implementsListNames(list: string, interfaceName: string): boolean {
 }
 
 /** Find class references (extends, implements, instantiations) */
-function findClassReferences(symbolIndex: any, className: string, _scope: string, limit: number): Reference[] {
+function findClassReferences(symbolIndex: any, className: string, _scope: string, limit: number, scan: ScanState): Reference[] {
   const references: Reference[] = [];
   const rdb = symbolIndex.getReadDb();
 
@@ -1454,6 +1488,7 @@ function findClassReferences(symbolIndex: any, className: string, _scope: string
   `);
 
   const extendRows = extendsStmt.all(...spellings, limit);
+  if (extendRows.length >= limit) scan.cut = true;
   for (const row of extendRows) {
     references.push({
       file: row.file_path,
@@ -1474,7 +1509,10 @@ function findClassReferences(symbolIndex: any, className: string, _scope: string
   // something AND contain the name, a few hundred rows of four short columns.
   let implemented = 0;
   for (const row of implementsStmt.all(`%${className}%`, -1)) {
-    if (implemented >= limit) break;
+    if (implemented >= limit) {
+      scan.cut = true;
+      break;
+    }
     if (row.implements_interfaces && implementsListNames(row.implements_interfaces, className)) {
       implemented++;
       references.push({
@@ -1489,7 +1527,7 @@ function findClassReferences(symbolIndex: any, className: string, _scope: string
 
   // 3. Find instantiations (new ClassName())
   // FTS5: search for className in source_snippet; extractInstantiationContext filters for 'new ClassName('
-  const instRows = ftsMethodSearch(rdb, className, limit);
+  const instRows = ftsMethodSearch(rdb, className, limit, scan);
   for (const row of instRows) {
     const context = extractInstantiationContext(bodyOf(row), className);
     if (context) {
@@ -1527,11 +1565,11 @@ function findClassReferences(symbolIndex: any, className: string, _scope: string
   return references;
 }
 
-function findTableReferences(symbolIndex: any, tableName: string, _scope: string, limit: number): Reference[] {
+function findTableReferences(symbolIndex: any, tableName: string, _scope: string, limit: number, scan: ScanState): Reference[] {
   const references: Reference[] = [];
   const rdb = symbolIndex.getReadDb();
 
-  const rows = ftsMethodSearch(rdb, tableName, limit);
+  const rows = ftsMethodSearch(rdb, tableName, limit, scan);
 
   for (const row of rows) {
     const context = extractTableReferenceContext(bodyOf(row), tableName);
@@ -1549,11 +1587,11 @@ function findTableReferences(symbolIndex: any, tableName: string, _scope: string
   return references;
 }
 
-function findFieldReferences(symbolIndex: any, fieldName: string, _scope: string, limit: number): Reference[] {
+function findFieldReferences(symbolIndex: any, fieldName: string, _scope: string, limit: number, scan: ScanState): Reference[] {
   const references: Reference[] = [];
   const rdb = symbolIndex.getReadDb();
 
-  const rows = ftsMethodSearch(rdb, fieldName, limit);
+  const rows = ftsMethodSearch(rdb, fieldName, limit, scan);
 
   for (const row of rows) {
     const context = extractFieldAccessContext(bodyOf(row), fieldName);
@@ -1571,11 +1609,11 @@ function findFieldReferences(symbolIndex: any, fieldName: string, _scope: string
   return references;
 }
 
-function findEnumReferences(symbolIndex: any, enumName: string, _scope: string, limit: number, value?: string): Reference[] {
+function findEnumReferences(symbolIndex: any, enumName: string, _scope: string, limit: number, scan: ScanState, value?: string): Reference[] {
   const references: Reference[] = [];
   const rdb = symbolIndex.getReadDb();
 
-  const rows = ftsMethodSearch(rdb, enumName, limit);
+  const rows = ftsMethodSearch(rdb, enumName, limit, scan);
 
   for (const row of rows) {
     const context = extractEnumReferenceContext(bodyOf(row), enumName, value);

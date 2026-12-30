@@ -7,6 +7,8 @@
  * word "ok"; durations, logs and the text of the step stay in the text answer.
  */
 
+import { listFacts } from '../../utils/replyList.js';
+
 export type BuildStepName = 'xref' | 'bpCheck' | 'dbSync' | 'deploy' | 'restartAos';
 
 export interface BuildStepDetail {
@@ -66,6 +68,10 @@ type BpStructured = Record<string, unknown> | undefined;
 const bpFindings = (structured: BpStructured): Array<Record<string, unknown>> =>
   Array.isArray(structured?.findings) ? structured.findings : [];
 
+/** All findings of the check, listed or not. */
+const bpTotal = (structured: BpStructured): number =>
+  [structured?.total, structured?.newFindings].find((n): n is number => typeof n === 'number') ?? bpFindings(structured).length;
+
 /** "completed with issues" without a parsed finding: the output has some the parser cannot read. */
 const bpUnread = (text: string, structured: BpStructured): boolean =>
   bpFindings(structured).length === 0 && /^⚠️ BP Check completed with issues/u.test(text);
@@ -73,8 +79,7 @@ const bpUnread = (text: string, structured: BpStructured): boolean =>
 /** Does the entry of this BP check leave out findings, so that it has to name the full output? */
 export function bpNeedsLog(text: string, structured: BpStructured): boolean {
   const listed = bpFindings(structured).length;
-  const total = typeof structured?.newFindings === 'number' ? structured.newFindings : listed;
-  return bpUnread(text, structured) || total > Math.min(listed, STEP_FINDINGS_CAP);
+  return bpUnread(text, structured) || bpTotal(structured) > Math.min(listed, STEP_FINDINGS_CAP);
 }
 
 /**
@@ -99,7 +104,9 @@ export function bpCheckStep(text: string, structured: BpStructured, log?: string
     ...counts,
     ...extra,
     ...(findings.length > 0
-      ? { findings }
+      ? { ...(bpTotal(structured) > findings.length
+          ? listFacts({ total: bpTotal(structured), listed: findings.length, limit: STEP_FINDINGS_CAP }) : {}),
+        findings }
       : { reason: 'The output reports issues that could not be read as findings.' }),
     ...(log && bpNeedsLog(text, structured) ? { log } : {}),
   };

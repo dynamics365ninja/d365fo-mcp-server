@@ -114,6 +114,10 @@ function isPrivate(signature: string, sourceSnippet: string, methodName: string)
   return /\bprivate\b/.test(signature);
 }
 
+/** The methods behind the detailed rows by name only: this tool has no paging to reach them. */
+const moreNames = (methods: Array<{ name: string }>): string =>
+  `  … and ${methods.length} more: ${methods.map(m => m.name).join(', ')}\n`;
+
 // Standard D365FO table events available for subscription
 const TABLE_STANDARD_EVENTS = [
   'onInserted', 'onUpdated', 'onDeleted',
@@ -350,7 +354,7 @@ export async function analyzeExtensionPointsTool(request: CallToolRequest, conte
             output += `  ✓ ${m.name}()\t[${status}]${origin}\n`;
           }
           if (cocEligible.length > 20) {
-            output += `  ... and ${cocEligible.length - 20} more methods\n`;
+            output += moreNames(cocEligible.slice(20));
           }
           if (cocEligible.some(m => m.inheritedFrom)) {
             output += `  ℹ️ Inherited entries can be wrapped either on ${objName} (affects only it) ` +
@@ -388,7 +392,7 @@ export async function analyzeExtensionPointsTool(request: CallToolRequest, conte
           for (const m of blocked.slice(0, 10)) {
             output += `  ✗ ${m.name}() [${m.reason} — cannot wrap]\n`;
           }
-          if (blocked.length > 10) output += `  ... and ${blocked.length - 10} more\n`;
+          if (blocked.length > 10) output += moreNames(blocked.slice(10));
           output += '\n';
         }
       }

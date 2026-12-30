@@ -54,11 +54,11 @@ vi.mock('../../src/utils/packagesRoot.js', () => ({
   resolveIndexedFilePath: (file: string) => file,
 }));
 
+import { REPLY_BUDGET } from '../../src/utils/replyList';
 import { runBpCheckTool } from '../../src/tools/sdlc/runBpCheck';
 import {
   splitChangedSince, objectsFromChangedFiles, changedFilesSince, isSafeRef,
 } from '../../src/tools/sdlc/bpChangedSince';
-import { STRUCTURED_LIST_CAP } from '../../src/utils/structuredOutput';
 
 const finding = (rule: string, obj: string) =>
   `${rule}: K:\\Pkg\\ContosoExt\\ContosoExt\\AxClass\\${obj}.xml`;
@@ -138,13 +138,24 @@ describe('run_bp_check — findings baseline', () => {
     });
 
     it('keeps the new findings when the list is cut', async () => {
-      const many = Array.from({ length: STRUCTURED_LIST_CAP }, (_, i) => finding('BPErrorXmlDocMissing', `ContosoMany${i}`));
+      const many = Array.from({ length: 200 }, (_, i) => finding('BPErrorXmlDocMissing', `ContosoMany${i}`));
       xppbpOutput.current = many.join('\n');
       await run();
       xppbpOutput.current = [...many, finding('BPErrorLocalVariableNotUsed', 'ContosoC')].join('\n');
       const r: any = await run({ showKnown: true });
-      expect(r.structuredContent).toMatchObject({ newFindings: 1, knownFindings: STRUCTURED_LIST_CAP });
-      expect(r.structuredContent.findings).toHaveLength(STRUCTURED_LIST_CAP);
+      const sc = r.structuredContent;
+      expect(sc).toMatchObject({ newFindings: 1, knownFindings: 200, total: 201, limitedBy: 'size' });
+      expect(sc.findings).toHaveLength(sc.listed);
+      expect(sc.listed).toBeLessThan(201);
+      // One budget for both parts, and the same findings in both.
+      const text: string = r.content[0].text;
+      expect(Math.max(text.length, JSON.stringify(sc).length)).toBeLessThanOrEqual(REPLY_BUDGET.structured);
+      expect(text).toContain(`Listed ${sc.listed} of 201 findings (stopped by reply size).`);
+      expect(text.match(/^ {2}• /gm)).toHaveLength(sc.listed);
+      expect(text).toContain(sc.findings.at(-1).path);
+      // The cut ones are recorded as known too: the advice has to say how to still see them.
+      expect(sc.notes[0]).toContain('showKnown=true');
+      expect(text).toContain(sc.notes[0]);
       expect(summary(r).slice(0, 2)).toEqual([['BPErrorLocalVariableNotUsed', undefined], ['BPErrorXmlDocMissing', true]]);
     });
   });
