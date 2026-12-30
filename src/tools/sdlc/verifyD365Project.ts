@@ -319,7 +319,9 @@ export async function verifyD365ProjectTool(
       ? '|--------|------|------|---------|'
       : '|--------|------|------|';
 
-    const rows = results.map((r) => {
+    // Objects with a problem first: they are what the caller acts on, and the end is what a long table loses.
+    const fine = (r: ObjectResult) => r.diskStatus === 'ok' && (r.projectStatus === 'ok' || r.projectStatus === 'no-project');
+    const rows = [...results.filter(r => !fine(r)), ...results.filter(fine)].map((r) => {
       const diskCell =
         r.diskStatus === 'ok'
           ? `✅ \`${r.filePath}\``

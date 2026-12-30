@@ -209,7 +209,9 @@ export function distinctDiagnostics(diagnostics: XppcDiagnostic[]): XppcDiagnost
   return [...diagnostics.filter(d => d.severity === 'error'), ...diagnostics.filter(d => d.severity !== 'error')]
     .filter(d => {
       const key = `${d.object ?? ''}|${d.member ?? ''}|${d.line ?? ''}|${d.message}`;
-      return seen.has(key) ? false : (seen.add(key), true);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
     });
 }
 

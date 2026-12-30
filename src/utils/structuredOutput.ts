@@ -19,6 +19,8 @@
  * durationSec, kind, column, elementType, model, referenceType).
  */
 
+import { listFacts } from './replyList.js';
+
 const STR = { type: 'string' } as const;
 const INT = { type: 'integer' } as const;
 const BOOL = { type: 'boolean' } as const;
@@ -33,9 +35,6 @@ const listFields = {
   limitedBy: STR,
   notes: { type: 'array', items: STR },
 } as const;
-
-/** Most references the index scan of find_references lists as data. */
-export const STRUCTURED_LIST_CAP = 100;
 
 const common = {
   ok: BOOL,
@@ -103,6 +102,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       unrecordedUses: INT,
       source: STR,
       listed: INT,
+      limit: INT,
+      limitedBy: STR,
       bySide: {
         type: 'array',
         items: { type: 'object', properties: { from: STR, total: INT, listed: INT } },
@@ -290,9 +291,17 @@ export function withStructuredContent(toolName: string, result: any): any {
   const derived = toolName === 'find_references'
     ? referencesHeaderFacts(result?.content?.find((c: any) => c?.type === 'text')?.text ?? '')
     : {};
+  const facts = { ...derived, ...own } as Record<string, unknown>;
+  // What stopped the list of references; the text says how to get the rest, and `notes` repeats it.
+  const { limitedBy } = toolName === 'find_references' && typeof facts.total === 'number' && typeof facts.listed === 'number'
+    && typeof facts.limit === 'number'
+    ? listFacts({ total: facts.total, listed: facts.listed, limit: facts.limit, totalIsLowerBound: facts.totalIsLowerBound === true })
+    : {};
   return {
     ...result,
-    structuredContent: { ok: result.isError !== true, summary: firstLine(result), ...derived, ...own },
+    structuredContent: {
+      ok: result.isError !== true, summary: firstLine(result), ...derived, ...own, ...(limitedBy ? { limitedBy } : {}),
+    },
   };
 }
 
