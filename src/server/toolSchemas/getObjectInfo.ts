@@ -22,9 +22,9 @@ export const getObjectInfoTool = {
               // Enum deliberately NOT repeated — same values as the top-level
               // `objectType` below, and zod is what validates the call. The
               // second copy was only documentation, at ~260 chars per session.
-              objectType: { type: 'string', description: 'Kind of object to read — same values as the top-level `objectType`.' },
+              objectType: { type: 'string', description: 'Same values as the top-level `objectType`.' },
               objectName: { type: 'string', description: 'Exact object name.' },
-              options: { type: 'object', description: 'Optional type-specific flags for this object; overrides the top-level options.' },
+              options: { type: 'object', description: 'Flags for this object; override the top-level options.' },
             },
             required: ['objectType', 'objectName'],
           },

@@ -8,18 +8,19 @@
  *   SEL014  a literal in the field list of the select that feeds insert_recordset
  *   SEL015  a select expression ((select … ).Field) that joins another table
  *   SEL019  two lock hints on one buffer (forUpdate, optimisticLock, pessimisticLock, repeatableRead)
+ *   SEL021  group by or order by in update_recordset
+ *
+ * One rule here compiles and is a warning of the best-practice checker instead:
+ *   SEL020  update_recordset that sets a field from an aggregate of a joined buffer
  *
  * Kept in its own module, like entityXmlRules.ts, so the rules carry their own
  * helpers and validateXpp.ts only registers them.
  */
 import { maskXpp } from '../../utils/xppLexer.js';
 import type { ValidationViolation } from './validateXpp.js';
+import { lineNumber } from '../../utils/lineNumber.js';
 
 const LEARN_DATA = 'https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-data/';
-
-function lineNumber(code: string, index: number): number {
-  return code.slice(0, index).split('\n').length;
-}
 
 /**
  * The statement that starts at `start`, up to its terminating `;`. A macro
@@ -209,6 +210,62 @@ export function checkExclusiveLockHints(code: string): ValidationViolation[] {
         "follows the table's OccEnabled property; optimisticLock and pessimisticLock override it and select " +
         'for update too.',
     });
+  }
+  return violations;
+}
+
+const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** `sum(` … `maxof(` with the field it reads. */
+const AGGREGATE = /\b(?:sum|avg|count|minof|maxof)\s*\(\s*([A-Za-z_]\w*)\s*\)/gi;
+
+/**
+ * SEL020 and SEL021 — aggregates in update_recordset.
+ *
+ * SEL021: xppc 7.0.8358.21 answers "Order by and group by clauses are not allowed in
+ * update_recordset statements". None of the 7,309 shipped statements has one.
+ *
+ * SEL020: `join sum(Amount) from t` compiles, and 10 shipped classes set a field from
+ * `t.Amount` that way. The best-practice checker of 10.0.50 rejects the pattern
+ * (BPErrorAggregateFieldInUpdateRecordsetSetting), so it is a warning here.
+ */
+export function checkUpdateRecordsetAggregates(code: string): ValidationViolation[] {
+  const masked = maskXpp(code);
+  const violations: ValidationViolation[] = [];
+  for (const m of masked.matchAll(/\bupdate_recordset\b/gi)) {
+    const statement = statementFrom(masked, m.index);
+    const report = (rule: string, severity: ValidationViolation['severity'], offset: number, length: number, fix: string) =>
+      violations.push({
+        rule,
+        severity,
+        line: lineNumber(code, m.index + offset),
+        excerpt: code.slice(m.index + offset, m.index + offset + length).replace(/\s+/g, ' '),
+        fix,
+      });
+
+    const ordered = /\b(?:group|order)\s+by\b/i.exec(statement);
+    if (ordered) {
+      report('SEL021', 'error', ordered.index, ordered[0].length,
+        'update_recordset takes no group by and no order by: xppc answers "Order by and group by clauses are not ' +
+        'allowed in update_recordset statements". Write the grouped rows into a TempDB table with insert_recordset ' +
+        'first, then join that table in update_recordset.');
+    }
+
+    const settingAt = statement.search(/\bsetting\b/i);
+    const joinAt = statement.search(/\bjoin\b/i);
+    if (settingAt < 0 || joinAt < settingAt) continue;
+    const setting = statement.slice(settingAt, joinAt);
+    const fieldUses = [...setting.matchAll(/\b([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)/g)];
+    for (const join of statement.matchAll(/\bjoin\b((?:(?!\b(?:join|where|from)\b)[\s\S])*)\bfrom\s+([A-Za-z_]\w*)/gi)) {
+      for (const [aggregate, field] of join[1].matchAll(AGGREGATE)) {
+        const use = fieldUses.find(u => sameName(u[1], join[2]) && sameName(u[2], field));
+        if (!use) continue;
+        report('SEL020', 'warning', settingAt + use.index, use[0].length,
+          `${use[0]} is ${aggregate.replace(/\s+/g, '')} from the joined buffer. An update_recordset setting cannot use ` +
+          'an aggregate of a join (best-practice rule BPErrorAggregateFieldInUpdateRecordsetSetting, 10.0.50). Write ' +
+          'the totals into a TempDB table with insert_recordset … group by, then join that table.');
+      }
+    }
   }
   return violations;
 }

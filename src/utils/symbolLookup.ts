@@ -83,7 +83,8 @@ function typeFilter(types?: readonly string[]): { sql: string; params: string[] 
 
 /**
  * Case-insensitive lookup of top-level symbols (parent_name IS NULL) by name,
- * optionally scoped to a set of types. Exact-case rows come first; rows with
+ * optionally scoped to a set of types. A name with a dot (`CustTable.ContosoExt`) is an
+ * extension: its row names the base object as parent, so the parent is not tested. Exact-case rows come first; rows with
  * different casing are found through the FTS fallback and deduplicated.
  */
 export function lookupSymbolsNocase(
@@ -94,9 +95,10 @@ export function lookupSymbolsNocase(
   if (!name) return [];
   const limit = opts.limit ?? 1;
   const tf = typeFilter(opts.types);
+  const topLevel = name.includes('.') ? '' : ' AND s.parent_name IS NULL';
   const exact = db.prepare(
     `SELECT ${HIT_COLS} FROM symbols s
-     WHERE s.name = ?${tf.sql} AND s.parent_name IS NULL
+     WHERE s.name = ?${tf.sql}${topLevel}
      LIMIT ?`,
   ).all(name, ...tf.params, limit) as SymbolHit[];
   if (exact.length >= limit) return exact;
@@ -116,7 +118,7 @@ export function lookupSymbolsNocase(
     `SELECT ${HIT_COLS} FROM symbols_fts fts
      JOIN symbols s ON s.id = fts.rowid
      WHERE symbols_fts MATCH ?
-       AND s.name = ? COLLATE NOCASE${tf.sql} AND s.parent_name IS NULL
+       AND s.name = ? COLLATE NOCASE${tf.sql}${topLevel}
      LIMIT ?`,
   ).all(`{name} : ${ftsPhrase(name)}${typeMatch}`, name, ...tf.params, limit) as SymbolHit[];
 
@@ -188,13 +190,9 @@ export function distinctSymbolTypesNocase(db: DbLike, name: string, limit = 10):
  * Case-insensitive lookup of NON-top-level symbols by exact name — the rows
  * `lookupSymbolsNocase` deliberately cannot see.
  *
- * Every helper above requires `parent_name IS NULL`, which is the index's marker
- * for a top-level object. EXTENSION rows do not carry it: they record the object
- * they extend in `parent_name` instead (all 278 enum extensions in a production
- * index do). So an extension is invisible to every lookup in this module, and
- * `prepare`'s collision check cleared `NumberSeqModule.Kitting` — an
- * enum-extension that is right there in the index — as "no collision", moments
- * before a write (#995).
+ * EXTENSION rows record the object they extend in `parent_name`, which the index leaves NULL
+ * for a top-level object. The helpers above find them only by a full name with a dot; this
+ * one takes any name (#995).
  *
  * Same two-step as `lookupSymbolsNocase`, and for the same reason: the exact-case
  * probe rides idx_name_type (0.2 ms), while `name = ? COLLATE NOCASE` alone

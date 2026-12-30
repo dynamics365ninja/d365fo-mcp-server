@@ -18,13 +18,10 @@
  */
 import { maskXpp } from '../../utils/xppLexer.js';
 import type { ValidationViolation } from './validateXpp.js';
+import { lineNumber } from '../../utils/lineNumber.js';
 
 const LEARN_COLLECTIONS =
   'https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-data-collection';
-
-function lineNumber(code: string, index: number): number {
-  return code.slice(0, index).split('\n').length;
-}
 
 function closingBrace(text: string, open: number): number {
   let depth = 0;

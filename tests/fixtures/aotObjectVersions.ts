@@ -322,6 +322,42 @@ export const AOT_OBJECT_VERSIONS: AotObjectVersions[] = [
     '<Label>@ContosoExt:Order</Label><Measurement>ContosoRentCube</Measurement>',
     '<Label>@ContosoExt:RentOrder</Label><Measurement>CustCube</Measurement>',
   ),
+  both(
+    'AxPartCue',
+    'ContosoRentCue',
+    '<Label>@ContosoExt:Order</Label><MenuItemName>ContosoRentOrder</MenuItemName>',
+    '<Label>@ContosoExt:RentOrder</Label><MenuItemName>CustTable</MenuItemName>',
+  ),
+  both(
+    'AxPartCueGroup',
+    'ContosoRentCueGroup',
+    '<Label>@ContosoExt:Order</Label><Cues><AxPartCueReference><Name>Ref</Name><Cue>ContosoRentCue</Cue></AxPartCueReference></Cues>',
+    '<Label>@ContosoExt:RentOrder</Label><Cues><AxPartCueReference><Name>Ref</Name><Cue>CustTableHold</Cue></AxPartCueReference></Cues>',
+  ),
+  both(
+    'AxAggregateDimension',
+    'ContosoRentDimension',
+    '<Label>@ContosoExt:Order</Label><Table>ContosoRentOrder</Table>',
+    '<Label>@ContosoExt:RentOrder</Label><Table>CustTable</Table>',
+  ),
+  both(
+    'AxAggregateMeasurement',
+    'ContosoRentCube',
+    '<Label>@ContosoExt:Order</Label><MeasureGroups><AxMeasureGroup><Name>Rents</Name><Table>ContosoRentOrder</Table></AxMeasureGroup></MeasureGroups>',
+    '<Label>@ContosoExt:RentOrder</Label><MeasureGroups><AxMeasureGroup><Name>Rents</Name><Table>CustTable</Table></AxMeasureGroup></MeasureGroups>',
+  ),
+  both(
+    'AxAggregateDataEntity',
+    'ContosoRentCubeEntity',
+    '<Label>@ContosoExt:Order</Label><PublicEntityName>Order</PublicEntityName>',
+    '<Label>@ContosoExt:RentOrder</Label><PublicEntityName>RentOrder</PublicEntityName>',
+  ),
+  both(
+    'AxSkill',
+    'ContosoRentSkill',
+    '<Instructions>ContosoExt\\ContosoExt\\AxSkill\\ContosoRentSkill\\SKILL.md</Instructions>',
+    '<Instructions>ContosoExt\\ContosoExt\\AxSkill\\ContosoRentSkill\\SKILL.md</Instructions><FeatureClass>ContosoRentFlight</FeatureClass>',
+  ),
   both('AxResource', 'ContosoRentImage', '<FileName>order.png</FileName>', '<FileName>rent.png</FileName>'),
   both(
     'AxFormPart',

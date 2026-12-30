@@ -35,12 +35,19 @@ const probes: Probe[] = [
     declaration: 'using Microsoft.Dynamics.ApplicationPlatform.FeatureExposure;\npublic class ConProbeFeatureQualified',
     methods: ['    public static boolean on(IFeatureMetadata _f)\n    {\n        return Dynamics.AX.Application.FeatureStateProvider::isFeatureEnabled(_f);\n    }'] },
   // ── client / server modifiers on this compiler ────────────────────────────
-  { id: 'ServerModifier', question: 'server on a method (deprecation warning only)', expect: 'compiles',
+  { id: 'ServerModifier', question: 'server on a method (a warning before 10.0.50)', expect: 'fails',
     methods: ['    public static server void run()\n    {\n    }'] },
   { id: 'TransientRetry', question: 'the shipped transient connection retry with throw;', expect: 'compiles',
     body: 'CustGroup g; try { select firstonly g; } catch (Exception::TransientSqlConnectionError) { if (SysTransientSqlConnectionErrorHandler::retryTransientSqlConnectionError()) { retry; } throw; }' },
   { id: 'MergeDimensions', question: 'the dimension facade calls the knowledge names', expect: 'compiles',
     body: 'DimensionDefault d = LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(1, 2); d = LedgerDimensionDefaultFacade::serviceReplaceAttributeValue(d, 2, 3); LedgerDimensionAccount l = LedgerDimensionFacade::serviceCreateLedgerDimension(1, d); str s = LedgerDimensionFacade::getDisplayValueForLedgerDimension(l); MainAccount m = LedgerDimensionFacade::getMainAccountFromLedgerDimension(l); d = LedgerDimensionFacade::getDefaultDimensionFromLedgerDimension(l); s = DimensionAttributeValueSetStorage::find(d).getDisplayValueByDimensionAttribute(3);' },
+  // ── update_recordset with aggregates ───────────────────────────────────────
+  { id: 'UpdateGroupBy', question: 'group by in update_recordset', expect: 'fails',
+    body: 'CustTable c; CustTrans t; update_recordset c setting CreditMax = t.AmountMST join sum(AmountMST) from t group by AccountNum where t.AccountNum == c.AccountNum;' },
+  { id: 'UpdateAggregateJoin', question: 'an aggregate of a join in a setting (BP finding only)', expect: 'compiles',
+    body: 'CustTable c; CustTrans t; update_recordset c setting CreditMax = t.AmountMST join sum(AmountMST) from t where t.AccountNum == c.AccountNum;' },
+  { id: 'UpdateAggregateInSetting', question: 'sum() written in the setting itself', expect: 'fails',
+    body: 'CustTable c; CustTrans t; update_recordset c setting CreditMax = sum(t.AmountMST) join t where t.AccountNum == c.AccountNum;' },
   // ── OpenXML ───────────────────────────────────────────────────────────────
   { id: 'OpenXmlRead', question: 'read a sheet with the OpenXML SDK', expect: 'compiles',
     declaration: 'using DocumentFormat.OpenXml;\nusing DocumentFormat.OpenXml.Packaging;\nusing DocumentFormat.OpenXml.Spreadsheet;\npublic class ConProbeOpenXmlRead',

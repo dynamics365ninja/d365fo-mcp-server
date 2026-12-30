@@ -11,7 +11,7 @@ vi.mock('../../src/utils/objectFileLookup.js', () => ({
 
 import { parseAxXml, renderAxXmlBody } from '../../src/tools/readers/aotXmlSummary.js';
 import {
-  tileInfoTool, kpiInfoTool, serviceGroupInfoTool, businessEventInfoTool,
+  tileInfoTool, kpiInfoTool, serviceGroupInfoTool, businessEventInfoTool, cueInfoTool, aggregateInfoTool, skillInfoTool,
   queryExtensionInfoTool, viewExtensionInfoTool, menuItemExtensionInfoTool,
   businessEventsAttributeArgs, contractMembers,
 } from '../../src/tools/readers/aotObjectInfo.js';
@@ -56,6 +56,23 @@ const FIXTURES: Record<string, string> = {
 \t\t<MeasureGroup>ContosoRentals</MeasureGroup>
 \t</Value>
 </AxKPI>`,
+  'AxPartCueGroup/ContosoRentalCues.xml': `${HEADER}<AxPartCueGroup xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+\t<Name>ContosoRentalCues</Name>
+\t<Cues>
+\t\t<AxPartCueReference>
+\t\t\t<Name>ContosoLateCueRef</Name>
+\t\t\t<Cue>ContosoLateCue</Cue>
+\t\t</AxPartCueReference>
+\t</Cues>
+</AxPartCueGroup>`,
+  'AxAggregateDimension/ContosoRentalDimension.xml': `${HEADER}<AxAggregateDimension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+\t<Name>ContosoRentalDimension</Name>
+\t<Table>ContosoRentalTable</Table>
+</AxAggregateDimension>`,
+  'AxSkill/ContosoRentalSkill.xml': `${HEADER}<AxSkill xmlns="Microsoft.Dynamics.AX.Metadata.V1" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+\t<Name>ContosoRentalSkill</Name>
+\t<FeatureClass>ContosoRentalFlight</FeatureClass>
+</AxSkill>`,
   'AxServiceGroup/ContosoServices.xml': `${HEADER}<AxServiceGroup xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 \t<Name>ContosoServices</Name>
 \t<AutoDeploy>Yes</AutoDeploy>
@@ -284,5 +301,17 @@ describe('get_object_info readers for kinds without a reader', () => {
       .toEqual(['classStr(A)', "'F:N'", 'literalStr("x, y")', 'M::C']);
     expect(businessEventsAttributeArgs('public class X')).toBeNull();
     expect(contractMembers(parseAxXml(FIXTURES['AxClass/ContosoRentalHelper.xml'])!)).toEqual([]);
+  });
+});
+
+describe('cues, aggregates and business skills', () => {
+  it.each([
+    ['cue group', cueInfoTool, 'ContosoRentalCues', /# Cue group: `ContosoRentalCues`[\s\S]*ContosoLateCue/],
+    ['aggregate dimension', aggregateInfoTool, 'ContosoRentalDimension', /# Aggregate dimension: `ContosoRentalDimension`[\s\S]*ContosoRentalTable/],
+    ['skill', skillInfoTool, 'ContosoRentalSkill', /# Business skill: `ContosoRentalSkill`[\s\S]*ContosoRentalFlight/],
+  ])('reads a %s from its XML', async (_kind, tool, name, expected) => {
+    const r = await call(tool, name);
+    expect(r.isError).toBeFalsy();
+    expect(r.content[0].text).toMatch(expected);
   });
 });

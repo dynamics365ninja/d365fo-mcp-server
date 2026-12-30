@@ -57,7 +57,9 @@
  *   KW001   a variable named after a reserved word
  *   INT001  an interface method declared with ";" instead of an empty body
  *   INT002  an abstract method or a delegate declared with ";" (methodShapeRules.ts)
- *   MOD001  the client or server modifier, an error from 10.0.50 on (methodShapeRules.ts)
+ *   MOD001  the client or server modifier (methodShapeRules.ts)
+ *   SEL020  update_recordset that sets a field from an aggregate of a join (setBasedCompileRules.ts)
+ *   SEL021  group by or order by in update_recordset (setBasedCompileRules.ts)
  *
  * Runtime-only defects (compile cleanly, confirmed wrong on a runtime, Dec 2026):
  *   SEL012  next on a buffer fetched with select firstOnly
@@ -130,6 +132,7 @@ import {
   checkExclusiveLockHints,
   checkInsertRecordsetLiteral,
   checkSelectExpressionJoin,
+  checkUpdateRecordsetAggregates,
 } from './setBasedCompileRules.js';
 import { checkMethodHeaders } from './methodShapeRules.js';
 import { checkIndexOnUnsavedField } from './tableIndexRules.js';
@@ -145,6 +148,7 @@ import {
   isUnknownFunction,
   runtimeFunctionInfo,
 } from '../../knowledge/compilerFacts.js';
+import { lineNumber } from '../../utils/lineNumber.js';
 
 // Schema
 
@@ -178,10 +182,6 @@ export interface ValidationViolation {
 }
 
 // Helpers
-
-function lineNumber(code: string, index: number): number {
-  return code.slice(0, index).split('\n').length;
-}
 
 /**
  * Masked copy of `code` — see src/utils/xppLexer.ts, the single masker this repo
@@ -898,10 +898,23 @@ function declaresLocalFunction(masked: string, name: string): boolean {
   return re.test(masked);
 }
 
+/**
+ * The end of the text before `index`, without trailing white space. A window, because a
+ * pattern anchored with `$` tries every start position: on a 370 kB class the arity rule
+ * took 7 s that way.
+ */
+function textBefore(masked: string, index: number): string {
+  let end = index;
+  while (end > 0 && /\s/.test(masked[end - 1])) end--;
+  return masked.slice(Math.max(0, end - 120), end);
+}
+
 function checkBuiltinArity(code: string): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
   const masked = maskStringsAndComments(code);
   const lines = code.split('\n');
+
+  const localFunctions = new Map<string, boolean>();
 
   const callRe = /\b([A-Za-z_]\w*)\s*\(/g;
   let m: RegExpExecArray | null;
@@ -914,7 +927,7 @@ function checkBuiltinArity(code: string): ValidationViolation[] {
     // Variadic — the compiler has no count to check (strFmt, conIns, max, min).
     if (runtime && runtime.arity.max === 'variadic') continue;
     // `something.enum2Str(…)` is a method on another type, not the global.
-    const before = masked.slice(0, m.index).trimEnd();
+    const before = textBefore(masked, m.index);
     if (before.endsWith('.')) continue;
     // `MyClass::year(…)` is that class's own static; only Global:: shares the
     // predefined names.
@@ -923,7 +936,7 @@ function checkBuiltinArity(code: string): ValidationViolation[] {
     // reads as a call to the predefined year() unless the preceding token is
     // recognised as a type name. In a call the previous token is an operator, a
     // separator or a statement keyword — never a bare identifier.
-    const prevToken = /([A-Za-z_]\w*)\s*$/.exec(before)?.[1];
+    const prevToken = /[A-Za-z_]\w*$/.exec(before)?.[0];
     if (prevToken && !CALL_PRECEDING_KEYWORDS.has(prevToken.toLowerCase())) continue;
     // `new Info()` is a constructor, not a call to the predefined info(). `new` has
     // to stay in the keyword set above (it precedes real calls too), so the
@@ -933,7 +946,12 @@ function checkBuiltinArity(code: string): ValidationViolation[] {
     // own error text: "…nor a previously defined local function". BatchRun declares
     // `void info() { … }` and then calls `info();` with no arguments, which FN001
     // read as the predefined info() being called with too few.
-    if (declaresLocalFunction(masked, called)) continue;
+    let isLocal = localFunctions.get(called);
+    if (isLocal === undefined) {
+      isLocal = declaresLocalFunction(masked, called);
+      localFunctions.set(called, isLocal);
+    }
+    if (isLocal) continue;
 
     const lineNo = lineNumber(masked, m.index);
     const excerpt = lines[lineNo - 1].trim();
@@ -2097,6 +2115,8 @@ function selectExpressionViolations(
   regionText: string,
 ): ValidationViolation[] {
   const violations: ValidationViolation[] = [];
+  const expressions = [...regionText.matchAll(/\(\s*select\b((?:\s+\w+)*?)\s+([A-Za-z_]\w*)\s*[).]/gi)];
+  if (!expressions.length) return violations;
 
   // Buffers declared here as `Type name;` — and only those whose NAME differs from
   // their TYPE. X++ is case-insensitive, so the common `UserGroupInfo userGroupInfo;`
@@ -2115,9 +2135,7 @@ function selectExpressionViolations(
     aliasedBuffers.add(name.toLowerCase());
   }
 
-  const exprRe = /\(\s*select\b((?:\s+\w+)*?)\s+([A-Za-z_]\w*)\s*[).]/gi;
-  let m: RegExpExecArray | null;
-  while ((m = exprRe.exec(regionText)) !== null) {
+  for (const m of expressions) {
     if (!aliasedBuffers.has(m[2].toLowerCase())) continue;
     const at = regionOffset + m.index;
     if (at < 0 || at >= masked.length) continue;
@@ -2481,7 +2499,7 @@ function checkTestMethodWithoutBase(code: string): ValidationViolation[] {
   if (!decl) return [];
   if (/\bextends\b/.test(decl[2])) return [];
 
-  const line = masked.slice(0, decl.index).split('\n').length;
+  const line = lineNumber(masked, decl.index);
   return [{
     rule: 'TST002',
     severity: 'error',
@@ -3612,6 +3630,7 @@ const XPP_RULES: Array<(code: string, ctx?: RuleContext) => ValidationViolation[
   checkExtensionMethodClassShape,
   checkInterfaceMethodBody,
   checkMethodHeaders,
+  checkUpdateRecordsetAggregates,
   checkStackedMethodAttributes,
   checkAssertExpectedException,
   checkTestMethodWithoutBase,

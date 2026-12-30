@@ -13,6 +13,7 @@
  * at a place worth checking, never prove a defect.
  */
 import { parseNodes, firstChild, textValueOf, type XmlNode } from '../../utils/xmlNodeTree.js';
+import { lineNumber } from '../../utils/lineNumber.js';
 
 export interface EntityRuleViolation {
   rule: string;
@@ -20,10 +21,6 @@ export interface EntityRuleViolation {
   line?: number;
   excerpt: string;
   fix: string;
-}
-
-function lineNumber(code: string, index: number): number {
-  return code.slice(0, index).split('\n').length;
 }
 
 function childrenNamed(n: XmlNode | undefined, name: string): XmlNode[] {

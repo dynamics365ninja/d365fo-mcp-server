@@ -132,6 +132,19 @@ describe('validate_code on stored objects', () => {
       for (const kind of Object.keys(KINDS) as Kind[]) fs.rmSync(fileOf(kind), { force: true });
     });
 
+    // The row of an extension names its base object as parent; the lookup saw top-level rows only.
+    it.each([['by name alone', 'CustTable.ContosoExt'], ['by type', { objectType: 'form-extension', objectName: 'custtable.contosoext' }]])(
+      'finds an extension %s', async (_how, entry) => {
+        const file = nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', 'AxFormExtension', 'CustTable.ContosoExt.xml');
+        fs.mkdirSync(nodePath.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '<AxFormExtension><Name>CustTable.ContosoExt</Name></AxFormExtension>');
+        index.addSymbol({ name: 'CustTable.ContosoExt', type: 'form-extension', parentName: 'CustTable', filePath: file, model: 'ContosoExt' });
+        const r = await resolve(entry);
+        fs.rmSync(file, { force: true });
+        expect(r.notes).toEqual([]);
+        expect(typesOf(r)).toEqual(['xml-form']);
+      });
+
     it('asks for the type instead of picking one', async () => {
       addObjects('form', 'table', 'menu-item-display');
       const r = await resolve(NAME);

@@ -1,10 +1,10 @@
 /**
- * GENERATED FILE — do not hand-edit. Regenerate with:
+ * GENERATED FILE - do not hand-edit. Regenerate with:
  *   pwsh scripts/extract-bp-catalog.ps1
  *
  * BP-rule moniker catalog, extracted from a local D365FO install:
  *   - `canonical: true` monikers come from the union of every model's
- *     <Model>/<Model>/AxRuleSet/BPRules.xml — the authoritative name list.
+ *     <Model>/<Model>/AxRuleSet/BPRules.xml - the authoritative name list.
  *   - `message`/`description` come from the .NET-authored rule DLLs'
  *     resx-backed resource classes (bin/BPExtensions/*.dll and a couple of
  *     core bin/*.dll) where the rule author provided one. A `null` there
@@ -14,8 +14,8 @@
  *     out with `canonical: false`. `canonical` is the field that answers
  *     "is this a BP rule".
  *
- * Extracted from: C:\Users\laeliand\AppData\Local\Microsoft\Dynamics365\10.0.2527.174\PackagesLocalDirectory
- * Generated at:   (stamp with the actual date when regenerating — omitted
+ * Extracted from: K:\AosService\PackagesLocalDirectory
+ * Generated at:   (stamp with the actual date when regenerating - omitted
  *                  here so re-running with no real change produces no diff)
  */
 
@@ -40,6 +40,7 @@ export const BP_MONIKER_CATALOG: BpMonikerEntry[] = [
   { moniker: 'ActionPaneTODORemoveControlReferences', message: '[Action Pane Rule] Please consider moving all references to the form task override method and remove the control: {0}', description: null, canonical: false },
   { moniker: 'ActionPaneTooManyButtonsCannotMoveUp', message: 'Total buttons in action pane {0} is {1} which is greater the maximum number that can be moved {2}.', description: null, canonical: false },
   { moniker: 'ActionPaneUpdateActionPaneStyle', message: 'Updating action pane {0} setting Style from {1} to {2}.', description: null, canonical: false },
+  { moniker: 'ArchiveDataEntityFieldNonPublicAccess', message: null, description: null, canonical: true },
   { moniker: 'ArrangeWhenNever', message: 'Updating {0}.ArrangeMethod to None.', description: 'Detect forms or containers that need ArrangeMethod set to None.', canonical: false },
   { moniker: 'BPAggregateDimensionComplexity', message: 'Dimension \'{0}\' uses view \'{1}\' which uses {2} table instances. To avoid performance issues in aggregate queries, do not use views that use more than {3} table instances in aggregate measurements or aggregate dimensions.', description: null, canonical: true },
   { moniker: 'BPAttributeIsDateField', message: 'Dimension attribute \'{1}\' of dimension \'{0}\' contains a date field as an attribute key. If this is a date dimension, set the dimension type to \'Time\'. Otherwise, remove the attribute and create a dimension relation to a date dimension using the date field as the RelatedField for the dimension relation constraint.  ', description: null, canonical: true },
@@ -109,9 +110,11 @@ export const BP_MONIKER_CATALOG: BpMonikerEntry[] = [
   { moniker: 'BPDimensionHasNoHierarchies', message: 'Dimension \'{0}\' does not contain any hierarchies despite having more than four attributes. It may be difficult for users to analyze data if there are no hierarchies. Consider creating one or more hierarchies.', description: null, canonical: true },
   { moniker: 'BPDimensionOnTransactionTable', message: 'Dimension \'{0}\' is based on a table in the \'{1}\' table group and has attributes on non enumeration fields. These tables are expected to contain many records. Measurements that use this dimension may not perform well. Consider removing all non-enumeration based attribute fields from this dimension.', description: null, canonical: true },
   { moniker: 'BPEmptyCompoundStatement', message: null, description: null, canonical: true },
+  { moniker: 'BPEmptyStatement', message: null, description: null, canonical: true },
   { moniker: 'BPEnumOnlyDimension', message: 'Dimension \'{0}\' contains only ENUM attributes. If all attributes in a dimension are enumerations the key columns for the key attribute of the dimension must contain each of the attribute fields. You may also consider modeling the attributes as independant dimensions if they attributes are not co-related.', description: null, canonical: true },
   { moniker: 'BPErrorActionPaneButtonSkipped', message: '[BPErrorActionPaneButtonSkipped] Buttons inside ActionPanes/ActionPaneTabs must not set Skip=Yes.', description: 'Reports when a button inside an ActionPane or ActionPaneTab uses Skip = Yes.', canonical: true },
   { moniker: 'BPErrorActionPaneTabHasImage', message: '[BPErrorActionPaneTabHasImage] Action pane {0} in form {1} has an image, should use ImageLocation = Symbol and empty NormalImage', description: 'Reports when an action pane has an image defined.', canonical: true },
+  { moniker: 'BPErrorAggregateFieldInUpdateRecordsetSetting', message: 'An aggregate-selected field from a join cannot be used in an \'update_recordset\' setting expression.', description: 'Detects an \'update_recordset\' setting expression that references a field selected with an aggregate function in a joined query.', canonical: true },
   { moniker: 'BPErrorAllFormDataSourceTablesAreExpectedToBeSaveDataPerCompany', message: 'BPErrorAllFormDataSourceTablesAreExpectedToBeSaveDataPerCompany: The design property \'{0}\' is enabled, but the property \'{1}\' on all the data sources has an an incorrect value. Set the design property \'{0}\' to No to prevent the form from restarting in the previous company.', description: 'Reports that forms with the SetCompany property enabled do not contain any data sources with tables which have the SaveDataPerCompany property enabled.', canonical: true },
   { moniker: 'BPErrorAllFormDataSourceTablesAreNotExpectedToBeSaveDataPerCompany', message: 'BPErrorAllFormDataSourceTablesAreNotExpectedToBeSaveDataPerCompany: The design property \'{0}\' is disabled, but the property \'{1}\' on all the data sources has an incorrect value. Set the design property \'{0}\' to Yes to ensure that the form restarts in the previous company. ', description: 'Reports that forms with the SetCompany property disabled do not contain any data sources with tables which have the SaveDataPerCompany property disabled', canonical: true },
   { moniker: 'BPErrorCaptionIsCopyOfDataGroupLabel', message: 'BPErrorCaptionIsCopyOfDataGroupLabel: The Caption property value of the group control is a copy of the Label property value for its associated table data group.', description: 'Reports when the Caption property value of the group control is a copy of the Label property value for its associated table data group.', canonical: true },
@@ -251,6 +254,8 @@ export const BP_MONIKER_CATALOG: BpMonikerEntry[] = [
   { moniker: 'BPErrorUnsupportedButtonDisplayValue', message: '[BPErrorUnsupportedButtonDisplayValue] Button {0} in form {1} uses unsupported button display value of {2}.', description: 'Reports when a button uses an unsupported button display value.', canonical: true },
   { moniker: 'BPErrorUnsupportedButtonDisplayValueInAppBarTabOrMenu', message: '[BPErrorUnsupportedButtonDisplayValueInAppBarTabOrMenu] One of the following properties for button {0} in form {1} is not supported: ButtonDisplay={2}, ImageLocation={3}, NormalImage={4}', description: 'Reports when a button inside an app bar tab or menu is not using ButtonDisplay=TextOnly, ImageLocation=Symbol or a non-empty NormalImage.', canonical: true },
   { moniker: 'BPErrorWebsiteHostControlUrlInvalid', message: 'BPErrorWebsiteHostControlUrlInvalid: Control \'{0}\' has an invalid or insecure URL value', description: 'Checks that the URL value of Website Host controls are empty or are valid HTTPS URLs', canonical: true },
+  { moniker: 'BPFinDimCoreRestrictedReference', message: null, description: null, canonical: true },
+  { moniker: 'BPFinDimValueSetFieldName', message: null, description: null, canonical: true },
   { moniker: 'BPForbiddenMethod', message: null, description: null, canonical: true },
   { moniker: 'BPFormatSpecifierInvalid', message: null, description: null, canonical: true },
   { moniker: 'BPFormatSpecifierIsZero', message: null, description: null, canonical: true },
@@ -282,6 +287,7 @@ export const BP_MONIKER_CATALOG: BpMonikerEntry[] = [
   { moniker: 'BPODataRelationRoleNameAlreadyUsed', message: 'BPODataRelationRoleNameAlreadyUsed: The Role property on relation \'{0}\' defined on view \'{1}\' specifies the same name as a field, display or edit method, or relationship role already defined on view \'{2}.\'', description: 'Checks that view relationship metadata does not generate conflict OData Properties.', canonical: true },
   { moniker: 'BPParameterNotUsed', message: null, description: null, canonical: true },
   { moniker: 'BPPrintStatementUsage', message: 'BPPrintStatementUsage: Print statements are for debugging only and should not appear in production code.', description: 'Reports the usage of \'print\' statements, which are for debugging and should not appear in production code.', canonical: true },
+  { moniker: 'BPPrivateMethodNotUsed', message: null, description: null, canonical: true },
   { moniker: 'BPReportLabelNotFound', message: 'The label \'{0}\' cannot be loaded. Verify the label is defined and that the value for the label has been set.', description: 'Checks that labels used in reports can loaded.', canonical: true },
   { moniker: 'BPTablePrimaryKeyIsNotAlternateKey', message: 'The index \'{1}\' specified as Primary key on table \'{2}\' is not described as an Alternate key.', description: 'Checks that the index referenced as Primary key on a table, is also described as an Alternate key.', canonical: true },
   { moniker: 'BPTablePrimaryKeyIsNowAlternateKey', message: 'The index \'{0}\' specified as Primary key on table \'{1}\' is now also an Alternate key.', description: null, canonical: false },
@@ -608,4 +614,3 @@ export const BP_MONIKER_CATALOG: BpMonikerEntry[] = [
   { moniker: 'ViewDimensionEnabledTypeRootDataSourceReferencesNonTable', message: 'Dimension enabled type views\' root data source should reference a table directly for best performance of financial reporting.', description: null, canonical: true },
   { moniker: 'ViewDimensionEnabledTypeUnexpectedField', message: 'Dimension enabled type view field \'{0}\' should not be present.', description: null, canonical: true },
 ];
-

@@ -111,8 +111,10 @@ describe('distinctSymbolTypesNocase', () => {
  * which node:sqlite spends blocking the event loop.
  */
 describe('lookupChildSymbolsNocase', () => {
-  it('finds an extension row that the top-level helpers cannot', () => {
-    expect(lookupSymbolNocase(db, 'NumberSeqModule.Kitting')).toBeUndefined();
+  it('finds an extension row, as the top-level helpers do for a name with a dot', () => {
+    expect(lookupSymbolNocase(db, 'NumberSeqModule.Kitting')?.type).toBe('enum-extension');
+    expect(lookupSymbolNocase(db, 'numberseqmodule.kitting', ['enum-extension'])?.name).toBe('NumberSeqModule.Kitting');
+    expect(lookupSymbolNocase(db, 'NumberSeqModule.Kitting', ['form-extension'])).toBeUndefined();
     const hits = lookupChildSymbolsNocase(db, 'NumberSeqModule.Kitting');
     expect(hits).toHaveLength(1);
     expect(hits[0]).toMatchObject({ name: 'NumberSeqModule.Kitting', type: 'enum-extension' });

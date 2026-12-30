@@ -399,7 +399,7 @@ ttscommit; // ← will crash: tts level mismatch`,
       'QueryFetchMode has two values in shipped code: One2One 1,436 uses in 475 files and One2Many 36 in 18. One2One is the default reading and the one that makes a join return a flat row set; One2Many changes how a child data source is fetched and is rare enough that reaching for it wants a reason written down',
       'ALWAYS prefer set-based operations over while-select + DML loops',
       'insert_recordset: bulk insert from one table to another with field mapping',
-      'update_recordset: bulk update with WHERE clause, no row-by-row fetch needed',
+      'update_recordset: bulk update with WHERE clause, no row-by-row fetch needed. It takes joins, but no group by or order by (compile error), and a setting may not use an aggregate of a joined buffer (setting F = t.Amount join sum(Amount) from t): that compiles and is the best-practice finding BPErrorAggregateFieldInUpdateRecordsetSetting from 10.0.50 on. Write the totals into a TempDB table with insert_recordset … group by, then join it',
       'delete_from: bulk delete with WHERE clause',
       'RecordInsertList: use when constructing records in code (not from another table)',
       'RecordInsertList.add() → insertDatabase() at the end — single round-trip',
@@ -4423,7 +4423,7 @@ select firstonly lookup
       'List — ordered, duplicates allowed: addEnd()/addStart(), elements(), getEnumerator(). Iterate with a ListEnumerator: while (enumerator.moveNext()) { … enumerator.current() }',
       'Map — key/value: insert(key, value), exists(key), lookup(key) (THROWS if the key is absent — guard with exists() or use MapEnumerator), remove(key), elements()',
       'Set — unordered unique values: add(), in(), remove(), elements(); use it for de-duplication and membership tests instead of scanning a List',
-      'Struct — a named-field record: new Struct(), add(name, value), value(name), exists(name). Prefer a real class or table buffer when the shape is fixed and known at compile time',
+      'Struct — a named-field record: new Struct(), add(name, value), value(name), exists(name), remove(name). Before 10.0.48 remove() cleared only the field name and left the value in place. Prefer a real class or table buffer when the shape is fixed and known at compile time',
       'container — value semantics: assignment COPIES. Building one with `con += [x]` inside a loop reallocates every iteration; accumulate in a List and convert once at the end',
       'container accessors are 1-based intrinsics: conLen(), conPeek(c, i), conIns(), conDel(), conFind(), conNull(). They are not methods and do not mutate — they return a new container. conPeek(c, 0) (or past the end) raises NO error and returns an empty value (runtime-verified), so an off-by-one reads silently wrong data',
       'Persistence / serialization: only container (and the pack()/unpack() pattern built on it) can be stored in a table field, in SysLastValue or in the packed state of a batch task. List, Map and Set implement pack()/unpack() so they can be marshalled through a container',
@@ -5075,7 +5075,7 @@ if (isAdmin || (isOwner && isEnabled))
                'for loop', 'loop', 'pause', 'removed keywords'],
     summary:
       'X++ switch FALLS THROUGH between cases unless you break — the opposite of C#. case accepts comma lists and ' +
-      'non-constant expressions; pause/window are removed keywords, client/server are parsed but ignored.',
+      'non-constant expressions; pause/window are removed keywords, the client/server modifiers no longer compile.',
     rules: [
       'switch FALLS THROUGH: without break, execution continues into the next case (opposite of C#) — end every case with break and comment any deliberate fallthrough',
       'case accepts comma-separated lists (case 1, 2, 3:) and non-constant expressions (case y:, case y + 1:); default: is optional but MUST be the last case item — placing it first is a compile error ("A default part must be the last case item in the switch statement")',
@@ -5083,7 +5083,7 @@ if (isAdmin || (isOwner && isEnabled))
       'Loops: while, do { } while (…);, for (init; test; increment) — break exits the innermost loop, continue jumps to the next iteration',
       'break inside a switch that sits inside a loop exits only the SWITCH — use a flag or restructure to leave the loop',
       'pause, window, tableLock and changeSite were REMOVED — they are no longer keywords, so xppc reports them as syntax errors ("Invalid token", "does not denote a class, a table, or an extended data type"). print and breakpoint still compile but go nowhere useful in the cloud — use info() with a label',
-      'client and server modifiers still COMPILE, with a deprecation warning ("The \'Client\' keyword has been deprecated, please remove it from the method definition") — and from 10.0.50 on they are a compile ERROR. Delete them; everything runs on the AOS tier',
+      'client and server modifiers are a compile ERROR from 10.0.50 on ("The \'Client\' keyword has been deprecated, please remove it from the method definition"; 10.0.48 and 10.0.49 only warn). Delete them; everything runs on the AOS tier',
       'Assignment operators are = += -= *= /= and the ++ / -- STATEMENTS. *= and /= compile (the platform ships 59 uses); ++ and -- have no value, so `int y = i++;` is a syntax error ("\';\' expected") — increment on its own line',
     ],
     examples: [

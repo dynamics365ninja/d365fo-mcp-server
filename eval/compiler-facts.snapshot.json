@@ -1,8 +1,8 @@
 {
-  "capturedAt": "2026-08-30T10:08:40.045Z",
-  "compilerVersion": "7.0.7996.33",
+  "capturedAt": "2026-12-30T18:27:10.055Z",
   "packagesRoot": "K:/AosService/PackagesLocalDirectory",
   "method": "reflection (keywords, intrinsics) + xppc probe builds (run-time function arities)",
+  "compilerVersion": "7.0.8358.21",
   "keywords": [
     "abstract",
     "anytype",
@@ -634,6 +634,10 @@
       "min": 4,
       "max": 7
     },
+    "runBuf": {
+      "min": 0,
+      "max": "variadic"
+    },
     "sessionId": {
       "min": 0,
       "max": 0
@@ -888,10 +892,33 @@
     }
   },
   "unknownFunctions": [
+    "anyToDate",
+    "calDaysBetween",
+    "calWeekNo",
     "corrFlagGet",
     "dateMin",
+    "dayOfWeek",
+    "delLspc",
+    "delPrefix",
+    "delRspc",
+    "delStr",
+    "evalBuf",
+    "formattedStr2Num",
+    "image",
+    "insStr",
     "int2Enum",
+    "lookupLabel",
+    "nextDay",
+    "nullGuid",
+    "periods",
+    "prevDay",
+    "pricePerPeriod",
     "refPrintAll",
+    "sessionKey",
+    "sound",
+    "strLastIndex",
+    "truncateInfolog",
+    "ttsCount",
     "typeName2Id"
   ],
   "obsoleteFunctions": [

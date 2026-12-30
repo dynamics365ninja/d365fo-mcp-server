@@ -11,7 +11,7 @@
 export const OBJECT_INFO_TYPES = [
   'class', 'table', 'form', 'query', 'view', 'enum', 'edt', 'report',
   'data-entity', 'menu-item', 'menu', 'service', 'map', 'config-key', 'security-policy', 'security-privilege', 'macro', 'model',
-  'ignore-diagnostic-list', 'workflow', 'tile', 'kpi', 'service-group', 'business-event',
+  'ignore-diagnostic-list', 'workflow', 'tile', 'kpi', 'cue', 'aggregate', 'skill', 'service-group', 'business-event',
   // Extension types
   'table-extension', 'class-extension', 'form-extension', 'enum-extension',
   'edt-extension', 'data-entity-extension', 'menu-extension',

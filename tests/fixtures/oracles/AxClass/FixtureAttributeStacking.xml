@@ -11,7 +11,7 @@
 /// every feature class in the install.
 [ExportAttribute(identifierStr(Microsoft.Dynamics.ApplicationPlatform.FeatureExposure.IFeatureMetadata))]
 [SysObsolete('Fixture only.', false, 31\12\2030)]
-internal final class FixtureAttributeStacking
+internal final class FixtureAttributeStacking extends SysTestCase
 {
 }
 ]]></Declaration>

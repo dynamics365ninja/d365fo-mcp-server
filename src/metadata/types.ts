@@ -188,7 +188,8 @@ export interface XppSymbol {
       // src/metadata/simpleObjectKinds.ts
       | 'tile' | 'kpi' | 'resource' | 'form-part' | 'composite-entity'
       | 'workflow-category' | 'workflow-type' | 'workflow-approval' | 'workflow-task' | 'workflow-automated-task'
-      | 'workflow-participant-provider' | 'workflow-hierarchy-provider' | 'workflow-queue-provider' | 'workflow-due-date-provider';
+      | 'workflow-participant-provider' | 'workflow-hierarchy-provider' | 'workflow-queue-provider' | 'workflow-due-date-provider'
+      | 'cue' | 'cue-group' | 'aggregate-dimension' | 'aggregate-measurement' | 'aggregate-data-entity' | 'skill';
   parentName?: string;
   signature?: string;
   filePath: string;
