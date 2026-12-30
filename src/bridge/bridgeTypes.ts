@@ -28,6 +28,8 @@ export interface BridgeError {
 
 export interface BridgeReadyPayload {
   axdbSqlAvailable?: boolean;
+  /** Absent from a bridge built before sql.blockedData existed. */
+  axdbBlocksData?: boolean;
   version: string;
   status: 'ready';
   packagesPath: string;

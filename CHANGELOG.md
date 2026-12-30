@@ -858,6 +858,27 @@ those are called out explicitly below.
   batch, a read-only SELECT). The AxDB policy still parses with `TSql160Parser`. Rebuild the
   bridge after updating (`d365fo-mcp update` offers it) to pick the new assemblies up.
 
+### Security
+
+- **`axdb_sql` no longer reads bank and card numbers, government and tax IDs, birth dates
+  and other private details, HR, pay, health and leave data, email, phone and postal
+  addresses, or credentials unless you allow it.** The tool connects to SQL with Windows
+  authentication, around D365FO security roles and data security policies, so an agent
+  misled by text it had read (prompt injection) could read any table, and what it reads
+  goes to the AI provider. The new setting `sql.blockedData` (`D365FO_SQL_BLOCKED_DATA`)
+  lists tables (`VENDBANKACCOUNT*`) and columns (`*.*EMAIL`, in every table that has one)
+  that a query may not use. The built-in list also covers the content of the database log,
+  attachments and emails; names, account numbers and RecIds stay readable. A blocked query
+  fails with `AXDB_DATA_BLOCKED`, checked on the tables and columns SQL Server resolves.
+  `SELECT *` on a table with a blocked column is refused too (`CUSTTABLE`, `VENDTABLE`,
+  `SALESTABLE`, `PURCHTABLE`, `PROJTABLE` and `DIRPARTYTABLE` among them): name the
+  columns. To read such data for debugging, take one entry off (`default,-*.*EMAIL`), or
+  set `none`; `default,CONTOSO*` adds your own tables. This limits what can leak through
+  the tool; it does not detect prompt injection. **If you use `axdb_sql`, rebuild the
+  bridge** (`dotnet build bridge/D365MetadataBridge -c Release`) and restart: queries are
+  refused with `SQL_BRIDGE_OUTDATED` until then, because an older bridge ignores the list.
+  See [AXDB_SQL.md](docs/AXDB_SQL.md#sensitive-tables-and-columns). (#1600)
+
 ## [1.28.0] — 2026-12-17
 
 After updating, rebuild the C# bridge (`d365fo-mcp update` offers it) and the symbol index:

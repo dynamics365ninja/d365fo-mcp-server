@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axdbSqlTool } from '../../src/tools/sdlc/axdbSql.js';
 import { SqlInputSchema } from '../../src/tools/sdlc/axdbSql/contract.js';
-const context = (call = vi.fn()) => ({ bridge: { isReady: true, axdbSqlAvailable: true, callAxDb: call } });
+const context = (call = vi.fn()) => ({ bridge: { isReady: true, axdbSqlAvailable: true, axdbBlocksData: true, callAxDb: call } });
 afterEach(() => vi.unstubAllEnvs());
 const enable = () => { vi.stubEnv('D365FO_SQL_ENABLED', 'true'); vi.stubEnv('D365FO_SQL_SERVER', 'localhost'); };
 describe('AxDB SQL tool', () => {
@@ -76,6 +76,18 @@ describe('AxDB SQL tool', () => {
     expect(result.content[0].text).toContain('SQL_CONFIG_INVALID');
     expect(result.content[0].text).toContain('D365FO_SQL_TIMEOUT must be between 1 and 30');
     expect(call).not.toHaveBeenCalled();
+  });
+  it('sends no query to a bridge that would ignore the blocked data list', async () => {
+    enable();
+    const call = vi.fn().mockResolvedValue({ success: true, rows: [] });
+    const old = { bridge: { isReady: true, axdbSqlAvailable: true, callAxDb: call } };
+    const refused = await axdbSqlTool({ action: 'query', sql: 'SELECT 1' }, old);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain('SQL_BRIDGE_OUTDATED');
+    expect(call).not.toHaveBeenCalled();
+    expect((await axdbSqlTool({ action: 'status' }, old)).isError).toBeUndefined();
+    vi.stubEnv('D365FO_SQL_BLOCKED_DATA', 'none');
+    expect((await axdbSqlTool({ action: 'query', sql: 'SELECT 1' }, old)).isError).toBeUndefined();
   });
   it('sends a failing query once and never retries it', async () => {
     enable();

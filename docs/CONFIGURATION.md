@@ -199,6 +199,7 @@ Windows-authenticated SQL access to AxDB on a development VM, for debugging.
 | `sql.trustServerCertificate` | setup | `D365FO_SQL_TRUST_CERTIFICATE` | `false` | Use for a developer SQL Server with a self-signed certificate. The connection remains encrypted. |
 | `sql.commandTimeoutSeconds` | advanced | `D365FO_SQL_TIMEOUT` | `30` | Maximum time for each SQL command; a batch also has a total time budget. |
 | `sql.maxRows` | advanced | `D365FO_SQL_MAX_ROWS` | `100` | Default returned row limit. Large results are explicitly marked truncated. |
+| `sql.blockedData` | advanced | `D365FO_SQL_BLOCKED_DATA` | `default` | Comma-separated `TABLE` or `TABLE.COLUMN` entries; `*` is a wildcard. SQL goes around D365FO security roles, so sensitive data is blocked here. `default` stands for the built-in list (see AXDB_SQL.md): `default,CONTOSO*` adds to it, `default,-*.*EMAIL` takes one entry off. `none` alone switches blocking off. |
 
 ### ETW performance trace (optional)
 
@@ -363,7 +364,10 @@ Downloading a pre-built index from blob storage instead of building it locally.
     "database": "AxDB",
     "trustServerCertificate": false,
     "commandTimeoutSeconds": 30,
-    "maxRows": 100
+    "maxRows": 100,
+    "blockedData": [
+      "default"
+    ]
   },
   "trace": {
     "enabled": false,

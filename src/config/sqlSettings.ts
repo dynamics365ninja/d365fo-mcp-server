@@ -15,4 +15,10 @@ export const SQL_SETTINGS: Setting[] = [
     label: 'SQL command timeout in seconds (1–30)', description: 'Maximum time for each SQL command; a batch also has a total time budget.', default: 30 },
   { path: 'sql.maxRows', env: 'D365FO_SQL_MAX_ROWS', section: 'sql', tier: 'advanced', type: 'int',
     label: 'SQL query row limit (1–1000)', description: 'Default returned row limit. Large results are explicitly marked truncated.', default: 100 },
+  { path: 'sql.blockedData', env: 'D365FO_SQL_BLOCKED_DATA', section: 'sql', tier: 'advanced', type: 'list',
+    label: 'Tables and columns SQL queries may not read',
+    description: 'Comma-separated `TABLE` or `TABLE.COLUMN` entries; `*` is a wildcard. SQL goes around D365FO security roles, so ' +
+      'sensitive data is blocked here. `default` stands for the built-in list (see AXDB_SQL.md): `default,CONTOSO*` adds to it, ' +
+      '`default,-*.*EMAIL` takes one entry off. `none` alone switches blocking off.',
+    default: ['default'] },
 ];

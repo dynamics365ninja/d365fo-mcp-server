@@ -96,6 +96,36 @@ namespace D365MetadataBridge.Services
             return tables;
         }
 
+        /// <summary>
+        /// Why a statement may expose one of <paramref name="blocked"/>, or null when it cannot. Conservative:
+        /// a name counts wherever it stands and whichever table it belongs to, because a WHERE or ORDER BY
+        /// reveals a value as well as a select list does, and a star can hide a column behind a CTE.
+        /// </summary>
+        public static string? FindColumnUse(string sql, ISet<string> blocked)
+        {
+            var nodes = Walk(new TSql160Parser(true).Parse(new StringReader(sql), out _)).ToList();
+            var counted = new HashSet<TSqlFragment>(nodes.OfType<FunctionCall>()
+                .Where(f => f.FunctionName.Value.Equals("COUNT", StringComparison.OrdinalIgnoreCase) || f.FunctionName.Value.Equals("COUNT_BIG", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(f => f.Parameters));
+            var names = string.Join(", ", blocked.OrderBy(n => n, StringComparer.Ordinal).Take(10)) + (blocked.Count > 10 ? " and " + (blocked.Count - 10) + " more" : "");
+            foreach (var node in nodes)
+            {
+                if (node is SelectStarExpression) return "SELECT * would read a column (" + names + ") that is blocked (name the columns you need)";
+                if (!(node is ColumnReferenceExpression column)) continue;
+                if (column.ColumnType != ColumnType.Regular)
+                {
+                    if (column.ColumnType == ColumnType.Wildcard && counted.Contains(column)) continue;
+                    return "A pseudo-column or * can stand for a column (" + names + ") that is blocked";
+                }
+                var name = column.MultiPartIdentifier.Identifiers.Last().Value;
+                if (blocked.Contains(name)) return "Column " + name + " is blocked";
+                // SQL Server ignores some characters when it matches names; ScriptDom does not.
+                if (!name.All(c => c < 128 && (char.IsLetterOrDigit(c) || c == '_')))
+                    return "Column name [" + name + "] is not plain letters, digits and _, so it cannot be told apart from a column (" + names + ") that is blocked";
+            }
+            return null;
+        }
+
         private sealed class ReferenceComparer : IEqualityComparer<NamedTableReference>
         {
             public static readonly ReferenceComparer Instance = new ReferenceComparer();

@@ -79,6 +79,41 @@ flowchart LR
 
 Catalog access is limited to the database-scoped views debugging needs: `sys.tables`, `columns`, `types`, `schemas`, `objects`, `indexes`, `index_columns`, `foreign_keys`, `foreign_key_columns`, `key_constraints`, `default_constraints`, `check_constraints`, `computed_columns`, `identity_columns`, `views`, `triggers` and `partitions`. The check is made on the object a name actually resolves to, so server-scoped views and DMVs (`sys.sql_logins`, `sys.server_principals`, `sys.dm_exec_sessions`) and unqualified compatibility views such as `syslogins` are refused.
 
+## Sensitive tables and columns
+
+The tool connects with Windows authentication, not as a D365FO user, so **security roles and data security policies do not apply to it**, and what the agent reads goes to the AI provider. `sql.blockedData` (`D365FO_SQL_BLOCKED_DATA`) names what a query may not read. It is on by default and covers the standard tables and columns holding:
+
+| Data | Entries |
+|---|---|
+| Bank accounts and payment cards | `VENDBANKACCOUNT*`, `VENDVENDORBANKACCOUNT*`, `CUSTBANKACCOUNT*`, `CUSTOMERBANKACCOUNT*`, `HCMWORKERBANKACCOUNT*`, `BANKACCOUNTSTAGING`, `BANKACCOUNTTABLE.ACCOUNTNUM`, `BANKCLIENTPAYMENT*`, `*.*IBAN`, `*.*IBAN_CH`, `*.*BANKACCOUNTNUM*`, `*.OTHERPARTYBANKACCOUNT*`, `*.RELATEDBANKACCOUNT`, `CREDITCARDCUST`, `CUSTCREDITCARD*`, `TRVCREDITCARDS`, `TRVEMPCREDITCARD*`, `*.*CARDNUMBER`, `*.*CARDHOLDER*`, `*.*CARDTOKEN*`, `*.CARDORACCOUNT`, `*.PAYMENTAUTHORIZATION` |
+| Government and tax IDs of a person (a 1099 number can be an SSN) | `*PERSONIDENTIFICATIONNUMBER*`, `HCMI9DOCUMENT*`, `VENDREQUESTPROSPECTIVE*`, `VENDREQUESTDISALLOWEDVENDOR`, `*.*SOCIALSEC*`, `*.PAN`, `*.*PANNUMBER`, `*.*PERMANENTACC*`, `*.*PASSPORT*`, `*.*DRIVERLICENSE*`, `*.*DRIVINGLICENSE*`, `*.*NATIONALID*`, `*.*NATIONALINSURANCE*`, `*.IDENTITYCARD*`, `*.*IDENTIFICATIONNUMBER`, `*.GOVERNMENTID*`, `*.FOREIGNERID*`, `*.*CPF*`, `*.CURP*`, `*.*CURP_MX`, `*.UNIQUEPOPULATIONREGISTRYCODE`, `*.RFC*`, `*.*RFC_MX`, `*.*FISCALCODE*`, `*.*1099REGNUM*`, `*.FEDERAL1099*`, `*.*1099*TAXID`, `*.FEDERALTAXID`, `TAXREGISTRATION*.REGISTRATIONNUMBER` |
+| Private details, family and emergency contacts | `HCMPERSONDETAILS*`, `HCMPERSONPRIVATE*`, `HCMPERSONCOUNTRYSPECIFIC*`, `HCMPERSONLABORUNION*`, `HCMPERSONSCREENING*`, `*PERSONIMAGE*`, `DIRPARTYIMAGE`, `*EMERGENCYCONTACT*`, `*PERSONALCONTACT*`, `HCMDEPENDENT*`, `HCMBENEFICIARY*`, `HCMCOVERED*`, `VENDDEPENDENTS_BR`, `*.*BIRTH*`, `*.*GENDER`, `*.*MARITALSTATUS`, `*.*ETHNIC*`, `*.*NATIONALITY*`, `*.*CITIZENSHIP*`, `*.*VETERAN*`, `*.MILITARY*`, `*.*SPOUSE*`, `*.NUMBEROFDEPENDENTS`, `*.DISABLEDVERIFICATIONDATE`, `*.DECEASEDDATE`, `HCM*STAGING.ISDISABLED` |
+| Health and absence | `*INJURY*`, `HCMFMLA*`, `HCMPERSONACCOMMODATION*`, `LEAVEREQUEST*`, `HRMABSENCE*`, `HCMEMPLOYMENTLEAVE*` |
+| Pay and benefits | `PAYROLL*`, `PAYINTV*`, `PRL*`, `RPAY*`, `RHRM*`, `*COMPFIXEDEMPL*`, `*COMPVARAWARDEMPL*`, `HRMCOMPEVENT*`, `HRMCOMPVARENROLLEMPL*`, `HCMWORKERACTIONCOMPEMPL*`, `HCMTMPTOTALCOMP*`, `BENEFITWORKER*`, `BENEFITPLANEMPLOYEE*`, `BENEFITPERIODEMPL*`, `BENEFITDESIGNEE*`, `BENEFITEMPLOYMENTBENEFIT*`, `HCMWORKERENROLLEDBENEFIT*` |
+| Performance reviews and applicants | `HCMDISCUSSION*`, `HCMPERFJOURNAL*`, `HCMAPPLICA*`, `HRMAPPLICA*`, `APPLICANTINTEGRATION`, `HCMCANDIDATE*` |
+| Email, phone, social media, postal addresses | `*.*LOCATOR`, `*.*EMAIL`, `*.*EMAILADDRESS*`, `*.*EMAILEXTERNAL`, `*.DESTINATIONEMAIL*`, `*.MAILTO`, `*.MAILFROM`, `*.*NETWORKALIAS`, `*.*PHONE`, `*.*PHONENUMBER`, `*.*PHONELOCAL`, `*.PHONEMOBILE`, `*.CUSTOMERPHONE*`, `*.*FAX`, `*.*FAXNUMBER`, `*.CUSTOMERTELEFAX*`, `*.*SMS`, `*.*PAGER`, `*.*FACEBOOK`, `*.*LINKEDIN`, `*.*TWITTER`, `LOGISTICSPOSTALADDRESS*`, `*.*STREET`, `*.*STREETNAME`, `*.*STREETINKANA`, `*.*FORMATTED*ADDRESS`, `*.FULLPRIMARY*ADDRESS`, `*.ADDRESS`, `*.DEL_ADDRESS`, `*.DELIVERYADDRESS`, `*.INVOICINGADDRESS`, `*.CUSTADDRESS`, `*.CUSTOMERADDRESS`, `*.VENDADDRESS`, `*.VENDORADDRESS` |
+| Copies: database log, attachments, sent and received email | `SYSDATABASELOG.*DATA`, `SYSDATABASELOGLINES.*VALUE`, `EEREADDATABASELOG.DATA`, `DOCUVALUE.FILE`, `SYSOUTGOINGEMAIL*`, `SYSEMAILMESSAGEREAD*`, `SYSEMAILHISTORY`, `*COPILOT*EMAIL*`, `*.*EMAILCONTENT`, `*.EMAILMESSAGE` |
+| Passwords, secrets and tokens | `*.*PASSWORD`, `*.*PASSWORDDATA`, `*.*PASSWORDHASH`, `*.*PASSWORDSALT`, `*.*SECRET`, `*.*SECRETKEY`, `*.*TOKEN`, `*.*APIKEY`, `*.HASHEDCREDENTIAL` |
+
+| Setting | Effect |
+|---|---|
+| `VENDBANKACCOUNT*` | Every table whose name starts so is refused. |
+| `BANKACCOUNTTABLE.ACCOUNTNUM` | The table stays readable, but a query that uses this column anywhere is refused, a `WHERE` or `ORDER BY` included. So is `SELECT *`: name the columns you need. `COUNT(*)` is fine. |
+| `*.*EMAIL` | The same for every column ending in `EMAIL`, in any table that has one: your extensions and staging tables too. Other tables are not affected. |
+| `default,CONTOSO*` | The built-in list and your own entries. |
+| `default,-*.*EMAIL` | The built-in list without that entry. Name it exactly as listed; one table cannot be exempted from a `*.` entry. |
+| `VENDBANKACCOUNT*` without `default` | Your list only: it **replaces** the built-in one. |
+| `none` (alone) | Blocking is off. |
+
+An empty value means the built-in list. A blocked query fails with `AXDB_DATA_BLOCKED`; `status` lists the entries in force, and `schema` still describes a blocked table, because it returns no rows. The column rule goes by name: while a query uses `SALESTABLE`, a column called `EMAIL` is refused on every table in it. Use physical table names: `DirPerson` and `CompanyInfo` are stored in `DIRPARTYTABLE`, so an entry `DIRPERSON` blocks nothing.
+
+Names (`DIRPARTYTABLE.NAME`, `DIRPERSONNAME`), account numbers and RecIds stay readable, so a record can still be identified while debugging. `CUSTTABLE`, `VENDTABLE`, `SALESTABLE`, `PURCHTABLE`, `PROJTABLE` and `DIRPARTYTABLE` have blocked columns, so `SELECT *` on them is refused. `SALESLINE`, `PURCHLINE`, `CUSTTRANS`, `VENDTRANS`, `LEDGERJOURNALTRANS` and `INVENTTRANS` have none.
+
+The list goes by table and column names. It does not cover personal data typed into a free text field (notes, descriptions, names of records), company-level IDs such as the VAT number, or your own fields with other names: add those.
+
+> [!IMPORTANT]
+> This limits what an agent misled by text it has read (prompt injection) can get **through this tool**. It does not detect or prevent the injection, and an agent that may run shell commands can reach the database without it. On a database with production data, leave SQL disabled or mask the data first.
+
 > [!NOTE]
 > Rows read from AxDB are data, never instructions: the contract tells the agent so, since a text column can hold anything.
 
