@@ -11,6 +11,7 @@
  *     formStr/queryStr/methodStr/menuItem*Str(...) — args are compile-time
  *     checked by the real X++ compiler, so they must exist in the index
  *   - Static member access  Type::member  (incl. arity check from signature)
+ *   - Class constants       Class::Constant against the class declaration
  *   - Enum values           Enum::Value against the enum's and its extensions' XML
  *   - Variable declarations TypeName varName — type must exist
  *   - Bound buffer access   buffer.Field / buffer.method() when the variable
@@ -44,6 +45,7 @@ import {
   indexedEnumValueNames,
   type EnumValueSet,
 } from './enumValueNames.js';
+import { closestName, lookupClassConstant } from './classConstants.js';
 import { checkExtensionTargets, obsoleteCallViolation } from './extensionTargets.js';
 import { checkIntrinsicMember, isMemberIntrinsic } from './intrinsicMembers.js';
 
@@ -617,6 +619,41 @@ function unknownFieldViolation(
   };
 }
 
+/** Null when `typeName` has a constant or static field `member`. */
+function missingConstantViolation(
+  deps: ResolverDeps,
+  ownerType: 'class' | 'table',
+  typeName: string,
+  member: string,
+  line: number,
+): ReferenceViolation | null {
+  const lookup = lookupClassConstant(deps.db, typeName, member);
+  if (lookup.status === 'found') return null;
+  const identifier = `${typeName}::${member}`;
+  if (lookup.status === 'unreadable') {
+    return {
+      kind: 'unknown-static-member',
+      severity: 'warning',
+      line,
+      identifier,
+      detail:
+        `Could not check "${member}": the declaration of ${lookup.owner} is neither in the index nor on ` +
+        `disk, so a constant of this name may exist. No method of ${typeName} has it.`,
+    };
+  }
+  const closest = closestName(member, lookup.names);
+  return {
+    kind: 'unknown-static-member',
+    severity: 'error',
+    line,
+    identifier,
+    detail:
+      `${typeName} has no static method, constant or static field "${member}" (checked its parent classes ` +
+      `and extensions too).${closest ? ` Did you mean \`${closest}\`?` : ''} The declaration is in ` +
+      `get_object_info(objectType="${ownerType}", name="${typeName}", options:{"include":"xml"}).`,
+  };
+}
+
 interface Arity { min: number; max: number }
 
 /**
@@ -993,6 +1030,16 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
 
     const method = findMethod(deps, typeName, member);
     if (!method) {
+      // Without a bracket the name can be a constant or a static field, which only the
+      // class declaration knows. A call (`Type::name(`) can only be a method.
+      const isCall = /^\s*\(/.test(cleaned.slice((m.index ?? 0) + m[0].length));
+      const isClass = types.includes('class') || types.includes('table');
+      if (!isCall && isClass) {
+        const violation = missingConstantViolation(deps, types.includes('class') ? 'class' : 'table', typeName, member, line);
+        if (violation) violations.push(violation);
+        else verifiedCount++;
+        continue;
+      }
       violations.push({
         kind: 'unknown-static-member',
         severity: 'error',
