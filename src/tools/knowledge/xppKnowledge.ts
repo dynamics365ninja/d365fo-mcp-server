@@ -416,8 +416,8 @@ ttscommit; // ← will crash: tts level mismatch`,
       },
       {
         label: 'insert_recordset',
-        code: `insert_recordset tmpTable (AccountNum, Name)
-    select AccountNum, Name
+        code: `insert_recordset tmpTable (AccountNum, CustGroup)
+    select AccountNum, CustGroup
     from custTable
     where custTable.CustGroup == 'DOM';`,
       },
@@ -431,7 +431,7 @@ while select custTable
 {
     tmp.clear();
     tmp.AccountNum = custTable.AccountNum;
-    tmp.Name       = custTable.Name;
+    tmp.CustGroup  = custTable.CustGroup;
     insertList.add(tmp);
 }
 
@@ -470,17 +470,18 @@ CustTrans custTrans;
 // ✅ Assign to variable before WHERE — never call functions directly in WHERE conditions
 TransDate cutoffDate = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone()) - 30;
 
-while select AccountNum, Name from custTable
+while select AccountNum, Party from custTable
     exists join custTrans
         where custTrans.AccountNum == custTable.AccountNum
            && custTrans.TransDate  >= cutoffDate
 {
-    info(strFmt('%1 - %2', custTable.AccountNum, custTable.Name));
+    // CustTable has no Name field: the name is in DirPartyTable, name() reads it through Party
+    info(strFmt('%1 - %2', custTable.AccountNum, custTable.name()));
 }`,
       },
       {
         label: 'SysQuery dynamic range',
-        code: `Query query = new Query(queryStr(CustTableListPage));
+        code: `Query query = new Query(queryStr(CustTable));
 QueryBuildDataSource qbds = query.dataSourceTable(tableNum(CustTable));
 SysQuery::findOrCreateRange(qbds, fieldNum(CustTable, CustGroup)).value('DOM');
 QueryRun qr = new QueryRun(query);
@@ -551,14 +552,14 @@ final class CustTable_MyModel_Extension
 final class SalesFormLetter_MyModel_Extension
 {
     /// <summary>
-    /// Extends posting logic with custom dimension validation.
+    /// Extends the posting run with custom dimension validation.
     /// </summary>
-    protected void postInvoice()
+    public void run()
     {
         // Pre-processing
         this.myValidateDimensions();
 
-        next postInvoice();
+        next run();
 
         // Post-processing
         this.myUpdateCustomStatus();
@@ -785,6 +786,7 @@ class MyReportDP extends SrsReportDataProviderBase
       'CLR interop: catch(Exception::CLRError) then use CLRInterop::getLastException() for details',
       'Global::error() = same as error() — both post to infolog',
       'NEVER swallow exceptions silently — at minimum log them',
+      'Transient database connection errors have a standard retry: catch (Exception::TransientSqlConnectionError) { if (SysTransientSqlConnectionErrorHandler::retryTransientSqlConnectionError()) { retry; } throw; } — the helper counts the attempts and waits 5 seconds, then longer, up to a minute (188 calls in 126 shipped files). Use it in batch and long-running code that is safe to run again',
       'After catching UpdateConflict: retry or throw UpdateConflictNotRecovered',
     ],
     examples: [
@@ -938,7 +940,7 @@ class MyReportDP extends SrsReportDataProviderBase
       },
       {
         label: 'Consuming an extensible enum safely in X++',
-        code: `MyVehicleCategory category = vehicle.Category;
+        code: `MyVehicleCategory category = myVehicle.Category;
 
 // ✅ Switch on the symbolic literal — resilient to extension values
 switch (category)
@@ -1289,13 +1291,14 @@ MyRentEquipmentId newId = numSeq.num();
       'Financial dimensions in D365FO are multi-part keys stored as RecId references to DimensionAttributeValueSet. ' +
       'Never work with dimension strings directly — always use the LedgerDimensionFacade or DimensionAttributeValueSetStorage APIs.',
     rules: [
-      'DefaultDimension field (Int64): RecId pointing to DimensionAttributeValueSet — stores the account structure combination',
-      'LedgerDimension field (Int64): RecId pointing to DimensionAttributeValue — full main account + dimensions combined',
+      'DefaultDimension field (Int64, EDT DimensionDefault): RecId of a DimensionAttributeValueSet — dimension values without a main account',
+      'LedgerDimension field (Int64, EDT LedgerDimensionAccount): RecId of a DimensionAttributeValueCombination — the main account and its dimensions, in the order of an account structure',
       'To read dimension values: use DimensionAttributeValue::find() and DimensionAttributeValueSetStorage',
       'To create/update default dimensions: use DimensionAttributeValueSetStorage (find → addItem → save). There is no DimensionDefaultingService class',
-      'To merge two dimension sets: DimensionAttributeValueSetStorage.mergeValues()',
-      'To get the display string of a DefaultDimension: use DimensionAttributeValueSetStorage.toString()',
-      'To get the display string of a LedgerDimension: use DimensionAttributeValue::find(recId).getValue()',
+      'To merge default dimensions: LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(first, second) — the first set wins where both have a value. To copy one dimension from another set: serviceReplaceAttributeValue(target, source, dimensionAttributeRecId). DimensionAttributeValueSetStorage has no mergeValues() and no toString()',
+      'To build the account a posting needs: LedgerDimensionFacade::serviceCreateLedgerDimension(defaultAccountRecId, defaultDimension1, defaultDimension2, …) — a main account with default dimensions becomes a LedgerDimension',
+      'To read a DefaultDimension: DimensionAttributeValueSetStorage::find(recId), then elements() with getAttributeByIndex(i) / getDisplayValueByIndex(i), or getDisplayValueByDimensionAttribute(attributeRecId) for one dimension',
+      'To read a LedgerDimension: LedgerDimensionFacade::getDisplayValueForLedgerDimension(ledgerDimension) for the string, getMainAccountFromLedgerDimension() / getMainAccountIdFromLedgerDimension() for the main account, getDefaultDimensionFromLedgerDimension() for its dimensions',
       'NEVER store dimension strings in custom fields — always use DefaultDimension (Int64 EDT) referencing DimensionAttributeValueSet',
       'The Financial dimensions FastTab is a FORM CONTROL (DimensionEntryControl, added in the form design over the DefaultDimension field) — not a controller class you construct in init(). There is no DimensionDefaultingController',
       'DimensionController is the abstract base behind the dimension entry controls (segment validation, account structure) — subclass it only for custom account-type controls',
@@ -1312,10 +1315,9 @@ DimensionAttributeValueSetStorage dimStorage =
 int dimCount = dimStorage.elements();
 for (int i = 1; i <= dimCount; i++)
 {
-    DimensionAttribute    dimAttr  = DimensionAttribute::find(dimStorage.getAttributeRecId(i));
-    DimensionAttributeValue dimVal = DimensionAttributeValue::find(dimStorage.getValueRecId(i));
+    DimensionAttribute    dimAttr  = DimensionAttribute::find(dimStorage.getAttributeByIndex(i));
 
-    info(strFmt('%1 = %2', dimAttr.Name, dimVal.getValue()));
+    info(strFmt('%1 = %2', dimAttr.Name, dimStorage.getDisplayValueByIndex(i)));
 }`,
       },
       {
@@ -1481,7 +1483,7 @@ changeCompany("DAT")
     select firstonly custTable
         where custTable.AccountNum == '1001';
 }
-info(custTable.Name); // data from DAT company`,
+info(custTable.CustGroup); // data from DAT company`,
       },
       {
         label: 'crosscompany select',
@@ -1490,13 +1492,13 @@ container companies = ["DAT", "USMF", "DEMF"];
 
 // ✅ Query across multiple companies
 while select crosscompany : companies
-    AccountNum, Name, DataAreaId from custTable
+    AccountNum, CustGroup, DataAreaId from custTable
     where custTable.CustGroup == 'DOM'
 {
     info(strFmt('%1 | %2 | %3',
         custTable.DataAreaId,
         custTable.AccountNum,
-        custTable.Name));
+        custTable.CustGroup));
 }`,
       },
     ],
@@ -2020,8 +2022,8 @@ class MyServiceTest extends SysTestCase
       'Global::error/warning/info: same as bare functions (Global:: prefix is valid but redundant)',
       'To capture infolog output programmatically (testing/logging): snapshot infolog.infologData() and walk it with SysInfologEnumerator::newData() — there is no SysInfoLogScope class',
       'NEVER use print statement — it only shows in job output, not infolog',
-      'For Azure Application Insights telemetry: use Microsoft.ApplicationInsights NuGet — not available in standard X++ without NuGet reference',
-      'Structured telemetry: use SysGlobalTelemetry (logTrace / logEvent / logMetric / logMetricWithCustomProperties) — there is NO SysTelemetry class; for richer App Insights logging use SysApplicationInsightsTelemetryLogger (Monitoring and Telemetry model)',
+      'Structured telemetry: SysApplicationInsightsTelemetryLogger::instance() (package MonitoringAndTelemetry, add the model reference) with trackEvent(SysApplicationInsightsEventTelemetry::newFromEventIdName(id, name)), trackMetric(id, value), trackMetricWithDimensions(…), trackTrace(…) and trackException(…). SysGlobalTelemetry.logEvent/logMetric/logTrace are OBSOLETE since 12/2023, and there is no SysTelemetry class',
+      'A custom property on an event is a class: extend SysApplicationInsightsProperty, return [key, SysApplicationInsightsComplianceDataType::SystemMetadata] from initialize(), and pass an instance to addProperty(). By default only SystemMetadata and OII are sent, not CustomerContent or EUPI',
       'BatchHeader.addRuntimeTask() adds a task to the job that is running (see the parallel batch topic). It gives no progress feedback',
       'Infolog messages in batch: saved to BatchHistory — accessible via Batch jobs > History',
       'NEVER log sensitive data (passwords, connection strings, PII) — use masked/hashed values',
@@ -2093,13 +2095,14 @@ str country = addrView.CountryRegionId;`,
         code: `// Read primary email using LogisticsElectronicAddress
 DirPartyRecId               partyRecId = vendTable.Party;
 LogisticsElectronicAddress  email;
+DirPartyLocation            partyLocation;
 
 select firstonly email
-    join DirPartyLocation
-    where DirPartyLocation.Party       == partyRecId
-       && DirPartyLocation.IsPrimary   == NoYes::Yes
-    && email.Location == DirPartyLocation.Location
-       && email.Type    == LogisticsElectronicAddressMethodType::Email;
+    where email.Type == LogisticsElectronicAddressMethodType::Email
+    exists join partyLocation
+        where partyLocation.Location  == email.Location
+           && partyLocation.Party     == partyRecId
+           && partyLocation.IsPrimary == NoYes::Yes;
 
 str emailAddr = email.Locator;`,
       },
@@ -2118,7 +2121,7 @@ str emailAddr = email.Locator;`,
       'factory ATTRIBUTE class (extends SysAttribute implements SysExtensionIAttribute) that each concrete class ' +
       'is decorated with, and a lookup via SysExtensionAppClassFactory.',
     rules: [
-      'Define an interface (or abstract base class) for the strategy: interface IMyStrategy { void execute(); }',
+      'Define an interface (or abstract base class) for the strategy: interface IMyStrategy { void execute() { } }',
       'Create an extensible enum (IsExtensible true) with one value per strategy',
       'Write ONE factory attribute per strategy family: `class MyProcessorAttribute extends SysAttribute implements SysExtensionIAttribute`, taking the enum value in new() and returning a unique parmCacheKey()',
       'Decorate each concrete class with that attribute: [MyProcessorAttribute(MyProcessorType::Express)]',
@@ -2140,7 +2143,10 @@ str emailAddr = email.Locator;`,
 // 2. Abstract base the factory resolves against
 public abstract class MyProcessorBase
 {
-    public abstract void process(MyTable _record);
+    // An abstract method has an empty body, not a semicolon
+    public abstract void process(MyTable _record)
+    {
+    }
 }
 
 // 3. Factory attribute — the registration mechanism
@@ -2299,7 +2305,7 @@ rate = ExchangeRateHelper::getExchangeRate1_Static(Ledger::current(), fromCurren
 public final class MyBusinessEventContract extends BusinessEventsContract
 {
     private SalesId salesId;
-    private AmountMST totalAmount;
+    private CustAccount custAccount;
 
     public static MyBusinessEventContract newFromSalesTable(SalesTable _salesTable)
     {
@@ -2311,7 +2317,7 @@ public final class MyBusinessEventContract extends BusinessEventsContract
     private void initialize(SalesTable _salesTable)
     {
         salesId     = _salesTable.SalesId;
-        totalAmount = _salesTable.SalesBalance;
+        custAccount = _salesTable.CustAccount;
     }
 
     [DataMemberAttribute('SalesId'),
@@ -2389,7 +2395,7 @@ MySalesConfirmedBusinessEvent::newFromSalesTable(salesTable).send();`,
         code: `// Run an ER format programmatically and return the output as a file
 using Microsoft.Dynamics365.LocalizationFramework;
 
-public static void runErFormat(ERFormatMappingID _formatMappingId, FilePath _outputPath)
+public static void runErFormat(ERFormatMappingID _formatMappingId, FilePath _outputPath, str _documentId)
 {
     ERIFormatMappingRun formatRun = ERObjectsFactory::createFormatMappingRunByFormatMappingId(
         _formatMappingId,
@@ -2892,6 +2898,7 @@ dim = InventDim::findOrCreate(dim);
       'The feature class is a singleton: private new(), private static void TypeNew() assigning `instance`, and a public static instance() returning it',
       'IFeatureMetadata members are INSTANCE methods, all marked [Hookable(false)]: label(), summary(), module(), isEnabledByDefault(), canDisable(), learnMoreUrl(). The description shown in the workspace is summary() — there is no description()',
       'Check at runtime: FeatureStateProvider::isFeatureEnabled(MyFeature::instance()) — it takes the feature INSTANCE (IFeature), not classStr()',
+      'In a file with `using Microsoft.Dynamics.ApplicationPlatform.FeatureExposure;` (every feature class has it) write Dynamics.AX.Application.FeatureStateProvider::isFeatureEnabled(...): the namespace has a class of the same name, and xppc answers "Ambiguous reference to type \'FeatureStateProvider\'"',
       'Convention: wrap that call in a static isEnabled() on the feature class so callers never touch FeatureStateProvider directly',
       'NEVER call isFeatureEnabled() inside a tight loop — cache the result in a local variable',
       'Feature states: Enabled, Disabled, EnabledByDefault (user can still disable when canDisable() returns true)',
@@ -2966,7 +2973,8 @@ public final class MyEnhancedValidationFeature implements IFeatureMetadata
     // Convention: callers use this, never FeatureStateProvider directly.
     internal static boolean isEnabled()
     {
-        return FeatureStateProvider::isFeatureEnabled(MyEnhancedValidationFeature::instance());
+        // Qualified: the imported FeatureExposure namespace has a FeatureStateProvider too
+        return Dynamics.AX.Application.FeatureStateProvider::isFeatureEnabled(MyEnhancedValidationFeature::instance());
     }
 }`,
       },
@@ -3405,7 +3413,7 @@ public boolean modified()
       {
         label: 'Runtime config key check',
         code: `// Check if a configuration key is enabled at runtime
-if (isConfigurationKeyEnabled(configurationKeyNum(WHSAdvanced)))
+if (isConfigurationKeyEnabled(configurationKeyNum(WHSandTMS)))
 {
     // WHS advanced features are available
     this.processAdvancedWHS();
@@ -3861,9 +3869,9 @@ SysQuery::findOrCreateRange(
       'FormDataSource.executeQuery(): fires on each refresh — modify query dynamically here (e.g., based on active record)',
       'FormDataSource.active(): fires when cursor moves to a new record — update dependent data sources or UI state',
       'FormDataSource.validateWrite(): custom validation before save — return false to prevent save',
-      'FormDataSource.write(): post-save logic — record is already committed when this fires',
+      'FormDataSource.write() IS the save: code before super() (or next) can still change the record, code after it runs once the record is written, inside the same transaction — so it is not committed yet',
       'FormControl.clicked(): button click handler. FormControl.modified(): field value changed handler',
-      'FormDataSource.research(retainPosition: true): refresh grid keeping cursor position (preferred over executeQuery for UI refresh)',
+      'FormDataSource.research(true): refresh grid keeping cursor position (preferred over executeQuery for UI refresh)',
       'element.args(): access caller context (menu item, record, enum parameter passed via Args)',
       'FormDataSource.queryBuildDataSource(): access underlying QueryBuildDataSource for runtime range manipulation',
       'element.design().controlName(formControlStr(MyForm, MyControl)): access control instance by name at runtime',
@@ -3901,31 +3909,21 @@ SysQuery::findOrCreateRange(
     ],
     examples: [
       {
-        label: 'XLSX — OpenXML SDK over an uploaded stream',
-        code: `using DocumentFormat.OpenXml.Packaging;
-using DocumentFormat.OpenXml.Spreadsheet;
+        label: 'XLSX — EPPlus over an uploaded stream',
+        code: `using OfficeOpenXml;
 
 public void readExcel(System.IO.Stream _stream)
 {
-    SpreadsheetDocument doc = SpreadsheetDocument::Open(_stream, false);
-    try
+    using (ExcelPackage package = new ExcelPackage(_stream))
     {
-        WorkbookPart       wbPart = doc.get_WorkbookPart();
-        WorksheetPart      wsPart = wbPart.get_WorksheetParts().get_Item(0);
-        DocumentFormat.OpenXml.OpenXmlReader reader =
-            DocumentFormat.OpenXml.OpenXmlReader::Create(wsPart);
+        ExcelWorksheet sheet   = package.get_Workbook().get_Worksheets().get_Item(1);   // 1-based
+        int            lastRow = sheet.get_Dimension().get_End().get_Row();
 
-        while (reader.Read())
+        for (int row = 2; row <= lastRow; row++)   // row 1 is the header
         {
-            if (reader.get_ElementType() == typeof(Row))
-            {
-                // read cells of the row …
-            }
+            str itemId = sheet.get_Cells().get_Item(row, 1).get_Text();
+            // …
         }
-    }
-    finally
-    {
-        doc.Dispose();
     }
 }`,
       },
@@ -4290,7 +4288,7 @@ controller.startOperation();`,
     rules: [
       'OCC is controlled by the table property OccEnabled (default Yes). With OCC on, a select does NOT hold an update lock; the lock is taken only at update time',
       'RecVersion: a hidden column the kernel bumps on every update; if it changed between your select and update, the kernel throws Exception::UpdateConflict',
-      'forupdate + optimisticlock: default modern pattern — select forupdate optimisticlock, then update; re-read (reread()) inside the catch on UpdateConflict',
+      'select forupdate is the default: with OccEnabled it already uses optimistic concurrency. Write ONE lock hint per buffer — forupdate, optimisticlock, pessimisticlock and repeatableread do not combine ("The optimisticLock, pessimisticLock, repeatableRead, and forUpdate hints are mutually exclusive"). optimisticlock and pessimisticlock also select for update; use them only to override the table\'s OccEnabled',
       'pessimisticlock: takes the lock at select time (blocks other writers) — use only for genuine hotspots where retry churn is worse than blocking',
       'UpdateConflict handling: catch (Exception::UpdateConflict) → reread() the record, re-apply your change, retry; if retries are exhausted the kernel throws UpdateConflictNotRecovered',
       'NEVER disable OccEnabled to "avoid" conflicts — it serialises writers and hurts throughput; fix the retry logic instead',
@@ -4307,7 +4305,7 @@ CustTable custTable;
 try
 {
     ttsbegin;
-    select forupdate optimisticlock custTable
+    select forupdate custTable
         where custTable.AccountNum == _accountNum;
 
     custTable.CreditMax += 1000;
@@ -4337,10 +4335,10 @@ catch (Exception::UpdateConflict)
         label: 'UnitOfWork for related inserts',
         code: `UnitOfWork uow = new UnitOfWork();
 
-MyHeader header = new MyHeader();
+MyHeader header;    // a table buffer is declared, never created with new
 header.OrderId = 'ORD-001';
 
-MyLine line = new MyLine();
+MyLine line;
 line.ItemId = 'A-001';
 
 // header inserted before line — UnitOfWork orders by relation
@@ -4371,6 +4369,7 @@ uow.saveChanges();`,
       'SysGlobalObjectCache (kernel class): explicit cross-session server cache — insert(owner, key, value) / find(owner, key), key and value being containers; find() answers conNull() on a miss; remove(owner, key) or clear(owner) to invalidate. Use for expensive computed/config values, never for volatile transactional data',
       'RecordViewCache (kernel class): construct with a select-forupdate buffer to pre-load a set of records into memory once, then repeated while-select/find on the same criteria read from memory — ideal for tight loops re-reading the same working set',
       'Display/edit method caching: mark expensive display methods with [SysClientCacheDataMethodAttribute(true)] so the client caches the value instead of round-tripping per repaint',
+      'SysTransactionScopeCache: a cache that lives as long as the current transaction, so it needs no invalidation of its own — set(scope, key, value), get(scope, key, default), isSet, remove, clear; the scope is by convention classStr() of the owner. Outside a transaction set() stores nothing. Use it for a value several methods of one posting look up again',
       'NEVER cache security-sensitive or per-user data in SysGlobalObjectCache with a Global scope — leaks across companies/users',
     ],
     examples: [
@@ -4579,7 +4578,7 @@ if (deserialized == effective.ValidFrom)
       'fully qualified everywhere because no `using` alias was declared.',
     rules: [
       'Declare `using System.Text;` above the class declaration to shorten names; without it every CLR type must be fully qualified (System.Text.StringBuilder)',
-      'Do NOT mark the method `server`: xppc compiles the modifier but answers "The \'Server\' keyword has been deprecated, please remove it from the method definition" — in finance and operations all X++ already runs on the AOS tier. What still matters is that the assembly is referenced by the model and deployed with it',
+      'Do NOT mark the method `server`: xppc compiles the modifier but answers "The \'Server\' keyword has been deprecated, please remove it from the method definition" — and from 10.0.50 on it is a compile error. In finance and operations all X++ already runs on the AOS tier. What still matters is that the assembly is referenced by the model and deployed with it',
       'Assert interop permission before calling out: new InteropPermission(InteropKind::ClrInterop).assert(); — required for CAS-protected interop, and it documents the boundary',
       'Catch CLR failures with `catch (Exception::CLRError)` and pull the real message from CLRInterop::getLastException() — a bare `catch (Exception::Error)` will NOT catch a CLR exception and the diagnostic is lost',
       'The typed form catches one .NET exception type, but the variable must be DECLARED first and the catch names it alone: `System.ArgumentException ex; try { … } catch (ex) { error(ex.Message); }`. C#-style `catch (System.ArgumentException ex)` is a parse error ("\')\' expected")',
@@ -5084,7 +5083,7 @@ if (isAdmin || (isOwner && isEnabled))
       'Loops: while, do { } while (…);, for (init; test; increment) — break exits the innermost loop, continue jumps to the next iteration',
       'break inside a switch that sits inside a loop exits only the SWITCH — use a flag or restructure to leave the loop',
       'pause, window, tableLock and changeSite were REMOVED — they are no longer keywords, so xppc reports them as syntax errors ("Invalid token", "does not denote a class, a table, or an extended data type"). print and breakpoint still compile but go nowhere useful in the cloud — use info() with a label',
-      'client and server modifiers still COMPILE, with a deprecation warning ("The \'Client\' keyword has been deprecated, please remove it from the method definition") — delete them in new code; everything runs on the AOS tier',
+      'client and server modifiers still COMPILE, with a deprecation warning ("The \'Client\' keyword has been deprecated, please remove it from the method definition") — and from 10.0.50 on they are a compile ERROR. Delete them; everything runs on the AOS tier',
       'Assignment operators are = += -= *= /= and the ++ / -- STATEMENTS. *= and /= compile (the platform ships 59 uses); ++ and -- have no value, so `int y = i++;` is a syntax error ("\';\' expected") — increment on its own line',
     ],
     examples: [
@@ -5695,6 +5694,7 @@ public class MyPostingContract implements SysOperationInitializable, SysOperatio
       {
         label: 'The argument counts that are easy to get wrong',
         code: `// strFind/strScan/strNFind take FOUR arguments — text, characters, start, count
+str line = 'A-100,12';
 int pos = strFind(line, ',', 1, strLen(line));
 
 // subStr is 1-based: position, then LENGTH (not an end index)
@@ -6356,6 +6356,218 @@ ttscommit;`,
     sources: [
       { kind: 'runtime', platform: '10.0.2919.42', date: '2026-12-21', note: 'verified in-field: SimpleListDetails_DetailsHeader breaks build; ButtonGroup DataSource confirmed from InventPosting shipped metadata' },
       { kind: 'code', path: 'src/knowledge/formPatterns/catalog/topLevel/simpleListDetails.ts' },
+    ],
+  },
+  {
+    id: 'computed-columns',
+    title: 'Computed Columns & Virtual Fields (SysComputedColumn, views and data entities)',
+    keywords: ['computed column', 'computed field', 'computed columns', 'syscomputedcolumn', 'viewmethod', 'view method',
+               'computedfieldmethod', 'virtual field', 'unmapped field', 'iscomputedfield', 'returnfield', 'returnliteral',
+               'view computed'],
+    summary:
+      'A computed column is a static X++ method that returns a piece of T-SQL for one column of a view or a data entity. ' +
+      'SysComputedColumn builds the text. The method runs at database synchronization, not when the row is read.',
+    rules: [
+      'The method: private static str myColumn() on the view or entity, no parameters. It returns SQL text, built with SysComputedColumn — returnField 3,848 calls in 998 shipped files, returnLiteral 3,793, `if` 1,863, comparisonField 1,758, equalExpression 1,710',
+      'It runs ONCE, when the view is created at synchronization. Nothing from the session belongs in it: the current user, the company, a parameter record or today() would be frozen into the view until the next sync. For the current date use SysComputedColumn::getCurrentDate() / getCurrentUtcDate(), which are SQL expressions',
+      'returnField(viewOrEntityName, dataSourceName, fieldName) is the column to return; comparisonField(…) with the same arguments is that column inside a comparison. Pass tableStr(MyView), identifierStr(DataSourceName) and fieldStr(MyTable, MyField): the data source is the NAME in the query, not the table',
+      'returnLiteral(value) is a constant to return; comparisonLiteral(value) is a constant to compare with. An enum value goes in as it is: comparisonLiteral(SalesStatus::Invoiced)',
+      'Conditions: if(condition, then, else) with equalExpression, notEqualExpression, isNullExpression, isNotNullExpression, compareExpressions(left, \'>\', right), and2 / or2 for two conditions. More branches: switch(control, Map of comparison → result, default). Arithmetic: add, subtract, multiply, divide, abs, negative; aggregates: sum, count, min, max; dates: getDateDiff, getDateAdd; types: cast(expression, \'NVARCHAR(20)\')',
+      'A field of an OUTER-joined data source is NULL for a row without a match, and X++ does not expect NULL: wrap it in if(isNullExpression(field), returnLiteral(\'\'), field)',
+      'In a view, the field is AxViewFieldComputedString / …Real / …Int64 / … with <ViewMethod>myColumn</ViewMethod>. In an entity it is AxDataEntityViewUnmappedFieldString / …Real / … with <ComputedFieldMethod>myColumn</ComputedFieldMethod>',
+      'IsComputedField on an unmapped entity field defaults to Yes (computed). No makes it a VIRTUAL field: X++ fills it in postLoad() and reads it in mapEntityToDataSource(). A virtual field cannot be filtered or sorted by and costs a call per row, so use a computed column wherever SQL can express the value',
+      'A computed column is read-only. For a value users can also write, use a virtual field',
+      'If the method throws during synchronization the column becomes NULL and the sync log has a warning: when a column is always empty, read the log first',
+      'Configuration keys are not checked for you: when the source field can be switched off, test isConfigurationkeyEnabled(configurationKeyNum(…)) in the method and return a literal',
+      'A display method cannot be used in an entity or a view, so this is its replacement there',
+    ],
+    examples: [
+      {
+        label: 'Amount in a view, zero for a missing outer-joined row',
+        code: `// On the view MyInvoiceView; its query has the data source CustInvoiceTrans, outer joined
+private static str lineAmount()
+{
+    str amount = SysComputedColumn::comparisonField(
+        tableStr(MyInvoiceView), identifierStr(CustInvoiceTrans), fieldStr(CustInvoiceTrans, LineAmountMST));
+
+    return SysComputedColumn::if(
+        SysComputedColumn::isNullExpression(amount),
+        SysComputedColumn::returnLiteral(0),
+        amount);
+}`,
+      },
+      {
+        label: 'Yes/No column from an enum comparison',
+        code: `private static str isInvoiced()
+{
+    return SysComputedColumn::if(
+        SysComputedColumn::equalExpression(
+            SysComputedColumn::comparisonField(
+                tableStr(MySalesOrderEntity), identifierStr(SalesTable), fieldStr(SalesTable, SalesStatus)),
+            SysComputedColumn::comparisonLiteral(SalesStatus::Invoiced)),
+        SysComputedColumn::returnLiteral(NoYes::Yes),
+        SysComputedColumn::returnLiteral(NoYes::No));
+}`,
+      },
+    ],
+    related: ['data-entity-methods', 'display-edit-methods', 'data-entities', 'query-object-model'],
+    sources: [
+      { kind: 'learn', url: 'https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/data-entities/data-entity-computed-columns-virtual-fields', msDate: '2026-12-29' },
+      { kind: 'xppc', version: '7.0.7996.33', date: '2026-12-30', note: 'both examples compiled against placeholder views; call counts from the shipped AOT' },
+    ],
+  },
+  {
+    id: 'ai-tools-custom-api',
+    title: 'AI Tools — X++ Business Logic as a Dataverse Custom API (ICustomAPI)',
+    keywords: ['ai tool', 'ai plugin', 'icustomapi', 'customapi', 'custom api', 'aipluginoperation', 'aipluginoperationattribute',
+               'customapirequestparameter', 'customapiresponseproperty', 'copilot', 'copilot studio', 'agent action',
+               'erp mcp', 'api_invoke_action'],
+    summary:
+      'An agent or Copilot can call X++ through a class that implements ICustomAPI: the class is the contract and the action, ' +
+      'an action menu item with the usual security makes it callable. 47 shipped classes follow the same shape.',
+    rules: [
+      'The class carries three attributes, in the shipped order: [CustomAPI(\'Name\', \'Description\')], [AIPluginOperationAttribute], [DataContract]; it is final and implements ICustomAPI',
+      'The two CustomAPI texts are what the model reads to choose the tool, so say what it does and when to use it. They are plain strings, not labels',
+      'An input is a parm method with [CustomAPIRequestParameter(\'description\', isOptional), DataMember(\'name\')]. The second argument is isOptional: false means the caller must send it',
+      'An output is a parm method with [CustomAPIResponseProperty(\'description\'), DataMember(\'name\')]; run() fills it',
+      'Use primitives: about four of five shipped parameters are str, the rest int, boolean, real and RecId. A list goes in or out as a JSON string, and its description names the properties',
+      'public void run(Args _args) does the work. Validate the inputs and throw error("@Label") with a message the agent can act on. The caller chooses nothing for you: a tool that depends on the company takes a legal entity parameter and runs in changecompany',
+      'Security is that of the menu item: create an action menu item for the class (Object Type Class), put it in a privilege with Invoke access, and that privilege in a duty and a role. Without it the call is refused',
+      'To publish it to Dataverse, synchronize on the page Synchronize Dataverse Custom APIs (feature "(Preview) Custom API Generation"). Learn also describes the manual way: a Custom API bound to the plug-in type Microsoft.Dynamics.Fno.Copilot.Plugins.InvokeFnoCustomAPI',
+      'New attributes are not seen until the extension cache is cleared: after a deployment call the SysFlushAOD class or restart the AOS',
+      'The Dynamics 365 ERP MCP server finds the same classes with api_find_actions and runs them with api_invoke_action',
+      'This is a preview feature on Learn: check the current page before you promise it for production',
+    ],
+    examples: [
+      {
+        label: 'Tool with a required input and an output',
+        code: `[CustomAPI('Get customer credit limit', 'Returns the credit limit of one customer in a legal entity.')]
+[AIPluginOperationAttribute]
+[DataContract]
+public final class MyCreditLimitCustomAPI implements ICustomAPI
+{
+    private str  legalEntity;
+    private str  customerAccount;
+    private real creditLimit;
+
+    [CustomAPIRequestParameter('The legal entity, for example USMF.', false),
+     DataMember('legalEntity')]
+    public str parmLegalEntity(str _legalEntity = legalEntity)
+    {
+        legalEntity = _legalEntity;
+        return legalEntity;
+    }
+
+    [CustomAPIRequestParameter('The customer account number.', false),
+     DataMember('customerAccount')]
+    public str parmCustomerAccount(str _customerAccount = customerAccount)
+    {
+        customerAccount = _customerAccount;
+        return customerAccount;
+    }
+
+    [CustomAPIResponseProperty('The credit limit in the accounting currency.'),
+     DataMember('creditLimit')]
+    public real parmCreditLimit(real _creditLimit = creditLimit)
+    {
+        creditLimit = _creditLimit;
+        return creditLimit;
+    }
+
+    public void run(Args _args)
+    {
+        changecompany (legalEntity)
+        {
+            CustTable custTable = CustTable::find(customerAccount);
+
+            if (!custTable)
+            {
+                throw error("@ContosoExt:CustomerNotFound");
+            }
+
+            creditLimit = custTable.CreditMax;
+        }
+    }
+}`,
+      },
+    ],
+    related: ['custom-services', 'power-platform-integration', 'security-privileges-duties'],
+    sources: [
+      { kind: 'learn', url: 'https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/copilot/copilot-ai-plugins', msDate: '2026-12-29' },
+      { kind: 'xppc', version: '7.0.7996.33', date: '2026-12-30', note: 'the example compiled; shape counted over the 47 shipped ICustomAPI classes' },
+    ],
+  },
+  {
+    id: 'business-logic-idioms',
+    title: 'Standard Helpers in Business Logic (country, caller, selection, worker, units)',
+    keywords: ['idiom', 'standard helper', 'country region', 'localization', 'syscountryregioncode', 'islegalentityincountryregion',
+               'iso country', 'formdatautil', 'getformdatasource', 'refresh caller', 'multiselectionhelper', 'multi select',
+               'marked records', 'wronguseoffunction', 'missingrecord', 'missingparameter', 'current worker', 'hcmworkerlookup',
+               'unit conversion', 'ecoresproductunitconverter', 'empty guid', 'emptyguid', 'null date'],
+    summary:
+      'What shipped business logic calls for the questions that come up in every module. Each helper below is used in ' +
+      'hundreds to thousands of shipped files; use it instead of writing your own.',
+    rules: [
+      'Country-specific code: SysCountryRegionCode::isLegalEntityInCountryRegion([#isoCZ]) with #ISOCountryRegionCodes in the class or method (5,942 calls in 1,982 files). The argument is a CONTAINER, so several countries are one call: [#isoCZ, #isoSK]. For the code itself: SysCountryRegionCode::countryInfo()',
+      'For the country of a counterparty instead of the company: SysCountryRegionCode::isPartyInCountryRegion(partyRecId, [..]) or isLocationInCountryRegion(locationRecId, [..])',
+      'Refresh the calling form after an action: FormDataUtil::getFormDataSource(_args.record()) returns the FormObjectSet of the record, or null when it does not come from a form (2,546 calls in 1,545 files). Test it, then research(true) — reloads and keeps the position — or reread() + refresh() for the one record',
+      'Guard in main(): when _args has no record of the expected table, throw error(Error::wrongUseOfFunction(funcName())) (6,978 calls in 4,224 files). Error::missingRecord(tableStr(…)) and Error::missingParameter(this) are the messages for the two neighbouring cases',
+      'Every record the user marked: MultiSelectionHelper::construct(), parmDatasource(formDataSource), then getFirst() and getNext() until the buffer is empty. Without a marked row getFirst() is the active record. createQueryRanges(qbds, fieldStr(…)) puts the selection into a query',
+      'The worker of the signed-in user: HcmWorkerLookup::currentWorker() returns the RecId, 0 when the user is not linked to one',
+      'Unit conversion of a released product: EcoResProductUnitConverter::convertGivenUnitSymbolsForReleasedProduct(itemId, inventDimId, qty, fromSymbol, toSymbol). It respects product-specific conversions and rounds to the unit\'s decimals by default',
+      'Empty values by name: dateNull(), utcDateTimeNull(), emptyGuid() — comparing a GUID with an empty string is not a test for an empty GUID. The "no end" date is maxDate() or DateTimeUtil::maxValue()',
+    ],
+    examples: [
+      {
+        label: 'Action class: guard, country check, refresh of the caller',
+        code: `public final class MyInvoiceAction
+{
+    #ISOCountryRegionCodes
+
+    public static void main(Args _args)
+    {
+        if (!_args || _args.dataset() != tableNum(CustInvoiceJour))
+        {
+            throw error(Error::wrongUseOfFunction(funcName()));
+        }
+
+        CustInvoiceJour custInvoiceJour = _args.record();
+
+        if (SysCountryRegionCode::isLegalEntityInCountryRegion([#isoCZ, #isoSK]))
+        {
+            MyInvoiceAction::process(custInvoiceJour);
+        }
+
+        FormObjectSet callerDataSource = FormDataUtil::getFormDataSource(custInvoiceJour);
+        if (callerDataSource)
+        {
+            callerDataSource.research(true);
+        }
+    }
+
+    private static void process(CustInvoiceJour _custInvoiceJour)
+    {
+        // …
+    }
+}`,
+      },
+      {
+        label: 'All records the user marked',
+        code: `public void processSelected(FormDataSource _dataSource)
+{
+    MultiSelectionHelper selection = MultiSelectionHelper::construct();
+    selection.parmDatasource(_dataSource);
+
+    for (CustTable custTable = selection.getFirst(); custTable; custTable = selection.getNext())
+    {
+        info(custTable.AccountNum);
+    }
+}`,
+      },
+    ],
+    related: ['args-object', 'global-class-statics', 'form-runtime-api', 'macros'],
+    sources: [
+      { kind: 'xppc', version: '7.0.7996.33', date: '2026-12-30', note: 'both examples compiled; call counts from a census of 239,368 shipped files' },
     ],
   },
 ];
