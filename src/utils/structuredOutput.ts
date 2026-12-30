@@ -42,6 +42,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       model: STR,
       errors: INT,
       warnings: INT,
+      /** Green build: warnings that an earlier green build already had; `warnings` counts the others. */
+      knownWarnings: INT,
       diagnostics: {
         type: 'array',
         items: {
@@ -49,6 +51,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
           properties: { severity: STR, object: STR, member: STR, line: INT, message: STR },
         },
       },
+      /** Per step asked for (xref, bpCheck, dbSync, deploy, restartAos), once the compile is green or its result was collected elsewhere: "ok" or an object (buildSteps.ts). */
+      steps: { type: 'object' },
     },
   },
   run_bp_check: {
