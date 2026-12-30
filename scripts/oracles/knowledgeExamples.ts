@@ -61,7 +61,7 @@ function matchingBraceIndex(masked: string, open: number): number {
   return -1;
 }
 
-const TYPE_HEADER = /^[ \t]*(?:\[[^\n]*\]\s*)*(?:(?:public|final|abstract|internal|static)\s+)*(?:class|interface)\s+(\w+)/m;
+const TYPE_HEADER = /^[ \t]*(?:\[[^\]\n]*\]\s*)*(?:(?:public|final|abstract|internal|static)\s+)*(?:class|interface)\s+(\w+)/m;
 const METHOD_HEADER = /^(?:\s|\[[^\]]*\])*(?:(?:public|private|protected|static|display|edit|final|internal|delegate|abstract)\s+)+[\w.]+\s+\w+\s*\(/;
 
 /** Cut an example that holds several top-level classes into one source per class. */
