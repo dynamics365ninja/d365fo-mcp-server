@@ -150,6 +150,11 @@ const APPROVAL = {
   requestChangeMenuItem: 'ContosoRentalRequestChange', outcomeEventHandler: 'ContosoRentalApprovalEventHandler',
 };
 
+const PROVIDER = {
+  providerClass: 'ContosoApprover', label: '@ContosoExt:L', helpText: '@ContosoExt:H',
+  workflowTypes: ['ContosoRentalTemplate', 'ContosoReturnTemplate'],
+};
+
 describe('workflow objects are a create objectType with a folder', () => {
   it.each([
     ['workflow-category', 'AxWorkflowCategory'],
@@ -240,6 +245,10 @@ describe('the platform reads back every element the generator writes (recorded b
     ['workflow-type', 'ContosoRentalTemplate', TEMPLATE],
     ['workflow-approval', 'ContosoRentalApproval', APPROVAL],
     ['workflow-approval', 'ContosoRentalApproval2', { document: 'ContosoRentalDocument' }],
+    ['workflow-participant-provider', 'ContosoApproverProvider', { ...PROVIDER, associationType: 'Global' }],
+    ['workflow-hierarchy-provider', 'ContosoApproverProvider', { providerClass: 'ContosoApprover' }],
+    ['workflow-queue-provider', 'ContosoApproverProvider', { ...PROVIDER, associationType: 'Other' }],
+    ['workflow-due-date-provider', 'ContosoApproverProvider', { providerClass: 'ContosoApprover' }],
   ])('%s %s round-trips unchanged, nothing dropped', async (objectType, name, properties) => {
     const xml = gen(objectType, name, properties);
     const answer = answers.get(n(xml));
@@ -368,5 +377,40 @@ describe('workflow tasks and automated tasks', () => {
     const paths = [...files.keys()];
     expect(paths.some(p => /[\\/]AxWorkflowTask[\\/]ContosoRentalTask\.xml$/.test(p)), paths.join(', ')).toBe(true);
     expect(paths.some(p => /[\\/]AxWorkflowAutomatedTask[\\/]ContosoRentalAutoTask\.xml$/.test(p)), paths.join(', ')).toBe(true);
+  });
+});
+
+describe('workflow providers', () => {
+  const create = (properties: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+    handleCreateD365File(req({
+      objectType: 'workflow-participant-provider', objectName: 'ContosoApproverProvider', modelName: 'Contoso', packageName: 'Contoso',
+      packagePath: 'K:\\PackagesLocalDirectory', addToProject: false, properties, ...more,
+    }), undefined as any);
+  const written = () => [...files.entries()]
+    .find(([p]) => /[\\/]AxWorkflowParticipantAssignmentProvider[\\/]ContosoApproverProvider\.xml$/.test(p))?.[1];
+
+  it('create writes the file, takes the workflow types as one text and lists unread keys', async () => {
+    const r = await create({ providerClass: 'ContosoApprover', label: '@ContosoExt:L', workflowTypes: 'ContosoRentalTemplate, ContosoReturnTemplate', colour: 'Red' });
+    const text = r.content[0].text as string;
+    expect(r.isError, text).toBeFalsy();
+    expect(written()).toContain('<Name>ContosoReturnTemplate</Name>');
+    expect(text).toMatch(/NOT written[^\n]*colour/);
+    expect(text).not.toContain('No workflowTypes given');
+  });
+
+  it('says that a provider without workflow types is offered for all, and overwrite limits it', async () => {
+    const all = await create({ providerClass: 'ContosoApprover', label: '@ContosoExt:L' });
+    expect(all.content[0].text as string).toContain('No workflowTypes given');
+    expect(written()).toContain('<WorkflowTemplates xmlns="" />');
+    const limited = await create({ providerClass: 'ContosoApprover', label: '@ContosoExt:L', workflowTypes: ['ContosoRentalTemplate'] }, { overwrite: true });
+    expect(limited.isError, limited.content[0].text as string).toBeFalsy();
+    expect(written()).toContain('<AvailableForAllWorkflowTemplates xmlns="">No</AvailableForAllWorkflowTemplates>');
+  });
+
+  it('refuses a provider without its class and writes nothing', async () => {
+    const r = await create({ label: '@ContosoExt:L' });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text as string).toContain('requires properties.providerClass');
+    expect(written()).toBeUndefined();
   });
 });

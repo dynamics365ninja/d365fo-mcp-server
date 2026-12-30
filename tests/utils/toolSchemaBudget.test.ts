@@ -321,6 +321,9 @@ const CHARS_PER_TOKEN = 4;
 // and projectPath is shorter. Measured payload after: 44_791. The ceiling holds.
 // Merged together (2026-12-22 merge train), the five deliberate raises above add up: 44_800 +
 // 200 + 200 + 300 + 300 + 200 = 46_000. Measured payload with every PR of that train: 45_812.
+// d365fo_file's objectType enum gained the four workflow provider kinds (+120). Paid for in the
+// same schema: objectType, sourceCode, operations[] and params say the same in fewer words.
+// Measured payload after: 45_992 (was 45_999). The ceiling holds.
 const TOTAL_BUDGET = 46_000;
 // axdb_sql is published only once SQL is configured, so TOTAL_BUDGET above —
 // the payload every default install sends — does not carry it. A configured

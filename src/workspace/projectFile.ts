@@ -398,6 +398,10 @@ export class ProjectFileManager {
       resource: 'Resources',
       'workflow-task': 'Workflow Tasks',
       'workflow-automated-task': 'Workflow Automated Tasks',
+      'workflow-participant-provider': 'Workflow Participant Assignment Providers',
+      'workflow-hierarchy-provider': 'Workflow Hierarchy Assignment Providers',
+      'workflow-queue-provider': 'Workflow Queue Assignment Providers',
+      'workflow-due-date-provider': 'Workflow Due Date Calculation Providers',
       skill: 'Skills',
     };
     return folderMap[objectType] || 'Classes';

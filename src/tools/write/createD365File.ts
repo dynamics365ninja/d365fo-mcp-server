@@ -16,6 +16,7 @@ import { describesFormDesign, formSourceMethods, unappliedFormProperties, withFo
 import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
+import { findIgnoredWorkflowProviderProperties, workflowProviderScopeNote } from '../xml/workflowProviderXml.js';
 import { findIgnoredViewExtensionProperties } from '../xml/viewExtensionXml.js';
 import { findIgnoredCompositeEntityProperties } from '../xml/compositeDataEntityXml.js';
 import { findIgnoredSkillProperties, prepareSkill, skillContentDir, skillInstructionsPath, toSkillFileText, type PreparedSkill } from '../xml/skillXml.js';
@@ -339,6 +340,7 @@ const CreateD365FileArgsSchema = z.object({
       'service', 'service-group',
       'macro', 'configuration-key', 'security-policy', 'aggregate-measurement', 'license-code',
       'workflow-category', 'workflow-type', 'workflow-approval', 'form-part', 'cue', 'cue-group', 'resource', 'workflow-task', 'workflow-automated-task', 'aggregate-dimension', 'aggregate-data-entity', 'skill',
+      'workflow-participant-provider', 'workflow-hierarchy-provider', 'workflow-queue-provider', 'workflow-due-date-provider',
     ])
     .describe('Type of D365FO object to create'),
   objectName: z
@@ -834,9 +836,13 @@ const IGNORED_PROPERTY_FINDERS: Record<string, (p?: Record<string, any>) => stri
   'composite-data-entity': findIgnoredCompositeEntityProperties,
   'aggregate-dimension': (p) => findIgnoredAggregateProperties('aggregate-dimension', p),
   'aggregate-data-entity': (p) => findIgnoredAggregateProperties('aggregate-data-entity', p),
+  'workflow-participant-provider': findIgnoredWorkflowProviderProperties,
+  'workflow-hierarchy-provider': findIgnoredWorkflowProviderProperties,
+  'workflow-queue-provider': findIgnoredWorkflowProviderProperties,
+  'workflow-due-date-provider': findIgnoredWorkflowProviderProperties,
 };
 
-/** Note for a workflow category/type/approval or form-part create: the `properties` keys it did not read. */
+/** Note for a create: the `properties` keys the generator of a workflow or small UI object type did not read. */
 function workflowCreateNotes(objectType: string, properties: unknown): string {
   const finder = isWorkflowObjectType(objectType)
     ? (p?: Record<string, any>) => findIgnoredWorkflowProperties(objectType, p)
@@ -2863,6 +2869,7 @@ async function runCreate(
             dataEntityCreateNotes(args.objectType, args.properties) +
             (args.xmlContent ? '' : tileCreateNotes(args.objectType, args.properties, finalObjectName)) +
             (args.xmlContent ? '' : workflowCreateNotes(args.objectType, args.properties)) +
+            (args.xmlContent ? '' : workflowProviderScopeNote(args.objectType, args.properties as Record<string, any> | undefined)) +
             (args.xmlContent ? '' : cueCreateNotes(args.objectType, args.properties, finalObjectName)) +
             resourceNote +
             skillNote +
