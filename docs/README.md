@@ -37,7 +37,7 @@ flowchart LR
 |---|---|
 | [Model lifecycle](MODEL_LIFECYCLE.md) | Create, edit and delete models — and why there is no rename |
 | [Binary ISV models](BINARY_ISV_MODELS.md) | Index ISV models shipped as DLLs, signatures only |
-| [AxDB SQL](AXDB_SQL.md) | Optional read-only SQL against AxDB on the dev VM |
+| [AxDB SQL](AXDB_SQL.md) | Optional read-only SQL against AxDB on the dev VM. ⚠️ Rows are sent to your AI provider |
 | [Performance trace](TRACE.md) | Optional ETW capture: where X++ and SQL time goes |
 | [AOS restart](AOS_RUNTIME_RESTART.md) | Optional runtime refresh after a build |
 

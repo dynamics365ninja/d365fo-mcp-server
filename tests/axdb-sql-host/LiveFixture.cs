@@ -51,6 +51,22 @@ internal static class LiveFixture
                 var star = Call(service, "query", new { sql = "SELECT * FROM dbo.[" + table + "]" });
                 Require(star, "success", true);
 
+                // Blocked data, against the names the server resolves: full-width letters reach the same table.
+                var guarded = new AxDbSqlService(new AxDbSqlOptions { Server = server!, Database = database!, TrustCertificate = options.TrustCertificate, TimeoutSeconds = 2, Blocked = new AxDbBlockedData(table + ".Note") });
+                Require(Call(guarded, "query", new { sql = "SELECT Id FROM dbo.[" + table + "]" }), "success", true);
+                Require(Call(guarded, "query", new { sql = "SELECT Note FROM dbo.[" + table + "]" }), "success", false);
+                Require(Call(guarded, "query", new { sql = "SELECT * FROM dbo.[" + table + "]" }), "success", false);
+                Require(Call(guarded, "schema", new { table, schema = "dbo" }), "success", true);
+                // Wildcard column rules, against the columns the server reports for the table.
+                AxDbSqlService Blocking(string list) => new AxDbSqlService(new AxDbSqlOptions { Server = server!, Database = database!, TrustCertificate = options.TrustCertificate, TimeoutSeconds = 2, Blocked = new AxDbBlockedData(list) });
+                Require(Call(Blocking("*.LEGACY*"), "query", new { sql = "SELECT Id,Note FROM dbo.[" + table + "]" }), "success", true);
+                Require(Call(Blocking("*.LEGACY*"), "query", new { sql = "SELECT LegacyNText FROM dbo.[" + table + "]" }), "success", false);
+                Require(Call(Blocking("*.LEGACY*"), "query", new { sql = "SELECT * FROM dbo.[" + table + "]" }), "success", false);
+                Require(Call(Blocking("*.*EMAIL"), "query", new { sql = "SELECT * FROM dbo.[" + table + "]" }), "success", true);
+                var closed = new AxDbSqlService(new AxDbSqlOptions { Server = server!, Database = database!, TrustCertificate = options.TrustCertificate, TimeoutSeconds = 2, Blocked = new AxDbBlockedData("AXDBTEST_*") });
+                Require(Call(closed, "query", new { sql = "SELECT Id FROM dbo.[" + table + "]" }), "success", false);
+                Require(Call(closed, "query", new { sql = "SELECT Id FROM dbo.[" + table.Replace("AxDbTest", "\uFF21xDbTest") + "]" }), "success", false);
+
                 // The second guard: statements run inside a transaction that is always rolled back.
                 var tran = Call(service, "query", new { sql = "SELECT @@TRANCOUNT AS t" });
                 Require(((List<Dictionary<string, object?>>)tran["rows"]!)[0], "t", 1);
