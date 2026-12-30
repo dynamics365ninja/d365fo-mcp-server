@@ -166,7 +166,14 @@ function writeModel(version: Version, objects: AotObjectVersions[]): void {
 function neighboursOf(o: AotObjectVersions): AotObjectVersions[] {
   // A table and a map can both declare the binding between them (map_mappings).
   const binds = (x: AotObjectVersions) => x.folder === 'AxTable' || x.folder === 'AxMap';
-  return AOT_OBJECT_VERSIONS.filter(x => x !== o && (x.name === o.name || (binds(x) && binds(o))));
+  // A security extension's grants are stored under the name of the duty or role it extends.
+  const secures = (x: AotObjectVersions) => /^AxSecurity(Duty|Role)(Extension)?$/.test(x.folder);
+  const base = (x: AotObjectVersions) => x.name.split('.')[0];
+  return AOT_OBJECT_VERSIONS.filter(
+    x =>
+      x !== o &&
+      (x.name === o.name || (binds(x) && binds(o)) || (secures(x) && secures(o) && base(x) === base(o))),
+  );
 }
 
 describe('re-indexing one file leaves the rows of a full build', () => {

@@ -290,8 +290,8 @@ export async function securityVerdicts(all: EntryPoints[], modelDir: string, db:
     try {
       const chain = securityChainFromIndex(db, menuItems, { privileges: diskPrivileges, duties: diskDuties });
       for (const [ep, rows] of chain.privilegesByEntryPoint) for (const r of rows) add(idxPriv, ep, r.privilege_name);
-      for (const [p, ds] of chain.dutiesByPrivilege) for (const d of ds) add(idxDuty, p, d);
-      for (const [d, rs] of chain.rolesByDuty) for (const r of rs) add(idxRole, d, r);
+      for (const [p, ds] of chain.dutiesByPrivilege) for (const d of ds) add(idxDuty, p, d.name);
+      for (const [d, rs] of chain.rolesByDuty) for (const r of rs) add(idxRole, d, r.name);
     } catch { /* security tables missing in an old index: disk only */ }
   }
   const union = (a: Map<string, Set<string>>, b: Map<string, Set<string>>, key: string) =>
