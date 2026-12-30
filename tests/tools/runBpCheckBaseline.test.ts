@@ -57,6 +57,7 @@ import { runBpCheckTool } from '../../src/tools/sdlc/runBpCheck';
 import {
   splitChangedSince, objectsFromChangedFiles, changedFilesSince, isSafeRef,
 } from '../../src/tools/sdlc/bpChangedSince';
+import { STRUCTURED_LIST_CAP } from '../../src/utils/structuredOutput';
 
 const finding = (rule: string, obj: string) =>
   `${rule}: K:\\Pkg\\ContosoExt\\ContosoExt\\AxClass\\${obj}.xml`;
@@ -103,6 +104,48 @@ describe('run_bp_check — findings baseline', () => {
     await run();                                  // whole model, now clean: baseline emptied
     xppbpOutput.current = finding('BPErrorXmlDocMissing', 'ContosoA');
     expect(text(await run())).toContain('1 new, 0 known');
+  });
+
+  // Clients that show an agent only structuredContent never see the known findings in the text.
+  describe('structuredContent', () => {
+    const summary = (r: any) => r.structuredContent.findings.map((f: any) => [f.moniker, f.known]);
+
+    beforeEach(async () => {
+      xppbpOutput.current = finding('BPErrorXmlDocMissing', 'ContosoA');
+      await run();
+      xppbpOutput.current += `\n${finding('BPErrorLocalVariableNotUsed', 'ContosoC')}`;
+    });
+
+    it('lists only the new findings by default', async () => {
+      const r: any = await run();
+      expect(r.structuredContent).toMatchObject({ newFindings: 1, knownFindings: 1 });
+      expect(summary(r)).toEqual([['BPErrorLocalVariableNotUsed', undefined]]);
+    });
+
+    it('with showKnown, lists the known ones after the new ones and marks them', async () => {
+      const r: any = await run({ showKnown: true });
+      expect(r.structuredContent).toMatchObject({ newFindings: 1, knownFindings: 1 });
+      expect(summary(r)).toEqual([['BPErrorLocalVariableNotUsed', undefined], ['BPErrorXmlDocMissing', true]]);
+      expect(r.structuredContent.findings[1].path).toContain('ContosoA');
+    });
+
+    it('with showKnown, does the same for several objects in one call', async () => {
+      const objects = ['ContosoA', 'ContosoC'].map(objectName => ({ objectType: 'class', objectName }));
+      const r: any = await run({ objects, showKnown: true });
+      expect(r.structuredContent).toMatchObject({ checked: 2, newFindings: 1, knownFindings: 1 });
+      expect(summary(r)).toEqual([['BPErrorLocalVariableNotUsed', undefined], ['BPErrorXmlDocMissing', true]]);
+    });
+
+    it('keeps the new findings when the list is cut', async () => {
+      const many = Array.from({ length: STRUCTURED_LIST_CAP }, (_, i) => finding('BPErrorXmlDocMissing', `ContosoMany${i}`));
+      xppbpOutput.current = many.join('\n');
+      await run();
+      xppbpOutput.current = [...many, finding('BPErrorLocalVariableNotUsed', 'ContosoC')].join('\n');
+      const r: any = await run({ showKnown: true });
+      expect(r.structuredContent).toMatchObject({ newFindings: 1, knownFindings: STRUCTURED_LIST_CAP });
+      expect(r.structuredContent.findings).toHaveLength(STRUCTURED_LIST_CAP);
+      expect(summary(r).slice(0, 2)).toEqual([['BPErrorLocalVariableNotUsed', undefined], ['BPErrorXmlDocMissing', true]]);
+    });
   });
 });
 
