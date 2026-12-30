@@ -169,17 +169,40 @@ export function projectDisplayName(projectPath: string): string {
   return leaf.replace(/\.rnrproj$/i, '');
 }
 
-/** Parsed includes per project file. Keyed on the text: two writes can share one mtime. */
-const includeCache = new Map<string, { xml: string; includes: Set<string> }>();
+/**
+ * Parsed includes per project file. `stamp` is set only when it proves that the file is
+ * still the one that was read; without it the text decides.
+ */
+const includeCache = new Map<string, { stamp?: string; xml: string; includes: Set<string> }>();
+
+/** Two writes this close together can share one timestamp, so a younger file is read again. */
+const SETTLED_AFTER_MS = 2000;
+
+/**
+ * Size and times of a file, or undefined when it changed too recently to rely on them.
+ * ctime is there because ordinary tools can set mtime back, but not ctime.
+ */
+async function settledStamp(filePath: string): Promise<string | undefined> {
+  const { size, mtimeMs, ctimeMs } = await fs.stat(filePath);
+  if (Date.now() - Math.max(mtimeMs, ctimeMs) < SETTLED_AFTER_MS) return undefined;
+  return `${size}|${mtimeMs}|${ctimeMs}`;
+}
 
 /**
  * Every `Content Include` in a .rnrproj, lowercased. Throws only if the file
  * cannot be read or parsed; callers treat that as `unknown`, never as `missing`.
  */
 export async function readProjectIncludes(projectPath: string): Promise<Set<string>> {
-  const xml = await fs.readFile(projectPath, 'utf-8');
+  // Before the read: a change in between then gives another stamp next time.
+  const stamp = await settledStamp(projectPath);
   const cached = includeCache.get(projectPath);
-  if (cached?.xml === xml) return cached.includes;
+  if (cached && stamp && cached.stamp === stamp) return cached.includes;
+
+  const xml = await fs.readFile(projectPath, 'utf-8');
+  if (cached?.xml === xml) {
+    cached.stamp = stamp;
+    return cached.includes;
+  }
 
   const parsed = await new Parser({ explicitArray: true }).parseStringPromise(xml);
 
@@ -192,7 +215,7 @@ export async function readProjectIncludes(projectPath: string): Promise<Set<stri
     }
   }
 
-  includeCache.set(projectPath, { xml, includes });
+  includeCache.set(projectPath, { stamp, xml, includes });
   return includes;
 }
 

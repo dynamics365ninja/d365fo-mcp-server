@@ -589,6 +589,13 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **A write into a model that is split over hundreds of projects is fast again.** Since
+  1.28.0 every `d365fo_file` write read all project files of the model again, twice for a
+  single modify, to see which of them list the object. With 1,086 projects one such pass
+  took 0.6 s. A project file whose size and times have not changed is no longer read, and a
+  pass takes 0.07 s. A file that changed within the last two seconds is still read every
+  time, so two changes in the same instant are both seen, as 1.28.0 made sure.
+
 - **A tile, menu, KPI or workflow object is indexed when a comment in its file holds the text
   `<![CDATA[`.** The index build removed code, comments and processing instructions one after
   the other, so such a comment took everything up to the end of the next code block with it,
