@@ -34,6 +34,10 @@
  * against the complete set of 8,220 `AxEnum/*.xml` basenames in
  * K:\AosService\PackagesLocalDirectory (metamodel 7.0.7996.33) and is absent
  * from all of them.
+ *
+ * The index holds the complete list for the installed platform version
+ * (metadata/systemEnums.ts) and answers first; systemEnumFallback.ts answers for an
+ * index without it. The names below are known in either case.
  */
 
 /** A kernel enum, and the value names it is used with. */
@@ -128,20 +132,19 @@ export function getKernelEnum(name: string | null | undefined): KernelEnum | und
 /**
  * The answer a reader should give instead of "not found".
  *
- * States the one thing the caller has to know — there is nothing to index, and
+ * States the one thing the caller has to know — no package has a file for it, and
  * references to it are valid — so the reply cannot be read as "this name is
  * wrong, go find the right one".
+ *
+ * `installed`: the values are those of the installed platform version, so the list is complete.
  */
-export function describeKernelEnum(name: string): string | null {
-  const entry = getKernelEnum(name);
-  if (!entry) return null;
-
+export function describeSystemEnum(entry: KernelEnum & { installed?: boolean }): string {
   const lines = [
-    `# Enum: ${entry.name} (kernel enum)`,
+    `# Enum: ${entry.name} (system enum)`,
     '',
     `\`${entry.name}\` is defined by the X++ runtime, not by an AOT element. There is no ` +
-    `\`AxEnum/${entry.name}.xml\` in any package, so the bridge, the symbol index and a disk ` +
-    `probe all correctly fail to find one — and there is nothing to index.`,
+    `\`AxEnum/${entry.name}.xml\` in any package, so the bridge and a disk probe ` +
+    `correctly fail to find one.`,
     '',
     `**It is valid to reference.** \`<EnumType>${entry.name}</EnumType>\` in metadata and ` +
     `\`${entry.name}::Value\` in X++ both compile. Do NOT substitute a similarly named AOT ` +
@@ -155,8 +158,9 @@ export function describeKernelEnum(name: string): string | null {
       '',
       entry.values.map(v => `- \`${entry.name}::${v}\``).join('\n'),
       '',
-      '_Value names as used by shipped X++ under PackagesLocalDirectory; the kernel is the ' +
-      'authority, so treat the list as observed rather than exhaustive._',
+      entry.installed
+        ? '_All values of the installed platform version._'
+        : '_Built-in list, not read from the installed platform version: a value may be missing._',
     );
   }
 

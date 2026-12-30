@@ -15,7 +15,7 @@ import path from 'path';
 import { execFile } from 'child_process';
 import util from 'util';
 import {
-  planRecoverableModification, keptBackupNote, discardBackup, settleFailedModification,
+  planRecoverableModification, keptBackupNote, discardBackup, settleFailedModification, backupDirFor,
 } from '../../src/tools/write/modifyBackup';
 import { recordCreatedArtifact, _clearCreatedArtifactLedger } from '../../src/workspace/createdArtifactLedger';
 import { resetRepeatedNoteMemory } from '../../src/utils/repeatedNotes';
@@ -31,7 +31,7 @@ const gitAvailable: boolean = await execFileAsync('git', ['--version'])
 const ORIGINAL = '<AxClass><Name>TestClass</Name></AxClass>';
 
 async function listBackups(filePath: string): Promise<string[]> {
-  const entries = await fs.readdir(path.dirname(filePath));
+  const entries = await fs.readdir(backupDirFor(filePath)).catch(() => [] as string[]);
   const prefix = `${path.basename(filePath)}.backup-`;
   return entries.filter(e => e.startsWith(prefix));
 }
@@ -60,7 +60,7 @@ describe('modify backups', () => {
 
     const backups = await listBackups(xmlFile);
     expect(backups).toHaveLength(1);
-    expect(await fs.readFile(path.join(path.dirname(xmlFile), backups[0]), 'utf-8')).toBe(ORIGINAL);
+    expect(await fs.readFile(path.join(backupDirFor(xmlFile), backups[0]), 'utf-8')).toBe(ORIGINAL);
     const note = keptBackupNote(pending);
     expect(note).toContain('Target is not under git');
     expect(note).toContain('cannot revert a modify');

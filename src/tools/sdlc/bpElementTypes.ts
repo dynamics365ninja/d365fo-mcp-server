@@ -81,6 +81,19 @@ export const CHECKABLE_INDEX_TYPES = [...PRIMARY_INDEX_TYPES, ...SECONDARY_INDEX
 const TOKEN_BY_INDEX_TYPE = new Map(BP_KINDS.flatMap(k => k.index.map(t => [t, k.token] as const)));
 const KIND_BY_FOLDER = new Map(BP_KINDS.map(k => [k.folder.toLowerCase(), k] as const));
 
+/** A type name without case and separators: "Table-Extension" and "tableExtension" are one. */
+export function squashTypeName(type: string): string {
+  return type.toLowerCase().replace(/[-_\s]/g, '');
+}
+
+const INDEX_TYPE_BY_SPELLING = new Map(BP_KINDS.filter(k => k.index.length > 0)
+  .flatMap(k => [k.folder, k.token, ...k.index].map(s => [squashTypeName(s), k.index[0]] as const)));
+
+/** The index type a caller means by "table", "AxTable", "MenuItemDisplay" or xppbp's own token. */
+export function indexTypeForSpelling(type: string): string | undefined {
+  return INDEX_TYPE_BY_SPELLING.get(squashTypeName(type));
+}
+
 /** xppbp's element type for an index type, or undefined when it has none. */
 export function elementTypeForIndexType(type: string): string | undefined {
   return TOKEN_BY_INDEX_TYPE.get(type.toLowerCase());

@@ -22,6 +22,7 @@ import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js'
 import { getAutoDetectedCustomModels, getCustomModels, isCustomModel } from '../../utils/modelClassifier.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
+import { refreshSystemEnums } from '../../metadata/systemEnums.js';
 import { aotFolderIndex, indexOneFile, isAotFolder } from './updateSymbolIndex.js';
 
 /** Build output and VCS folders — the same ones the staleness scan skips. */
@@ -280,6 +281,18 @@ export function workspaceCustomModels(configuredModel?: string | null): string[]
   }).slice(0, STARTUP_REINDEX_MAX_MODELS);
 }
 
+/** Read the system enums again when the platform's DLL changed. A failure keeps the stored ones. */
+async function refreshSystemEnumsAtStartup(context: XppServerContext, log: (line: string) => void): Promise<void> {
+  try {
+    const configMgr = getConfigManager();
+    const roots = [await configMgr.getMicrosoftPackagesPath(), configMgr.getPackagePath()];
+    const count = refreshSystemEnums(context.symbolIndex.db, roots.filter((r): r is string => !!r));
+    if (count !== null) log(`Read ${count} system enums from the platform DLL`);
+  } catch (err) {
+    log(`System enums not refreshed: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
 /**
  * Schedule reindexChangedModels once, STARTUP_REINDEX_DELAY_MS after start-up, unless
  * REINDEX_CHANGED_ON_STARTUP=false. The timer is unref'd, so it never keeps the process alive.
@@ -291,6 +304,7 @@ export function scheduleStartupReindex(
 ): void {
   if (process.env.REINDEX_CHANGED_ON_STARTUP?.trim().toLowerCase() === 'false') return;
   const timer = setTimeout(async () => {
+    await refreshSystemEnumsAtStartup(context, log);
     try {
       const configMgr = getConfigManager();
       const configured = configMgr.getModelName() ?? (await configMgr.getAutoDetectedModelName());

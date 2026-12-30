@@ -30,6 +30,7 @@ import { renderLabelDiskScan, scanLabelReferencesOnDisk } from './labelDiskRefer
 import { getCapForTool } from '../responseCaps.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { findReferencesTool as findReferencesToolSchema } from '../../server/toolSchemas/findReferences.js';
 
 // No maximum: a larger limit lists more where more rows exist (several declaring
@@ -1222,10 +1223,11 @@ function scanDeclaringTypeSource(
       // very cost this guard exists to refuse, just on a different source.
       let refusedByGuard = false;
       try {
-        const stat = fs.statSync(owner.file_path);
+        const file = resolveIndexedFilePath(owner.file_path);
+        const stat = fs.statSync(file);
         // An AOT class file is source; anything enormous is not worth the read.
         if (stat.isFile() && stat.size <= 8_000_000) {
-          source = fs.readFileSync(owner.file_path, 'utf-8');
+          source = fs.readFileSync(file, 'utf-8');
         } else {
           refusedByGuard = true;
         }

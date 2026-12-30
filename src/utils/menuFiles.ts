@@ -42,7 +42,7 @@ export async function readMenuExtensions(
     const xmls = await Promise.all(names.map(n => findBaseObjectXml('menu-extension', n, symbolIndex).catch(() => null)));
     return names.flatMap((name, i) => (xmls[i] ? [{ name, xml: xmls[i]! }] : []));
   }
-  // `.xml` at the end: a modify outside git leaves `<file>.xml.backup-<time>` next to it.
+  // `.xml` at the end: older versions left `<file>.xml.backup-<time>` copies next to it.
   const files = await findAotFilesInAllPackages('AxMenuExtension', f => {
     const lower = f.toLowerCase();
     return lower.startsWith(prefix) && lower.endsWith('.xml') && lower !== `${skip}.xml`;
