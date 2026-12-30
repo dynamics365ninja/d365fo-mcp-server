@@ -1,7 +1,8 @@
 /**
  * get_object_info readers for the kinds that had none: workflow categories, types,
- * approvals, tasks and automated tasks, tiles, KPIs, service groups, business
- * events, and query, view and menu-item extensions.
+ * approvals, tasks, automated tasks and providers (their own part is in
+ * workflowProviders.ts), tiles, KPIs, service groups, business events, and query, view
+ * and menu-item extensions.
  *
  * Each finds the object's XML through the index (the file, or the copy the index
  * build stored) and, when the index has no row, through the package folders, so a
@@ -18,7 +19,7 @@ import { findAotFilesInAllPackages } from '../../utils/objectFileLookup.js';
 import { readIndexedXml } from '../../utils/indexedXmlLookup.js';
 import { parseAxXml, renderAxXmlBody, childText, type AxXmlNode, type LabelResolver } from './aotXmlSummary.js';
 
-interface AxKind {
+export interface AxKind {
   /** The Ax* folder, which is also the XML root element. */
   folder: string;
   /** symbols.type rows of this kind, when the index holds them. */
@@ -26,12 +27,21 @@ interface AxKind {
   title: string;
 }
 
+/** What assigns a workflow step or sets its due date; each names the workflow types it is for. */
+export const WORKFLOW_PROVIDER_KINDS: Array<AxKind & { label: string }> = [
+  { folder: 'AxWorkflowParticipantAssignmentProvider', symbolTypes: ['workflow-participant-provider'], title: 'Workflow participant provider', label: 'Participant' },
+  { folder: 'AxWorkflowHierarchyAssignmentProvider', symbolTypes: ['workflow-hierarchy-provider'], title: 'Workflow hierarchy provider', label: 'Hierarchy' },
+  { folder: 'AxWorkflowQueueAssignmentProvider', symbolTypes: ['workflow-queue-provider'], title: 'Workflow queue provider', label: 'Queue' },
+  { folder: 'AxWorkflowDueDateCalculationProvider', symbolTypes: ['workflow-due-date-provider'], title: 'Workflow due date provider', label: 'Due date' },
+];
+
 const WORKFLOW_KINDS: AxKind[] = [
   { folder: 'AxWorkflowTemplate', symbolTypes: ['workflow-type'], title: 'Workflow type' },
   { folder: 'AxWorkflowCategory', symbolTypes: ['workflow-category'], title: 'Workflow category' },
   { folder: 'AxWorkflowApproval', symbolTypes: ['workflow-approval'], title: 'Workflow approval' },
   { folder: 'AxWorkflowTask', symbolTypes: ['workflow-task'], title: 'Workflow task' },
   { folder: 'AxWorkflowAutomatedTask', symbolTypes: ['workflow-automated-task'], title: 'Workflow automated task' },
+  ...WORKFLOW_PROVIDER_KINDS,
 ];
 
 export const AX_OBJECT_KINDS: Readonly<Record<string, AxKind[]>> = {
@@ -63,6 +73,11 @@ export interface FoundAxXml {
 /** Model folder of `<Package>/<Model>/<AxFolder>/<Name>.xml`. */
 const modelOfPath = (file: string) => path.basename(path.dirname(path.dirname(file)));
 
+/** The index database, or undefined on a host without one. */
+export function indexDb(context: Pick<XppServerContext, 'symbolIndex'>): any {
+  try { return context.symbolIndex.getReadDb(); } catch { return undefined; }
+}
+
 /** The XML of one named object of any of these kinds, or null. */
 export async function findAxXml(
   context: Pick<XppServerContext, 'symbolIndex'>,
@@ -70,8 +85,7 @@ export async function findAxXml(
   kinds: readonly AxKind[],
   modelName?: string,
 ): Promise<FoundAxXml | null> {
-  let db: unknown;
-  try { db = context.symbolIndex.getReadDb(); } catch { db = undefined; }
+  const db = indexDb(context);
   for (const kind of kinds) {
     if (!db) break;
     const found = await readIndexedXml(db, name, kind.symbolTypes, modelName).catch(() => null);
@@ -126,8 +140,11 @@ function renderFound(found: FoundAxXml, context: Pick<XppServerContext, 'symbolI
   return `${head}\n\n${body || '(no properties set)'}`;
 }
 
+/** Text a reader adds below the outline of the object it found; '' for none. */
+type ExtraSection = (found: FoundAxXml, context: XppServerContext) => Promise<string>;
+
 /** Reader for a kind that is one object per name: workflow kinds, tile, KPI, service group. */
-export function makeAxObjectInfoTool(objectType: keyof typeof AX_OBJECT_KINDS) {
+export function makeAxObjectInfoTool(objectType: keyof typeof AX_OBJECT_KINDS, extraSection?: ExtraSection) {
   const kinds = AX_OBJECT_KINDS[objectType];
   return async function axObjectInfoTool(request: CallToolRequest, context: XppServerContext) {
     const name = argName(request);
@@ -137,7 +154,8 @@ export function makeAxObjectInfoTool(objectType: keyof typeof AX_OBJECT_KINDS) {
       if (!found) {
         return text(`${kinds.map(k => k.title).join(' / ')} "${name}" not found in the index or the package folders (${kinds.map(k => k.folder).join(', ')}).`, true);
       }
-      return text(renderFound(found, context));
+      const extra = await extraSection?.(found, context);
+      return text(renderFound(found, context) + (extra ? `\n\n${extra}` : ''));
     } catch (error) {
       return text(`❌ Error reading ${objectType} "${name}": ${error instanceof Error ? error.message : String(error)}`, true);
     }
@@ -214,7 +232,6 @@ export function makeAxExtensionInfoTool(objectType: keyof typeof EXTENSION_KINDS
 export const queryExtensionInfoTool = makeAxExtensionInfoTool('query-extension');
 export const viewExtensionInfoTool = makeAxExtensionInfoTool('view-extension');
 export const menuItemExtensionInfoTool = makeAxExtensionInfoTool('menu-item-extension');
-export const workflowInfoTool = makeAxObjectInfoTool('workflow');
 export const tileInfoTool = makeAxObjectInfoTool('tile');
 export const kpiInfoTool = makeAxObjectInfoTool('kpi');
 export const serviceGroupInfoTool = makeAxObjectInfoTool('service-group');

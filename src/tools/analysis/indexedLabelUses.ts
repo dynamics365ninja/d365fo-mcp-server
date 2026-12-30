@@ -39,7 +39,7 @@ export interface IndexedLabelUses {
 export const LABEL_TOTAL_CHARS = 200;
 
 const NOT_INDEXED =
-  'The index has no cues, info parts, configuration key groups, aggregate objects or workflow providers.';
+  'The index has no cues, info parts, configuration key groups or aggregate objects.';
 
 const IN_CODE: ReadonlySet<LabelUseKind> = new Set(['literal', 'attribute', 'code']);
 const PLACE: Partial<Record<LabelUseKind, string>> = {

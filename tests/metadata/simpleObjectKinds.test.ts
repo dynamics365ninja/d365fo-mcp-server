@@ -136,6 +136,54 @@ public class ContosoRentCompositeEntity
 	<Name>ContosoRentMenu</Name><Label>@ContosoExt:Order</Label><Elements><AxMenuElement xmlns="" i:type="AxMenuElementSubMenu"><Name>Setup</Name><Label>@ContosoExt:Setup</Label><Elements><AxMenuElement xmlns=""
 		i:type="AxMenuElementMenuItem"><Name>ContosoRentParameters</Name></AxMenuElement><AxMenuElement xmlns="" i:type="AxMenuElementTile"><Name>ContosoRentTile</Name></AxMenuElement></Elements></AxMenuElement></Elements>
 </AxMenu>`,
+  AxWorkflowParticipantAssignmentProvider: `<?xml version="1.0" encoding="utf-8"?>
+<AxWorkflowParticipantAssignmentProvider xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+	<Name xmlns="">ContosoRentParticipantProvider</Name>
+	<AssociationType xmlns="">Global</AssociationType>
+	<Label xmlns="">@ContosoExt:Order</Label>
+	<ProviderClass xmlns="">ContosoRentProvider</ProviderClass>
+	<WorkflowTemplates xmlns="">
+		<AxWorkflowTemplateReference>
+			<Name>ContosoRentTemplate</Name>
+		</AxWorkflowTemplateReference>
+	</WorkflowTemplates>
+</AxWorkflowParticipantAssignmentProvider>`,
+  AxWorkflowHierarchyAssignmentProvider: `<?xml version="1.0" encoding="utf-8"?>
+<AxWorkflowHierarchyAssignmentProvider xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+	<Name xmlns="">ContosoRentHierarchyProvider</Name>
+	<AssociationType xmlns="">Global</AssociationType>
+	<Label xmlns="">@ContosoExt:Order</Label>
+	<ProviderClass xmlns="">ContosoRentProvider</ProviderClass>
+	<WorkflowTemplates xmlns="">
+		<AxWorkflowTemplateReference>
+			<Name>ContosoRentTemplate</Name>
+		</AxWorkflowTemplateReference>
+	</WorkflowTemplates>
+</AxWorkflowHierarchyAssignmentProvider>`,
+  AxWorkflowQueueAssignmentProvider: `<?xml version="1.0" encoding="utf-8"?>
+<AxWorkflowQueueAssignmentProvider xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+	<Name xmlns="">ContosoRentQueueProvider</Name>
+	<AssociationType xmlns="">Global</AssociationType>
+	<Label xmlns="">@ContosoExt:Order</Label>
+	<ProviderClass xmlns="">ContosoRentProvider</ProviderClass>
+	<WorkflowTemplates xmlns="">
+		<AxWorkflowTemplateReference>
+			<Name>ContosoRentTemplate</Name>
+		</AxWorkflowTemplateReference>
+	</WorkflowTemplates>
+</AxWorkflowQueueAssignmentProvider>`,
+  AxWorkflowDueDateCalculationProvider: `<?xml version="1.0" encoding="utf-8"?>
+<AxWorkflowDueDateCalculationProvider xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+	<Name xmlns="">ContosoRentDueDateProvider</Name>
+	<AssociationType xmlns="">Global</AssociationType>
+	<Label xmlns="">@ContosoExt:Order</Label>
+	<ProviderClass xmlns="">ContosoRentProvider</ProviderClass>
+	<WorkflowTemplates xmlns="">
+		<AxWorkflowTemplateReference>
+			<Name>ContosoRentTemplate</Name>
+		</AxWorkflowTemplateReference>
+	</WorkflowTemplates>
+</AxWorkflowDueDateCalculationProvider>`,
 };
 
 const EXPECTED: Record<string, { name: string; label?: string; signature?: string }> = {
@@ -150,6 +198,10 @@ const EXPECTED: Record<string, { name: string; label?: string; signature?: strin
   AxWorkflowTask: { name: 'ContosoRentTask', label: '@ContosoExt:Task', signature: 'document: ContosoRentWFDocument' },
   AxWorkflowAutomatedTask: { name: 'ContosoRentAutoTask', label: '@ContosoExt:AutoTask', signature: 'document: ContosoRentWFDocument' },
   AxMenu: { name: 'ContosoRentMenu', label: '@ContosoExt:Order', signature: 'submenus: 1; items: 2' },
+  AxWorkflowParticipantAssignmentProvider: { name: 'ContosoRentParticipantProvider', label: '@ContosoExt:Order', signature: 'association: Global; class: ContosoRentProvider' },
+  AxWorkflowHierarchyAssignmentProvider: { name: 'ContosoRentHierarchyProvider', label: '@ContosoExt:Order', signature: 'association: Global; class: ContosoRentProvider' },
+  AxWorkflowQueueAssignmentProvider: { name: 'ContosoRentQueueProvider', label: '@ContosoExt:Order', signature: 'association: Global; class: ContosoRentProvider' },
+  AxWorkflowDueDateCalculationProvider: { name: 'ContosoRentDueDateProvider', label: '@ContosoExt:Order', signature: 'association: Global; class: ContosoRentProvider' },
 };
 
 let tmp: string;
