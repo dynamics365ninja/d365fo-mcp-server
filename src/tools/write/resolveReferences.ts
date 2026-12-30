@@ -48,6 +48,7 @@ import {
 import { closestName, lookupClassConstant } from './classConstants.js';
 import { checkExtensionTargets, obsoleteCallViolation } from './extensionTargets.js';
 import { checkIntrinsicMember, isMemberIntrinsic } from './intrinsicMembers.js';
+import { findSystemEnum, type FoundSystemEnum } from '../../metadata/systemEnums.js';
 
 export const resolveReferencesArgsSchema = z.object({
   code: z.string().describe(
@@ -229,6 +230,9 @@ export const OBJECT_BUILTIN_METHODS = new Set([
 ]);
 
 const TABLE_LIKE_TYPES = new Set(['table', 'view', 'map', 'data-entity', 'table-extension']);
+
+/** Index rows that make `Name` in `Name::member` an AOT type. A field or a method called Name does not. */
+const STATIC_OWNER_TYPES = new Set([...TABLE_LIKE_TYPES, 'enum', 'class', 'class-extension']);
 
 // Intrinsic function → expected symbol types of the FIRST argument.
 // null = any indexed symbol type counts (e.g. identifierStr).
@@ -823,6 +827,21 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
 
   // `using Microsoft.Xrm.Sdk.Query;` — not the `using (var x = …)` statement.
   const hasUsingDirective = /^\s*using\s+[A-Za-z_][\w.]*\s*;/m.test(cleaned);
+  /** `Contoso.Contracts.MyEnum::Value` names a .NET enum that happens to share its name with an X++ one. */
+  const isQualifiedAt = (start: number): boolean => /\.\s*$/.test(cleaned.slice(Math.max(0, start - 40), start));
+  // A `using` directive can bring in a .NET enum of the same name, and the
+  // unqualified name then means THAT enum. All 30 misses over 312,533
+  // `Enum::Value` uses in shipped X++ were exactly this (OrderType,
+  // MessageType, OperationType, Operator under `using Microsoft.Xrm.Sdk.Query;`
+  // and the like), so with a using in sight the finding is only a warning.
+  const unknownEnumValue = (identifier: string, line: number, detail: string, { allValuesKnown = true } = {}): ReferenceViolation => ({
+    kind: 'unknown-enum-value',
+    severity: hasUsingDirective || !allValuesKnown ? 'warning' : 'error',
+    line,
+    identifier,
+    detail: detail +
+      (hasUsingDirective ? ' The source has a `using` directive — if it imports a .NET enum of this name, ignore this.' : ''),
+  });
   const enumValueCache = new Map<string, EnumValueSet | null>();
   const enumValues = (name: string): EnumValueSet | null => {
     const key = name.toLowerCase();
@@ -830,12 +849,17 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     return enumValueCache.get(key) ?? null;
   };
 
+  /** The system enum `name` means, unless the AOT has a type of that name: then the index decides. */
+  const systemEnum = (name: string): FoundSystemEnum | null =>
+    lookupTypes(name).some(t => STATIC_OWNER_TYPES.has(t)) ? null : findSystemEnum(deps.db, name);
+
   const isKnownType = (name: string): boolean => {
     const lower = name.toLowerCase();
     return XPP_BUILTIN_TYPES.has(lower)
       || KERNEL_TYPES.has(lower)
       || locals.declaredNames.has(lower)
-      || lookupTypes(name).length > 0;
+      || lookupTypes(name).length > 0
+      || systemEnum(name) !== null;
   };
 
   // Memoised per call and reported once per type — a name commonly appears as
@@ -924,6 +948,8 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     // …and the class being written is not in the index yet either.
     if (selfDeclared.has(target.toLowerCase())) { verifiedCount++; continue; }
 
+    if (expected?.includes('enum') && systemEnum(target)) { verifiedCount++; continue; }
+
     const types = lookupTypes(target);
     const targetOk = expected === null
       ? (types.length > 0 || menuItemExists(deps, target))
@@ -980,6 +1006,23 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     // No declaredNames guard, unlike the instance path: `::` only ever applies
     // to a type, and `CustTable custTable;` differs only in the first letter's
     // case — so the guard disabled this check for the commonest code there is.
+    // Before the kernel types: those accept any member, and here the values are known.
+    const platformEnum = selfDeclared.has(lower) ? null : systemEnum(typeName);
+    if (platformEnum) {
+      const { values, installed } = platformEnum;
+      if (values.length === 0 || values.some(v => v.toLowerCase() === member.toLowerCase()) || isQualifiedAt(m.index ?? 0)) {
+        verifiedCount++;
+        continue;
+      }
+      violations.push(unknownEnumValue(
+        `${typeName}::${member}`,
+        line,
+        `"${member}" is not a value of the system enum ${platformEnum.name}. Its values: ${values.join(', ')}.` +
+          (installed ? '' : ' This list is built in, not read from the installed platform version, so a value may be missing.'),
+        { allValuesKnown: installed },
+      ));
+      continue;
+    }
     if (KERNEL_TYPES.has(lower)) { verifiedCount++; continue; } // no metadata for kernel statics
     // The class being written cannot be in the index yet; its own members are
     // checked by the compiler a moment later.
@@ -999,28 +1042,16 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     // Indexed is not the same as reachable from the model being compiled.
     if (reportIfInvisible(typeName, line)) continue;
     if (types.includes('enum')) {
-      // `Contoso.Contracts.MyEnum::Value` is a .NET enum that happens to share
-      // its name with an X++ one; its values are not in the AOT.
-      const start = m.index ?? 0;
-      if (/\.\s*$/.test(cleaned.slice(Math.max(0, start - 40), start))) { verifiedCount++; continue; }
+      if (isQualifiedAt(m.index ?? 0)) { verifiedCount++; continue; }
       const values = enumValues(typeName);
       if (values && !values.names.has(member.toLowerCase())
           && !compiledExtensionMayAddValue(values, member)) {
-        // A `using` directive can bring in a .NET enum of the same name, and the
-        // unqualified name then means THAT enum. All 30 misses over 312,533
-        // `Enum::Value` uses in shipped X++ were exactly this (OrderType,
-        // MessageType, OperationType, Operator under `using Microsoft.Xrm.Sdk.Query;`
-        // and the like), so with a using in sight the finding is only a warning.
-        const imported = hasUsingDirective;
-        violations.push({
-          kind: 'unknown-enum-value',
-          severity: imported ? 'warning' : 'error',
+        violations.push(unknownEnumValue(
+          `${typeName}::${member}`,
           line,
-          identifier: `${typeName}::${member}`,
-          detail: `"${member}" is not a value of enum ${values.enumName} (checked the enum and every indexed extension of it). ` +
-            `Use get_object_info(objectType="enum", name="${values.enumName}") for its values.` +
-            (imported ? ' The source has a `using` directive — if it imports a .NET enum of this name, ignore this.' : ''),
-        });
+          `"${member}" is not a value of enum ${values.enumName} (checked the enum and every indexed extension of it). ` +
+            `Use get_object_info(objectType="enum", name="${values.enumName}") for its values.`,
+        ));
         continue;
       }
       // Values that could not be read (no XML here) leave the enum itself as the proof.
