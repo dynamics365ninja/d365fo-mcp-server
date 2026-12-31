@@ -482,13 +482,19 @@ export interface OperationRecord {
 }
 
 /**
- * The most recent operations of the environment, newest first. Read-only, asked once without
- * retries, for status displays that must stay quick.
+ * The most recent operations of the environment, newest first. Read-only and without retries,
+ * for status displays that must stay quick; asked a second time only for an unknown column.
  */
 export async function recentOperations(client: DataverseClient, top = 15): Promise<OperationRecord[]> {
-  const response = await call(client, 'GET',
-    'msprov_operationhistories?$select=msprov_name,createdon,modifiedon,statecode,statuscode,msprov_correlationid' +
+  const read = (optional = '') => call(client, 'GET',
+    `msprov_operationhistories?$select=msprov_name,createdon,modifiedon,statecode,statuscode${optional}` +
     `&$orderby=createdon desc&$top=${top}`, { formatted: true });
+  // Dataverse refuses the whole query (400) over one column it does not know. Only the sync line
+  // needs the correlation id, so an environment without it still reports everything else.
+  const response = await read(',msprov_correlationid').catch(error => {
+    if (error instanceof DataverseError && error.status === 400) return read();
+    throw error;
+  });
   type Row = Record<string, unknown>;
   const rows = ((await response.json()) as { value?: Row[] })?.value ?? [];
   return rows

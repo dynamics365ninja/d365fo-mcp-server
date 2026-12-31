@@ -120,6 +120,29 @@ describe('UDE environment status', () => {
     }
   });
 
+  it('keeps the other lines when the environment has no correlation id column', async () => {
+    const asked: string[] = [];
+    const client: DataverseClient = {
+      url: ENV,
+      getToken: async () => 'token',
+      fetch: (async (u: string) => {
+        asked.push(String(u));
+        return String(u).includes('msprov_correlationid')
+          ? new Response(JSON.stringify({ error: { message: "Could not find a property named 'msprov_correlationid'" } }), { status: 400 })
+          : new Response(JSON.stringify({ value: [row('Deploy', '2026-11-18T09:00:00Z', 2, 'Succeeded')] }));
+      }) as unknown as typeof fetch,
+    };
+    expect(await udeEnvironmentStatusLines({ client }))
+      .toEqual(['Running now      : nothing', 'Last deploy      : Succeeded, 2026-11-18 09:00 UTC']);
+    expect(asked.filter(u => u.includes('msprov_operationhistories'))).toHaveLength(2);
+  });
+
+  it('asks an environment that is down only once', async () => {
+    const down = clientReturning([], 503);
+    await expect(udeEnvironmentStatusLines({ client: down })).rejects.toThrow('HTTP 503');
+    expect(down.urls.filter(u => u.includes('msprov_operationhistories'))).toHaveLength(1);
+  });
+
   it('describes every sync option', () => {
     const describeSync = (option: number, value?: string) => describePackageSync({ correlationId: 'x', option, value });
     expect(describeSync(0)).toMatch(/^none/);

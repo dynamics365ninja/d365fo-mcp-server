@@ -92,7 +92,8 @@ those are called out explicitly below.
   It is read from the environment's own package record (`msprov_fnopackage`), so it covers
   deploys from Visual Studio too. It states the request; the `Last deploy` line above says
   whether that deploy succeeded. The line is left out when the record cannot be read
-  within 3 seconds. Nothing to configure.
+  within 3 seconds, or when the environment's operation history has no correlation ID to
+  match it by; the other lines stay. Nothing to configure.
 
 - **New setting `MODEL_SCOPE` limits `search`, `find_references` and `extension_info` to the
   custom models one project uses.** One server can read several custom repositories while a
