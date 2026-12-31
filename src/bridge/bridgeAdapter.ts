@@ -30,6 +30,7 @@ import * as debouncedRefresh from './debouncedRefresh.js';
 import { debugLog } from '../utils/logger.js';
 import { xppMethodSourceForXml, methodBaseDepth } from '../utils/xppFormat.js';
 import { withEol, type Eol } from '../utils/eolUtils.js';
+import { maskXpp } from '../utils/xppLexer.js';
 import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../utils/xppDocGen.js';
 import { parseXppDeclaration, parseXppClassHeader } from '../metadata/xppDeclaration.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE } from '../metadata/binaryModelImport.js';
@@ -372,6 +373,7 @@ function formatClass(cls: BridgeClassInfo, compact: boolean, methodOffset: numbe
   // package scope from a line's absence. Silent only when there was no
   // declaration to read at all (#902).
   if (cls.declaration) out += `**Access:** ${visibility ?? 'public'}\n`;
+  if (/^\s*(?:(?:public|internal)\s+)?interface\s/m.test(maskXpp(cls.declaration ?? ''))) out += '**Kind:** interface\n';
   out += `**Abstract:** ${cls.isAbstract ? 'Yes' : 'No'}\n`;
   out += `**Final:** ${cls.isFinal ? 'Yes' : 'No'}\n`;
   out += `_Source: C# bridge (IMetadataProvider)_\n\n`;

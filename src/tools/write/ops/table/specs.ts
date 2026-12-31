@@ -91,7 +91,7 @@ export const TABLE_OP_SPECS = {
   'rename-field': {
     required: ['fieldName', 'fieldNewName'],
     optional: [],
-    note: 'Also fixes index DataField refs and TitleField1/2.',
+    note: 'Also fixes the field in indexes, field groups and TitleField1/2.',
   },
   'remove-field': {
     required: ['fieldName'],

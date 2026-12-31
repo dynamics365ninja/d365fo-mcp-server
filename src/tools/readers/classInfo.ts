@@ -16,6 +16,7 @@ import { isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 import { methodOffsetPastEndNote, methodRangeText } from '../../utils/payloadBudget.js';
 import { diskFallbackNote, indexFromDisk, prependNote } from './diskFallback.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
+import { maskXpp } from '../../utils/xppLexer.js';
 
 const METHOD_PAGE_SIZE = 15;
 
@@ -148,6 +149,7 @@ export async function classInfoTool(request: CallToolRequest, context: XppServer
     // reader is writing in. Stated as a fact, with no verdict attached (#902).
     // The declaration was read here, so an absent modifier really is public.
     output += `**Access:** ${cls.visibility ?? 'public'}\n`;
+    if (/^\s*(?:(?:public|internal)\s+)?interface\s/m.test(maskXpp(cls.declaration ?? ''))) output += '**Kind:** interface\n';
     output += `**Abstract:** ${cls.isAbstract ? 'Yes' : 'No'}\n`;
     output += `**Final:** ${cls.isFinal ? 'Yes' : 'No'}\n\n`;
 

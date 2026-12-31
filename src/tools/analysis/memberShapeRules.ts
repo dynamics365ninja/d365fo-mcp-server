@@ -202,11 +202,20 @@ function checkMethodAttributes({ method, owner }: { method: XppMethod; owner?: X
   }
 }
 
+/** `List<Map<str, int>> x = …` without `<…>`. Searched, not matched: a pattern for it backtracks. */
+function withoutTypeArguments(text: string): string {
+  const assign = text.indexOf('=');
+  const end = assign < 0 ? text.length : assign;
+  const open = text.indexOf('<');
+  const close = text.lastIndexOf('>', end);
+  return open >= 0 && open < close && close < end ? text.slice(0, open) + text.slice(close + 1) : text;
+}
+
 /** The names a field declaration of a class declares; empty for anything else in the block. */
 export function fieldNames(text: string): string[] {
   if (/^using\b/i.test(text)) return [];
-  const [first, ...more] = splitTopLevel(text);
-  const typed = /^(?:[A-Za-z_][\w.]*(?:<[^=]*>)?(?:\[\s*\])?(?:\s+\d+)?\s+)+(?=[A-Za-z_]\w*\s*(?:$|[=[]))/.exec(first ?? '');
+  const [first = '', ...more] = splitTopLevel(withoutTypeArguments(text));
+  const typed = /^(?:[A-Za-z_][\w.]*(?:\[\s*\])?(?:\s+\d+)?\s+)+(?=[A-Za-z_]\w*\s*(?:$|[=[]))/.exec(first);
   if (!typed) return [];
   const names = [first.slice(typed[0].length), ...more];
   return names.map(n => /^\s*([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)?(?:=[\s\S]*)?$/.exec(n)?.[1] ?? '').filter(Boolean);

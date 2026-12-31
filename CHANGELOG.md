@@ -75,6 +75,21 @@ those are called out explicitly below.
   `SysTestConsole.<version>.exe` wrote no result in five minutes, the reply said "Tests
   failed". The tool now runs the next SysTestConsole of the install, starts with that one
   from then on, and says that no test ran when none of them answers.
+- **Several replies no longer mislead.** `validate_code(objects=[…])` finds a menu, macro,
+  data entity, service, configuration key, tile, KPI or security policy by its bare name.
+  `validate_code(mode="references")` no longer says "all 0 reference(s) verified".
+  `prepare(mode="create")` names only the readers and scaffolds that exist for the type, and
+  `prepare(mode="change")` on an `*-extension` says how to get the create contract.
+  `get_object_info` shows that a class is an interface. `d365fo_file(action="generate")`
+  points to `create` for a type it cannot preview.
+- **`prepare(mode="create")` suggests the EDT that existing fields of the same name use.** It
+  only looked for EDTs with a similar name, so `CustGroup` got `SysGroup` and `TaxGroup` and
+  not `CustGroupId`.
+- **A scaffolded report defines its contract parameters the same way in both places.** The RDL
+  allowed an empty value and had the type `String` for every parameter; the parameter of the
+  report object did not. Now text and dates may be empty in both, and the RDL has the real type.
+- **XML001 no longer asks for an alternate key on a TempDB or InMemory table.** 1,766 of the
+  1,933 temporary tables in Application Suite have none.
 - **Kernel types are no longer reported as unknown.** `validate_code(mode="references")`
   warned about variables of `XppPrePostArgs`, `DataEventArgs`, `RecId`, `FormBuildControl`
   and 285 other kernel types, which have no AOT file. It now knows all that shipped code

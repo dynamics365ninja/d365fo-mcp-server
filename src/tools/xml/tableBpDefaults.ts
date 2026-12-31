@@ -487,8 +487,8 @@ function dropWriterDeleteActions(xml: string, u: string, notes: string[]): strin
     .filter(r => dropped.has((r.relatedTable ?? '').toLowerCase()))
     .map(r => `${r.name}=${child(r.block.text, u3, 'OnDelete') ?? 'None'}`);
   notes.push(
-    `removed ${drop.length} delete action(s) on related parent table(s) (${drop.map(d => child(d.text, u3, 'Table')).join(', ')}): ` +
-    `they blocked deleting this table's own rows; the delete rule is carried by this table's relation OnDelete instead` +
+    `removed ${drop.length} delete action(s) on related parent table(s) (${drop.map(d => child(d.text, u3, 'Table')).join(', ')}) ` +
+    `from the new table: they blocked deleting its own rows. The parent tables are unchanged; OnDelete of this table's relations decides` +
     (carried.length > 0 ? ` (${carried.join(', ')})` : ''),
   );
   return xml.slice(0, s.start) + text + xml.slice(s.end);

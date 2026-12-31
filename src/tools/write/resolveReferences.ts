@@ -1439,8 +1439,12 @@ export async function resolveReferencesTool(
       content: [{
         type: 'text',
         text:
-          `✅ validate_code(references): all ${result.verifiedCount} reference(s) verified against the index${suffix}.\n` +
-          `No hallucinated symbols detected. This is a name-existence check, not a compile: ` +
+          (result.verifiedCount > 0
+            ? `✅ validate_code(references): all ${result.verifiedCount} reference(s) verified against the index${suffix}.\n` +
+              'No hallucinated symbols detected. '
+            : `⚠️ validate_code(references): the code has no reference this check could verify${suffix}. ` +
+              'Members of `this` and of untyped variables need the whole class in the code.\n') +
+          `This is a name-existence check, not a compile: ` +
           `arity/type compatibility, table extensions contributed by unreferenced packages, ` +
           `and anything the index could not read are outside its reach. ` +
           `build_d365fo_project remains the only proof it compiles.`,
@@ -1467,7 +1471,8 @@ export async function resolveReferencesTool(
       '**Fix all errors before writing** — these identifiers could not be resolved against the ' +
       'indexed codebase (`not-visible-from-model` means the name exists but its package is not ' +
       'referenced by the target model; `coc-target`, `handler-target`, `class-target`, `call-target` and `obsolete-method` mean the ' +
-      'name exists but its indexed declaration rejects this use).',
+      'name exists but its indexed declaration rejects this use). An object you have not written yet is ' +
+      'unknown too: write that one first.',
     );
   } else {
     lines.push('Warnings are informational (kernel classes and new labels are not indexable). Review, then proceed.');

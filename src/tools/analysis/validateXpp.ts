@@ -1435,6 +1435,8 @@ function checkMissingAlternateKey(code: string): ValidationViolation[] {
   // required to declare its own. Only full AxTable definitions need one.
   if (/<AxTableExtension[\s>]/.test(code)) return violations;
   if (!code.includes('<AxTable')) return violations;
+  // Temporary tables need none: of 1,933 shipped ones 1,766 have no alternate key.
+  if (/<TableType>\s*(?:TempDB|InMemory)\s*<\/TableType>/i.test(code)) return violations;
   // Check that at least one index declares AlternateKey = Yes
   if (!/<AlternateKey>\s*Yes\s*<\/AlternateKey>/i.test(code)) {
     violations.push({

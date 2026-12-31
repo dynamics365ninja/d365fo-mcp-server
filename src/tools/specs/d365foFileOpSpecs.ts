@@ -1217,7 +1217,7 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
   'menu-item-output': 'label, object, objectType, operationalDomain? (default Shared), subscriberAccessLevel? ' +
     '(default Read=Allow)',
   'data-entity':
-    'primaryTable + fields[{name,dataField?,label?,helpText?,mandatory?,allowEdit?,allowEditOnCreate?,accessModifier?}] (an entry with unmapped:true — {name, unmapped:true, type|enumType, edt?, ' +
+    'label?, primaryTable + fields[{name,dataField?,label?,helpText?,mandatory?,allowEdit?,allowEditOnCreate?,accessModifier?}] (an entry with unmapped:true — {name, unmapped:true, type|enumType, edt?, ' +
     'stringSize?, label?, mandatory?}; create has no index, so give type or enumType — is an UNMAPPED field: ' +
     'AxDataEntityViewUnmappedField<Type>, filled in code, not in the query, never the key; with ' +
     'dataManagementEnabled it gets a staging column too; at least one mapped field is still required) — BOTH REQUIRED (without them the entity has no query ' +

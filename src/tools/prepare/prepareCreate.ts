@@ -32,6 +32,7 @@ import {
   type SymbolHit,
 } from '../../utils/symbolLookup.js';
 import { formatLabelReference } from '../../utils/labelReference.js';
+import { OBJECT_INFO_TYPES } from '../readers/objectInfoTypes.js';
 import { RESERVED_SYSTEM_FIELD_NAMES } from '../smart/generateSmartTable.js';
 
 export const prepareCreateArgsSchema = z.object({
@@ -376,12 +377,23 @@ function findSimilarObjects(
     ).all(objectType, `%${needle}%`) as Array<{ name: string; model: string }>;
     if (rows.length > 0) {
       return rows.map(r => `  ${r.name} (${r.model})`).join('\n') +
-        `\n_Use get_object_info(objectType="${objectType}", name=…) or copyFrom in generate_object(mode="scaffold") to reuse their structure._`;
+        readAdvice(objectType);
     }
   } catch {
     // ignore
   }
   return '(no similar objects found — greenfield)';
+}
+
+/** How to read a similar object, with the type names the two tools accept. */
+function readAdvice(objectType: string): string {
+  const reader = objectType === 'configuration-key' ? 'config-key'
+    : objectType.startsWith('menu-item-') ? 'menu-item' : objectType;
+  const ways = [
+    ...((OBJECT_INFO_TYPES as readonly string[]).includes(reader) ? [`get_object_info(objectType="${reader}", name=…)`] : []),
+    ...(['table', 'form', 'report'].includes(objectType) ? ['copyFrom in generate_object(mode="scaffold")'] : []),
+  ];
+  return ways.length > 0 ? `\n_Use ${ways.join(' or ')} to reuse their structure._` : '';
 }
 
 /** EDT suggestions for planned table fields. */
@@ -411,14 +423,28 @@ function suggestEdtsForFields(
       `SELECT name, signature FROM symbols INDEXED BY idx_type_name
        WHERE type = 'edt' AND name LIKE ? ORDER BY LENGTH(name) LIMIT 3`,
     );
+    // What fields of exactly this name use is the best answer. A sample: names like Name have
+    // thousands of rows, so an EDT with the name of the field goes first whatever the sample says.
+    const byField = db.prepare(
+      `SELECT f.signature AS name FROM
+         (SELECT signature FROM symbols INDEXED BY idx_type_name WHERE type = 'field' AND name = ? LIMIT 200) f
+       WHERE EXISTS (SELECT 1 FROM symbols INDEXED BY idx_type_name WHERE type = 'edt' AND name = f.signature)
+       GROUP BY f.signature ORDER BY f.signature = ? DESC, COUNT(*) DESC LIMIT 2`,
+    );
     for (const field of fieldsHint.slice(0, 10)) {
       if (RESERVED_SYSTEM_FIELD_NAMES.has(field.toLowerCase())) continue;
       const tokens = field.split(/(?=[A-Z])/).filter(t => t.length >= 3);
       const needle = tokens.length > 0 ? tokens[tokens.length - 1] : field;
       const rows = stmt.all(`%${needle}%`) as Array<{ name: string; signature: string | null }>;
+      const used = (byField.all(field, field) as Array<{ name: string }>).map(r => r.name);
+      const others = rows.filter(r => !used.includes(r.name));
+      const offered = [
+        ...used.map(name => `${name} (used by existing ${field} fields)`),
+        ...others.map(r => r.name + (r.signature ? ` (extends ${r.signature})` : '')),
+      ];
       lines.push(
-        rows.length > 0
-          ? `  ${field} → ${rows.map(r => r.name + (r.signature ? ` (extends ${r.signature})` : '')).join(', ')}`
+        offered.length > 0
+          ? `  ${field} → ${offered.join(', ')}`
           : `  ${field} → (no EDT match — search for one or base it on a primitive + label)`,
       );
     }

@@ -74,6 +74,16 @@ export async function handleGenerateD365Xml(
   context?: { symbolIndex?: { getReadDb?: () => unknown } },
 ): Promise<any> {
   try {
+    const types = GenerateD365XmlArgsSchema.shape.objectType.options as readonly string[];
+    const asked = request.params.arguments?.objectType;
+    if (typeof asked === 'string' && !types.includes(asked)) {
+      return {
+        content: [{ type: 'text', text: `❌ action="generate" has no preview for objectType="${asked}". ` +
+          `Use d365fo_file(action="create", objectType="${asked}", …), which writes the file. ` +
+          `Previews exist for: ${types.join(', ')}.` }],
+        isError: true,
+      };
+    }
     const args = GenerateD365XmlArgsSchema.parse(request.params.arguments);
     const folded = foldJsonTableSource(args);
     if ('refusal' in folded) return { content: [{ type: 'text', text: folded.refusal }], isError: true };
