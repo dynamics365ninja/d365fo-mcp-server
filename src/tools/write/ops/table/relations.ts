@@ -13,6 +13,7 @@ import { directXmlAddTableRelation, directXmlDeleteAction, directXmlEditExisting
 import { hasTagsToWrite } from '../../tagsApply.js';
 import { entityAddRelation, entityRemoveRelation } from '../../dataEntityOps.js';
 import { ignoreEdtRelationOnConstrainedFields } from '../../relationEdtIgnore.js';
+import { readRelationOnDelete } from '../../../xml/tableBpDefaults.js';
 import type { ModifyBridgeResult, ModifyOperation } from '../operation.js';
 import { TABLE_OP_SPECS } from './specs.js';
 
@@ -179,6 +180,11 @@ export const addRelation: ModifyOperation = {
           (() => { try { return symbolIndex?.getReadDb?.(); } catch { return undefined; } })(),
         );
         if (edtNote) bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}${edtNote}` };
+        if (!(args as any).relationOnDelete && readRelationOnDelete(await fs.readFile(actualFilePath, 'utf-8').catch(() => ''), (args as any).relationName) === null) {
+          bridgeResult = { ...bridgeResult, message: `${bridgeResult.message}\n📝 Note: the relation has no OnDelete ` +
+            `(xppbp: BPCheckMissingDeleteActions; create writes Restricted). Repeat this operation with ` +
+            `relationName="${(args as any).relationName}" and relationOnDelete="Restricted" (or Cascade, CascadeRestricted) to set it.` };
+        }
       }
     }
     return { bridgeResult };

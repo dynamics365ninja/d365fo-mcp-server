@@ -238,6 +238,8 @@ async function validateNaming(
    * indexed" and no amount of re-indexing will change that.
    */
   baseObjectExists?: boolean,
+  /** The base when the caller passed only its name; the rules then judge the composed name. */
+  bareBase?: string,
 ): Promise<string> {
   const issues: string[] = [];
   if (finalName.length > 81) {
@@ -287,7 +289,8 @@ async function validateNaming(
   let shared: Awaited<ReturnType<typeof checkObjectNaming>> | undefined;
   try {
     shared = await checkObjectNaming(context.symbolIndex.getReadDb(), {
-      proposedName: baseName,
+      proposedName: bareBase ? finalName : baseName,
+      ...(bareBase ? { baseObjectName: bareBase } : {}),
       objectType,
       modelName,
       baseObjectExists,
@@ -362,7 +365,8 @@ function findSimilarObjects(
 
     // Split CamelCase into tokens and search for the most specific ones
     const tokens = baseName.split(/(?=[A-Z])/).filter(t => t.length >= 4);
-    const needle = tokens.length > 0 ? tokens[tokens.length - 1] : baseName;
+    const isEvent = objectType === 'business-event';
+    const needle = isEvent ? 'BusinessEvent' : tokens.length > 0 ? tokens[tokens.length - 1] : baseName;
     // INDEXED BY: this used to be load-bearing. Without it the planner picked
     // idx_symbols_parent_name for `parent_name IS NULL` and fetched every
     // top-level row — 4.6 min cold on a production DB, blocking the event loop
@@ -377,7 +381,7 @@ function findSimilarObjects(
       `SELECT name, model FROM symbols INDEXED BY idx_type_name
        WHERE type = ? AND name ${byWord ? 'GLOB' : 'LIKE'} ? AND parent_name IS NULL
        ORDER BY LENGTH(name) LIMIT 5`,
-    ).all(objectType, byWord ? `*${needle}*` : `%${needle}%`) as Array<{ name: string; model: string }>;
+    ).all(isEvent ? 'class' : objectType === 'data-entity' ? 'view' : objectType, isEvent ? '*[a-z]BusinessEvent' : byWord ? `*${needle}*` : `%${needle}%`) as Array<{ name: string; model: string }>;
     if (rows.length > 0) {
       return rows.map(r => `  ${r.name} (${r.model})`).join('\n') +
         readAdvice(objectType);
@@ -385,7 +389,7 @@ function findSimilarObjects(
   } catch {
     // ignore
   }
-  return '(no similar objects found — greenfield)';
+  return '(no object with a similar name in the index)';
 }
 
 /** How to read a similar object, with the type names the two tools accept. */
@@ -479,8 +483,9 @@ function findReusableLabels(baseName: string, goal: string, context: XppServerCo
       visibility.visiblePackages.has((labelFilePackage(r.filePath) ?? '').toLowerCase()));
   try {
     for (const query of queries) {
-      // More than shown: a label of a package the model does not reference is an xppbp error.
-      for (const r of context.symbolIndex.searchLabels(query, { language: 'en-US', limit: 12 }).filter(usable).slice(0, 3)) {
+      // More than shown: a label of a package the model does not reference is an xppbp error, and
+      // a sentence that holds the word somewhere names something else.
+      for (const r of context.symbolIndex.searchLabels(query, { language: 'en-US', limit: 12 }).filter(usable).filter(r => r.text.split(/\s+/).length <= query.split(' ').length + 3).slice(0, 3)) {
         // Not `@${labelFileId}:${labelId}` (#888): a legacy row's id already
         // carries its file id, so hand-building the reference re-created the
         // doubled `@GLS:@GLS4170035` that #33/#41 removed everywhere else —
@@ -563,16 +568,20 @@ export async function prepareCreateTool(request: any, context: XppServerContext)
   // For an extension type, the BASE object decides whether the write can work at
   // all — so it is resolved FIRST and its verdict feeds the naming check, which
   // would otherwise answer from the symbol index alone (#983 follow-up).
-  const baseObjectName = objectName.includes('.') ? objectName.slice(0, objectName.indexOf('.')) : '';
+  // `Base` alone names the base too: create adds the suffix. A class name does not say where
+  // its base ends.
+  const bareBase = !objectName.includes('.') && objectType !== 'class-extension' && finalName.includes('.') &&
+    EXTENSION_BASE_TYPE[objectType] !== undefined;
+  const baseObjectName = bareBase ? objectName : objectName.includes('.') ? objectName.slice(0, objectName.indexOf('.')) : '';
   const base = await describeExtensionBase(baseObjectName, objectType, context);
 
   // Naming is the one asynchronous check (the shared rules await model detection),
   // so it is started first and collected below — the rest still run in one tick.
-  const namingPromise = validateNaming(objectName, finalName, objectType, modelName, context, base.exists);
+  const namingPromise = validateNaming(objectName, finalName, objectType, modelName, context, base.exists, bareBase ? baseObjectName : undefined);
 
   // All lookups are synchronous index queries — run them in one tick.
   const [collisions, naming, similar, edts, labels, propertyDefaults] = [
-    checkCollisions(finalName, objectName, context),
+    checkCollisions(finalName, bareBase ? finalName : objectName, context),
     await namingPromise,
     findSimilarObjects(objectName, objectType, context),
     fieldsHint && fieldsHint.length > 0 ? suggestEdtsForFields(fieldsHint, context) : '',
@@ -615,8 +624,10 @@ export async function prepareCreateTool(request: any, context: XppServerContext)
     `Next: call \`d365fo_file(action="create", objectType="${objectType}", objectName="${objectName}", groundingToken=...)\` ` +
     (isAsGivenNamingMode()
       ? '— the name is written exactly as given (naming.prefixSource=as-given), so pass the full name your instruction file prescribes. '
-      : objectName.includes('.')
+      : objectName.includes('.') && finalName === objectName
       ? '— the name is written as given; only the suffix after the dot is yours to choose. '
+      : objectName.includes('.')
+      ? `— it is written as "${finalName}". `
       : '— pass the BASE name, the prefix is applied for you. ') +
     'Syntax/BP linting and (under GROUNDING_ENFORCE=true) ' +
     'reference resolution run INSIDE that call, so no separate validate_code round trip is needed; ' +

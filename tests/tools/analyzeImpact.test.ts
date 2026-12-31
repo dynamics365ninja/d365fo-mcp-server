@@ -147,6 +147,6 @@ describe('analyze_code(mode="impact") over a real repo', () => {
   });
 
   it('says so when nothing changed', async () => {
-    expect((await run()).text).toContain('No AOT object changed.');
+    expect((await run()).text).toContain('No AOT object changed in ');
   });
 });

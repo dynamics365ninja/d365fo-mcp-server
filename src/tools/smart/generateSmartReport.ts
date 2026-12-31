@@ -973,11 +973,15 @@ export async function handleGenerateSmartReport(
     } else {
       // Nothing to pre-fill without a caller record, so the contract fetch stays in
       // the example — a declared-but-never-read local is a BPLocalVariableNotUsed.
+      const [first] = contractParms;
+      const example = first
+        ? `parm${first.name.charAt(0).toUpperCase()}${first.name.slice(1)}(${/^(?:Trans)?Date$/i.test(first.type ?? '') ? 'DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())' : '/* default value */'})`
+        : 'parmMyParameter(/* default value */)';
       prePromptBody = [
         `        // TODO: set default parameter values here. Fetch the contract where you read it:`,
         `        // Example:`,
         `        //     ${contractClassName} ${contractVarName} = this.parmReportContract().parmRdpContract() as ${contractClassName};`,
-        `        //     ${contractVarName}.parmFromDate(DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone()));`,
+        `        //     ${contractVarName}.${example};`,
       ].join('\n');
     }
 
@@ -1315,9 +1319,11 @@ export async function handleGenerateSmartReport(
         `⛔ DO NOT call \`generate\` again.`,
         ``,
         `⚠️ processReport() in the data provider is a stub (TODO): until it fills the table, and applies the contract's parameters, the report is empty.`,
+        ...(generatedObjects.some(o => o.content.includes('// TODO: set default parameter values here'))
+          ? ['ℹ️ prePromptModifyContract() in the controller is an optional stub (TODO): remove it if no parameter needs a default.'] : []),
         ``,
         `Next steps:`,
-        `1. Open Visual Studio and reload the project (close/reopen solution)`,
+        `1. If the objects are in a Visual Studio project, reload it (close/reopen solution)`,
         `2. Open the AxReport in Report Designer and fine-tune the RDL design`,
         `3. Build the project to compile all objects`,
         `4. Deploy to the report server (right-click report → Deploy)`,

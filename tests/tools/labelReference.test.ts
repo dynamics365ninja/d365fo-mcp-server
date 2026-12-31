@@ -35,6 +35,11 @@ describe('formatLabelReference (#33/#41a)', () => {
 
   it('keeps the @File:Id form for a real custom label', () => {
     expect(formatLabelReference('ContosoExt', 'MyLabel')).toBe('@ContosoExt:MyLabel');
+    expect(formatLabelReference('DMF', 'DMFRecordStatus')).toBe('@DMF:DMFRecordStatus');
+    expect(formatLabelReference('DMF', 'DMF2003')).toBe('@DMF:DMF2003');
+    expect(formatLabelReference('DMF', '@DMF1009')).toBe('@DMF1009');
+    expect(formatLabelReference('Rental', 'Rental12')).toBe('@Rental:Rental12');
+    expect(formatLabelReference('ContosoExt', 'ContosoExtTitle2')).toBe('@ContosoExt:ContosoExtTitle2');
   });
 
   it('leaves an already-complete reference alone', () => {

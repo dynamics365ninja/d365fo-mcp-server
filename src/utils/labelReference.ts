@@ -16,11 +16,21 @@
  */
 
 /**
+ * Files with numbered ids of the new form (`DMF2003=`, `WMHE1=`). DMF and RET also hold AX 2012
+ * ids, but those are stored with their `@`, like all ids of that form in the 27 files that have any.
+ */
+const NUMBERED_WITHOUT_SIGIL = new Set(['dmf', 'ret', 'wmhe']);
+
+/** A legacy AX-era id: 2-4 letters naming the label file, then digits. */
+const LEGACY_LABEL_ID = /^[A-Za-z]{2,4}\d+$/;
+
+/**
  * Canonical X++/metadata label reference for an indexed label row.
  *
  *   ('SYS', '@SYS67433')       → '@SYS67433'   (id already carries its file id)
  *   ('SYS', 'SYS67433')        → '@SYS67433'   (legacy id-embeds-file-id form)
  *   ('ContosoExt', 'MyLabel')  → '@ContosoExt:MyLabel'
+ *   ('DMF', 'DMFRecordStatus') → '@DMF:DMFRecordStatus' (starts like its file, but is no legacy id)
  *   ('ContosoExt', '@ContosoExt:MyLabel') → unchanged
  */
 export function formatLabelReference(labelFileId: string | undefined, labelId: string): string {
@@ -39,7 +49,10 @@ export function formatLabelReference(labelFileId: string | undefined, labelId: s
   // Legacy form: the id embeds the label file id (`SYS67433` in file `SYS`).
   // Emitting `@SYS:SYS67433` here is what produced the doubled `@SYS:@SYS67433`
   // once the stored id kept its `@`; the id-embeds-file-id shape must collapse.
-  if (id.toLowerCase().startsWith(fileId.toLowerCase()) && id.length > fileId.length) {
+  // Only for an AX 2012 id: `@File:Id` is the standard form, also for the 18,428 shipped labels
+  // whose name starts with their file id.
+  if (id.toLowerCase().startsWith(fileId.toLowerCase()) && LEGACY_LABEL_ID.test(id) &&
+    !NUMBERED_WITHOUT_SIGIL.has(fileId.toLowerCase())) {
     return `@${id}`;
   }
 
@@ -100,9 +113,6 @@ export function suggestLabelFileId(labelFileId: string | undefined): string {
   const stripped = (labelFileId ?? '').replace(/[^A-Za-z0-9_]/g, '');
   return /^[A-Za-z]/.test(stripped) ? stripped : `Lbl${stripped}`;
 }
-
-/** A legacy AX-era id: 2-4 letters naming the label file, then digits. */
-const LEGACY_LABEL_ID = /^[A-Za-z]{2,4}\d+$/;
 
 /**
  * Every spelling of a label id the index may hold, for one lookup.

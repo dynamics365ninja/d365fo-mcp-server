@@ -67,6 +67,16 @@ const sentSource = (addMethod: ReturnType<typeof fakeBridge>['addMethod']): stri
   (addMethod.mock.calls[0] as unknown[])[3] as string;
 
 describe('add-method line endings', () => {
+  it('says that it replaced a method that was there', async () => {
+    const { bridge } = fakeBridge();
+    const file = classFile('\n');
+    const first = await addMethodWithXmlFallback(bridge, 'class', 'ContosoDocHelper', file, 'findFirst', SOURCE);
+    expect(first?.message).not.toContain('Replaced');
+    fs.writeFileSync(file, '<AxClass><SourceCode><Methods><Method>\n<Name>FindFirst</Name>\n</Method></Methods></SourceCode></AxClass>');
+    const second = await addMethodWithXmlFallback(bridge, 'class', 'ContosoDocHelper', file, 'findFirst', SOURCE);
+    expect(second?.message).toContain("Replaced the existing method 'findFirst'.");
+  });
+
   it('sends CRLF source for a CRLF file', async () => {
     const { bridge, addMethod } = fakeBridge();
     const result = await addMethodWithXmlFallback(bridge, 'class', 'ContosoDocHelper', classFile('\r\n'), 'findFirst', SOURCE);

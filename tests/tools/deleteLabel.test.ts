@@ -117,6 +117,13 @@ describe('labels(action="delete")', () => {
       expect(hits()).toBeGreaterThan(0);
     });
 
+    it('finds the id without @ that [BusinessEvents] takes', async () => {
+      await fs.writeFile(xpp(), "<Source>[BusinessEvents(classStr(C), 'ContosoExt:Gone', 'ContosoExt:GoneToo', ModuleAxapta::Customer)]</Source>", 'utf-8');
+      const r = await call({ labelId: 'Gone', labelFileId: 'ContosoExt' });
+      expect(r.isError).toBe(true);
+      expect(out(r)).toContain('referenced 1×');
+    });
+
     it('does not mistake a longer label ID for the reference', async () => {
       await fs.writeFile(xpp(), '<Source>literalStr("@ContosoExt:GoneToo")</Source>', 'utf-8');
       expect((await call({ labelId: 'Gone', labelFileId: 'ContosoExt' })).isError).toBeFalsy();

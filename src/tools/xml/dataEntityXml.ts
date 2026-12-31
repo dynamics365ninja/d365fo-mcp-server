@@ -235,10 +235,25 @@ function buildSourceCodeXml(
   return `\t<SourceCode>\n\t\t<Declaration><![CDATA[\n${decl}\n]]></Declaration>\n${methodsXml}\t</SourceCode>\n`;
 }
 
+/** `PublicEntityName=…` for each OData name the writer chose because the caller gave none. */
+export function unaskedPublicNames(xml: string, properties?: Record<string, any>): string[] {
+  return (['publicEntityName', 'publicCollectionName'] as const).flatMap(key => {
+    const element = key[0].toUpperCase() + key.slice(1);
+    const at = xml.indexOf(`<${element}>`);
+    return properties?.[key] || at < 0 ? [] : [`${element}=${xml.slice(at + element.length + 2, xml.indexOf('<', at + 1))}`];
+  });
+}
+
+/** The collection name of 80% of the shipped public entities: the entity name in the plural. */
+function pluralName(name: string): string {
+  if (/[^aeiou]y$/i.test(name)) return `${name.slice(0, -1)}ies`;
+  return /(?:s|x|z|ch|sh)$/i.test(name) ? `${name}es` : `${name}s`;
+}
+
 export function buildAxDataEntityXml(entityName: string, properties?: Record<string, any>): string {
   const label = properties?.label || entityName;
-  const publicEntityName = properties?.publicEntityName || entityName;
-  const publicCollectionName = properties?.publicCollectionName || `${entityName}Collection`;
+  const publicEntityName = properties?.publicEntityName || entityName.replace(/(?<=.)Entity$/i, '');
+  const publicCollectionName = properties?.publicCollectionName || pluralName(publicEntityName);
   // EntityCategory is a metamodel enum: "Masters"/"Parameter"/"master " were written
   // verbatim and dropped on deserialization, leaving the category at its default.
   const entityCategory = assertKnownEnumValue(

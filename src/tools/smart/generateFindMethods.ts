@@ -104,6 +104,7 @@ export function buildFindMethods(
   const { includeExists = true, includeFindRecId = true } = opts;
   const buf = bufferName(table.name);
   const blocks: string[] = [];
+  const forUpdateDoc = '/// <param name="_forUpdate">true to select the record for update; otherwise, false.</param>\n';
 
   if (keys.length > 0) {
     const params = keys.map((k) => `${k.type} ${paramName(k.field)}`).join(', ');
@@ -112,10 +113,12 @@ export function buildFindMethods(
       .map((k, i) => `${i === 0 ? '' : '\n           && '}${buf}.${k.field} == ${paramName(k.field)}`)
       .join('');
 
+    const keyDocs = keys.map(k => `/// <param name="${paramName(k.field)}">The <c>${k.field}</c> of the record.</param>\n`).join('');
     blocks.push(
       `/// <summary>\n` +
         `/// Finds the <c>${table.name}</c> record matching the supplied key.\n` +
-        `/// </summary>\n` +
+        `/// </summary>\n` + keyDocs + forUpdateDoc +
+        `/// <returns>The record found; otherwise, an empty buffer.</returns>\n` +
         `public static ${table.name} find(${params}, boolean _forUpdate = false)\n` +
         `{\n` +
         `    ${table.name} ${buf};\n\n` +
@@ -136,7 +139,8 @@ export function buildFindMethods(
       blocks.push(
         `/// <summary>\n` +
           `/// Determines whether a <c>${table.name}</c> record exists for the supplied key.\n` +
-          `/// </summary>\n` +
+          `/// </summary>\n` + keyDocs +
+          `/// <returns>true if the record exists; otherwise, false.</returns>\n` +
           `public static boolean exists(${params})\n` +
           `{\n` +
           `    return ${guard}\n` +
@@ -152,6 +156,8 @@ export function buildFindMethods(
       `/// <summary>\n` +
         `/// Finds the <c>${table.name}</c> record with the supplied <c>RecId</c>.\n` +
         `/// </summary>\n` +
+        `/// <param name="_recId">The <c>RecId</c> of the record.</param>\n` + forUpdateDoc +
+        `/// <returns>The record found; otherwise, an empty buffer.</returns>\n` +
         `public static ${table.name} findRecId(RefRecId _recId, boolean _forUpdate = false)\n` +
         `{\n` +
         `    ${table.name} ${buf};\n\n` +

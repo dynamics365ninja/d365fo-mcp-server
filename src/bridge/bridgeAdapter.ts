@@ -167,7 +167,30 @@ export interface TableRenderOptions {
 }
 
 /** Table properties read from the XML because the bridge does not send them. */
-const TABLE_XML_PROPERTIES = ['ConfigurationKey', 'TitleField1', 'TitleField2', 'ReplacementKey'];
+const TABLE_XML_PROPERTIES = ['ConfigurationKey', 'TitleField1', 'TitleField2', 'ReplacementKey', 'FormRef', 'OperationalDomain'];
+
+/** `CustTable (Cascade)` for each delete action of the table, which the bridge does not send. */
+function deleteActionsText(xml: string | null | undefined): string {
+  const x = (xml ?? '').replace(/<SourceCode>[\s\S]*?<\/SourceCode>/, '');
+  const from = x.indexOf('<DeleteActions>');
+  if (from < 0) return '';
+  const items = x.slice(from, x.indexOf('</DeleteActions>', from)).split('<AxTableDeleteAction>').slice(1).map(a => {
+    const of = (tag: string) => a.split(`<${tag}>`)[1]?.split('<')[0];
+    return `${of('Table') ?? of('Name') ?? '?'} (${of('DeleteAction') ?? 'None'})`;
+  });
+  return items.length > 0 ? `**Delete actions:** ${items.join(', ')}\n` : '';
+}
+
+/** The OnDelete of each relation, by lower-case relation name. */
+function onDeleteByRelation(xml: string | null | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const block of (xml ?? '').split(/<AxTableRelation[\s>]/).slice(1)) {
+    const name = block.split('<Name>')[1]?.split('<')[0];
+    const value = block.split('</AxTableRelation>')[0].split('<OnDelete>')[1]?.split('<')[0];
+    if (name && value) out.set(name.toLowerCase(), value);
+  }
+  return out;
+}
 
 function tableXmlProperties(xml: string | null | undefined): string {
   // Only the table's own properties: fields and groups can have a ConfigurationKey too.
@@ -224,6 +247,7 @@ function formatTable(
   if (t.allowRowVersionChangeTracking === 'Yes') out += `**AllowRowVersionChangeTracking:** Yes\n`;
   if (t.tabletype && t.tabletype !== 'Regular') out += `**TableType:** ${t.tabletype}\n`;
   out += tableXmlProperties(xml);
+  out += deleteActionsText(xml);
   out += `_Source: C# bridge (IMetadataProvider)_\n\n`;
 
   // Fields — paged like methods below. A Microsoft table can carry 400+ fields,
@@ -270,8 +294,10 @@ function formatTable(
   // option that returns them are printed, so nothing disappears without saying so.
   if (showRelations) {
     out += `\n## Relations (${t.relations.length})\n\n`;
+    const onDelete = onDeleteByRelation(xml);
     for (const rel of t.relations) {
-      out += `- **${rel.name}** → ${rel.relatedTable}\n`;
+      const rule = onDelete.get((rel.name ?? '').toLowerCase());
+      out += `- **${rel.name}** → ${rel.relatedTable}${rule ? ` (OnDelete ${rule})` : ''}\n`;
       for (const c of rel.constraints) {
         if (c.field && c.relatedField) {
           out += `  - ${c.field} = ${c.relatedField}\n`;
@@ -1502,19 +1528,42 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
 export async function tryBridgeReport(
   bridge: BridgeClient | undefined,
   reportName: string,
+  /** The report's XML: the metadata API gives neither the fields' source nor the parameters. */
+  readXml?: () => Promise<string | null>,
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
   try {
     const r = await bridge.readReport(reportName);
     if (!r) return null;
-    return { content: [{ type: 'text', text: formatReport(r) }] };
+    return { content: [{ type: 'text', text: formatReport(r, await readXml?.().catch(() => null) ?? '') }] };
   } catch (e) {
     recordBridgeFailure(`readReport(${reportName})`, e);
     return null;
   }
 }
 
-function formatReport(r: BridgeReportInfo): string {
+/** The source of each field and the parameters of a report's data set, read from its XML. */
+export function reportDataSetSources(xml: string, dataSet: string): { fields: Map<string, string>; parameters: string[] } {
+  const value = (block: string, element: string) => new RegExp(`<${element}>([^<]+)</${element}>`).exec(block)?.[1];
+  const fields = new Map<string, string>();
+  const parameters: string[] = [];
+  const block = xml.split(/<AxReportDataSet(?=[ >])/).slice(1).map(b => b.split('</AxReportDataSet>')[0])
+    .find(b => value(b, 'Name') === dataSet) ?? '';
+  for (const part of block.split(/<AxReportDataSetField(?=[ >])/).slice(1)) {
+    const field = part.split('</AxReportDataSetField>')[0];
+    const alias = value(field, 'Alias');
+    if (alias) fields.set(value(field, 'Name') ?? '', alias);
+  }
+  for (const part of block.split(/<AxReportDataSetParameter(?=[ >])/).slice(1)) {
+    const parameter = part.split('</AxReportDataSetParameter>')[0];
+    const name = value(parameter, 'Name') ?? '';
+    // Every report has the AX_* parameters; the framework fills them.
+    if (name && !name.startsWith('AX_')) parameters.push(`${name} (${value(parameter, 'DataType') ?? 'no type'})`);
+  }
+  return { fields, parameters };
+}
+
+function formatReport(r: BridgeReportInfo, xml = ''): string {
   let out = `# Report: ${r.name}\n\n`;
   if (r.model) out += `**Model:** ${r.model}\n`;
   out += `_Source: C# bridge (IMetadataProvider)_\n\n`;
@@ -1525,10 +1574,12 @@ function formatReport(r: BridgeReportInfo): string {
       out += `### DataSet: ${ds.name}\n`;
       if (ds.dataSourceType) out += `  DataSourceType: ${ds.dataSourceType}\n`;
       if (ds.query) out += `  Query: ${ds.query}\n`;
+      const source = reportDataSetSources(xml, ds.name);
+      if (source.parameters.length > 0) out += `  Parameters: ${source.parameters.join(', ')}\n`;
       if (ds.fields && ds.fields.length > 0) {
         out += `\n  | Name | Data Field | Data Type |\n  |---|---|---|\n`;
         for (const f of ds.fields) {
-          out += `  | ${f.name} | ${f.dataField ?? '—'} | ${f.dataType ?? '—'} |\n`;
+          out += `  | ${f.name} | ${f.dataField ?? source.fields.get(f.name) ?? '—'} | ${f.dataType ?? '—'} |\n`;
         }
       }
       out += '\n';
@@ -3015,20 +3066,25 @@ export interface AddedGrants {
   privileges: Array<{ name: string; text: string }>;
   duties: Array<{ name: string; text: string }>;
   roles: Array<{ name: string; text: string }>;
+  /** What each listed duty or privilege leads to, by lower-case name. */
+  chain?: Map<string, string>;
 }
 const NO_ADDED_GRANTS: AddedGrants = { privileges: [], duties: [], roles: [] };
 
 /** The names the bridge returned, then the grants of extensions it does not know. */
-function withAddedGrants(own: Array<{ name?: string | null }>, added: Array<{ name: string; text: string }>): string[] {
+function withAddedGrants(own: Array<{ name?: string | null }>, added: Array<{ name: string; text: string }>, chain?: Map<string, string>): string[] {
   const known = new Set(own.map(o => (o.name ?? '').toLowerCase()));
-  return [...own.map(o => o.name ?? ''), ...added.filter(a => !known.has(a.name.toLowerCase())).map(a => a.text)];
+  const leadsTo = (name: string) => (chain?.has(name.toLowerCase()) ? ` → ${chain.get(name.toLowerCase())}` : '');
+  return [
+    ...own.map(o => (o.name ?? '') + leadsTo(o.name ?? '')),
+    ...added.filter(a => !known.has(a.name.toLowerCase())).map(a => a.text + leadsTo(a.name)),
+  ];
 }
 
 export async function tryBridgeSecurityArtifact(
   bridge: BridgeClient | undefined,
   name: string,
   artifactType: 'privilege' | 'duty' | 'role',
-  includeChain: boolean,
   readAddedGrants: () => AddedGrants,
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
@@ -3038,15 +3094,15 @@ export async function tryBridgeSecurityArtifact(
     if (artifactType === 'privilege') {
       const priv = await bridge.readSecurityPrivilege(name);
       if (!priv) return null;
-      return { content: [{ type: 'text', text: formatSecurityPrivilege(priv, includeChain, added) }] };
+      return { content: [{ type: 'text', text: formatSecurityPrivilege(priv, added) }] };
     } else if (artifactType === 'duty') {
       const duty = await bridge.readSecurityDuty(name);
       if (!duty) return null;
-      return { content: [{ type: 'text', text: formatSecurityDuty(duty, includeChain, added) }] };
+      return { content: [{ type: 'text', text: formatSecurityDuty(duty, added) }] };
     } else {
       const role = await bridge.readSecurityRole(name);
       if (!role) return null;
-      return { content: [{ type: 'text', text: formatSecurityRole(role, includeChain, added) }] };
+      return { content: [{ type: 'text', text: formatSecurityRole(role, added) }] };
     }
   } catch (e) {
     recordBridgeFailure(`readSecurity${artifactType}(${name})`, e);
@@ -3054,7 +3110,7 @@ export async function tryBridgeSecurityArtifact(
   }
 }
 
-function formatSecurityPrivilege(priv: BridgeSecurityPrivilegeResult, _includeChain: boolean, added: AddedGrants): string {
+function formatSecurityPrivilege(priv: BridgeSecurityPrivilegeResult, added: AddedGrants): string {
   let out = `SecurityPrivilege: ${priv.name}\n`;
   if (priv.label) out += `Label: ${priv.label}\n`;
   if (priv.description) out += `Description: ${priv.description}\n`;
@@ -3097,14 +3153,14 @@ function formatSecurityPrivilege(priv: BridgeSecurityPrivilegeResult, _includeCh
   return out;
 }
 
-function formatSecurityDuty(duty: BridgeSecurityDutyResult, _includeChain: boolean, added: AddedGrants): string {
+function formatSecurityDuty(duty: BridgeSecurityDutyResult, added: AddedGrants): string {
   let out = `SecurityDuty: ${duty.name}\n`;
   if (duty.label) out += `Label: ${duty.label}\n`;
   if (duty.description) out += `Description: ${duty.description}\n`;
   if (duty.model) out += `Model: ${duty.model}\n`;
   out += `_Source: C# bridge (IMetadataProvider)_\n`;
 
-  const privileges = withAddedGrants(duty.childPrivileges, added.privileges);
+  const privileges = withAddedGrants(duty.childPrivileges, added.privileges, added.chain);
   if (privileges.length > 0) {
     out += `\nPrivileges (${privileges.length}):\n`;
     for (const p of privileges) {
@@ -3128,14 +3184,14 @@ function formatSecurityDuty(duty: BridgeSecurityDutyResult, _includeChain: boole
   return out;
 }
 
-function formatSecurityRole(role: BridgeSecurityRoleResult, _includeChain: boolean, added: AddedGrants): string {
+function formatSecurityRole(role: BridgeSecurityRoleResult, added: AddedGrants): string {
   let out = `SecurityRole: ${role.name}\n`;
   if (role.label) out += `Label: ${role.label}\n`;
   if (role.description) out += `Description: ${role.description}\n`;
   if (role.model) out += `Model: ${role.model}\n`;
   out += `_Source: C# bridge (IMetadataProvider)_\n`;
 
-  const duties = withAddedGrants(role.childDuties, added.duties);
+  const duties = withAddedGrants(role.childDuties, added.duties, added.chain);
   if (duties.length > 0) {
     out += `\nDuties (${duties.length}):\n`;
     for (const d of duties) {
@@ -3143,7 +3199,7 @@ function formatSecurityRole(role: BridgeSecurityRoleResult, _includeChain: boole
     }
   }
 
-  const privileges = withAddedGrants(role.childPrivileges, added.privileges);
+  const privileges = withAddedGrants(role.childPrivileges, added.privileges, added.chain);
   if (privileges.length > 0) {
     out += `\nDirect Privileges (${privileges.length}):\n`;
     for (const p of privileges) {

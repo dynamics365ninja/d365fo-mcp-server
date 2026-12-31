@@ -1233,9 +1233,10 @@ MyRentEquipmentId newId = numSeq.num();
       'Create separate privilege for each access level: MyFormView (Read), MyFormMaintain (Update)',
       'Duty = business function: "Maintain customer records" → groups related privileges',
       'Role = job function: "Accounts receivable clerk" → groups duties',
+      'Data entities (OData, data management) are granted by DataEntityPermissions on a privilege, not by an entry point: a list of { Name, Grant }. One privilege Maintain, one View per entity is what Microsoft ships',
       'Table permissions: set on the privilege entry point, cascading to related tables',
       'XDS (Extensible Data Security): row-level security policies (AxSecurityPolicy) that filter records via a constrained query + policy context',
-      'Use security_info(mode="coverage") to check what covers a form/table/menu item',
+      'Use security_info(mode="coverage") to check what covers a form/table/menu item/data entity',
       'Use security_info(mode="artifact") to inspect a role/duty/privilege hierarchy',
       'This topic is the conceptual overview — see security-privileges-duties for privilege/duty/role authoring (XML, generate_object, access levels)',
     ],
@@ -6067,6 +6068,25 @@ final class MyRentalForm_Extension
   // Each rule names the Learn page it comes from (dev-ref/xpp-data/<page> or
   // dev-ref/<page>, extensibility/<page>). Where a probe on a UDE answered
   // differently from the page, the rule says both and which one to code against.
+  {
+    id: 'delete-rules',
+    title: 'Delete rules of a table: OnDelete of a relation, or a delete action',
+    keywords: ['delete action', 'delete actions', 'deleteaction', 'ondelete', 'on delete', 'cascade', 'cascade delete',
+               'restricted', 'cascaderestricted', 'delete rule', 'delete lines with header'],
+    summary:
+      'What happens to related records when a record is deleted is declared in metadata, in one of two ways: ' +
+      'OnDelete on the relation of the CHILD table, or a delete action on the PARENT table. Use one of them, never both.',
+    rules: [
+      'OnDelete on the relation of the child table: None (the default), Restricted (the parent cannot be deleted while children exist), Cascade (children are deleted too), CascadeRestricted. Shipped tables use Cascade and Restricted',
+      'A delete action stands on the parent table (<DeleteActions>) and names the child table; most shipped ones name no relation',
+      'Both for one relation do not build: xppc reports "The delete action is specified in both the DeleAction node, and the OnDelete property of the relation". A delete action may name a relation only when its OnDelete is None',
+      'Lines of a header: the relation line → header with OnDelete Cascade. Reference to master data (CustTable, InventTable): Restricted',
+      'A relation without OnDelete and without a delete action is what xppbp reports as BPCheckMissingDeleteActions',
+      'Set it with d365fo_file: relations[].onDelete on create (default Restricted), relationOnDelete on add-relation, also for a relation that exists; or add-delete-action on the parent table',
+      'skipDeleteActions(true) before delete_from leaves delete actions out. A delete action turns delete_from into row by row (see set-based-fallback)',
+    ],
+    related: ['set-based-fallback'],
+  },
   {
     id: 'set-based-fallback',
     title: 'When insert_recordset / update_recordset / delete_from fall back to row by row (the Learn table)',

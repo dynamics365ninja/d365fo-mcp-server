@@ -259,7 +259,11 @@ export async function deleteLabelTool(request: CallToolRequest, context: XppServ
     // Case-insensitive: Windows resolves a mis-cased labelFileId to the real file, and the
     // references in code carry the real casing. A legacy id stored with its sigil
     // (@ABC123) is referenced bare as @ABC123 as well as @File:@ABC123.
-    const alternatives = [`@${escapeRegex(labelFileId)}:${escapeRegex(labelId)}`];
+    // [BusinessEvents] takes its label ids without the sigil: 'ContosoExt:RentClosed'.
+    const alternatives = [
+      `@${escapeRegex(labelFileId)}:${escapeRegex(labelId)}`,
+      `(?<=["'])${escapeRegex(labelFileId)}:${escapeRegex(labelId)}(?=["'])`,
+    ];
     if (labelId.startsWith('@')) alternatives.push(escapeRegex(labelId));
     const pattern = new RegExp(`(?:${alternatives.join('|')})(?![A-Za-z0-9_])`, 'gi');
     const references: Array<{ file: string; count: number }> = [];

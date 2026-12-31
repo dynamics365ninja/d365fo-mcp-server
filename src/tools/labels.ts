@@ -352,8 +352,7 @@ async function batchSearch(
     sections.push(
       `## No match — ${missed.length} phrasing(s)\n\n` +
       `${missed.map(r => `"${r.query}"`).join(' · ')}\n\n` +
-      `Nothing in the index${args.labelFileId || args.model ? ' under this filter' : ''} matches any of them. The advice below is the same for all of them, ` +
-      `so it is stated once.`,
+      `Nothing in the index${args.labelFileId || args.model ? ' under this filter' : ''} matches any of them.`,
     );
   }
 

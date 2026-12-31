@@ -192,6 +192,12 @@ describe('find_references — unsearchable targetType, bridge answered with no r
     });
   }
 
+  it('names the source for privileges of a menu item and does not call the zero complete', async () => {
+    const text = await runTool({ targetName: 'ContosoRentMI', targetType: 'menu-item' }, bridgeWithNoRows());
+    expect(text).toContain('security_info(mode="coverage", objectName="ContosoRentMI")');
+    expect(text).not.toContain('entire answer');
+  });
+
   it('still keeps the "not necessarily unused" caveat on the zero', async () => {
     const text = await runTool({ targetName: 'EcoResDescription', targetType: 'edt' }, bridgeWithNoRows());
     expect(text).toContain('Before concluding it is unused');

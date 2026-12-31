@@ -34,6 +34,7 @@ export const addMethod: ModifyOperation = {
 
       if (bodies.length > 1) {
         const added: string[] = [];
+        const replaced: string[] = [];
         let lastResult: { success: boolean; message: string; viaXmlFallback?: boolean } | null = null;
         let failed = false;
         for (const body of bodies) {
@@ -72,11 +73,12 @@ export const addMethod: ModifyOperation = {
             break;
           }
           added.push(mName);
+          if (lastResult.message.includes('Replaced the existing method')) replaced.push(mName);
         }
         // Summarize as a single result for the downstream success message.
         if (!failed) {
           bridgeResult = lastResult
-            ? { ...lastResult, message: `Added ${added.length} methods: ${added.join(', ')}` }
+            ? { ...lastResult, message: `Added ${added.length} methods: ${added.join(', ')}` + (replaced.length > 0 ? ` (replaced existing: ${replaced.join(', ')})` : '') }
             : null;
         }
       } else if (args.methodName) {

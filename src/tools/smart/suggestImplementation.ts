@@ -84,8 +84,13 @@ function formatSuggestion(similarMethods: any[], args: any): string {
   output += `## Suggested Implementation Pattern\n\n`;
   output += `Based on similar methods in your codebase, here's a suggested implementation:\n\n`;
   output += `\`\`\`xpp\n`;
-  output += `public ${returnType} ${methodName}(${parameters.map((p: any) => `${p.type} _${p.name}`).join(', ')})\n`;
+  // The access of most examples: an override must not have another one (xppc).
+  const most = (test: (m: any) => boolean) => similarMethods.filter(test).length * 2 > similarMethods.length;
+  const modifier = ['protected', 'private', 'internal']
+    .find(word => most(m => new RegExp(`\\b${word}\\b`).test(`${m.signature ?? ''}\n${String(m.sourceSnippet ?? '').split('{')[0]}`))) ?? 'public';
+  output += `${modifier} ${returnType} ${methodName}(${parameters.map((p: any) => `${p.type} _${p.name}`).join(', ')})\n`;
   output += `{\n`;
+  if (most(m => /\bsuper\(/.test(m.sourceSnippet ?? ''))) output += `    super(${parameters.map((p: any) => `_${p.name}`).join(', ')});\n\n`;
   
   const nameL = methodName.toLowerCase();
   

@@ -101,6 +101,10 @@ describe('collectLabelRefs', () => {
     collectLabelRefs('"@ContosoExt:A1" @SYS123 @Contoso2:B', s);
     expect([...s.keys()].sort()).toEqual(['contoso2:b', 'contosoext:a1', 'sys:@sys123']);
     expect(s.get('contosoext:a1')).toBe('A1');
+    const event = new Map<string, string>();
+    collectLabelRefs("[BusinessEvents(classStr(C), 'ContosoExt:Name', \"ContosoExt:Text\", ModuleAxapta::Customer)]", event);
+    collectLabelRefs("info('ContosoExt:NoLabel');", event);
+    expect([...event.keys()].sort()).toEqual(['contosoext:name', 'contosoext:text']);
   });
 });
 

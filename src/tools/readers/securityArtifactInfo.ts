@@ -13,6 +13,7 @@ import {
   distinctNames, dutiesOfPrivileges, dutiesOfRoles, type Granted, grantText, privilegesOfDuties, privilegesOfRoles,
   rolesOfDuties, rolesOfPrivileges, subRolesOfRoles,
 } from './securityGrants.js';
+import { privilegeGrantsText } from './securityEntityGrants.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 
 const SecurityArtifactInfoArgsSchema = z.object({
@@ -47,16 +48,22 @@ export async function securityArtifactInfoTool(
 
     // Bridge fast-path (C# IMetadataProvider)
     const bridgeResult = await tryBridgeSecurityArtifact(
-      context.bridge, name, args.artifactType, args.includeChain ?? true,
-      () => grantsTheBridgeLacks(context.symbolIndex.getReadDb(), name, args.artifactType),
+      context.bridge, name, args.artifactType,
+      () => grantsTheBridgeLacks(context.symbolIndex.getReadDb(), name, args.artifactType, args.includeChain ?? true),
     );
-    if (bridgeResult) return bridgeResult;
+    const withGrants = async <T extends { content: { type: string; text: string }[] }>(result: T): Promise<T> => {
+      if (args.artifactType !== 'privilege') return result;
+      let text = '';
+      try { text = await privilegeGrantsText(context.symbolIndex.getReadDb(), name); } catch { /* no index */ }
+      return text ? { ...result, content: [{ ...result.content[0], text: result.content[0].text + text }] } : result;
+    };
+    if (bridgeResult) return await withGrants(bridgeResult);
 
     // Fallback: SQLite index
     const rdb = context.symbolIndex.getReadDb();
 
     if (args.artifactType === 'privilege') {
-      return getPrivilegeInfo(rdb, name, args.includeChain ?? true);
+      return await withGrants(getPrivilegeInfo(rdb, name));
     } else if (args.artifactType === 'duty') {
       return getDutyInfo(rdb, name, args.includeChain ?? true);
     } else {
@@ -79,10 +86,11 @@ export async function securityArtifactInfoTool(
  * The bridge reads the duty or role itself, not its extensions, and for a privilege it does
  * not look at roles at all.
  */
-function grantsTheBridgeLacks(db: any, name: string, artifactType: 'privilege' | 'duty' | 'role'): AddedGrants {
+function grantsTheBridgeLacks(db: any, name: string, artifactType: 'privilege' | 'duty' | 'role', includeChain: boolean): AddedGrants {
   const all = (grants: Map<string, Granted[]>) => grants.get(name) ?? [];
   const added = (grants: Map<string, Granted[]>) => all(grants).filter(g => g.extensions.length > 0);
   const named = (grants: Granted[]) => grants.map(g => ({ name: g.name, text: grantText(g) }));
+  const chain = includeChain ? chainBelow(db, name, artifactType) : undefined;
   switch (artifactType) {
     case 'privilege':
       return {
@@ -95,17 +103,42 @@ function grantsTheBridgeLacks(db: any, name: string, artifactType: 'privilege' |
         privileges: named(added(privilegesOfDuties(db, [name]))),
         duties: [],
         roles: named(added(rolesOfDuties(db, [name]))),
+        chain,
       };
     case 'role':
       return {
         privileges: named(added(privilegesOfRoles(db, [name]))),
         duties: named(added(dutiesOfRoles(db, [name]))),
         roles: [],
+        chain,
       };
   }
 }
 
-function getPrivilegeInfo(db: any, name: string, _includeChain: boolean) {
+/** What a duty's or role's own list leads to, by lower-case name: its privileges, or their entry points. */
+function chainBelow(db: any, name: string, artifactType: 'privilege' | 'duty' | 'role'): Map<string, string> {
+  const out = new Map<string, string>();
+  if (artifactType === 'privilege') return out;
+  const short = (items: string[]) => `${items.slice(0, 5).join(', ')}${items.length > 5 ? ` (+${items.length - 5} more)` : ''}`;
+  if (artifactType === 'role') {
+    for (const [duty, privileges] of privilegesOfDuties(db, (dutiesOfRoles(db, [name]).get(name) ?? []).map(d => d.name))) {
+      if (privileges.length > 0) out.set(duty.toLowerCase(), `${privileges.length} privilege(s): ${short(privileges.map(grantText))}`);
+    }
+  }
+  const direct = (artifactType === 'role' ? privilegesOfRoles : privilegesOfDuties)(db, [name]).get(name) ?? [];
+  if (direct.length === 0) return out;
+  const names = direct.map(p => p.name);
+  const entries = db.prepare(
+    `SELECT privilege_name, entry_point_name, access_level FROM security_privilege_entries
+     WHERE privilege_name IN (${names.map(() => '?').join(',')}) ORDER BY privilege_name, entry_point_name`,
+  ).all(...names) as any[];
+  for (const [privilege, points] of groupByName(names, entries, e => e.privilege_name, e => `${e.entry_point_name}[${String(e.access_level ?? '?').replace(/:Allow/g, '')}]`)) {
+    if (points.length > 0) out.set(privilege.toLowerCase(), `${points.length} entry point(s): ${short(points)}`);
+  }
+  return out;
+}
+
+function getPrivilegeInfo(db: any, name: string) {
   const symbol = db.prepare(
     `SELECT name, description, signature, model, file_path FROM symbols WHERE name = ? AND type = 'security-privilege' LIMIT 1`
   ).get(name) as any;

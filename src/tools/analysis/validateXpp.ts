@@ -3984,6 +3984,32 @@ export function ruleContextFor(
   }
 }
 
+/**
+ * The X++ of a table's XML on the lines it has there: everything outside the CDATA sections is
+ * left out, and the class ends after its last method. The X++ rules read text, and the XML
+ * around it is no X++ (`<![CDATA[` is an unclosed bracket).
+ */
+export function xppOfTableXml(xml: string): string {
+  // Only the line ends: some rules take quadratic time on a long run of spaces.
+  const lineEnds = (s: string) => s.replace(/[^\n]+/g, '');
+  let out = '';
+  let pos = 0;
+  let open = false;
+  for (const m of xml.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>/g)) {
+    let source = m[1];
+    if (xml.slice(0, m.index).endsWith('<Declaration>')) {
+      const end = source.lastIndexOf('}');
+      if (end >= 0 && source.includes('{')) {
+        source = source.slice(0, end) + source.slice(end + 1);
+        open = true;
+      }
+    }
+    out += lineEnds(xml.slice(pos, m.index)) + source;
+    pos = m.index + m[0].length;
+  }
+  return out + (open ? '}' : '') + lineEnds(xml.slice(pos));
+}
+
 export function runRules(
   code: string,
   codeType: 'xpp' | 'xml-table' | 'xml-form' | 'xml-any' | 'xml-report',
@@ -4008,8 +4034,9 @@ export function runRules(
       violations.push(...rule(code));
     }
   } else if (codeType === 'xml-table') {
+    const xpp = xppOfTableXml(code);
     for (const rule of XPP_RULES) {
-      violations.push(...rule(code, ctx));
+      violations.push(...rule(xpp, ctx));
     }
     for (const rule of XML_RULES) {
       violations.push(...rule(code));

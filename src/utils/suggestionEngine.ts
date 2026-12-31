@@ -8,12 +8,11 @@ import {
   findFuzzyMatches,
   isProbableTypo,
   generateBroaderSearches,
-  generateNarrowerSearches,
   extractRootTerm
 } from './fuzzyMatching.js';
 
 export interface SearchSuggestion {
-  type: 'typo' | 'broader' | 'narrower' | 'related';
+  type: 'typo' | 'broader' | 'related';
   query: string;
   reason: string;
   confidence: number; // 0-1
@@ -35,9 +34,6 @@ export function generateSearchSuggestions(
 
   const broaderSuggestions = generateBroaderSuggestions(query);
   suggestions.push(...broaderSuggestions);
-
-  const narrowerSuggestions = generateNarrowerSuggestions(query);
-  suggestions.push(...narrowerSuggestions);
 
   const relatedSuggestions = generateRelatedSuggestions(query, symbolsByTerm);
   suggestions.push(...relatedSuggestions);
@@ -97,32 +93,6 @@ function generateBroaderSuggestions(query: string): SearchSuggestion[] {
 }
 
 /**
- * Generate narrower search suggestions
- */
-function generateNarrowerSuggestions(query: string): SearchSuggestion[] {
-  const suggestions: SearchSuggestion[] = [];
-  const narrowerSearches = generateNarrowerSearches(query);
-
-  // Only suggest the most common suffixes
-  const topSuffixes = ['Helper', 'Service', 'Manager'];
-  
-  for (const narrowerQuery of narrowerSearches) {
-    const suffix = narrowerQuery.replace(query, '');
-    
-    if (topSuffixes.includes(suffix)) {
-      suggestions.push({
-        type: 'narrower',
-        query: narrowerQuery,
-        reason: `Try with common suffix "${suffix}"`,
-        confidence: 0.65
-      });
-    }
-  }
-  
-  return suggestions;
-}
-
-/**
  * Generate related term suggestions based on usage patterns
  */
 function generateRelatedSuggestions(
@@ -136,8 +106,9 @@ function generateRelatedSuggestions(
   for (const [term, _symbols] of symbolsByTerm) {
     const termRoot = extractRootTerm(term);
 
+    // A short term (`as`) is part of almost every name.
     if (termRoot.toLowerCase().includes(rootTerm.toLowerCase()) ||
-        rootTerm.toLowerCase().includes(termRoot.toLowerCase())) {
+        (termRoot.length > 3 && rootTerm.toLowerCase().includes(termRoot.toLowerCase()))) {
       if (term.toLowerCase() !== query.toLowerCase()) {
         relatedTerms.add(term);
       }
@@ -166,7 +137,6 @@ export function formatSuggestions(suggestions: SearchSuggestion[]): string {
 
   const typoSuggestions = suggestions.filter(s => s.type === 'typo');
   const broaderSuggestions = suggestions.filter(s => s.type === 'broader');
-  const narrowerSuggestions = suggestions.filter(s => s.type === 'narrower');
   const relatedSuggestions = suggestions.filter(s => s.type === 'related');
   
   if (typoSuggestions.length > 0) {
@@ -179,13 +149,6 @@ export function formatSuggestions(suggestions: SearchSuggestion[]): string {
   if (broaderSuggestions.length > 0) {
     lines.push('\n### 🔎 Try broader search');
     broaderSuggestions.forEach(s => {
-      lines.push(`• **"${s.query}"** - ${s.reason}`);
-    });
-  }
-  
-  if (narrowerSuggestions.length > 0) {
-    lines.push('\n### 🎯 Try narrower search');
-    narrowerSuggestions.forEach(s => {
       lines.push(`• **"${s.query}"** - ${s.reason}`);
     });
   }

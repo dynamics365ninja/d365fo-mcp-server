@@ -1456,7 +1456,7 @@ export async function handleGenerateSmartForm(
           `⛔ DO NOT call \`d365fo_file(action="create")\` — the file is already written to disk at the path above. Calling d365fo_file would create a DUPLICATE at a different path which causes build conflicts.`,
           unresolvedTable
             ? `⚠️ NOT complete: a data source above points at a table that does not exist, so the form will not build. Create that table (or re-point the data source) first.`
-            : `⛔ DO NOT call \`generate\` again — task is COMPLETE.`,
+            : `⛔ DO NOT call \`generate\` again for this form — it is complete.`,
           ``,
           `Next steps for the user:`,
           `1. Reload the project in Visual Studio (or close/reopen solution)`,

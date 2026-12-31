@@ -396,9 +396,10 @@ function describeUnsearchableType(
       out += `${MENU_LOOKUP_SCOPE}\n\n`;
     } else {
       out += `For a \`${targetType}\` `;
-      out += `that is the entire answer: its usages live in declarative metadata (table fields, form `;
-      out += `control properties, dataset bindings) that only the xref DB records, so no other source `;
-      out += `here could add to it.\n\n`;
+      out += `the usages live in declarative metadata (table fields, form control properties, dataset `;
+      out += `bindings) that only the xref DB records, as of the last build with cross-references. `;
+      if (targetType === 'menu-item') out += `The privileges that grant it: \`security_info(mode="coverage", objectName="${targetName}")\`.`;
+      out += `\n\n`;
     }
     out += `Before concluding it is unused, confirm the name is written exactly as stored — a `;
     out += `misspelling is indistinguishable from a genuine miss. Check it with \`search\`/\`get_object_info\`.\n`;
