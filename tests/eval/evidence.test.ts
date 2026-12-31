@@ -3,7 +3,7 @@
  * SysTest can look green without proving anything is pinned here.
  */
 import { describe, expect, it } from 'vitest';
-import { judgeBp, judgeBuild, judgeSysTests } from '../../src/eval/evidence';
+import { judgeBp, judgeBuild, judgeSysTests, splitBuildReply } from '../../src/eval/evidence';
 import { describeBpDelta, parseBpFindings } from '../../src/tools/sdlc/runBpCheck';
 
 const BUILD_OK = '✅ Build succeeded (xppc, full build, 92s)\n\nModel: ContosoExt\n';
@@ -158,5 +158,65 @@ describe('judgeSysTests', () => {
 
     expect(result.ok).toBe(false);
     expect(result.failures[0]).toContain('Expected 30');
+  });
+});
+
+/** What Claude Code hands the agent: structuredContent instead of the text. */
+describe('structured replies', () => {
+  const finding = (moniker: string, extra: Record<string, unknown> = {}) =>
+    ({ moniker, path: 'dynamics://Table/ContosoEvalAsset', message: 'No form ref is specified.', ...extra });
+  const buildReply = (bpCheck?: unknown, summary = '⚠️ Build succeeded with warnings (xppc.exe, full build, 15s)') =>
+    JSON.stringify({
+      ok: true, summary, status: 'succeeded', mode: 'full build', diagnostics: [],
+      ...(bpCheck === undefined ? {} : { steps: { bpCheck } }),
+    });
+  const bpReply = (fields: Record<string, unknown>) =>
+    JSON.stringify({ ok: true, summary: '⚠️ BP Check completed with issues', checked: 1, notChecked: 0, ...fields });
+  const judgeStep = (step: unknown, allow: string[] = []) => judgeBp(splitBuildReply(buildReply(step)).bp, { allow });
+
+  it('judges the build by the summary line', () => {
+    expect(judgeBuild(buildReply())).toEqual({ ok: true, note: '⚠️ Build succeeded with warnings (xppc.exe, full build, 15s)' });
+    expect(judgeBuild(`build reply:\n${buildReply()}\n`).ok).toBe(true);
+    expect(judgeBuild(buildReply(undefined, '✅ Build succeeded (xppc.exe, incremental, 5s)')).ok).toBeNull();
+    expect(judgeBuild(buildReply(undefined, '❌ Build FAILED (xppc.exe, full build, 9s)')).ok).toBe(false);
+    expect(judgeBuild(buildReply(undefined, '⚠️ Build succeeded; form pattern errors (xppc.exe, full build, 9s)')).ok).toBe(false);
+  });
+
+  it('reads the findings of the build step', () => {
+    const step = { status: 'findings', findings: [finding('BPErrorTableMissingFormRef')] };
+    expect(judgeStep(step).ok).toBe(false);
+    expect(judgeStep(step, ['BPErrorTableMissingFormRef']).ok).toBe(true);
+    expect(judgeStep('ok').ok).toBe(true);
+    expect(judgeStep({ status: 'ok', newFindings: 0, knownFindings: 0 }).ok).toBe(true);
+  });
+
+  it.each([
+    ['no step', undefined],
+    ['a check that did not run', { status: 'failed', reason: 'BP Check did NOT run' }],
+    ['an unconfirmed check', { status: 'unconfirmed', reason: 'It may not have run.' }],
+    ['a check that skipped objects', { status: 'ok', notes: ['INCOMPLETE: xppbp processed 3 of 4 objects'] }],
+    ['known findings it does not list', { status: 'ok', newFindings: 0, knownFindings: 2 }],
+    ['findings it could not read', { status: 'findings', reason: 'The output reports issues that could not be read as findings.' }],
+    ['a cut list', { status: 'findings', total: 25, listed: 1, findings: [finding('BPErrorTableMissingFormRef')] }],
+  ])('knows nothing after %s', (_name, step) => {
+    expect(judgeStep(step, ['BPErrorTableMissingFormRef']).ok).toBeNull();
+  });
+
+  it('reads a run_bp_check reply', () => {
+    const listed = { total: 1, listed: 1, findings: [finding('BPErrorTableMissingFormRef')] };
+    expect(judgeBp(bpReply(listed)).ok).toBe(false);
+    expect(judgeBp(bpReply(listed), { allow: ['BPErrorTableMissingFormRef'] }).ok).toBe(true);
+    expect(judgeBp(bpReply(listed), { ignoreObjects: ['ContosoEvalAsset'] }).ok).toBe(true);
+    expect(judgeBp(bpReply({ summary: '✅ BP Check passed', total: 0, listed: 0, findings: [] })).ok).toBe(true);
+  });
+
+  it.each([
+    ['a stale build', { summary: '⚠️ BP clean, build is STALE', findings: [] }],
+    ['objects that were not checked', { summary: '✅ BP Check passed', notChecked: 1, findings: [] }],
+    ['a failed check', { ok: false, summary: '❌ BP Check failed:', findings: [] }],
+    ['issues without a finding', { findings: [] }],
+    ['another reply', { summary: 'Something else', findings: [] }],
+  ])('knows nothing after a run_bp_check reply with %s', (_name, fields) => {
+    expect(judgeBp(bpReply(fields)).ok).toBeNull();
   });
 });
