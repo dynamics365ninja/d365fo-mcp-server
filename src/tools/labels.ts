@@ -346,7 +346,8 @@ async function batchSearch(
   const missedSet = new Set(missed.map(r => r.query));
   const sections = runs
     .filter(r => !missedSet.has(r.query))
-    .map(r => `## "${r.query}"${r.failed ? ' — ❌ SEARCH FAILED' : ''}\n\n${r.text}`);
+    // The verdict on top says once that the search budget is used up.
+    .map(r => `## "${r.query}"${r.failed ? ' — ❌ SEARCH FAILED' : ''}\n\n${r.text.replace(/🛑 \*\*STOP — [^\n]*\n/u, '')}`);
   if (missed.length > 0) {
     sections.push(
       `## No match — ${missed.length} phrasing(s)\n\n` +

@@ -65,6 +65,7 @@ import {
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { resourceContentPath } from '../xml/resourceXml.js';
 import { normalizeD365Xml } from '../../utils/d365XmlNormalizer.js';
+import { inGitWorkTree } from '../../utils/gitWorkTree.js';
 
 const DeleteD365FileArgsSchema = z.object({
   objectType: z.string().describe('AOT object type — the same enum action="create" takes.'),
@@ -456,7 +457,9 @@ export async function handleDeleteD365File(
         // the one call already says.
         `\n\nNext: build_d365fo_project — every remaining reference to "${resolvedName}" is now a compile error ` +
         `(find_references lists them).\n` +
-        `Undo (git-backed models only): d365fo_file(action="undo", filePath="${filePath}") restores the XML` +
+        (!inGitWorkTree(filePath)
+          ? 'The model is not in a git repository, so undo cannot restore the XML: take it from source control or a backup'
+          : `Undo: d365fo_file(action="undo", filePath="${filePath}") restores the XML if it was committed`) +
         (unregistered.length > 0
           ? `, but not the project entr${unregistered.length === 1 ? 'y' : 'ies'} removed above — re-add ` +
             `\`${axFolder}\\${resolvedName}\` in ${unregistered.join(', ')} by hand or from source control.`

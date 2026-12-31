@@ -3029,7 +3029,8 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
         if (args.pattern === 'event-handler') {
           namingNote = `📌 **Generated class:** \`${baseName}EventHandler\`\n` +
             `  Handles onInserted and onValidatedWrite events of \`${baseName}\`\n` +
-            `  Add more handlers by repeating the [SubscribesTo] pattern.`;
+            `  Add more handlers by repeating the [DataEventHandler] method with another DataEventType. ` +
+            `[SubscribesTo] is for delegates.`;
         } else if (args.pattern === 'class-extension') {
           const namingLine = named
             ? `📌 **Naming:** Generated class: \`${className}\`\n  Base class: \`${baseName}\`\n${styleLine}`
@@ -3127,9 +3128,9 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
         `the runner reports "Red phase confirmed" while the scaffold's \`this.fail(...)\` lines are still ` +
         `there, and warns you if everything passes on a class created this session. → implement → build → ` +
         `run again (expect green) → \`run_bp_check\`.\n\n` +
-        `⚠️ The test model must reference **TestEssentials**; [SysTestCategory], [SysTestOwner] and ` +
-        `[SysTestPriority] live there, while [SysTestMethod] and [SysTestCheckInTest] are in ` +
-        `ApplicationFoundation. Details: \`get_knowledge(topic="unit-testing")\`.`;
+        `ℹ️ [SysTestMethod] and [SysTestCheckInTest] are in ApplicationFoundation. The model needs a ` +
+        `reference to **TestEssentials** only if you add [SysTestCategory], [SysTestOwner] or ` +
+        `[SysTestPriority]. Call a static method as \`Class::method()\`, without the instance. Details: \`get_knowledge(topic="unit-testing")\`.`;
     } else if (args.pattern === 'sysoperation') {
       // sysoperation is handled separately so we can pass the optional serviceMethod param
       let finalName = applyObjectPrefix(args.name, prefix, resolvedModelName || undefined);
@@ -3182,6 +3183,9 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
             (isAsGivenNamingMode() && !(PATTERN_BASE_TYPE[args.pattern] && classFormatsActive())
               ? `\n⚠️ naming.prefixSource=as-given: names derived here carry no token and are written exactly ` +
                 `as passed — rename them by the project's instruction file before d365fo_file(action="create").`
+              : '') +
+            (/literalStr\("(?!@)/.test(code)
+              ? '\n⚠️ The texts in literalStr("…") and defaultCaption() are placeholders: replace them with labels, xppbp reports raw text.'
               : '') +
             // Only the CoC signature rule earns a line here: guessing static vs
             // instance produces code that fails to compile. The rest was a menu

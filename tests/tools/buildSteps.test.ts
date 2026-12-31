@@ -461,7 +461,7 @@ describe('step entries', () => {
         '⚠️ BP Check: no findings in what was checked — INCOMPLETE: xppbp processed 3 of 9 objects; skipped forms — NOT checked, xppbp does not check: reports',
         { newFindings: 0, knownFindings: 0, findings: [] },
       ),
-    ).toMatchObject({ status: 'ok', notes: ['INCOMPLETE: xppbp processed 3 of 9 objects; skipped forms'] });
+    ).toMatchObject({ status: 'ok', notes: ['INCOMPLETE: xppbp processed 3 of 9 objects; skipped forms', 'NOT checked, xppbp does not check: reports'] });
   });
 
   it('bpCheck: issues the parser cannot read are not a clean check', () => {

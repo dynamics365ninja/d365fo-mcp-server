@@ -195,7 +195,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   {
     id: 'sysoperation',
     title: 'SysOperation Framework (replaces RunBase)',
-    keywords: ['batch', 'sysoperation', 'runbase', 'batch job', 'dialog', 'contract', 'controller', 'service', 'srsreportruncontroller'],
+    keywords: ['batch', 'sysoperation', 'runbase', 'batch job', 'dialog', 'contract', 'data contract', 'controller', 'service', 'srsreportruncontroller'],
     summary:
       'D365FO uses the SysOperation framework for batch-capable operations. ' +
       'RunBase still works but is legacy — new code should always use SysOperation. ' +
@@ -5674,7 +5674,8 @@ public class MyPostingContract implements SysOperationInitializable, SysOperatio
     keywords: ['runtime function', 'predefined function', 'global function', 'strlen', 'substr', 'strfmt',
                'conpeek', 'conlen', 'any2str', 'str2int', 'num2str', 'date2str', 'mkdate', 'round', 'decround',
                'abs', 'power', 'today', 'curext', 'curuserid', 'funcname', 'prmisdefault', 'newguid', 'sleep',
-               'arity', 'argument count', 'does not denote a predefined function', 'strsplit', 'strreplace'],
+               'arity', 'argument count', 'does not denote a predefined function', 'strsplit', 'strreplace',
+               'string function', 'strupr', 'strlwr', 'strltrim', 'strrtrim', 'strlrtrim', 'strfind', 'strrep'],
     summary:
       'The ~170 functions that are not members of any class. The compiler is the authority on which ' +
       'exist and how many arguments each takes (validate_code checks it as FN001/FN002 from a captured ' +
@@ -6721,6 +6722,14 @@ function unknownTokenNotice(topic: string): string {
 /** Below this share of the best score an entry matched a stray word of the query, not the query. */
 const RELEVANT_SHARE = 1 / 3;
 
+/** The whole query is a keyword of several words: that beats matches of its single words. */
+const PHRASE_SCORE = 20;
+
+/** Lower case, one space between words, without a plural `s`: "Data contracts" → "data contract". */
+function singular(text: string): string {
+  return text.toLowerCase().trim().split(/[\s_-]+/).map(w => w.replace(/([^s])s$/, '$1')).join(' ');
+}
+
 function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: number } {
   const tokens = tokenize(topic);
 
@@ -6732,8 +6741,9 @@ function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: 
     };
   }
 
+  const phrase = singular(topic);
   const scored = KNOWLEDGE_BASE
-    .map(entry => ({ entry, score: scoreEntry(entry, tokens) }))
+    .map(entry => ({ entry, score: scoreEntry(entry, tokens) + (entry.keywords.some(k => singular(k) === phrase) ? PHRASE_SCORE : 0) }))
     .filter((item, _i, all) => item.score > 0 && item.score >= Math.max(...all.map(a => a.score)) * RELEVANT_SHARE)
     .sort((a, b) => b.score - a.score);
 

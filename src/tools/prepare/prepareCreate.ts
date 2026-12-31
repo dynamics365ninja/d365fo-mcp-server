@@ -31,7 +31,8 @@ import {
   lookupSymbolsNocase,
   type SymbolHit,
 } from '../../utils/symbolLookup.js';
-import { formatLabelReference } from '../../utils/labelReference.js';
+import { formatLabelReference, isLabelLikelyResolvable, labelFilePackage } from '../../utils/labelReference.js';
+import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
 import { OBJECT_INFO_TYPES } from '../readers/objectInfoTypes.js';
 import { RESERVED_SYSTEM_FIELD_NAMES } from '../smart/generateSmartTable.js';
 
@@ -457,7 +458,7 @@ function suggestEdtsForFields(
 /** Words that say what to do, not what the object is about. */
 const NOT_A_SUBJECT = new Set((
   'the a an of for to and or with in on by from that this new create add build make table class form enum report query view map data ' +
-  'entity field fields object which is are be it its as at into master list page simple extension base').split(' '));
+  'entity field fields object which is are be it its as at into master list page simple extension base over under per all any each when where using use show get set').split(' '));
 
 /**
  * Existing labels that could be reused for the new object. A name is made up and starts with a
@@ -470,9 +471,14 @@ function findReusableLabels(baseName: string, goal: string, context: XppServerCo
   const queries = [words.join(' '), words.slice(1).join(' '), subject.slice(0, 2).join(' '), words.slice(-1).join(' '), ...subject.slice(0, 4)]
     .filter((q, i, all) => q.length > 2 && all.findIndex(o => o.toLowerCase() === q.toLowerCase()) === i);
   const found = new Map<string, string>();
+  const visibility = resolverModelVisibility();
+  const usable = (r: { labelFileId: string; model: string; filePath?: string }) =>
+    !visibility || isLabelLikelyResolvable(r.labelFileId, r.model, visibility.model,
+      visibility.visiblePackages.has((labelFilePackage(r.filePath) ?? '').toLowerCase()));
   try {
     for (const query of queries) {
-      for (const r of context.symbolIndex.searchLabels(query, { language: 'en-US', limit: 3 })) {
+      // More than shown: a label of a package the model does not reference is an xppbp error.
+      for (const r of context.symbolIndex.searchLabels(query, { language: 'en-US', limit: 12 }).filter(usable).slice(0, 3)) {
         // Not `@${labelFileId}:${labelId}` (#888): a legacy row's id already
         // carries its file id, so hand-building the reference re-created the
         // doubled `@GLS:@GLS4170035` that #33/#41 removed everywhere else —
@@ -487,7 +493,7 @@ function findReusableLabels(baseName: string, goal: string, context: XppServerCo
     if (found.size === 0) return '(the labels index could not be searched)';
   }
   return found.size > 0
-    ? [...found.values()].join('\n') + '\n_Reuse instead of creating duplicates (rule: labels before labels)._'
+    ? [...found.values()].join('\n') + '\n_Reuse instead of creating duplicates (search before you create a label)._'
     : `(no en-US label matches ${queries.map(q => `"${q}"`).join(', ') || 'the name'}; raw label text in the create is turned into a label)`;
 }
 

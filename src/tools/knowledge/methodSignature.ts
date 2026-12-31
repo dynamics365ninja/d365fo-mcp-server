@@ -528,7 +528,7 @@ function formatOutput(
         `subclass of \`${className}\`.\n`;
     }
   } else {
-    output += `\n> 💡 Pass \`includeCocTemplate: true\` to get the CoC extension template.\n`;
+    output += `\n> 💡 Pass \`includeCocTemplate: true\` in \`options\` to get the CoC extension template.\n`;
   }
 
   return {

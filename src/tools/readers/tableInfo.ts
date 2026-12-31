@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
 import { findOnDiskInWorkspace } from './diskFallback.js';
 import { tryBridgeTable } from '../../bridge/bridgeAdapter.js';
-import { bridgeUnavailableNote, indexedPathIsMissing } from '../../utils/indexedXmlLookup.js';
+import { bridgeUnavailableNote, indexedPathIsMissing, readIndexedXml } from '../../utils/indexedXmlLookup.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 import { indexedEdtStringSize, INDEXED_SIZE_CAVEAT } from './edtInfo.js';
 import {
@@ -69,7 +69,10 @@ export async function tableInfoTool(request: CallToolRequest, context: XppServer
     // 1. Bridge — live D365FO metadata, always up-to-date when available.
     const bridgeResult = await tryBridgeTable(
       context.bridge, args.tableName, args.methodOffset, args.fieldsOffset, args.fieldFilter,
-      { compact: args.compact, relations: args.relations },
+      {
+        compact: args.compact, relations: args.relations,
+        readXml: async () => (await readIndexedXml(context.symbolIndex.getReadDb(), args.tableName, ['table']))?.xml ?? null,
+      },
     );
     if (bridgeResult) {
       return bridgeResult;

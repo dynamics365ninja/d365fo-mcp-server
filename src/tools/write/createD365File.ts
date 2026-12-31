@@ -2774,7 +2774,8 @@ async function runCreate(
     // same in 47 chars.
     const nextSteps = (args.addToProject
       ? `Next: build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call.\n`
-      : `Next: add the file to your .rnrproj, then build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call.\n`) +
+      : `Next: build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call. ` +
+        `The file is in no .rnrproj, as asked; Visual Studio shows it only once a project lists it.\n`) +
       // finalObjectName, not args.objectName — see renderBatchEditHint.
       renderBatchEditHint(args.objectType, finalObjectName, { afterCreate: true }) +
       `It exists now — do not create it again.\n`;
