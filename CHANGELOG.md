@@ -227,6 +227,12 @@ Updating the package is enough: the C# bridge and the symbol index are the same 
 - **The `systest` scaffold writes only the tests asked for.** With `testMethods` it added
   `testRejectsInvalidInput`, and it spoke of an instance also for static methods.
   `prepare(mode="test")` shows the ATL option in the form that works.
+- **Deleted objects leave the index at the next start or `update_symbol_index(model)`, also after
+  a full build.** A full build stores the files of a custom model relative to
+  `PackagesLocalDirectory`, but only full paths were checked. `search` kept listing a deleted
+  object, marked STALE for its exact name, and `validate_object_naming` reported the name as
+  taken. A deleted label file is reported once, not at every start. A model with no source on
+  this machine keeps its objects. No new build is needed.
 
 ## [1.29.0] — 2026-12-31
 

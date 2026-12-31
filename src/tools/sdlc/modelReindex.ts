@@ -22,6 +22,7 @@ import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js'
 import { getAutoDetectedCustomModels, getCustomModels, isCustomModel } from '../../utils/modelClassifier.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { refreshSystemEnums } from '../../metadata/systemEnums.js';
 import { aotFolderIndex, indexOneFile, isAotFolder } from './updateSymbolIndex.js';
 
@@ -146,20 +147,38 @@ export async function reindexModel(model: string, context: XppServerContext, opt
 
   // Rows for files that are gone: what the symbols table holds for the model, the
   // label files under the folder (labels are not symbols), and files recorded but
-  // never symbolised (an empty label file). Only absolute paths under this folder
-  // qualify — a relative or foreign path cannot be judged here, and treating it as
-  // deleted would drop rows that are still true.
+  // never symbolised (an empty label file). Only paths under this folder
+  // qualify — any other path cannot be judged here, and treating it as deleted would
+  // drop rows that are still true.
+  //
+  // A full build stores custom files relative to PackagesLocalDirectory. They are resolved
+  // against the packages folder this model is in, and only when it has that name:
+  // removeSymbolsByFile finds a relative row only then, and elsewhere the file would be
+  // reported as removed on every run. Without any file of the model on disk nothing is judged:
+  // the index was built on another machine, and this one has the model as binaries only.
+  const packagesRoot = path.dirname(path.dirname(folder));
+  const judgeRelative = onDisk.length > 0 && path.basename(packagesRoot).toLowerCase() === 'packageslocaldirectory';
   const folderKey = folder.toLowerCase() + path.sep;
   const known = new Map<string, string>();
+  const addKnown = (fp: string): string | undefined => {
+    if (!judgeRelative && !path.isAbsolute(fp)) return undefined;
+    const full = resolveIndexedFilePath(fp, { roots: [packagesRoot], exists: () => true });
+    if (!known.has(full.toLowerCase())) known.set(full.toLowerCase(), full);
+    return full;
+  };
   for (const fp of [
     ...(symbolIndex.getModelFilePaths?.(model) ?? []),
     ...(symbolIndex.getIndexedFilePaths?.(model) ?? []),
-    ...(symbolIndex.getAllLabelFilePaths?.() ?? []),
-  ]) {
-    if (!known.has(fp.toLowerCase())) known.set(fp.toLowerCase(), fp);
+  ]) addKnown(fp);
+  const labelPaths = new Set<string>();
+  for (const fp of symbolIndex.getAllLabelFilePaths?.() ?? []) {
+    const full = addKnown(fp);
+    if (full) labelPaths.add(full.toLowerCase());
   }
   const deleted = [...known.values()].filter(fp =>
-    path.isAbsolute(fp) && fp.toLowerCase().startsWith(folderKey) && !fs.existsSync(fp));
+    fp.toLowerCase().startsWith(folderKey) && !fs.existsSync(fp) &&
+    // The path of a label file stays in the labels DB when its labels are gone.
+    (!labelPaths.has(fp.toLowerCase()) || (symbolIndex.hasLabelsOfFile?.(fp) ?? true)));
 
   if (changed.length === 0 && deleted.length === 0) {
     return {

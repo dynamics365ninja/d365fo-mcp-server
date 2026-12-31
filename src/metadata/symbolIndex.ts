@@ -1850,7 +1850,7 @@ export class XppSymbolIndex {
       forms.add(p);
       forms.add(p.replace(/\//g, '\\'));
       forms.add(p.replace(/\\/g, '/'));
-      const m = /[/\\]PackagesLocalDirectory[/\\](.+)$/.exec(p);
+      const m = /[/\\]PackagesLocalDirectory[/\\](.+)$/i.exec(p);
       if (m) {
         const tail = m[1].replace(/\\/g, '/');
         forms.add(tail);
@@ -3193,6 +3193,15 @@ export class XppSymbolIndex {
     } catch {
       return [];
     }
+  }
+
+  /** Does the labels DB still hold labels of this file? Its row in label_files outlives them. */
+  hasLabelsOfFile(filePath: string): boolean {
+    const forms = this.filePathForms(filePath);
+    return this.labelsDb.prepare(
+      `SELECT 1 FROM label_files lf WHERE lf.file_path COLLATE NOCASE IN (${forms.map(() => '?').join(', ')})
+         AND EXISTS (SELECT 1 FROM labels WHERE file_path_id = lf.id) LIMIT 1`,
+    ).get(...forms) !== undefined;
   }
 
   /** ISO timestamp of the last full or incremental index update, or null. */
