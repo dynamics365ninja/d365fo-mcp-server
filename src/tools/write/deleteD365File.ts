@@ -458,7 +458,7 @@ export async function handleDeleteD365File(
         // reader can no longer act on, and the undo paragraph restated in prose what
         // the one call already says.
         `\n\nNext: build_d365fo_project — every remaining reference to "${resolvedName}" is now a compile error ` +
-        `(find_references lists them).\n` +
+        `(the build lists them all; find_references knows those recorded by the last build with cross-references).\n` +
         (!inGitWorkTree(filePath)
           ? 'The model is not in a git repository, so undo cannot restore the XML: take it from source control or a backup'
           : `Undo: d365fo_file(action="undo", filePath="${filePath}") restores the XML if it was committed`) +

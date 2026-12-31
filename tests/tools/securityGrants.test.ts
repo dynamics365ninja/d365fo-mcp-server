@@ -119,7 +119,7 @@ describe('the details of a role', () => {
     });
     const bridge = { isReady: true, metadataAvailable: true, readSecurityRole };
     expect(await artifact('role', 'ContosoRentClerk', bridge)).toContain(
-      'Direct Privileges (2):\n  • ContosoRentView\n  • ContosoRentPost (from ContosoRentClerk.ContosoExt)\n',
+      'Direct Privileges (2):\n  • ContosoRentView → 1 entry point(s): ContosoRentOrder[Read]\n  • ContosoRentPost (from ContosoRentClerk.ContosoExt)\n',
     );
   });
 });

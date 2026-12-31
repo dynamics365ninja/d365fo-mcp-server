@@ -183,26 +183,6 @@ export function generateBroaderSearches(query: string): string[] {
 }
 
 /**
- * Generate narrower search suggestions by adding common suffixes
- */
-export function generateNarrowerSearches(query: string): string[] {
-  const suggestions: string[] = [];
-  const commonSuffixes = [
-    'Helper', 'Service', 'Manager', 'Controller', 'Table',
-    'Contract', 'Builder', 'DP', 'Form', 'Query'
-  ];
-  
-  const hasSuffix = commonSuffixes.some(s => query.endsWith(s));
-  if (hasSuffix) return suggestions;
-
-  for (const suffix of commonSuffixes) {
-    suggestions.push(`${query}${suffix}`);
-  }
-  
-  return suggestions;
-}
-
-/**
  * Extract root term from a class name (remove common suffixes)
  */
 export function extractRootTerm(term: string): string {

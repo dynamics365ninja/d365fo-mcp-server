@@ -247,6 +247,7 @@ function unresolvedObjectError(
 }
 
 export const ModifyD365FileArgsSchema = z.object({
+  bpCheck: z.union([z.boolean(), z.string()]).optional().describe('true = run the best-practice check on the object in this call.'),
   objectType: z.enum(MODIFY_OBJECT_TYPES).describe('Type of D365FO object'),
   objectName: z.string().optional().describe(
     'Name of the object to modify. Optional when filePath is provided — it is then ' +
@@ -2452,7 +2453,7 @@ async function runModify(
       )),
     );
     const bpNote = await timer.time('inline BP check',
-      () => runInlineBpCheck((args as any).bpCheck, objectType, objectName, context));
+      () => runInlineBpCheck(args.bpCheck, objectType, objectName, context));
     // A modify can INTRODUCE an out-of-order element — an insertion at the wrong
     // offset is exactly the #979 defect — and the deserializer drops those in
     // silence. Only checkable after the operation has applied (#989).

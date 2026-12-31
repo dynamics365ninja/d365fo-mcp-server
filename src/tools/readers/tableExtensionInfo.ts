@@ -16,6 +16,7 @@ import { getConfigManager } from '../../utils/configManager.js';
 import { scanFsExtensions } from '../../utils/fsExtensionScanner.js';
 import { tryBridgeTableExtensions } from '../../bridge/index.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
+import { readIndexedXml } from '../../utils/indexedXmlLookup.js';
 
 const TableExtensionInfoArgsSchema = z.object({
   tableName: z.string().describe('Base table name whose extensions to find'),
@@ -212,6 +213,33 @@ export async function tableExtensionInfoTool(request: CallToolRequest, context: 
   }
 }
 
+/** How many extensions of one object are read from disk for their content. */
+const MAX_CONTENT_READS = 10;
+
+/** What an enum, EDT or form extension adds and changes, one line per kind of change. */
+export function extensionContentLines(xml: string): string[] {
+  const names = (section: string, item: string) => {
+    const body = new RegExp(`\\n\\t<${section}>([\\s\\S]*?)\\n\\t</${section}>`).exec(xml.replace(/\r\n/g, '\n'))?.[1] ?? '';
+    return body.split(new RegExp(`<${item}[\\s>]`)).slice(1);
+  };
+  const first = (text: string, tag: string) => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(text)?.[1] ?? '';
+  const line = (title: string, items: string[]) =>
+    items.length === 0 ? [] : [`${title} (${items.length}): ${items.slice(0, 15).join(', ')}${items.length > 15 ? ` (+${items.length - 15} more)` : ''}`];
+  return [
+    ...line('Added Values', names('EnumValues', 'AxEnumValue').map(v => first(v, 'Name'))),
+    ...line('Added Controls', names('Controls', 'AxFormExtensionControl').map(c => {
+      const control = c.slice(c.indexOf('<FormControl'));
+      const parent = /<\/FormControl>\s*<Parent>([^<]*)</.exec(c)?.[1];
+      return first(control, 'Name') + (parent ? ` (in ${parent})` : '');
+    })),
+    ...line('Added Data Sources', names('DataSources', 'AxFormDataSource').map(d => first(d, 'Name'))),
+    ...line('Changed Properties', names('PropertyModifications', 'AxPropertyModification').map(p => `${first(p, 'Name')}=${first(p, 'Value')}`)),
+    ...line('Changed Values', names('ValueModifications', 'AxExtensionModification').map(p => first(p, 'Name'))),
+    ...line('Changed Controls', names('ControlModifications', 'AxExtensionModification').map(p => first(p, 'Name'))),
+    ...line('Changed Data Sources', names('DataSourceModifications', 'AxExtensionModification').map(p => first(p, 'Name'))),
+  ];
+}
+
 // Generic object extension info (form-extension, enum-extension, edt-extension,
 // data-entity-extension). Same data-source priority as tableExtensionInfoTool
 // (extension_metadata table, then symbols fallback), but no bridge fast-path
@@ -298,6 +326,10 @@ function makeObjectExtensionTool(
           const newMethods = ext.addedMethods.filter(m => !ext.cocMethods.some(c => c.toLowerCase() === m.toLowerCase()));
           if (newMethods.length > 0) output += `    Added Methods (${newMethods.length}): ${newMethods.slice(0, 5).join(', ')}${newMethods.length > 5 ? ` (+${newMethods.length - 5} more)` : ''}\n`;
           if (ext.eventSubs.length > 0) output += `    Event Subscriptions (${ext.eventSubs.length}): ${ext.eventSubs.slice(0, 3).join(', ')}${ext.eventSubs.length > 3 ? '...' : ''}\n`;
+          if (extensionType !== 'class-extension' && i < MAX_CONTENT_READS) {
+            const found = await readIndexedXml(db, ext.name, [extensionType], ext.model).catch(() => null);
+            for (const l of found ? extensionContentLines(found.xml) : []) output += `    ${l}\n`;
+          }
         }
         output += `\nTotal: ${extensions.length} extension(s) from model(s): ${[...new Set(extensions.map(e => e.model))].join(', ')}\n`;
       }

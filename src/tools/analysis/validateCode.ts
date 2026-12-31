@@ -402,6 +402,10 @@ export async function validateCodeTool(request: CallToolRequest, context: XppSer
   }
 }
 
+/** Said when the XML holds none of the elements the reference check resolves. */
+const NO_XML_REFERENCES = 'no reference of a kind this check resolves (EDT, enum, related table, Extends, label, fields of an entity); ' +
+  'names of tables, queries and menu items in other objects are not checked';
+
 /** mode="references", as its own function so mode="both" can compose it. */
 async function runReferenceCheck(request: CallToolRequest, context: XppServerContext) {
   const a = (request.params.arguments ?? {}) as Record<string, any>;
@@ -418,6 +422,16 @@ async function runReferenceCheck(request: CallToolRequest, context: XppServerCon
     for (const f of await findFormDataMethodErrors(a.code as string, context.symbolIndex)) {
       violations.push({ element: 'DataMethod', value: f.dataMethod, detail: describeDataMethodFinding(f), severity: 'error' });
     }
+  }
+
+  if (violations.length === 0 && verified === 0) {
+    return {
+      content: [{
+        type: 'text' as const,
+        text: `ℹ️ validate_code(references): ${NO_XML_REFERENCES}${contextName ? ` in ${contextName}` : ''}. ` +
+          'Nothing was verified; build_d365fo_project checks the rest.',
+      }],
+    };
   }
 
   if (violations.length === 0) {
@@ -487,7 +501,9 @@ async function validateStoredObjects(request: CallToolRequest, context: XppServe
     // Clean = every check said ✅: no ❌/⚠ verdict and no 🔴/🟡 finding anywhere in the answer.
     if (!res.isError && !/[❌⚠🔴🟡]/u.test(text)) {
       clean++;
-      sections.push(`✅ ${t.label} (${t.codeType}): no findings`);
+      const verified = /all (\d+) reference\(s\) verified/.exec(text)?.[1];
+      sections.push(`✅ ${t.label} (${t.codeType}): no findings` +
+        (verified ? `, ${verified} reference(s) verified` : text.includes(NO_XML_REFERENCES) ? ` in the syntax; references: ${NO_XML_REFERENCES}` : ''));
     } else {
       sections.push(`── ${t.label} (${t.codeType}) ──\n${text}`);
     }

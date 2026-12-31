@@ -278,7 +278,7 @@ describe('order, distribution line and maxMatches', () => {
     clearAutoDetectedModels();
     index.bulkAddLabels([
       ...Array.from({ length: 27 }, (_, i) => row('SYS', 'ApplicationPlatform', `SYS20${pad(i)}`, 'de', 'Buchungen')),
-      ...Array.from({ length: 17 }, (_, i) => row('RET', 'ApplicationPlatform', `RET20${pad(i)}`, 'de', 'Buchungen')),
+      ...Array.from({ length: 17 }, (_, i) => row('RET', 'ApplicationPlatform', `@RET20${pad(i)}`, 'de', 'Buchungen')),
       row('GLS', 'ApplicationPlatform', 'GLS2001', 'de', 'Buchungen'),
     ]);
   });

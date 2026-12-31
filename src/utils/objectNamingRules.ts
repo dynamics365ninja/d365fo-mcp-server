@@ -374,7 +374,7 @@ export async function checkObjectNaming(
         errors.push(
           `baseObjectName is required for extension types (${args.objectType}), and it could not be ` +
           `derived from "${name}". Name the extension after its base — "MyBase_Extension" or ` +
-          `"MyBase.${'${'}ModelToken}Extension" — or ask the check directly, which does accept it: ` +
+          `"MyBase.MyModelExtension" — or ask the check directly, which does accept it: ` +
           `validate_object_naming(objectType="${args.objectType}", proposedName="${name}", baseObjectName="<base>").`,
         );
       } else {

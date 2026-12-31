@@ -85,6 +85,17 @@ async function editFormOwnerMethod(
 
 const declineReason = (r: WriteResult) => `the bridge was reachable but declined: ${r!.message}`;
 
+/** Whether the object's file has the method (names ignore case, as in X++); false when it cannot be read. */
+async function hasMethod(filePath: string, methodName: string): Promise<boolean> {
+  try {
+    const xml = await fs.readFile(filePath, 'utf-8');
+    for (const m of xml.matchAll(/<Method(?: [^>]*)?>\s*<Name>([^<]+)<\/Name>/g)) {
+      if (m[1].toLowerCase() === methodName.toLowerCase()) return true;
+    }
+  } catch { /* unknown */ }
+  return false;
+}
+
 export async function addMethodWithXmlFallback(
   bridge: BridgeClient | undefined,
   objectType: string,
@@ -122,7 +133,11 @@ export async function addMethodWithXmlFallback(
   // LF-only (the next bridge write of the file re-saved them, so the method added last
   // in a call kept them). The XML path below normalises on write by itself.
   const eol = await readFileEol(filePath);
+  const replaced = await hasMethod(filePath, methodName);
   const viaBridge = await bridgeAddMethod(bridge, objectType, objectName, methodName, source, eol);
+  if (replaced && viaBridge?.success) {
+    return { ...viaBridge, message: `${viaBridge.message}\nReplaced the existing method '${methodName}'.` };
+  }
   // No bridge (not started, or no metadata on this machine): a new field method is written to the XML.
   if (viaBridge === null && objectType === 'form' && fieldMethodParts(methodName)) {
     const viaXml = await directXmlAddFormFieldMethod(

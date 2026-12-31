@@ -7,6 +7,7 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { formatLabelReference } from '../../utils/labelReference.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { labelMissingOnDisk } from '../../utils/labelDiskCheck.js';
@@ -29,6 +30,21 @@ const GetLabelInfoArgsSchema = z.object({
     .describe('Label file ID (e.g. ContosoExt, SYS, ApplicationPlatform)'),
   model: z.string().optional().describe('Model to filter by (e.g. ContosoExt)'),
 });
+
+/** Label files on disk without a single label: they have no row to list. */
+function emptyLabelFiles(symbolIndex: XppServerContext['symbolIndex'], model?: string, labelFileId?: string): string[] {
+  if (!model) return [];
+  try {
+    const paths = [...(symbolIndex.getIndexedFilePaths?.(model) ?? []), ...(symbolIndex.getAllLabelFilePaths?.() ?? [])];
+    return [...new Set(paths.map(p => resolveIndexedFilePath(p)))].filter(p => {
+      const m = /[\\/]([^\\/]+)[\\/]AxLabelFile[\\/]LabelResources[\\/][^\\/]+[\\/]([^\\/.]+)\.[^\\/]*\.label\.txt$/i.exec(p);
+      return m !== null && m[1].toLowerCase() === model.toLowerCase() &&
+        (!labelFileId || m[2].toLowerCase() === labelFileId.toLowerCase()) && existsSync(p);
+    });
+  } catch {
+    return [];
+  }
+}
 
 export async function getLabelInfoTool(request: CallToolRequest, context: XppServerContext) {
   try {
@@ -54,6 +70,12 @@ export async function getLabelInfoTool(request: CallToolRequest, context: XppSer
       }
 
       if (files.length === 0) {
+        const empty = emptyLabelFiles(symbolIndex, model, labelFileId);
+        if (empty.length > 0) {
+          return { content: [{ type: 'text', text:
+            `The label file exists but holds no labels yet:\n${empty.map(f => `  ${f}`).join('\n')}\n` +
+            'Add labels to it with labels(action="create"); no new label file is needed.' }] };
+        }
         return {
           content: [
             {

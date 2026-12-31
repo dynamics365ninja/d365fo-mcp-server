@@ -28,6 +28,10 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+## [1.29.1] — 2026-12-31
+
+Updating the package is enough: the C# bridge and the symbol index are the same as in 1.29.0.
+
 ### Added
 
 - **`validate_code` finds most compile errors before the build.** About 250 small defects
@@ -156,12 +160,92 @@ those are called out explicitly below.
   and not on the declared `_e`, a post handler may return a value, and an extension of a
   form can handle its events in instance methods. `coc-authoring` lists what an extension
   class cannot contain.
+- **Label references keep the label file when the label's name starts with it.** `labels`,
+  `prepare` and label reuse gave `@DMFRecordStatus` for the label `DMFRecordStatus` of the
+  file `DMF`. No such label exists, the reference is `@DMF:DMFRecordStatus`. This concerned
+  18,428 shipped labels in 239 files, and your own if they start with the file id. The short
+  form is now used only for the numbered ids of AX 2012 (`@SYS67433`).
+- **Replies name what was left out or cannot be known.** Creating a table lists the fields
+  put into `AutoReport` and `AutoLookup`. `add-relation` without `relationOnDelete` says that
+  the relation has no `OnDelete`, which xppbp reports, and how to set it. `find_references`
+  for a menu item no longer calls an empty answer complete, and names
+  `security_info(mode="coverage")` for the privileges. A create without a project names the
+  setting `workspace.projectPath`.
+- **Suggestions are usable.** `prepare(mode="create")` no longer offers whole sentences as
+  reusable labels. `search` without a match no longer offers longer names, which cannot match
+  either, and terms of two or three letters.
+- **`prepare(mode="create")` accepts the base name of an extension.** With
+  `objectType="enum-extension"` and the name of the enum it asked to pass the base name and
+  then reported that name as taken and the base as missing. The same applied to table, form
+  and EDT extensions.
+- **`get_object_info` shows what an enum, EDT, form or data entity extension contains:** added
+  values, controls and data sources, and changed properties. Before, it listed only names.
+- **A `NoYes` field reuses an existing label with its text.** The label of the kernel enum
+  could not be compared, so a new label was always created with a warning.
+- **`security_info` knows what grants a data entity.** `mode="coverage"` for an entity lists
+  the privileges that grant it with their duties and roles, found by the entity's name, and
+  says which privileges it read. Before, it reported that no menu item opens the entity.
+  `mode="artifact"` lists the entities and tables a privilege grants, and for a role or duty
+  also the privileges and entry points below it, as `includeChain` promised.
+- **A new data entity gets OData names in Microsoft's form, and the reply names them.**
+  `ContosoRentCategoryEntity` gets `ContosoRentCategory` and `ContosoRentCategories` instead
+  of `ContosoRentCategoryEntity` and `ContosoRentCategoryEntityCollection`, an ending that
+  none of 2,453 shipped entities has. `publicEntityName` and `publicCollectionName` still
+  set them, and are now in the documented properties.
+- **`labels(action="info", model=…)` names a label file that has no labels yet** instead of
+  saying that there is none and asking for a new index.
+- **`bpCheck` of `d365fo_file` works.** The documented option was dropped before it was read:
+  `create` ignored it without a word, and `modify` called it unknown.
+- **`get_object_info` on a table shows its delete rules:** the delete actions, `FormRef`,
+  `OperationalDomain` and, with `relations`, the `OnDelete` of each relation.
+- **`get_knowledge` explains delete rules:** `OnDelete` of a relation or a delete action, which
+  of the two to use, and why both together do not build.
+- **Reviewing changes says when the model is in another place than the repository.**
+  `get_workspace_info(changes=true)` and `analyze_code(mode="impact")` name the repository
+  they read, and say that changes of the model are unknown if it is not in there. Before,
+  "No AOT object changed" could describe another project.
+- **`validate_code` says when it had no reference to check in an XML object** instead of
+  reporting that all 0 references were verified, and gives the number for the others.
+- **New XML files have `i:type` and `i:nil` indented as Visual Studio does,** one tab deeper
+  than the element. Forms and tables had two, so the first edit changed untouched lines.
+- **Smaller corrections:** `modify-property` lists `FormRef`, a scaffold no longer says that
+  the whole task is complete, `analyze_code(mode="implementations")` takes the access and
+  `super()` from its examples, and the topic `security` covers permissions on data entities.
+- **Labels of business events are no longer taken for unused.** `[BusinessEvents]` takes its
+  label ids without the `@` (`'ContosoExt:RentClosed'`). `labels(action="delete")` did not
+  see such a use and deleted the label, `rename` left the attribute on the old id, and the
+  audit listed the label as unused.
+- **Generated `find`, `exists` and `findRecId` document their parameters and result,** and
+  `prepare(mode="create")` finds similar business events and data entities.
+- **`get_object_info` on a report names the source of each field and the report's own
+  parameters.** The column *Data Field* was always empty.
+- **`add-method` says when it replaced a method that was there,** and the report scaffold
+  gives an example with a parameter of its own contract.
+- **`run_systest_class` remembers which SysTestConsole hangs.** A versioned binary that hangs
+  cost five minutes in every new server session. The server now starts with the one that
+  works, until the binary is updated or 30 days have passed.
+- **The `systest` scaffold writes only the tests asked for.** With `testMethods` it added
+  `testRejectsInvalidInput`, and it spoke of an instance also for static methods.
+  `prepare(mode="test")` shows the ATL option in the form that works.
 - **Deleted objects leave the index at the next start or `update_symbol_index(model)`, also after
   a full build.** A full build stores the files of a custom model relative to
   `PackagesLocalDirectory`, but only full paths were checked. `search` kept listing a deleted
   object, marked STALE for its exact name, and `validate_object_naming` reported the name as
   taken. A deleted label file is reported once, not at every start. A model with no source on
   this machine keeps its objects. No new build is needed.
+- **The events of a table are the real ones.** `extension_info` listed `onInitValue`,
+  `onInitialized` and `onValidatedInsert`, which do not exist, and left out the events before
+  a write (`Inserting`, `ValidatingWrite`) and those of a field. For a table that is not in
+  the index it now says so instead of "No event handlers found".
+- **`get_knowledge` explains delegates that return a value** (`EventHandlerResult`), and gives
+  an entry once when two of the `topics` mean it.
+- **`analyze_code(mode="api-usage")` says when its list was cut** at 200 references.
+- **`get_knowledge` answers an id with that entry.** `sysoperation-ui-attributes` was answered
+  with `sysoperation`, and `SysOperationGroupAttribute` was called undocumented although its
+  short name is a keyword. In a call with several `topics` each entry is given once.
+- **`labels(action="search", exact=true)` lists the labels your model can use first,** those in
+  `SYS` before the others, and marks the rest with ⚠️ as the normal search does. With many
+  matches the `SYS` labels were left out.
 
 ## [1.29.0] — 2026-12-31
 

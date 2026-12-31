@@ -594,6 +594,17 @@ export function unaskedTableProperties(xml: string, asked: Record<string, unknow
     .map(m => `${m![1]}=${m![2]}`);
 }
 
+/** `AutoReport: A, B` for each system field group that holds fields and was not asked for. */
+export function unaskedAutoGroups(xml: string, asked: Record<string, unknown> | undefined): string[] {
+  const groups = Array.isArray(asked?.fieldGroups) ? (asked.fieldGroups as Array<{ name?: unknown } | null>) : [];
+  const known = new Set(groups.map(g => String(g?.name ?? '').toLowerCase()));
+  return [...xml.matchAll(/<AxTableFieldGroup>\s*<Name>(Auto\w+)<\/Name>([\s\S]*?)<\/AxTableFieldGroup>/g)]
+    .filter(m => !known.has(m[1].toLowerCase()))
+    .map(m => ({ name: m[1], fields: [...m[2].matchAll(/<DataField>([^<]+)<\/DataField>/g)].map(f => f[1]) }))
+    .filter(g => g.fields.length > 0)
+    .map(g => `${g.name}: ${g.fields.join(', ')}`);
+}
+
 /** Caller-facing note for the create response, or '' when nothing changed. */
 export function renderTableBpDefaultsNote(r: TableBpDefaultsResult): string {
   if (r.notes.length === 0) return '';

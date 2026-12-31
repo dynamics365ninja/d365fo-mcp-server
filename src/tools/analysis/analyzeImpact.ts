@@ -27,6 +27,7 @@ import { getConfigManager } from '../../utils/configManager.js';
 import {
   type ChangeSet, type ChangedObject, type ElementDiff, diffObjectXml, elementWord, readBothSides, readChangeSet,
 } from '../sdlc/changeSetSummary.js';
+import { modelOutsideRepoNote } from '../sdlc/reviewWorkspaceChanges.js';
 import { SCHEMA_TYPES } from '../sdlc/udeSyncScope.js';
 import { entryPointsOf, securityVerdicts, type EntryPoints } from '../sdlc/changeSetWiring.js';
 
@@ -213,7 +214,7 @@ const list = (names: string[], max = 3) =>
 
 export function renderImpact(cs: ChangeSet, rows: ImpactRow[], notes: string[] = []): string {
   const base = cs.mergeBase ? `${cs.baseRef} (merge base ${cs.baseCommit.slice(0, 8)})` : cs.baseRef;
-  if (rows.length === 0) return `## Impact of the changes since ${base}\n\nNo AOT object changed.`;
+  if (rows.length === 0) return `## Impact of the changes since ${base}\n\nNo AOT object changed in ${cs.repo}.${notes.map(n => `\n${n}`).join('')}`;
   const lines = [
     `## Impact of the changes since ${base} — ${rows.length} object(s)`,
     '',
@@ -265,5 +266,7 @@ export async function analyzeImpactTool(request: CallToolRequest, context: XppSe
   try { db = (context as any)?.symbolIndex?.getReadDb?.(); } catch { /* no index: disk security only */ }
   const rows = await computeImpact(cs, files, db);
   const notes = truncated ? [`⚠️ Only the first ${MAX_SCAN_FILES} object files were read for "Used by".`] : [];
+  const outside = await modelOutsideRepoNote(cs.repo, context);
+  if (outside) notes.push(outside);
   return { content: [{ type: 'text', text: renderImpact(cs, rows, notes) }] };
 }

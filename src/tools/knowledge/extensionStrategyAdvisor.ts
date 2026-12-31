@@ -111,10 +111,10 @@ const STRATEGY_RULES: readonly StrategyRule[] = [
     scenarios: ['field-defaulting'],
     goalKeywords: ['default', 'initialize', 'init value', 'auto-fill', 'auto-populate',
                    'set default', 'prefill', 'initValue'],
-    mechanism: 'Table Event Handler (onInitValue) or CoC on initValue()',
+    mechanism: 'Table Event Handler (InitializedRecord) or CoC on initValue()',
     reasoning:
       'initValue() is the standard entry point for field defaults on new records. ' +
-      'The event variant (onInitValue / onInitializedRecord) fires after the kernel sets defaults.',
+      'The event variant (DataEventType::InitializedRecord) fires after the kernel sets defaults.',
     risks: [
       'initValue only fires for new records — not on copy or data import',
       'If using CoC, always call next first so standard defaults are set before your logic',
@@ -557,7 +557,7 @@ function formatNoMatch(goal: string, objectName?: string): string {
   out += `\n**General guidance:**\n\n`;
   out += `| Goal | Mechanism |\n|------|----------|\n`;
   out += `| Validate data | Table event (onValidatedWrite) or CoC on validateWrite() |\n`;
-  out += `| Default field values (on new record) | Table event (onInitValue) or CoC on initValue() |\n`;
+  out += `| Default field values (on new record) | Table event (InitializedRecord) or CoC on initValue() |\n`;
   out += `| React when a user changes a field | CoC on modifiedField() (NOT initValue) |\n`;
   out += `| Modify business logic | Chain of Command (CoC) |\n`;
   out += `| Send notification to external system | Business Event |\n`;

@@ -57,6 +57,19 @@ describe('label search: what the model can use comes first', () => {
     expect(firstRow(await search('Draft'))).toContain('@SYS1 ');
   });
 
+  it('lists the usable ones first in an exact search too, and marks the others', async () => {
+    index.bulkAddLabels([
+      ...Array.from({ length: 30 }, (_, i) => add('TaxEngine', 'TaxEngine', 'TaxEngine', `D${i}`, 'Draft')),
+      add('ApplicationSuite', 'Foundation', 'ProjPlan', 'Draft', 'Draft'),
+      add('ApplicationPlatform', 'ApplicationPlatform', 'SYS', '@SYS101294', 'Draft'),
+    ]);
+    const t = await batch(['Draft'], { exact: true, maxMatches: 3 });
+    const rows = t.split('\n').filter(l => l.startsWith('  @'));
+    expect(rows.map(r => r.trim().split(' ')[0])).toEqual(['@SYS101294', '@ProjPlan:Draft', '@TaxEngine:D0']);
+    expect(rows.map(r => r.includes('⚠️'))).toEqual([false, false, true]);
+    expect(t).toContain('ContosoExt does not reference');
+  });
+
   it('reads exact texts before better ranked partial ones', () => {
     index.bulkAddLabels([
       ...Array.from({ length: 10 }, (_, i) => add('P', 'M', 'F', `A${i}`, 'Draft draft')),

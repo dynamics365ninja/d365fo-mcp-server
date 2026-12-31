@@ -359,7 +359,7 @@ export async function prepareTestTool(request: unknown, context: XppServerContex
   lines.push('');
 
   if (hasTestEssentials === false) {
-    lines.push(`🚨 **Model \`${model}\` does not reference TestEssentials.** [SysTestMethod] and ` +
+    lines.push(`ℹ️ Model \`${model}\` does not reference TestEssentials; the scaffold does not need it. [SysTestMethod] and ` +
       '[SysTestCheckInTest] come from ApplicationFoundation and will compile, but [SysTestCategory], ' +
       '[SysTestOwner], [SysTestPriority] and [SysTestAreaPath] are in TestEssentials and will not. ' +
       'Add the reference to the model descriptor BEFORE the first build if you plan to use them.');
@@ -380,10 +380,10 @@ export async function prepareTestTool(request: unknown, context: XppServerContex
     lines.push(`ℹ️ ATL: \`${model}\` is missing ${cost}. Every module accessor lives on an extension class in ` +
       'its own package, so a missing one fails on the ACCESSOR while `AtlDataRootNode::construct()` still ' +
       'compiles — the confusing half. Add the package to the descriptor if you need those modules; ' +
-      '`generate_object(pattern="systest", arrange="atl")` works today for every module the model already has.');
+      '`generate_object(pattern="systest", params={"arrange":"atl"})` works today for every module the model already has.');
   } else if (atlMissing !== null) {
     lines.push(`✅ Model \`${model}\` references every ATL package — ` +
-      '`generate_object(pattern="systest", arrange="atl")` will compile.');
+      '`generate_object(pattern="systest", params={"arrange":"atl"})` will compile.');
   }
   lines.push('');
 

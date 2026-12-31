@@ -23,7 +23,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildAxDataEntityXml } from '../../src/tools/xml/dataEntityXml';
+import { buildAxDataEntityXml, unaskedPublicNames } from '../../src/tools/xml/dataEntityXml';
 
 const REPO_ROOT = join(__dirname, '..', '..');
 
@@ -269,8 +269,17 @@ describe('buildAxDataEntityXml — IsPublic', () => {
   it('stays public by default', () => {
     const xml = buildAxDataEntityXml('E', { primaryTable: 'T', fields: [{ name: 'A' }] });
     expect(xml).toContain('<IsPublic>Yes</IsPublic>');
-    expect(xml).toContain('<PublicCollectionName>ECollection</PublicCollectionName>');
+    expect(xml).toContain('<PublicCollectionName>Es</PublicCollectionName>');
     expect(xml).toContain('<PublicEntityName>E</PublicEntityName>');
+  });
+
+  it('names them like shipped entities: without Entity, the collection in the plural', () => {
+    const names = (entity: string, extra = {}) =>
+      unaskedPublicNames(buildAxDataEntityXml(entity, { primaryTable: 'T', fields: [{ name: 'A' }], ...extra }), extra);
+    expect(names('ContosoRentCategoryEntity')).toEqual(['PublicEntityName=ContosoRentCategory', 'PublicCollectionName=ContosoRentCategories']);
+    expect(names('ContosoRentStatusEntity')).toEqual(['PublicEntityName=ContosoRentStatus', 'PublicCollectionName=ContosoRentStatuses']);
+    expect(names('ContosoRentEntity', { publicEntityName: 'Rent', publicCollectionName: 'RentList' })).toEqual([]);
+    expect(names('ContosoRentEntity', { isPublic: false })).toEqual([]);
   });
 
   it('isPublic:false omits IsPublic and both public names (shipped convention: 1316/1329)', () => {
@@ -362,8 +371,8 @@ public class ConSmallItemEntity extends common
 \t<Label>ConSmallItemEntity</Label>
 \t<EntityCategory>Transaction</EntityCategory>
 \t<IsPublic>Yes</IsPublic>
-\t<PublicCollectionName>ConSmallItemEntityCollection</PublicCollectionName>
-\t<PublicEntityName>ConSmallItemEntity</PublicEntityName>
+\t<PublicCollectionName>ConSmallItems</PublicCollectionName>
+\t<PublicEntityName>ConSmallItem</PublicEntityName>
 \t<DeleteActions />
 \t<Fields />
 \t<Keys />
@@ -392,8 +401,8 @@ public class ConSmallItemEntity extends common
 \t<EntityCategory>Master</EntityCategory>
 \t<IsPublic>Yes</IsPublic>
 \t<PrimaryKey>EntityKey</PrimaryKey>
-\t<PublicCollectionName>ConSmallItemEntityCollection</PublicCollectionName>
-\t<PublicEntityName>ConSmallItemEntity</PublicEntityName>
+\t<PublicCollectionName>ConSmallItems</PublicCollectionName>
+\t<PublicEntityName>ConSmallItem</PublicEntityName>
 \t<DeleteActions />
 \t<Fields>
 \t\t<AxDataEntityViewField xmlns=""

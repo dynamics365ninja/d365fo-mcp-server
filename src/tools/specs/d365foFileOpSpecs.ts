@@ -200,7 +200,7 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     description:
       'Property name to set. Supported names by objectType:\n' +
       '    table: TableGroup, TitleField1/2, TableType (TempDB/InMemory/RegularTable), CacheLookup, ' +
-      'ClusteredIndex, PrimaryIndex, ReplacementKey, SaveDataPerCompany, Label, Extends, SystemTable.\n' +
+      'ClusteredIndex, PrimaryIndex, ReplacementKey, SaveDataPerCompany, Label, Extends, SystemTable, FormRef (a display menu item).\n' +
       '    table-extension (stored as <AxPropertyModification>): the table names above plus ' +
       'ModifiedDateTime, CreatedDateTime, ModifiedBy, CreatedBy (Yes/No), CountryRegionCodes ("CZ,SK").\n' +
       '    edt: Extends, StringSize, Label, HelpText, ReferenceTable, ReferenceField (the related field ' +
@@ -269,7 +269,7 @@ export const D365FO_FILE_PARAM_SPECS: Record<string, { type: string; description
     type: 'string',
     description:
       'AfterItem (needs previousSibling) | Begin | End. Omit to append at the end of the parent. ' +
-      'These are the values D365FO form-extension metadata actually carries; anything else is refused.',
+      'End is the default and is not written to the file; anything else is refused.',
   },
   previousSibling: {
     type: 'string',
@@ -1222,7 +1222,8 @@ export const D365FO_FILE_CREATE_PROPERTY_SPECS: Record<string, string> = {
     'AxDataEntityViewUnmappedField<Type>, filled in code, not in the query, never the key; with ' +
     'dataManagementEnabled it gets a staging column too; at least one mapped field is still required) — BOTH REQUIRED (without them the entity has no query ' +
     'and returns no data, which builds clean; the create is refused instead), primaryKey?, ' +
-    'primaryKeyFields?[], isPublic?, entityCategory? ' +
+    'primaryKeyFields?[], isPublic? (default true), publicEntityName? / publicCollectionName? (OData names; default: the name without Entity, ' +
+    'and its plural), entityCategory? ' +
     '(Master|Configuration|Transaction|Reference|Document|Parameters — note the plural), ' +
     'dynamicFields?, allowRowVersionChangeTracking? (dual-write: set on the source ' +
     'TABLES too), dataManagementEnabled? (also creates the staging table <entity>Staging in the same model: DMF fields, ' +
@@ -1399,6 +1400,10 @@ export function renderCreatePropertySpec(objectType: string): string {
   if (!spec) {
     return (
       `${tagsNote}\n` +
+      (objectType === 'form-extension'
+        ? 'The content goes in operations:[…] on this create (add-control, add-data-source, modify-property, …; ' +
+          'contracts: get_knowledge(kind="op-spec", topic="add-control")).\n'
+        : '') +
       `objectType '${objectType}' takes no extra \`properties\` beyond objectName/sourceCode ` +
       `(or is not a d365fo_file objectType). Types that do: ` +
       `${Object.keys(D365FO_FILE_CREATE_PROPERTY_SPECS).join(', ')}.`

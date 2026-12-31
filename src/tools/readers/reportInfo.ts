@@ -83,7 +83,8 @@ export async function getReportInfoTool(request: CallToolRequest, context: XppSe
     console.error(`[reportInfo] Looking up report "${reportName}"...`);
 
     // 1. C# bridge (IMetadataProvider — live D365FO metadata, always available)
-    const bridgeResult = await tryBridgeReport(context.bridge, reportName);
+    const bridgeResult = await tryBridgeReport(context.bridge, reportName, async () =>
+      (await readIndexedXml(context.symbolIndex.getReadDb(), reportName, ['report']))?.xml ?? null);
     if (bridgeResult) return bridgeResult;
 
     // 2. Explicit file path fallback for newly-created reports

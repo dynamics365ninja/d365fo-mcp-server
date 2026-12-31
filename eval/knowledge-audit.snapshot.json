@@ -1,6 +1,6 @@
 {
-  "capturedAt": "2026-12-31T11:02:07.530Z",
-  "indexedAt": "2026-12-30T19:20:37.783Z",
+  "capturedAt": "2026-12-31T17:25:58.882Z",
+  "indexedAt": "2026-12-31T17:18:28.676Z",
   "ok": [
     "ai-tools-custom-api|attribute|AIPluginOperationAttribute",
     "ai-tools-custom-api|attribute|CustomAPI",
@@ -175,7 +175,9 @@
     "event-handlers|attribute|Hookable",
     "event-handlers|attribute|PreHandlerFor",
     "event-handlers|attribute|SubscribesTo",
+    "event-handlers|call|EventHandlerResult::newSingleResponse",
     "event-handlers|declaration|CustTable",
+    "event-handlers|declaration|EventHandlerResult",
     "event-handlers|declaration|ValidateEventArgs",
     "event-handlers|intrinsic|CustTable",
     "event-handlers|static-call|DataEventType::Inserted",

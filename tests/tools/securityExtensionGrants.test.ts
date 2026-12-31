@@ -107,7 +107,7 @@ describe('grants that extensions add, when the bridge answers', () => {
     });
     const text = await artifact('duty', 'ContosoRentInquire', duty);
     expect(text).toContain(
-      'Privileges (2):\n  • ContosoRentPost\n  • ContosoRentView (from ContosoRentInquire.ContosoExt)\n',
+      'Privileges (2):\n  • ContosoRentPost\n  • ContosoRentView (from ContosoRentInquire.ContosoExt) → 1 entry point(s): ContosoRentOrder[Read]\n',
     );
     expect(text).toContain(`Assigned to Roles (1):\n  ${ROLE}\n`);
     const role = bridge({

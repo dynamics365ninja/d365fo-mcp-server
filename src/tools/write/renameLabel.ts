@@ -148,23 +148,22 @@ function renameLabelInTxt(content: string, oldId: string, newId: string): string
 
 /**
  * Replace all occurrences of @LabelFileId:OldId with @LabelFileId:NewId in arbitrary text.
- * Handles both quoted and unquoted occurrences (X++ literalStr and XML properties).
+ * Handles both quoted and unquoted occurrences (X++ literalStr and XML properties), and the
+ * quoted id without the @ that [BusinessEvents] takes.
  * Returns { newContent, count } — count = 0 means no replacements.
  */
-function replaceReferences(
+export function replaceReferences(
   content: string,
   labelFileId: string,
   oldId: string,
   newId: string,
 ): { newContent: string; count: number } {
-  const pattern = new RegExp(
-    `@${escapeRegex(labelFileId)}:${escapeRegex(oldId)}(?=[^A-Za-z0-9_]|$)`,
-    'g',
-  );
+  const reference = `${escapeRegex(labelFileId)}:${escapeRegex(oldId)}`;
+  const pattern = new RegExp(`@${reference}(?=[^A-Za-z0-9_]|$)|(?<=["'])${reference}(?=["'])`, 'g');
   let count = 0;
-  const newContent = content.replace(pattern, () => {
+  const newContent = content.replace(pattern, match => {
     count++;
-    return `@${labelFileId}:${newId}`;
+    return `${match.startsWith('@') ? '@' : ''}${labelFileId}:${newId}`;
   });
   return { newContent, count };
 }

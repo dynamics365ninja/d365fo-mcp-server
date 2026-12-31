@@ -106,11 +106,14 @@ export async function getKnowledgeTool(request: CallToolRequest) {
   // fail with a misleading "expected string, received undefined" zod error.
   const knowledgeArgs = { ...rest } as Record<string, unknown>;
   if (topics) {
-    const answers = await Promise.all(
+    const answers: Awaited<ReturnType<typeof xppKnowledgeTool>>[] = [];
+    // Entries given so far: two topics often mean the same one.
+    const given = new Set<string>();
+    for (const t of topics) {
       // An equal share each: the first topic used to take it all.
-      topics.map(t => xppKnowledgeTool(
-        subRequest('get_xpp_knowledge', { ...knowledgeArgs, topic: t }), Math.floor(TOPIC_BATCH_BUDGET / topics.length))),
-    );
+      answers.push(await xppKnowledgeTool(
+        subRequest('get_xpp_knowledge', { ...knowledgeArgs, topic: t }), Math.floor(TOPIC_BATCH_BUDGET / topics.length), given));
+    }
     return {
       content: [{
         type: 'text',

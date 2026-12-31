@@ -13,7 +13,7 @@ import { applyCreateTags } from './tagsApply.js';
 import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
 import { XmlTemplateGenerator, XppSplitError } from '../xml/xmlTemplateGenerator.js';
 import { describesFormDesign, formSourceMethods, unappliedFormProperties, withFormDataSource } from '../xml/formXml.js';
-import { findIgnoredEntityProperties } from '../xml/dataEntityXml.js';
+import { findIgnoredEntityProperties, unaskedPublicNames } from '../xml/dataEntityXml.js';
 import { findIgnoredTileProperties } from '../xml/tileXml.js';
 import { findIgnoredWorkflowProperties, isWorkflowObjectType } from '../xml/workflowXml.js';
 import { findIgnoredWorkflowProviderProperties, workflowProviderScopeNote } from '../xml/workflowProviderXml.js';
@@ -80,7 +80,7 @@ import {
   reconcileTableCreateProperties,
   renderTableCreateHonestyReport,
 } from '../xml/createTablePropertyHonesty.js';
-import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, unaskedTableProperties, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
+import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, unaskedAutoGroups, unaskedTableProperties, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
 import { fieldEdtNames, resolveEdtRelations } from '../xml/edtRelationResolver.js';
 import { applyMenuItemBpDefaults, renderMenuItemBpNote } from '../xml/menuItemBpDefaults.js';
 import { menuItemFormAllLocal, menuItemFormRefHint } from '../xml/formDataSourceDomain.js';
@@ -134,7 +134,7 @@ function buildNoProjectPathWarning(): string {
     'no-project-path',
     scope,
     buildNoProjectPathWarningFull(),
-    `\n⚠️ Not added to a project (no projectPath resolved; pass projectPath, or set it in .mcp.json).\n`,
+    `\n⚠️ Not added to a project (no projectPath resolved; pass projectPath, or set workspace.projectPath in d365fo-mcp.json).\n`,
   );
 }
 
@@ -169,7 +169,7 @@ function buildNoProjectPathWarningFull(): string {
   // resolves by just passing projectPath; naming the key is enough.
   return `\n⚠️ addToProject=true but no projectPath could be resolved.\n` +
     `The file was created on disk but was NOT added to any Visual Studio project.\n` +
-    `Pass projectPath explicitly, or set servers.context.projectPath in .mcp.json.\n`;
+    `Pass projectPath explicitly, or set workspace.projectPath in d365fo-mcp.json (D365FO_PROJECT_PATH).\n`;
 }
 
 /**
@@ -325,6 +325,7 @@ export function renderEquivalentModifyCall(
 }
 
 const CreateD365FileArgsSchema = z.object({
+  bpCheck: z.union([z.boolean(), z.string()]).optional().describe('true = run the best-practice check on the object in this call.'),
   objectType: z
     .enum([
       'class', 'class-extension', 'table', 'enum', 'form', 'query', 'view', 'data-entity', 'report',
@@ -2044,7 +2045,9 @@ async function runCreate(
               const fromFile = unaskedTableProperties(written, args.properties).filter(d => !honestyReport.includes(`• ${d}`));
               const defaults = fromFile.length > 0 ? fromFile
                 : Object.entries(smartResult.bpDefaults ?? {}).filter(([, value]) => value).map(([name, value]) => `${name}=${value}`);
-              const bpSummary = defaults.length > 0 ? `\n📋 BP defaults: ${defaults.join(', ')}` : '';
+              const autoGroups = unaskedAutoGroups(written, args.properties);
+              const bpSummary = (defaults.length > 0 ? `\n📋 BP defaults: ${defaults.join(', ')}` : '') +
+                (autoGroups.length > 0 ? `\n📋 Field groups filled: ${autoGroups.join('; ')}` : '');
 
               // Record the freshly-created file so undo_last_modification can roll
               // it back even in a non-git sandbox (PackagesLocalDirectory).
@@ -2071,7 +2074,7 @@ async function runCreate(
                   membershipOf(args.objectType, finalObjectName, actualModelName),
                 ),
               );
-              const bpNote = await runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context);
+              const bpNote = await runInlineBpCheck(args.bpCheck, args.objectType, finalObjectName, context);
 
               return {
                 content: [
@@ -2196,7 +2199,7 @@ async function runCreate(
             )),
           );
           const bpNote = await timer.time('inline BP check',
-            () => runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context));
+            () => runInlineBpCheck(args.bpCheck, args.objectType, finalObjectName, context));
           const xppRuleNote = validateWrittenXpp(sourceAsWritten(args.sourceCode, finalObjectName), undefined, undefined, context?.symbolIndex);
           // The scalar properties the caller passed, against the file. A table has
           // its own reconcile above, so createIntentFor returns nothing for one.
@@ -2797,7 +2800,7 @@ async function runCreate(
       )),
     );
     const bpNote = await timer.time('inline BP check', () =>
-      runInlineBpCheck((args as any).bpCheck, args.objectType, finalObjectName, context));
+      runInlineBpCheck(args.bpCheck, args.objectType, finalObjectName, context));
     // Offline X++ rules on the source as written. A create hands over the whole
     // class, so the class-scoped rules (COC004, COC005) apply here — the cheap
     // moment to catch what xppbp does not and only a build would.
@@ -2823,13 +2826,17 @@ async function runCreate(
       : '';
     // An entity with data management enabled names a staging table: create it now,
     // through this same handler, so the next build finds it (stagingTableProvisioning.ts).
-    const stagingNote = args.objectType === 'data-entity'
+    const publicNames = args.objectType === 'data-entity' && !args.xmlContent ? unaskedPublicNames(xmlContent, args.properties) : [];
+    const publicNamesNote = publicNames.length > 0
+      ? `\n📋 OData names set by default: ${publicNames.join(', ')}. Callers depend on them: change them now (properties, modify-property) or not at all.\n`
+      : '';
+    const stagingNote = publicNamesNote + (args.objectType === 'data-entity'
       ? await timer.time('staging table', () => provisionStagingTable(
           { entityName: finalObjectName, entityPath: diskPath, modelName: actualModelName!, args },
           context,
           handleCreateD365File,
         ))
-      : '';
+      : '');
 
     // Return success message with file path
     return {

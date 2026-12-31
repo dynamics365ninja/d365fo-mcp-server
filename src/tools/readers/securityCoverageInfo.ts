@@ -12,6 +12,7 @@ import {
   containingRolesText, distinctNames, dutiesOfPrivileges, type Granted, grantText, type ReadDb, rolesContaining,
   rolesOfDuties, rolesOfPrivileges,
 } from './securityGrants.js';
+import { privilegesOfEntity } from './securityEntityGrants.js';
 import { resolveCoverageSubject } from './securityCoverageSubject.js';
 
 const SecurityCoverageInfoArgsSchema = z.object({
@@ -107,6 +108,32 @@ export function securityChainFromIndex(
   return { privilegesByEntryPoint, dutiesByPrivilege, rolesByDuty, rolesByPrivilege };
 }
 
+/** Coverage of a data entity: no menu item opens it, a privilege names it. '' when `name` is none. */
+async function entityCoverageText(db: any, name: string): Promise<string> {
+  let isEntity = false;
+  try {
+    isEntity = db.prepare("SELECT 1 FROM symbols WHERE name = ? AND type = 'view' AND file_path LIKE '%AxDataEntityView%' LIMIT 1").get(name) !== undefined;
+  } catch { /* not known: answered like any other object */ }
+  if (!isEntity) return '';
+  const { privileges, read, stem, cut } = await privilegesOfEntity(db, name);
+  const chain = securityChainFromIndex(db, [], { privileges: privileges.map(p => p.name) });
+  let out = `Security coverage for: ${name} (data-entity)\n\n`;
+  out += privileges.length === 0 ? 'No privilege found that grants this entity.\n' : `Granted by ${privileges.length} privilege(s):\n`;
+  for (const p of privileges) {
+    out += `  ${p.name} [${p.access}]\n`;
+    for (const duty of chain.dutiesByPrivilege.get(p.name) ?? []) {
+      const roles = chain.rolesByDuty.get(duty.name) ?? [];
+      out += `    → Duty: ${grantText(duty)}${roles.length > 0 ? ` → Role: ${roles.slice(0, 5).map(grantText).join(', ')}${roles.length > 5 ? ` (+${roles.length - 5} more)` : ''}` : ''}\n`;
+    }
+    const direct = chain.rolesByPrivilege.get(p.name) ?? [];
+    if (direct.length > 0) out += `    → Role (direct): ${direct.slice(0, 5).map(grantText).join(', ')}${direct.length > 5 ? ` (+${direct.length - 5} more)` : ''}\n`;
+  }
+  out += `\nRead: the ${read} privilege(s) whose name begins with "${stem}"${cut ? ' (the first of more)' : ''}. ` +
+    'A privilege with another name can grant the entity too; security_info(mode="artifact", artifactType="privilege") shows what one grants.\n' +
+    'From code only: changes made in the client (Security configuration page) are not included.\n';
+  return out;
+}
+
 export async function securityCoverageInfoTool(request: CallToolRequest, context: XppServerContext) {
   try {
     const args = SecurityCoverageInfoArgsSchema.parse(request.params.arguments);
@@ -120,6 +147,9 @@ export async function securityCoverageInfoTool(request: CallToolRequest, context
       const text = covered ? useBaseObjectText(kind, objName, subject.type) : notCoveredText(name, kind, objName);
       return { content: [{ type: 'text', text }] };
     }
+
+    const entity = subject.indexed && args.objectType === 'auto' ? await entityCoverageText(db, objName) : '';
+    if (entity) return { content: [{ type: 'text', text: entity }] };
 
     let resolvedType = subject.type;
     if (resolvedType === 'auto') {

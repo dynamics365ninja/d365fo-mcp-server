@@ -163,6 +163,12 @@ describe('add-relation refuses values the metamodel does not have', () => {
     expect(text(r)).toMatch(/Not applied: relationshipType/);
   });
 
+  it('says that a new relation has no OnDelete, unless the call set one', async () => {
+    expect(text(await add({}))).toContain('the relation has no OnDelete');
+    files.value = { AxTable: TABLE };
+    expect(text(await add({ relationOnDelete: 'Restricted' }))).not.toContain('has no OnDelete');
+  });
+
   it('an in-place edit that changes nothing is skipped, not applied (H-011)', async () => {
     await add({ relationOnDelete: 'Cascade' });
     const written = tableWrites().length;

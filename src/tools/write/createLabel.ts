@@ -659,9 +659,12 @@ export function labelIdState(
  */
 async function enumOwnLabelId(
   enumType: string,
+  text: string,
   symbolIndex?: XppSymbolIndex,
 ): Promise<{ known: boolean; labelId?: string }> {
   try {
+    // A kernel enum: no metadata file. A field called "No/Yes" is the only one that could copy it.
+    if (enumType.toLowerCase() === 'noyes' && !/^\s*(no\W*yes|yes\W*no)\s*$/i.test(text)) return { known: true };
     const sym = symbolIndex?.getSymbolByName(enumType, 'enum');
     const filePath = sym?.filePath;
     if (!filePath || !/\.xml$/i.test(filePath)) return { known: false };
@@ -729,7 +732,7 @@ export async function resolveOrCreateLabelRef(
   const excluded = new Set<string>();
   let enumCaveat = '';
   if (req.enumType) {
-    const own = await enumOwnLabelId(req.enumType, symbolIndex);
+    const own = await enumOwnLabelId(req.enumType, text, symbolIndex);
     if (own.labelId) excluded.add(own.labelId.toLowerCase());
     if (!own.known) {
       enumCaveat =

@@ -12,9 +12,9 @@ import type { XppServerContext } from '../../types/context.js';
 import { bridgeEventSubscriberCandidates, tryBridgeEventHandlers } from '../../bridge/index.js';
 import { xrefSource } from '../../xref/xrefSource.js';
 import { getXrefCoverage, withCoverageWarning } from '../../xref/xrefCoverage.js';
-import { subscribesToFtsMatch } from '../../utils/symbolLookup.js';
+import { canonicalSymbolName, subscribesToFtsMatch } from '../../utils/symbolLookup.js';
 import {
-  confirmXrefCandidates, describeHandlerKind, eventHandlersIndexed, eventKey, queryEventHandlers,
+  TABLE_EVENTS, confirmXrefCandidates, describeHandlerKind, eventHandlersIndexed, eventKey, queryEventHandlers,
 } from './eventHandlerRows.js';
 
 /** Static handlers listed per call; the total is always reported when there are more. */
@@ -295,7 +295,10 @@ export async function findEventHandlersTool(request: CallToolRequest, context: X
     if (byEvent.size === 0) {
       output += `No event handlers found for ${targetName}.\n`;
       if (!xrefCandidates) output += `\nNote: Handler detection reads the symbol index (no cross-reference database answered).`;
-      output += `\nFor tables, standard events are: onInserted, onUpdated, onDeleted, onValidatedWrite, onValidatedInsert, onValidatedDelete, onInitialized, onInitValue\n`;
+      if (!canonicalSymbolName(rdb, targetName, ['table', 'view', 'data-entity', 'class', 'form', 'map'])) {
+        output += `\n⚠️ "${targetName}" is not in the symbol index: check the spelling, or index it if it is new. This is no proof that it has no handlers.\n`;
+      }
+      if (isTable) output += `\nEvents of a table (DataEventType): ${TABLE_EVENTS.join(', ')}\n`;
     } else {
       // Separate static vs delegate for output
       const staticByEvent: typeof byEvent = new Map();

@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import { hungBefore, rememberHung } from './hungRunners.js';
 import { parseSysTestXml, type SysTestCaseOutcome } from './sysTestXml.js';
 import util from 'util';
 import path from 'path';
@@ -692,9 +693,11 @@ export const sysTestRunnerTool = async (
     // (`/test:<class> /xml:<file>`). xppbp.exe is the BP checker and cannot run tests.
     // SysTestRunner.exe is a legacy/forward-compat fallback, not observed on real installs.
     const foundConsoles = await findSysTestConsoles(path.join(packagesRoot, 'Bin'));
+    const dataDir: string | undefined = context?.symbolIndex?.dataDir;
+    const hangs = (c: string) => hungConsoles.has(c) || (!!dataDir && hungBefore(dataDir, c));
     const sysTestConsoles = [
-      ...foundConsoles.filter(c => !hungConsoles.has(c)),
-      ...foundConsoles.filter(c => hungConsoles.has(c)),
+      ...foundConsoles.filter(c => !hangs(c)),
+      ...foundConsoles.filter(c => hangs(c)),
     ];
     if (sysTestConsoles[0] !== foundConsoles[0]) {
       fallbackNotes.push(`${path.basename(foundConsoles[0])} hung in an earlier run, so ${path.basename(sysTestConsoles[0])} was used.`);
@@ -768,6 +771,12 @@ export const sysTestRunnerTool = async (
       }
     };
     const hung: string[] = [];
+    const rememberHangs = () => {
+      for (const c of hung) {
+        hungConsoles.add(c);
+        if (dataDir) rememberHung(dataDir, c);
+      }
+    };
     for (let attempt = 0; ; attempt++) {
       console.error(`[run_systest_class] Running: "${runnerPath}" ${args.join(' ')}`);
       try {
@@ -779,7 +788,7 @@ export const sysTestRunnerTool = async (
             windowsHide: true,
           }),
         ));
-        for (const c of hung) hungConsoles.add(c);
+        rememberHangs();
         break;
       } catch (error: any) {
         // SysTestConsole exits non-zero when a test FAILS. A run that wrote its
@@ -787,7 +796,7 @@ export const sysTestRunnerTool = async (
         // below never reads the XML, so it would report only the raw log.
         xmlResult = await readXmlResult();
         if (parseSysTestXml(xmlResult).length > 0) {
-          for (const c of hung) hungConsoles.add(c);
+          rememberHangs();
           stdout = error?.stdout ?? '';
           stderr = error?.stderr ?? '';
           break;

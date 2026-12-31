@@ -1,7 +1,9 @@
 import { execFile } from 'child_process';
 import util from 'util';
+import fs from 'fs';
 import path from 'path';
 import { getConfigManager } from '../../utils/configManager.js';
+import { resolveModelFolder } from './modelReindex.js';
 import { tfvcWorkspaceChanges } from './tfvcTool.js';
 
 const execFileAsync = util.promisify(execFile);
@@ -69,6 +71,26 @@ export async function defaultCandidates(): Promise<Array<string | null | undefin
 }
 
 /**
+ * A line saying that the configured model is not in `repoRoot`, or ''. The workspace the client
+ * opened can be another repository, and "no change" there says nothing about the model.
+ */
+export async function modelOutsideRepoNote(repoRoot: string, context: any): Promise<string> {
+  try {
+    const model = getConfigManager().getModelName();
+    const folder = model ? await resolveModelFolder(model, context) : null;
+    if (!folder) return '';
+    // Compared after links: a package folder can be a junction into the repository.
+    const real = (p: string) => fs.realpathSync.native(p).toLowerCase();
+    const relative = path.relative(real(repoRoot), real(folder));
+    if (!relative.startsWith('..') && !path.isAbsolute(relative)) return '';
+    return `⚠️ The model ${model} is not in this repository (${repoRoot}): its changes are unknown here. ` +
+      'Pass the directory of its own repository, or check the objects with verify_d365fo_project.';
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Extract absolute file paths from a git diff header ("+++ b/..." lines)
  */
 function extractChangedFiles(diff: string, repoRoot: string): string[] {
@@ -89,7 +111,7 @@ function extractChangedFiles(diff: string, repoRoot: string): string[] {
   return paths;
 }
 
-export const reviewWorkspaceChangesTool = async (params: any, _context?: any) => {
+export const reviewWorkspaceChangesTool = async (params: any, context?: any) => {
   const { directoryPath } = params ?? {};
   try {
     const repoRoot = await resolveRepoRoot(
@@ -113,9 +135,10 @@ export const reviewWorkspaceChangesTool = async (params: any, _context?: any) =>
         }],
       };
     }
+    const outside = directoryPath ? '' : await modelOutsideRepoNote(repoRoot, context);
     const stdout = await git(['diff', 'HEAD', '--unified=3'], repoRoot);
     if (!stdout.trim()) {
-      return { content: [{ type: 'text', text: 'No uncommitted changes found for review.' }] };
+      return { content: [{ type: 'text', text: `No uncommitted changes found for review in ${repoRoot}.${outside ? `\n${outside}` : ''}` }] };
     }
 
     const changedFiles = extractChangedFiles(stdout, repoRoot);
@@ -139,7 +162,7 @@ export const reviewWorkspaceChangesTool = async (params: any, _context?: any) =>
         type: 'text',
         // Name the repository. An answer from an unexpected root is the failure
         // mode this tool has, and it is invisible unless the root is printed.
-        text: `Code Review Target (Git Diff) — repository: ${repoRoot}\n` + stdout + undoSection,
+        text: `Code Review Target (Git Diff) — repository: ${repoRoot}\n${outside ? `${outside}\n` : ''}` + stdout + undoSection,
       }],
     };
   } catch (error: any) {

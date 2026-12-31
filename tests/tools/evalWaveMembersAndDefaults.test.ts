@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tryBridgeCompletion } from '../../src/bridge/bridgeAdapter';
 import { leftoverGeneratedSources, leftoverLabels } from '../../src/eval/assertions';
-import { unaskedTableProperties } from '../../src/tools/xml/tableBpDefaults';
+import { unaskedAutoGroups, unaskedTableProperties } from '../../src/tools/xml/tableBpDefaults';
 
 describe('member names of a class', () => {
   it('takes a signature the bridge cut off or misread from the index', async () => {
@@ -41,6 +41,15 @@ describe('defaults of a new table', () => {
       '\t\t\t<Mandatory>Yes</Mandatory>', '\t\t</AxTableField>', '\t</Fields>', '</AxTable>',
     ].join('\r\n');
     expect(unaskedTableProperties(xml, { label: 'Rent' })).toEqual(['CacheLookup=Found', 'SaveDataPerCompany=Yes']);
+  });
+});
+
+describe('system field groups of a new table', () => {
+  it('lists those that were filled without being asked for', () => {
+    const group = (name: string, ...fields: string[]) => `<AxTableFieldGroup>\r\n<Name>${name}</Name>\r\n<Fields>` +
+      fields.map(f => `<AxTableFieldGroupField><DataField>${f}</DataField></AxTableFieldGroupField>`).join('') + '</Fields></AxTableFieldGroup>';
+    const xml = group('AutoReport', 'RentId', 'Name') + group('AutoLookup', 'RentId') + group('AutoBrowse') + group('Overview', 'Name');
+    expect(unaskedAutoGroups(xml, { fieldGroups: [{ name: 'AutoLookup' }] })).toEqual(['AutoReport: RentId, Name']);
   });
 });
 

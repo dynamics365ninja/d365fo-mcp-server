@@ -118,7 +118,7 @@ const TRUNCATION_ADVICE: Record<string, string> = {
   run_bp_check:
     'Ask for less: pass fewer `objects[]` per call, and leave out showKnown=true.',
   get_workspace_info:
-    'Call it without diagnostics=true: the default reply has the configuration and fits.',
+    'Call it without diagnostics=true or changes=true: the default reply has the configuration and fits.',
   // prepare has no paging knobs at all — it is narrowed by being more specific.
   prepare:
     'prepare has no paging parameters. Narrow it instead: pass `operation` (comma-separated for several) ' +

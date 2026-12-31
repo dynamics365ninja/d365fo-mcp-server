@@ -45,6 +45,7 @@ describe('generate_object(pattern="systest")', () => {
     // Red first: a scaffolded test that passes proves nothing.
     expect(text).toContain("this.fail('testCalculateDiscount is not implemented yet.')");
     expect(text).toContain("this.fail('testValidate is not implemented yet.')");
+    expect(text).not.toContain('testRejectsInvalidInput');
   });
 
   it('declares an expected exception the way the framework supports', async () => {

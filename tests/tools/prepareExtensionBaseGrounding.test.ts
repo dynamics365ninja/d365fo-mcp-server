@@ -74,6 +74,20 @@ async function prepareCreate(objectName: string, objectType: string, bridge?: Re
 beforeEach(() => vi.clearAllMocks());
 
 describe('prepare(create) grounds an extension in its base object', () => {
+  it('takes a bare base name as the base, not as a name that is taken', async () => {
+    const bridge = readyBridge();
+    const { prepareCreateTool } = await import('../../src/tools/prepare/prepareCreate.js');
+    const context = buildContext(bridge);
+    const row = { name: 'NumberSeqModule', type: 'enum', model: 'ApplicationPlatform' };
+    context.symbolIndex.db.prepare = vi.fn(() => ({ all: vi.fn((...a: unknown[]) => (a.includes('NumberSeqModule') ? [row] : [])), get: vi.fn(() => undefined), run: vi.fn() }));
+    const res = await prepareCreateTool({ params: { arguments: { goal: 'test', objectName: 'NumberSeqModule', objectType: 'enum-extension' } } }, context);
+    const text = String(res.content[0].text);
+    expect(text).toContain('Extensible: Yes');
+    expect(text).not.toContain('already exists as enum');
+    expect(text).not.toContain('baseObjectName is required');
+    expect(text).not.toContain('${');
+  });
+
   it('reports the base enum, its extensibility and the member names already taken', async () => {
     const text = await prepareCreate('NumberSeqModule.ConDemoRent', 'enum-extension', readyBridge());
     expect(text).toContain('### Base object');

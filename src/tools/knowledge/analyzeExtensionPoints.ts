@@ -10,6 +10,7 @@ import type { XppServerContext } from '../../types/context.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { scanFsExtensions, EXTENSION_FOLDER_CONFIG } from '../../utils/fsExtensionScanner.js';
 import { canonicalSymbolName, subscribesToFtsMatch } from '../../utils/symbolLookup.js';
+import { TABLE_EVENTS, eventKey } from './eventHandlerRows.js';
 import { inheritanceAncestors } from '../../utils/inheritanceChain.js';
 import type { BridgeClient } from '../../bridge/bridgeClient.js';
 import { xrefSource } from '../../xref/xrefSource.js';
@@ -117,13 +118,6 @@ function isPrivate(signature: string, sourceSnippet: string, methodName: string)
 /** The methods behind the detailed rows by name only: this tool has no paging to reach them. */
 const moreNames = (methods: Array<{ name: string }>): string =>
   `  … and ${methods.length} more: ${methods.map(m => m.name).join(', ')}\n`;
-
-// Standard D365FO table events available for subscription
-const TABLE_STANDARD_EVENTS = [
-  'onInserted', 'onUpdated', 'onDeleted',
-  'onValidatedWrite', 'onValidatedInsert', 'onValidatedDelete',
-  'onInitialized', 'onInitValue',
-];
 
 const AnalyzeExtensionPointsArgsSchema = z.object({
   objectName: z.string().describe('Class or table name to analyze extension points for'),
@@ -414,18 +408,18 @@ export async function analyzeExtensionPointsTool(request: CallToolRequest, conte
 
         for (const row of allEvHandlers) {
           const src = row.source_snippet || '';
-          for (const ev of TABLE_STANDARD_EVENTS) {
-            if (src.includes(ev)) {
-              eventHandlerCounts.set(ev, (eventHandlerCounts.get(ev) || 0) + 1);
-            }
+          for (const [, ev] of src.matchAll(/\bDataEventType::(\w+)/g)) {
+            const key = eventKey(ev);
+            eventHandlerCounts.set(key, (eventHandlerCounts.get(key) || 0) + 1);
           }
         }
       } catch { /* FTS5 query failed — non-fatal, counts stay 0 */ }
 
-      output += `Table Events (${TABLE_STANDARD_EVENTS.length} standard hooks):\n`;
-      for (const ev of TABLE_STANDARD_EVENTS) {
-        const subscribers = alreadySubscribed.get(ev) || [];
-        const ftsCount = eventHandlerCounts.get(ev) || 0;
+      const subscribersByEvent = new Map([...alreadySubscribed].map(([ev, by]) => [eventKey(ev), by]));
+      output += `Table Events (DataEventType, ${TABLE_EVENTS.length}):\n`;
+      for (const ev of TABLE_EVENTS) {
+        const subscribers = subscribersByEvent.get(eventKey(ev)) || [];
+        const ftsCount = eventHandlerCounts.get(eventKey(ev)) || 0;
         const totalCount = Math.max(subscribers.length, ftsCount);
         if (subscribers.length > 0) {
           output += `  ${ev.padEnd(22)} [${subscribers.length} handler(s): ${subscribers.slice(0, 2).join(', ')}]\n`;
