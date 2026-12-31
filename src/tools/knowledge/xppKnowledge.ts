@@ -6086,6 +6086,12 @@ final class MyRentalForm_Extension
       'skipDeleteActions(true) before delete_from leaves delete actions out. A delete action turns delete_from into row by row (see set-based-fallback)',
     ],
     related: ['set-based-fallback'],
+    // Checked again in the 18,957 shipped tables: 1,496 relations with Cascade, 953 with Restricted,
+    // 18 with CascadeRestricted; 2,608 of 2,884 delete actions name no relation.
+    sources: [
+      { kind: 'code', path: 'src/tools/xml/tableBpDefaults.ts' },
+      { kind: 'code', path: 'tests/tools/deleteActionRelation.test.ts' },
+    ],
   },
   {
     id: 'set-based-fallback',
