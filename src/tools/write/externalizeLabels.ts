@@ -14,6 +14,8 @@
  * nothing. With dryRun=false each text goes through resolveOrCreateLabelRef, the same
  * reuse-or-create path d365fo_file uses for raw label text, and the file is rewritten
  * with the references in place (everything else byte for byte, BOM and line endings kept).
+ * The file is held to the same rules as every other write: inside the package roots, and in
+ * a model this workspace develops.
  */
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { promises as fs } from 'fs';
@@ -21,12 +23,20 @@ import * as path from 'path';
 import type { XppServerContext } from '../../types/context.js';
 import type { XppSymbolIndex } from '../../metadata/symbolIndex.js';
 import { deriveLabelIdFromText, formatLabelReference } from '../../utils/labelReference.js';
+import { blankCommentsAndStrings } from '../../metadata/xppDeclaration.js';
+import { bridgeRefreshProvider } from '../../bridge/index.js';
+import { writeFileAtomic } from '../../utils/atomicFileWrite.js';
+import { getConfigManager } from '../../utils/configManager.js';
+import { crossModelWriteRefusal } from '../../utils/crossModelWriteGuard.js';
 import { isCustomModel } from '../../utils/modelClassifier.js';
-import { readOnlyWriteRefusal } from '../../utils/metadataRoots.js';
+import { assertWritePathAllowed } from '../../utils/pathContainment.js';
+import { objectTypeForAxFolder } from '../../workspace/projectMembership.js';
 import { findD365FileViaIndex } from '../../utils/objectFileLookup.js';
 import {
   findLabelByExactText, labelIdState, pickOriginalLabelFileId, resolveOrCreateLabelRef,
 } from './createLabel.js';
+import { upsertWrittenFileIntoIndex } from './inlineIndexUpsert.js';
+import { resolveAnchorModel } from './writeAnchorGuard.js';
 
 /** Element names whose value is a label in AOT XML. */
 const LABEL_PROPERTIES = ['Label', 'HelpText', 'Caption', 'Text', 'Description', 'DeveloperDocumentation', 'ToolTip'];
@@ -38,8 +48,9 @@ export interface RawText {
   where: string;
   /** The text as a label would carry it (XML entities decoded). */
   text: string;
-  /** The exact substring of the file to replace. */
+  /** The exact substring of the file to replace, and where it starts. */
   raw: string;
+  at: number;
   /** What replaces `raw`, given the reference. */
   replace: (ref: string) => string;
 }
@@ -68,22 +79,22 @@ export function findRawTexts(xml: string): RawText[] {
     // "=Fields!CompanyId.Value" (about 1,300 in the shipped AxReport files) is code.
     if (!value || value.startsWith('@') || value.startsWith('=') || !/\p{L}/u.test(value) || value.length > MAX_TEXT) continue;
     const tag = m[1];
-    found.push({ kind: 'property', where: tag, text: value, raw: m[0], replace: ref => `<${tag}>${ref}</${tag}>` });
+    found.push({ kind: 'property', where: tag, text: value, raw: m[0], at: m.index!, replace: ref => `<${tag}>${ref}</${tag}>` });
   }
   for (const [a, b] of code) {
     const block = xml.slice(a, b);
+    const live = blankCommentsAndStrings(block);
     for (const m of block.matchAll(/(?<![.\w:])(info|warning|error|checkFailed)\s*\(\s*"((?:[^"\\\r\n])+)"/gi)) {
       const value = m[2].trim();
       if (!value || value.startsWith('@') || !/\p{L}/u.test(value) || value.length > MAX_TEXT) continue;
       // "Total: " + amount is a fragment: its label would lose the space the code relies on.
       if (value !== m[2]) continue;
       // Commented-out code is not a message anyone sees.
-      const lineStart = block.lastIndexOf('\n', m.index!) + 1;
-      if (block.slice(lineStart, m.index!).includes('//')) continue;
+      if (live[m.index!] !== block[m.index!]) continue;
       const literal = `"${m[2]}"`;
       const call = m[0];
       found.push({
-        kind: 'code', where: `${m[1]}()`, text: value, raw: call,
+        kind: 'code', where: `${m[1]}()`, text: value, raw: call, at: a + m.index!,
         replace: ref => call.replace(literal, `"${ref}"`),
       });
     }
@@ -120,6 +131,10 @@ export async function externalizeLabelsTool(request: CallToolRequest, context: X
     return reply(`❌ labels externalize: ${path.basename(filePath)} is in model "${model}", which is not a custom model. ` +
       'Only objects of your own models are changed.', true);
   }
+  const containment = await assertWritePathAllowed(filePath, model, {
+    extraRoots: typeof args.packagePath === 'string' ? [args.packagePath] : undefined,
+  });
+  if (!containment.ok) return reply(`❌ labels externalize: ${containment.reason ?? 'path containment check failed'}`, true);
   const labelFileId = typeof args.labelFileId === 'string' && args.labelFileId.trim()
     ? args.labelFileId.trim() : pickOriginalLabelFileId(model, symbolIndex);
 
@@ -130,6 +145,21 @@ export async function externalizeLabelsTool(request: CallToolRequest, context: X
 
   const distinct = [...new Set(texts.map(t => t.text))];
   const dryRun = !(args.dryRun === false || args.dryRun === 'false');
+
+  // Before any label is created: a refused object must not leave labels behind.
+  const configManager = getConfigManager();
+  const refusal = crossModelWriteRefusal({
+    objectName,
+    objectType: objectTypeForAxFolder(path.basename(path.dirname(filePath))) ?? 'class',
+    owningModel: containment.modelSegment ?? model,
+    owningPackage: containment.packageSegment,
+    activeModel: await resolveAnchorModel(configManager),
+    toolSwitchedModel: configManager.getToolProjectSwitch?.()?.forcedModel ?? null,
+    action: 'modify',
+    dryRun,
+  });
+  if (refusal) return reply(refusal, true);
+
   const lines = [head, ''];
 
   if (dryRun) {
@@ -155,9 +185,6 @@ export async function externalizeLabelsTool(request: CallToolRequest, context: X
     return reply(lines.join('\n'));
   }
 
-  const refusal = await readOnlyWriteRefusal(filePath, model).catch(() => null);
-  if (refusal) return reply(`❌ ${refusal}`, true);
-
   const refs = new Map<string, string>();
   const notes: string[] = [];
   for (const text of distinct) {
@@ -172,16 +199,21 @@ export async function externalizeLabelsTool(request: CallToolRequest, context: X
   }
   let updated = xml;
   let replaced = 0;
-  for (const t of texts) {
+  // Last one first, so the positions of the others stay valid. By position and not by text: the
+  // same call can stand in a comment further up.
+  for (const t of [...texts].sort((a, b) => b.at - a.at)) {
     const ref = refs.get(t.text);
     if (!ref) continue;
-    const at = updated.indexOf(t.raw);
-    if (at < 0) continue;
-    updated = updated.slice(0, at) + t.replace(ref) + updated.slice(at + t.raw.length);
+    updated = updated.slice(0, t.at) + t.replace(ref) + updated.slice(t.at + t.raw.length);
     replaced++;
   }
-  if (replaced > 0) await fs.writeFile(filePath, updated, 'utf-8');
-  lines.push(`Replaced ${replaced} of ${texts.length} occurrence(s) in ${filePath}.`, '', ...notes);
+  let indexNote = '';
+  if (replaced > 0) {
+    await writeFileAtomic(filePath, updated);
+    indexNote = await upsertWrittenFileIntoIndex(filePath, context);
+    await bridgeRefreshProvider(context.bridge).catch(() => undefined);
+  }
+  lines.push(`Replaced ${replaced} of ${texts.length} occurrence(s) in ${filePath}.${indexNote}`, '', ...notes);
   if (replaced > 0) lines.push('', 'Build the model to compile the new labels.');
   return reply(lines.join('\n'), replaced === 0 && refs.size === 0);
 }

@@ -17,7 +17,7 @@ vi.mock('../../src/utils/configManager', () => ({
     getProjectPath: async () => null,
     getModelName: () => 'ContosoExt',
     getPackagePath: () => null,
-    getCustomPackagesPath: async () => null,
+    getCustomPackagesPath: async () => root,
     getDevEnvironmentType: async () => 'traditional',
     getWriteAnchorModel: () => 'ContosoExt',
     getToolProjectSwitch: () => null,
@@ -161,6 +161,46 @@ describe('labels externalize', () => {
     expect(r.isError).toBe(true);
     expect(out(r)).toContain('not a custom model');
     expect(await fs.readFile(std, 'utf-8')).toContain('<Label>Customers</Label>');
+  });
+
+  it('replaces the live call when the same call stands in a comment above it', async () => {
+    const file = path.join(root, 'ContosoExt', 'ContosoExt', 'AxClass', 'ContosoRentPost.xml');
+    const source = (live: string) => '<AxClass>\r\n\t<Name>ContosoRentPost</Name>\r\n\t<SourceCode><Methods><Method><Name>run</Name>' +
+      '<Source><![CDATA[\r\nvoid run()\r\n{\r\n    // info("Rental posted");\r\n    /*\r\n    info("Rental posted");\r\n    */\r\n' +
+      `    str url = "https://contoso.example"; info("${live}");\r\n}\r\n]]></Source></Method></Methods></SourceCode>\r\n</AxClass>`;
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, source('Rental posted'), 'utf-8');
+    expect(out(await call({ externalize: file, dryRun: false }))).toContain('Replaced 1 of 1 occurrence(s)');
+    expect(await fs.readFile(file, 'utf-8')).toBe(source('@ContosoExt:RentalPosted'));
+  });
+
+  it('refuses a model the workspace does not develop, also when every label exists', async () => {
+    const other = path.join(root, 'ContosoCore', 'ContosoCore', 'AxTable', 'ContosoShared.xml');
+    const xml = '<AxTable><Name>ContosoShared</Name><Label>Rental equipment</Label></AxTable>';
+    await fs.mkdir(path.dirname(other), { recursive: true });
+    await fs.writeFile(other, xml);
+    index.bulkAddLabels([{
+      labelId: 'Equipment', labelFileId: 'ContosoCore', model: 'ContosoCore', language: 'en-US', text: 'Rental equipment', filePath: other,
+    }]);
+    const r: any = await call({ externalize: other, dryRun: false, labelFileId: 'ContosoCore' });
+    expect(r.isError).toBe(true);
+    expect(out(r)).toContain('ContosoCore');
+    expect(await fs.readFile(other, 'utf-8')).toBe(xml);
+  });
+
+  it('refuses a file outside the package folders', async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'externalize-outside-'));
+    try {
+      const file = path.join(outside, 'ContosoExt', 'ContosoExt', 'AxTable', 'ContosoRentTable.xml');
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, TABLE, 'utf-8');
+      const r: any = await call({ externalize: file, dryRun: false });
+      expect(r.isError).toBe(true);
+      expect(out(r)).toContain('outside configured D365FO package roots');
+      expect(await fs.readFile(file, 'utf-8')).toBe(TABLE);
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
   });
 
   it('asks for a file or an object type', async () => {

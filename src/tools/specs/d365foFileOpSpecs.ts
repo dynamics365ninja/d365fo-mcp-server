@@ -1100,7 +1100,8 @@ export const D365FO_FILE_OP_SPECS: Record<string, D365FileOpSpec> = {
       'unless dryRun:false. Checked first, from the files: types and label files the object uses from custom ' +
       'packages the target does not reference, and code in other custom models that uses the object and does not ' +
       'reference the target package (adding that reference may close a cycle). Any problem refuses the move. ' +
-      'Refused for Microsoft models on either side and for models the workspace does not develop. Types from ' +
+      'Refused for Microsoft models on either side, for models the workspace does not develop, and for a resource ' +
+      'or skill (their content files would stay behind). Types from ' +
       'Microsoft packages are not read: build both packages afterwards. Single operation, not in operations[].',
   },
 };

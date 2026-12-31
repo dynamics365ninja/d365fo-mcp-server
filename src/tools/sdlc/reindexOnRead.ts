@@ -23,6 +23,7 @@ import { isCustomModel } from '../../utils/modelClassifier.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { symbolTypesFor } from '../../utils/indexedXmlLookup.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
+import { isAotSourcePath, resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { indexOneFile, isAotFolder } from './updateSymbolIndex.js';
 import { resolveModelFolder, workspaceCustomModels } from './modelReindex.js';
@@ -80,8 +81,9 @@ export async function reindexIfChangedOnRead(
   if (!types) return null;
   try {
     const hit = lookupSymbolNocase(context.symbolIndex.getReadDb(), name, types);
-    const file = hit?.file_path;
-    if (!hit?.model || !file || !path.isAbsolute(file) || !isCustomModel(hit.model)) return null;
+    if (!hit?.model || !isAotSourcePath(hit.file_path) || !isCustomModel(hit.model)) return null;
+    // A full build stores the files of custom models relative to the packages folder.
+    const file = resolveIndexedFilePath(hit.file_path);
     if (!fileChangedSinceIndexed(context.symbolIndex, file, hit.model)) return null;
     const result = await indexOneFile(file, context);
     if (result.isError) return null;

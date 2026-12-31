@@ -28,7 +28,8 @@
  *
  * Refused: a source or target that is a Microsoft model, a model the workspace
  * does not develop (the cross-model guard, on both sides), a target that already
- * holds an object of that name, and any move whose checks found a problem.
+ * holds an object of that name, a resource or skill (their content files would stay
+ * behind), and any move whose checks found a problem.
  * Nothing is moved until every check passes.
  */
 
@@ -250,6 +251,9 @@ export async function planMove(input: MovePlanInput): Promise<MovePlan> {
   return { blocking, notes, users };
 }
 
+/** AOT folders whose objects are more than one XML file (ResourceContent, SKILL.md and its resources). */
+const OBJECTS_WITH_CONTENT_FILES = new Set(['AxResource', 'AxSkill']);
+
 export async function handleMoveObject(args: Record<string, unknown>, context?: XppServerContext): Promise<Result> {
   const objectType = String(args.objectType ?? '');
   const objectArg = typeof args.objectName === 'string' ? args.objectName : '';
@@ -258,6 +262,14 @@ export async function handleMoveObject(args: Record<string, unknown>, context?: 
 
   if (!objectType || !hasAxFolder(objectType)) {
     return fail(`❌ move-object moves an object stored in an Ax* folder. objectType="${objectType}" is not one.`);
+  }
+  // Only the element would move: the files it consists of stay behind, and it names them by a path
+  // inside its model.
+  if (OBJECTS_WITH_CONTENT_FILES.has(axFolderForObjectType(objectType))) {
+    return fail(
+      `❌ Nothing moved: a ${objectType} also has content files next to its XML, which move-object does not move. ` +
+      'Create it in the target model with d365fo_file(action="create") from the same content, then delete this one.',
+    );
   }
   if (!targetName) return fail('❌ move-object needs targetModel: the custom model to move the object into.');
   if (!objectArg && typeof args.filePath !== 'string') {

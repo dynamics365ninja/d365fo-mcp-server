@@ -22,6 +22,7 @@ import * as path from 'path';
 import type { XppServerContext } from '../../types/context.js';
 import { normLang, readLabelFileOnDisk, type LabelFileOnDisk } from './labelFileDisk.js';
 import { createLabelTool } from '../write/createLabel.js';
+import { SERVER_MODE, type ServerMode } from '../../server/serverMode.js';
 
 /** Inline answers above this go to a file instead (the `labels` response cap). */
 const INLINE_LIMIT_CHARS = 9_000;
@@ -136,7 +137,11 @@ async function readFile(context: XppServerContext, args: Record<string, unknown>
   return readLabelFileOnDisk(context.symbolIndex as any, model, labelFileId);
 }
 
-export async function exportLabelsTool(request: CallToolRequest, context: XppServerContext) {
+export async function exportLabelsTool(
+  request: CallToolRequest,
+  context: XppServerContext,
+  mode: ServerMode = SERVER_MODE,
+) {
   const args = (request.params.arguments ?? {}) as Record<string, unknown>;
   const format = String(args.export).trim().toLowerCase();
   if (format !== 'xliff' && format !== 'csv') {
@@ -173,6 +178,11 @@ export async function exportLabelsTool(request: CallToolRequest, context: XppSer
   const summary = `${ids.length} of ${file.rows.size} label(s) of ${file.labelFileId} [${file.model}] (${what})`;
   const outputPath = typeof args.outputPath === 'string' ? args.outputPath.trim() : '';
   if (outputPath) {
+    // `labels` is published on the shared server too, where the path would be the server's own disk.
+    if (mode === 'read-only') {
+      return text('❌ labels export: this server is read-only and writes no files. Leave out outputPath to get ' +
+        'the export inline (narrow it with idPrefix / missingLanguage), or export on the local server.', true);
+    }
     if (!path.isAbsolute(outputPath)) return text('❌ labels export: outputPath must be an absolute path.', true);
     await fs.mkdir(path.dirname(outputPath), { recursive: true });
     await fs.writeFile(outputPath, body, 'utf-8');

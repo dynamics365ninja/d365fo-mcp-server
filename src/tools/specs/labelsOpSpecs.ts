@@ -96,7 +96,7 @@ export const LABELS_OVERRIDE_PARAMS: Record<string, string> = {
   sourceLanguage:
     '[list export=xliff] Source language, default en-US.',
   outputPath:
-    '[list export] Absolute path of the file to write. Without it the export is returned inline (refused when long).',
+    '[list export] Absolute path of the file to write. Without it the export is returned inline (refused when long). Not on a read-only server.',
   importFile:
     '[update] Absolute path of a .xlf/.xliff or .csv file (format=csv for another extension) to import into the label ' +
     'file (model + labelFileId). Only labels the file already has change; an empty text never clears one; a language ' +
@@ -110,7 +110,7 @@ export const LABELS_OVERRIDE_PARAMS: Record<string, string> = {
     'Description, DeveloperDocumentation, ToolTip) and double-quoted texts passed to info/warning/error/' +
     'checkFailed. DRY RUN unless dryRun=false: lists per text the label it would reuse (same text in the model) ' +
     'or create, and writes nothing. dryRun=false creates the labels in labelFileId (default: the model\'s own ' +
-    'label file) and writes the references into the file. Custom models only.',
+    'label file) and writes the references into the file. Only models this workspace develops.',
   objectType:
     '[create externalize] Object type when externalize is a name, e.g. "table", "form", "class".',
   offset:

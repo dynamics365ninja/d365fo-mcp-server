@@ -129,6 +129,14 @@ describe('namesUsedIn', () => {
   });
 });
 
+describe('d365fo_file move-object of an object with content files', () => {
+  it.each(['resource', 'skill'])('refuses a %s: its content would stay behind', async objectType => {
+    const r = await call({ objectType, objectName: 'ContosoRentLogo', targetModel: 'ContosoCore', dryRun: false });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain('content files');
+  });
+});
+
 describe('d365fo_file move-object', () => {
   beforeEach(() => {
     state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'move-object-'));
