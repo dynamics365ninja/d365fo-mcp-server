@@ -35,6 +35,18 @@ export function eventHandlersIndexed(rdb: any): boolean {
   }
 }
 
+/**
+ * The events of a table, as DataEventType names them. The enum has more: those of data entities
+ * (`MappingEntityToDataSource`, …) and the `…Lite` ones.
+ */
+export const TABLE_EVENTS = [
+  'Inserting', 'Inserted', 'Updating', 'Updated', 'Deleting', 'Deleted',
+  'ValidatingWrite', 'ValidatedWrite', 'ValidatingDelete', 'ValidatedDelete',
+  'ValidatingField', 'ValidatedField', 'ValidatingFieldValue', 'ValidatedFieldValue',
+  'ModifyingField', 'ModifiedField', 'ModifyingFieldValue', 'ModifiedFieldValue',
+  'InitializingRecord', 'InitializedRecord', 'DefaultingField', 'DefaultedField', 'DefaultingRow', 'DefaultedRow',
+] as const;
+
 /** `onInserted`, `Inserted` and `inserted` name the same event. */
 export function eventKey(event: string | null | undefined): string {
   return (event ?? '').replace(/^on(?=[A-Z])/, '').toLowerCase();

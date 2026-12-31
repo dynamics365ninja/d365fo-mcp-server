@@ -3714,7 +3714,7 @@ export async function tryBridgeApiUsageCallers(
   try {
     const result = await bridge.findApiUsageCallers(apiName, limit);
     if (!result || result.totalCallers === 0) return null;
-    return { content: [{ type: 'text', text: formatApiUsageCallers(result, xrefSourceLabel(bridge)) }] };
+    return { content: [{ type: 'text', text: formatApiUsageCallers({ ...result, more: result.more || result.totalCallers >= limit }, xrefSourceLabel(bridge)) }] };
   } catch (e) {
     recordBridgeFailure(`findApiUsageCallers(${apiName})`, e);
     return null;

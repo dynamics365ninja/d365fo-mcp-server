@@ -233,6 +233,19 @@ Updating the package is enough: the C# bridge and the symbol index are the same 
   object, marked STALE for its exact name, and `validate_object_naming` reported the name as
   taken. A deleted label file is reported once, not at every start. A model with no source on
   this machine keeps its objects. No new build is needed.
+- **The events of a table are the real ones.** `extension_info` listed `onInitValue`,
+  `onInitialized` and `onValidatedInsert`, which do not exist, and left out the events before
+  a write (`Inserting`, `ValidatingWrite`) and those of a field. For a table that is not in
+  the index it now says so instead of "No event handlers found".
+- **`get_knowledge` explains delegates that return a value** (`EventHandlerResult`), and gives
+  an entry once when two of the `topics` mean it.
+- **`analyze_code(mode="api-usage")` says when its list was cut** at 200 references.
+- **`get_knowledge` answers an id with that entry.** `sysoperation-ui-attributes` was answered
+  with `sysoperation`, and `SysOperationGroupAttribute` was called undocumented although its
+  short name is a keyword. In a call with several `topics` each entry is given once.
+- **`labels(action="search", exact=true)` lists the labels your model can use first,** those in
+  `SYS` before the others, and marks the rest with ⚠️ as the normal search does. With many
+  matches the `SYS` labels were left out.
 
 ## [1.29.0] — 2026-12-31
 

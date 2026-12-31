@@ -285,7 +285,7 @@ class MyProcessContract
 }`,
       },
     ],
-    related: ['transactions', 'error-handling'],
+    related: ['sysoperation-ui-attributes', 'transactions', 'error-handling'],
   },
 
   // ── Transactions ────────────────────────────────────────────────────────
@@ -591,6 +591,7 @@ final class SalesFormLetter_MyModel_Extension
       'REUSE BEFORE CREATING: call extension_info(mode="events") first — if a handler class for the target already exists in the custom model, add the new handler method there instead of creating a parallel class',
       'Both _EH and _EventHandler handler-class naming styles exist — follow the style already used in the model; never introduce a feature-named handler class (<Form>_<Feature>_EH) unless the user explicitly asks for a separate class',
       'Declare a delegate on the OWNING class: delegate void myThresholdCrossed(int _newValue) { } — void return, EMPTY body; raise it by simply calling this.myThresholdCrossed(x)',
+      'A delegate that asks for a value takes an EventHandlerResult as its last parameter: create it with newSingleResponse() (a second answer throws), raise the delegate, read result() only when hasResult(). The subscriber answers with _result.result(value). For yes/no use EventHandlerAcceptResult or EventHandlerRejectResult',
       'Runtime subscription: instance.myDelegate += eventhandler(this.onSomething) or += eventhandler(MyObserver::onSomethingStatic); -= unsubscribes',
       'Attribute-subscribed handlers have NO guaranteed firing order — never encode ordering assumptions across handlers',
     ],
@@ -620,6 +621,34 @@ final class SalesFormLetter_MyModel_Extension
         {
             validateArgs.parmValidateResult(
                 checkFailed("@MyModel:CreditLimitExceeded"));
+        }
+    }
+}`,
+      },
+      {
+        label: 'Delegate that returns a value, and its subscriber',
+        code: `class ContosoRentCalculator
+{
+    static delegate void resolveDiscount(CustGroupId _custGroupId, EventHandlerResult _result)
+    {
+    }
+
+    public static Percent discount(CustGroupId _custGroupId)
+    {
+        EventHandlerResult result = EventHandlerResult::newSingleResponse();
+        ContosoRentCalculator::resolveDiscount(_custGroupId, result);
+        return result.hasResult() ? result.result() : 0;
+    }
+}
+
+class ContosoRentCalculator_EventHandler
+{
+    [SubscribesTo(classStr(ContosoRentCalculator), staticDelegateStr(ContosoRentCalculator, resolveDiscount))]
+    public static void ContosoRentCalculator_resolveDiscount(CustGroupId _custGroupId, EventHandlerResult _result)
+    {
+        if (_custGroupId == '10')
+        {
+            _result.result(5.0);
         }
     }
 }`,
@@ -6614,6 +6643,9 @@ function containsPart(text: string, part: string): boolean {
 
 function scoreEntry(entry: KnowledgeEntry, queryTokens: string[]): number {
   let score = 0;
+  const attributes = queryTokens.map(t => t.replace(/attribute$/, '')).filter((t, i) => t !== queryTokens[i] && t.length > 3);
+  // The full name of an attribute whose short name is a keyword.
+  if (entry.keywords.some(k => attributes.includes(k))) score += 20;
   const titleLower = entry.title.toLowerCase();
   const summaryLower = entry.summary.toLowerCase();
 
@@ -6710,9 +6742,11 @@ function distinctiveTokens(topic: string): string[] {
  */
 function isDocumentedByName(token: string): boolean {
   const t = token.toLowerCase();
+  // X++ takes an attribute class with or without its suffix.
+  const attribute = t.replace(/attribute$/, '');
   return KNOWLEDGE_BASE.some(entry =>
     entry.id === t ||
-    entry.keywords.some(k => k === t || k.includes(t)) ||
+    entry.keywords.some(k => k === t || k.includes(t) || k === attribute) ||
     entry.title.toLowerCase().includes(t) ||
     entry.summary.toLowerCase().includes(t));
 }
@@ -6766,6 +6800,10 @@ function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: 
       topScore: 0,
     };
   }
+
+  // An id with a hyphen names one entry, however many others share its words.
+  const byId = KNOWLEDGE_BASE.find(e => e.id.includes('-') && e.id === topic.trim().toLowerCase());
+  if (byId) return { entries: [byId], topScore: PHRASE_SCORE };
 
   const phrase = singular(topic);
   const scored = KNOWLEDGE_BASE
@@ -6824,7 +6862,7 @@ function renderDetailed(entry: KnowledgeEntry): string {
 }
 
 /** Whole entries up to the budget, best first, and the ids of those that matched and are not here. */
-function formatEntries(entries: KnowledgeEntry[], format: keyof typeof MAX_ENTRIES, budget: number): string {
+function formatEntries(entries: KnowledgeEntry[], format: keyof typeof MAX_ENTRIES, budget: number, given?: Set<string>): string {
   if (entries.length === 0) {
     return '❌ No matching knowledge entries found.\n\nAvailable topics:\n' +
       KNOWLEDGE_BASE.map(e => `- \`${e.id}\`: ${e.title}`).join('\n');
@@ -6835,12 +6873,17 @@ function formatEntries(entries: KnowledgeEntry[], format: keyof typeof MAX_ENTRI
   const left: string[] = [];
   let used = 0;
   for (const entry of entries) {
+    if (given?.has(entry.id)) {
+      shown.push(`_${entry.title} (\`${entry.id}\`): given above._\n`);
+      continue;
+    }
     const text = render(entry);
     if (shown.length > 0 && (left.length > 0 || shown.length >= MAX_ENTRIES[format] || used + text.length > budget)) {
       left.push(entry.id);
       continue;
     }
     shown.push(text);
+    given?.add(entry.id);
     used += text.length;
   }
   if (left.length === 0) return shown.join('\n');
@@ -6854,8 +6897,11 @@ const MAX_NAMED_LEFT = 6;
 
 // ─── Tool Handler ───────────────────────────────────────────────────────────
 
-/** `budget`: the characters this answer may take, less than the default when it is one of several topics. */
-export async function xppKnowledgeTool(request: CallToolRequest, budget = ANSWER_BUDGET) {
+/**
+ * `budget`: the characters this answer may take, less than the default when it is one of several
+ * topics. `given`: the entries the topics before it were answered with; they are only named again.
+ */
+export async function xppKnowledgeTool(request: CallToolRequest, budget = ANSWER_BUDGET, given?: Set<string>) {
   try {
     const args = XppKnowledgeArgsSchema.parse(request.params.arguments);
     const { entries, topScore } = searchKnowledge(args.topic);
@@ -6869,7 +6915,7 @@ export async function xppKnowledgeTool(request: CallToolRequest, budget = ANSWER
         entries.map(e => `- \`${e.id}\`: **${e.title}**`).join('\n') +
         '\n\n_Query a specific topic with `get_knowledge(kind="knowledge")` for rules and code examples._';
     } else {
-      formatted = formatEntries(entries, args.format === 'detailed' ? 'detailed' : 'concise', budget);
+      formatted = formatEntries(entries, args.format === 'detailed' ? 'detailed' : 'concise', budget, given);
 
       // Two guards, and they answer different questions. The score one asks
       // whether ANYTHING matched well; the token one asks whether the specific

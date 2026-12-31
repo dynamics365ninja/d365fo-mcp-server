@@ -4644,7 +4644,9 @@ export class XppSymbolIndex {
    */
   findLabelsByExactText(
     text: string,
-    opts: { language?: string; model?: string; labelFileId?: string; candidateCap?: number; maxMatches?: number } = {},
+    opts: { language?: string; model?: string; labelFileId?: string; candidateCap?: number; maxMatches?: number;
+      /** Whether the caller's model can use a label; those come first after the custom ones. */
+      usable?: (label: { labelFileId: string; model: string; filePath: string }) => boolean } = {},
   ): {
     matches: Array<{
       labelId: string;
@@ -4652,6 +4654,8 @@ export class XppSymbolIndex {
       model: string;
       language: string;
       text: string;
+      /** What `usable` answered; true without it. */
+      usable: boolean;
       /** isCustomModel(model) — CUSTOM_MODELS, EXTENSION_PREFIX, D365FO_MODEL_NAME, auto-detected. */
       custom: boolean;
       /** The label's other indexed languages; only on the first `maxMatches` matches. */
@@ -4670,12 +4674,12 @@ export class XppSymbolIndex {
       .map(chunk => `text : "${chunk.replace(/"/g, '""')}"`);
 
     let sql = phrases.length > 0
-      ? `SELECT l.label_id AS labelId, l.label_file_id AS labelFileId, l.model, l.language, l.text
+      ? `SELECT l.label_id AS labelId, l.label_file_id AS labelFileId, l.model, l.language, l.text, l.file_path_id AS filePathId
          FROM labels_fts f
          JOIN labels l ON l.id = f.rowid
          WHERE labels_fts MATCH ?
            AND LOWER(l.language) = ?`
-      : `SELECT l.label_id AS labelId, l.label_file_id AS labelFileId, l.model, l.language, l.text
+      : `SELECT l.label_id AS labelId, l.label_file_id AS labelFileId, l.model, l.language, l.text, l.file_path_id AS filePathId
          FROM labels l
          WHERE LOWER(l.language) = ?
            AND l.text NOT GLOB '*[A-Za-z0-9]*'`;
@@ -4686,7 +4690,7 @@ export class XppSymbolIndex {
     params.push(candidateCap + 1);
 
     const rows = this.labelsDb.prepare(sql).all(...params) as Array<{
-      labelId: string; labelFileId: string; model: string; language: string; text: string;
+      labelId: string; labelFileId: string; model: string; language: string; text: string; filePathId: number;
     }>;
     const truncated = rows.length > candidateCap;
     const compared = truncated ? rows.slice(0, candidateCap) : rows;
@@ -4700,11 +4704,18 @@ export class XppSymbolIndex {
       if (custom === undefined) customByModel.set(m, custom = !isStandardModel(m));
       return custom;
     };
+    const pathOf = this.labelsDb.prepare('SELECT file_path AS filePath FROM label_files WHERE id = ?');
+    const isUsable = (r: { labelFileId: string; model: string; filePathId: number }) => !opts.usable || opts.usable({
+      labelFileId: r.labelFileId, model: r.model, filePath: (pathOf.get(r.filePathId) as { filePath: string } | undefined)?.filePath ?? '',
+    });
     const matches: ReturnType<XppSymbolIndex['findLabelsByExactText']>['matches'] = compared
       .filter(r => normalizeLabelText(r.text) === wanted)
-      .map(r => ({ ...r, custom: isCustom(r.model) }))
+      .map(({ filePathId, ...r }) => ({ ...r, custom: isCustom(r.model), usable: isUsable({ ...r, filePathId }) }))
       .sort((a, b) =>
         Number(b.custom) - Number(a.custom) ||
+        Number(b.usable) - Number(a.usable) ||
+        // Every model can use SYS, whatever it references.
+        (opts.usable ? Number(b.labelFileId === 'SYS') - Number(a.labelFileId === 'SYS') : 0) ||
         compareIgnoreCase(a.labelFileId, b.labelFileId) ||
         compareIgnoreCase(a.labelId, b.labelId) ||
         compareIgnoreCase(a.model, b.model));

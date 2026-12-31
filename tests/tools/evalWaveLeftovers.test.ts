@@ -4,7 +4,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runRules } from '../../src/tools/analysis/validateXpp';
-import { tryBridgeReport, tryBridgeTable } from '../../src/bridge/bridgeAdapter';
+import { TABLE_EVENTS } from '../../src/tools/knowledge/eventHandlerRows';
+import { getKnowledgeTool } from '../../src/tools/knowledge/getKnowledge';
+import { tryBridgeApiUsageCallers, tryBridgeReport, tryBridgeTable } from '../../src/bridge/bridgeAdapter';
 import { xppKnowledgeTool } from '../../src/tools/knowledge/xppKnowledge';
 import { buildFindMethods } from '../../src/tools/smart/generateFindMethods';
 import { replaceReferences } from '../../src/tools/write/renameLabel';
@@ -98,11 +100,49 @@ describe('get_object_info(table)', () => {
 });
 
 describe('get_knowledge', () => {
+  it('answers an id with that entry only', async () => {
+    const text = textOf(await xppKnowledgeTool({ params: { arguments: { topic: 'sysoperation-ui-attributes' } } } as any));
+    expect(text.match(/^## .*/gm)).toEqual(['## SysOperation dialog: grouping, order and visibility from the contract']);
+  });
+
+  it('knows an attribute by its full name', async () => {
+    const text = textOf(await xppKnowledgeTool({ params: { arguments: { topic: 'SysOperationGroupAttribute' } } } as any));
+    expect(text.split('\n')[0]).toBe('## SysOperation dialog: grouping, order and visibility from the contract');
+  });
+
   it.each([['delete actions', '## Delete rules of a table'], ['data contracts', '## SysOperation Framework'], ['string functions', '## Run-Time (Predefined) Functions']])(
     '%s: the topic about it comes first', async (topic, title) => {
       const text = textOf(await xppKnowledgeTool({ params: { arguments: { topic } } } as any));
       expect(text.slice(0, title.length)).toBe(title);
     });
+});
+
+describe('table events', () => {
+  it('are values of DataEventType', () => {
+    // From the shipped enum; ValidatedInsert, Initialized and InitValue are none of them.
+    const shipped = 'Inserting Inserted Updating Updated Deleting Deleted ValidatingWrite ValidatedWrite ValidatingDelete ValidatedDelete ' +
+      'InitializingRecord InitializedRecord ValidatingField ValidatedField ModifyingField ModifiedField ValidatingFieldValue ValidatedFieldValue ' +
+      'ModifyingFieldValue ModifiedFieldValue DefaultingField DefaultedField DefaultingRow DefaultedRow';
+    expect([...TABLE_EVENTS].sort()).toEqual(shipped.split(' ').sort());
+  });
+});
+
+describe('several topics in one call', () => {
+  it('gives an entry once when two topics mean it', async () => {
+    const text = textOf(await getKnowledgeTool(
+      { method: 'tools/call', params: { name: 'get_knowledge', arguments: { topics: ['event-handlers', 'event handlers'] } } } as any));
+    expect(text.match(/^## Event Handlers & Delegates/gm)).toHaveLength(1);
+    expect(text).toContain("(`event-handlers`): given above.");
+  });
+});
+
+describe('API usage', () => {
+  it('says that the list was cut at the limit', async () => {
+    const usage = (totalCallers: number) => ({ apiName: 'X', totalCallers, uniqueClasses: 1, callersByClass: [{ callerClass: 'ContosoRent', callCount: totalCallers, methods: [] }] });
+    const read = async (n: number) => textOf(await tryBridgeApiUsageCallers({ isReady: true, xrefAvailable: true, findApiUsageCallers: async () => usage(n) } as any, 'X'));
+    expect(await read(200)).toContain('200+ from');
+    expect(await read(199)).toContain('199 from');
+  });
 });
 
 describe('generated code', () => {

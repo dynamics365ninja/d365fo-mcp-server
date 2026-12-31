@@ -18,7 +18,8 @@
  */
 
 import type { XppServerContext } from '../../types/context.js';
-import { formatLabelReference } from '../../utils/labelReference.js';
+import { crossModelLabelWarning, formatLabelReference, isLabelLikelyResolvable, labelFilePackage } from '../../utils/labelReference.js';
+import { resolverModelVisibility } from '../../utils/workspaceModelVisibility.js';
 import { normalizeLabelText } from '../../utils/labelText.js';
 
 /** Texts one exact call may check — the same cap as a batched search. */
@@ -154,13 +155,20 @@ export async function exactLabelLookupTool(args: Record<string, unknown>, contex
     : undefined;
   const narrowed = [model ? `model ${model}` : '', labelFileId ? `label file ${labelFileId}` : ''].filter(Boolean);
 
+  // As in the normal search. Unknown references of the model are no reason to warn here.
+  const visibility = resolverModelVisibility();
+  const usable = visibility && ((l: { labelFileId: string; model: string; filePath: string }) =>
+    isLabelLikelyResolvable(l.labelFileId, l.model, visibility.model,
+      visibility.visiblePackages.has((labelFilePackage(l.filePath) ?? '').toLowerCase())));
+  const flagged: string[] = [];
+
   const blocks: string[] = [];
   let failed = 0;
   for (const w of wanted) {
     let found: ReturnType<XppServerContext['symbolIndex']['findLabelsByExactText']>;
     try {
       found = context.symbolIndex.findLabelsByExactText(w.text, {
-        language: w.language, model, labelFileId, maxMatches: listed,
+        language: w.language, model, labelFileId, maxMatches: listed, usable,
       });
     } catch (err) {
       failed++;
@@ -187,7 +195,8 @@ export async function exactLabelLookupTool(args: Record<string, unknown>, contex
     const lines = [`${quoted(w.text)} (${w.language}) — ${found.matches.length} exact match(es):`];
     if (found.matches.length > 1) lines.push(`  ${distributionLine(found.matches)}`);
     for (const m of found.matches.slice(0, listed)) {
-      lines.push(`  ${formatLabelReference(m.labelFileId, m.labelId)}  [${m.model}]  ${m.language}: "${m.text}"`);
+      lines.push(`  ${formatLabelReference(m.labelFileId, m.labelId)}  [${m.model}]  ${m.language}: "${m.text}"${m.usable ? '' : ' ⚠️'}`);
+      if (!m.usable) flagged.push(m.model);
       for (const t of m.translations ?? []) lines.push(`      ${t.language}: "${t.text}"`);
     }
     const rest = found.matches.length - listed;
@@ -199,10 +208,11 @@ export async function exactLabelLookupTool(args: Record<string, unknown>, contex
   const header =
     `Exact label lookup — ${wanted.length} text(s); equal after NFC, case and whitespace normalisation` +
     (narrowed.length > 0 ? `; narrowed to ${narrowed.join(', ')}` : '; every label file and model') +
-    '; listed custom models first, then by label file id and label id.';
+    `; listed custom models first, then ${visibility ? 'those your model can use (SYS first), then ' : ''}by label file id and label id.`;
 
   return {
-    content: [{ type: 'text', text: `${header}\n\n${blocks.join('\n\n')}` }],
+    content: [{ type: 'text', text: `${header}\n\n${blocks.join('\n\n')}` +
+      (flagged.length > 0 ? `\n\n${crossModelLabelWarning([...new Set(flagged)], flagged.length, visibility?.model)}` : '') }],
     ...(failed === wanted.length ? { isError: true } : {}),
   };
 }
