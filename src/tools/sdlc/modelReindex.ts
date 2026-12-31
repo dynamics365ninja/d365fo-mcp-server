@@ -22,6 +22,7 @@ import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js'
 import { getAutoDetectedCustomModels, getCustomModels, isCustomModel } from '../../utils/modelClassifier.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
+import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
 import { refreshSystemEnums } from '../../metadata/systemEnums.js';
 import { aotFolderIndex, indexOneFile, isAotFolder } from './updateSymbolIndex.js';
 
@@ -146,9 +147,16 @@ export async function reindexModel(model: string, context: XppServerContext, opt
 
   // Rows for files that are gone: what the symbols table holds for the model, the
   // label files under the folder (labels are not symbols), and files recorded but
-  // never symbolised (an empty label file). Only absolute paths under this folder
-  // qualify — a relative or foreign path cannot be judged here, and treating it as
-  // deleted would drop rows that are still true.
+  // never symbolised (an empty label file). Only paths under this folder
+  // qualify — any other path cannot be judged here, and treating it as deleted would
+  // drop rows that are still true.
+  //
+  // A full build stores custom files relative to PackagesLocalDirectory. They are resolved
+  // against the packages folder this model is in, and only when it has that name:
+  // removeSymbolsByFile finds a relative row only then, and elsewhere the file would be
+  // reported as removed on every run.
+  const packagesRoot = path.dirname(path.dirname(folder));
+  const judgeRelative = path.basename(packagesRoot).toLowerCase() === 'packageslocaldirectory';
   const folderKey = folder.toLowerCase() + path.sep;
   const known = new Map<string, string>();
   for (const fp of [
@@ -156,10 +164,12 @@ export async function reindexModel(model: string, context: XppServerContext, opt
     ...(symbolIndex.getIndexedFilePaths?.(model) ?? []),
     ...(symbolIndex.getAllLabelFilePaths?.() ?? []),
   ]) {
-    if (!known.has(fp.toLowerCase())) known.set(fp.toLowerCase(), fp);
+    if (!judgeRelative && !path.isAbsolute(fp)) continue;
+    const full = resolveIndexedFilePath(fp, { roots: [packagesRoot] });
+    if (!known.has(full.toLowerCase())) known.set(full.toLowerCase(), full);
   }
   const deleted = [...known.values()].filter(fp =>
-    path.isAbsolute(fp) && fp.toLowerCase().startsWith(folderKey) && !fs.existsSync(fp));
+    fp.toLowerCase().startsWith(folderKey) && !fs.existsSync(fp));
 
   if (changed.length === 0 && deleted.length === 0) {
     return {

@@ -1850,7 +1850,7 @@ export class XppSymbolIndex {
       forms.add(p);
       forms.add(p.replace(/\//g, '\\'));
       forms.add(p.replace(/\\/g, '/'));
-      const m = /[/\\]PackagesLocalDirectory[/\\](.+)$/.exec(p);
+      const m = /[/\\]PackagesLocalDirectory[/\\](.+)$/i.exec(p);
       if (m) {
         const tail = m[1].replace(/\\/g, '/');
         forms.add(tail);
