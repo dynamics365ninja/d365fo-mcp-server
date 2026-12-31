@@ -81,7 +81,8 @@ describe('get_object_info(table)', () => {
 describe('get_knowledge', () => {
   it.each([['data contracts', '## SysOperation Framework'], ['string functions', '## Run-Time (Predefined) Functions']])(
     '%s: the topic about it comes first', async (topic, title) => {
-      expect(textOf(await xppKnowledgeTool({ params: { arguments: { topic } } } as any))).toMatch(new RegExp(`^${title.replace(/[()]/g, '\\$&')}`));
+      const text = textOf(await xppKnowledgeTool({ params: { arguments: { topic } } } as any));
+      expect(text.slice(0, title.length)).toBe(title);
     });
 });
 

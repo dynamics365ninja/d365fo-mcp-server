@@ -104,6 +104,7 @@ describe('scaffolded report', () => {
     expect(text).toContain('<Value>Our &lt;note&gt;</Value>');
     expect(text).toContain('CustGroupId custGroupFilter = contract.parmCustGroup();');
     expect(text).toContain('TransDate FromDate = contract.parmFromDate();');
+    expect(text).toContain('public TransDate parmFromDate(TransDate _fromDate = fromDate)');
   });
 
   it('defines a contract parameter alike in the report and in its RDL', () => {

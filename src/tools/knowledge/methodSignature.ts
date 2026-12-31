@@ -423,17 +423,16 @@ function buildCoCTemplate(
 ): string {
   let template = '';
 
-  // Add modifiers (replace access modifiers with method attribute)
-  const cocModifiers = modifiers.filter(m => !['public', 'private', 'protected', 'internal'].includes(m));
+  // The wrapper needs the access of its target: a public one of a protected method does not compile.
+  const access = modifiers.includes('protected') ? 'protected' : 'public';
+  const cocModifiers = [access, ...modifiers.filter(m => !['public', 'private', 'protected', 'internal'].includes(m))];
   
   template += '[ExtensionOf(classStr(OriginalClassName))]\n';
   template += 'final class OriginalClassName_Extension\n';
   template += '{\n';
   template += '\t';
 
-  if (cocModifiers.length > 0) {
-    template += cocModifiers.join(' ') + ' ';
-  }
+  template += cocModifiers.join(' ') + ' ';
 
   template += returnType + ' ' + methodName + '(';
 
@@ -444,8 +443,7 @@ function buildCoCTemplate(
   // re-declaring them shadows the base value on every call. This builder was
   // copy-pasted from buildSignatureString (where defaults ARE correct), so the
   // default-value branch has to be dropped deliberately — and it cannot be caught
-  // downstream, because the template strips access modifiers and COC001's regex
-  // only fires on lines that carry one.
+  // downstream, because validate_code never sees this text.
   const paramStrings = parameters.map(p => p.type + ' ' + p.name);
   template += paramStrings.join(', ');
   template += ')\n';
@@ -517,8 +515,8 @@ function formatOutput(
   }
 
   if (includeCocTemplate) {
-    output += `\n## Chain of Command Template\n\`\`\`xpp\n${signature.cocTemplate}\`\`\`\n`;
-    output += `Replace \`OriginalClassName\` with \`${className}\`.\n`;
+    output += `\n## Chain of Command Template\n\`\`\`xpp\n${signature.cocTemplate.replaceAll('OriginalClassName', inheritedBy ?? className)}\`\`\`\n`;
+    output += 'Put your prefix before `_Extension`. For a table, use `tableStr` instead of `classStr`; for a form, `formStr`.\n';
     if (inheritedBy) {
       output += `\n**Pick the target deliberately — both compile:**\n` +
         `- \`[ExtensionOf(classStr(${inheritedBy}))]\` — wraps the inherited method for \`${inheritedBy}\` only. ` +

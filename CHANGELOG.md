@@ -97,7 +97,8 @@ those are called out explicitly below.
   replacement key. A table with more than 12 field groups lists their names only;
   `options:{"compact":false}` adds the fields.
 - **`get_object_info` reads `includeCocTemplate`,** the option its own hint recommends for a
-  method. It was dropped before the method was read.
+  method. It was dropped before the method was read. The template names the class and gives the
+  wrapper the access of its target; without `protected` it did not compile.
 - **The best-practice step of a build names the objects xppbp does not check.** Only
   `run_bp_check` said so.
 - **Advice in generated code is correct:** the event handler points to `DataEventHandler` for
@@ -107,6 +108,13 @@ those are called out explicitly below.
   words like "over".
 - **`get_knowledge` puts the topic first whose keyword is the whole query.** "data contracts"
   answered with SSRS reports and "string functions" with data types.
+- **`members="names"` shows whole signatures.** Inherited methods and those with a macro, an
+  attribute list or parameters over several lines had a cut-off signature or none; the
+  symbol index now completes them.
+- **Creating a table names every property it set by itself,** read from the finished file. The
+  reply listed five of them.
+- **The contract of a scaffolded report starts its members lower case,** so a parameter
+  `CustGroupId` no longer gives `CustGroupId CustGroupId`.
 - **Smaller corrections:** `delete` offers an undo only in a git repository, a create with
   `addToProject=false` no longer asks for the project entry, a search for several labels says
   once that the search budget is used up, a preview from `d365fo_file(action="generate")`

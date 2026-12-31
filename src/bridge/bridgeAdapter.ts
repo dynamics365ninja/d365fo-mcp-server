@@ -3258,6 +3258,8 @@ export async function tryBridgeCompletion(
   symbolName: string,
   prefix?: string,
   ancestors?: string[],
+  /** Signatures of a class or table by lower-case method name, for lines the bridge cut off. */
+  signaturesOf?: (owner: string) => Map<string, string>,
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
   try {
@@ -3288,11 +3290,34 @@ export async function tryBridgeCompletion(
       }
     }
 
+    if (signaturesOf) completeSignatures(result, signaturesOf);
     return { content: [{ type: 'text', text: formatCompletion(result, prefix) }] };
   } catch (e) {
     recordBridgeFailure(`getCompletionMembers(${symbolName})`, e);
     return null;
   }
+}
+
+/**
+ * The bridge sends the first line of a method that is no comment and no `[`. That is a macro or
+ * an attribute argument when one stands there, and the start of a signature that goes on over
+ * several lines. The index has the whole signature.
+ */
+function completeSignatures(r: BridgeCompletionResult, signaturesOf: (owner: string) => Map<string, string>): void {
+  const byOwner = new Map<string, Map<string, string>>();
+  for (const m of r.members) {
+    if (m.kind !== 'method' || signatureIsWhole(m)) continue;
+    const owner = m.inheritedFrom ?? r.symbolName;
+    if (!byOwner.has(owner)) byOwner.set(owner, signaturesOf(owner));
+    m.signature = byOwner.get(owner)?.get(m.name.toLowerCase()) ?? m.signature;
+  }
+}
+
+/** Does the line name the method and close the parentheses it opens? */
+function signatureIsWhole(m: { name: string; signature?: string }): boolean {
+  const sig = m.signature ?? '';
+  const open = sig.toLowerCase().indexOf(`${m.name.toLowerCase()}(`);
+  return open >= 0 && sig.split('(').length === sig.split(')').length;
 }
 
 /**

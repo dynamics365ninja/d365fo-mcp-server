@@ -80,7 +80,7 @@ import {
   reconcileTableCreateProperties,
   renderTableCreateHonestyReport,
 } from '../xml/createTablePropertyHonesty.js';
-import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
+import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, unaskedTableProperties, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
 import { fieldEdtNames, resolveEdtRelations } from '../xml/edtRelationResolver.js';
 import { applyMenuItemBpDefaults, renderMenuItemBpNote } from '../xml/menuItemBpDefaults.js';
 import { menuItemFormAllLocal, menuItemFormRefHint } from '../xml/formDataSourceDomain.js';
@@ -2040,12 +2040,11 @@ async function runCreate(
               // (CacheLookup=None on ConDemoRentLine). Refresh AFTER the last byte
               // this call writes, never before it.
               void debouncedRefresh.refresh(context.bridge);
-              const bp = smartResult.bpDefaults;
-              const bpSummary = bp
-                ? `\n📋 BP defaults: CacheLookup=${bp.cacheLookup ?? '(n/a)'}, TitleField1=${bp.titleField1 ?? '(none)'}, ` +
-                  `TitleField2=${bp.titleField2 ?? '(none)'}, PrimaryIndex=${bp.primaryIndex ?? '(none)'}, ` +
-                  `ClusteredIndex=${bp.clusteredIndex ?? '(none)'}`
-                : '';
+              const written = await fs.readFile(smartResult.filePath, 'utf-8').catch(() => '');
+              const fromFile = unaskedTableProperties(written, args.properties).filter(d => !honestyReport.includes(`• ${d}`));
+              const defaults = fromFile.length > 0 ? fromFile
+                : Object.entries(smartResult.bpDefaults ?? {}).filter(([, value]) => value).map(([name, value]) => `${name}=${value}`);
+              const bpSummary = defaults.length > 0 ? `\n📋 BP defaults: ${defaults.join(', ')}` : '';
 
               // Record the freshly-created file so undo_last_modification can roll
               // it back even in a non-git sandbox (PackagesLocalDirectory).

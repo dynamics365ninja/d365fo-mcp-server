@@ -252,7 +252,8 @@ describe('get_method_signature fallback chain', () => {
       ctx,
     );
     expect(result.isError).toBeFalsy();
-    expect(result.content[0].text).toMatch(/ExtensionOf|next run/);
+    expect(result.content[0].text).toContain('[ExtensionOf(classStr(TestClass))]');
+    expect(result.content[0].text).toContain('final class TestClass_Extension');
   });
 
   it('method name matching is case-insensitive in XML fallback', async () => {
