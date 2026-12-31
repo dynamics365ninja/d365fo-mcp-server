@@ -100,7 +100,7 @@ describe('the extension strategy fits the type (H-024)', () => {
   it.each([
     ['edt', 'edt-extension (AxEdtExtension)'], ['enum', 'enum-extension (AxEnumExtension)'], ['view', '[ExtensionOf(viewStr(...))]'],
     ['query', 'query-extension (AxQuerySimpleExtension)'], ['data-entity', 'dataEntityViewStr'],
-    ['menu-item-display', 'menu-item-display-extension'], ['tile', 'A tile has no extension element'], ['table-extension', 'It is an extension itself'], ['menu', 'menu-extension (AxMenuExtension)'],
+    ['menu-item-display', 'menu-item-display-extension'], ['tile', 'A tile has no extension element'], ['table-extension', 'It is an extension itself'], ['table-extension', 'prepare(mode="create", objectType="table-extension")'], ['menu', 'menu-extension (AxMenuExtension)'],
   ])('%s: %s', async (objectType, offered) => {
     const text = (await prepareChangeTool(req({ goal: 'change it', objectName: 'CustTable', objectType }), buildContext())).content[0].text as string;
     expect(text).toContain(offered);

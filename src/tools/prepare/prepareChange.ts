@@ -423,6 +423,7 @@ function fetchStrategy(objectType: string | undefined): string {
     if (code) strategies.push(`• Extension class [ExtensionOf(${code}(...))] — CoC on its methods`);
   } else if (objectType?.endsWith('-extension')) {
     strategies.push('• It is an extension itself: change it directly when its model is yours, else add your own extension of the same base');
+    strategies.push(`• None in your model yet — prepare(mode="create", objectType="${objectType}") gives the naming and the create parameters`);
   } else if (objectType) {
     strategies.push(`• A ${objectType} has no extension element: change it directly when its model is yours, else create your own`);
   } else {

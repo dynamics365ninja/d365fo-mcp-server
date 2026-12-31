@@ -76,3 +76,20 @@ describe('d365foErrorHelp scoring — a short pattern only counts as a whole wor
     expect(lookupErrorFix('OCC conflict while updating the record')?.title).toContain('UpdateConflict');
   });
 });
+
+describe('d365foErrorHelp advice', () => {
+  const adviceFor = (errorText: string) => textOf(d365foErrorHelpTool(req({ errorText })));
+
+  it('does not ask for a byte order mark: shipped object files have none', () => {
+    expect(adviceFor('File cannot be deserialized')).not.toMatch(/BOM/);
+  });
+
+  it('does not use the ?. operator or int2Enum(), which X++ does not have', () => {
+    expect(adviceFor('System.NullReferenceException in a CLR call')).not.toMatch(/\)\?\./);
+    expect(adviceFor('CSUV1 illegal assignment')).not.toMatch(/use int2Enum/);
+  });
+
+  it('says that next can be left out only for a replaceable method', () => {
+    expect(adviceFor('SYS10028')).toContain('[Replaceable]');
+  });
+});

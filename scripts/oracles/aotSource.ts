@@ -151,12 +151,17 @@ export function* walkXppSource(options: WalkOptions = {}): Generator<CdataBlock>
   }
 }
 
+/** `]]>` inside X++ is written as two CDATA sections; joining them restores the source. */
+const SPLIT_CDATA_END = /\]\]\]\]><!\[CDATA\[>/g;
+
 /** All X++ of one file, concatenated — what a per-file rule sweep wants. */
 export function xppOf(file: AotFile): string {
   const re = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
   const parts: string[] = [];
   let m: RegExpExecArray | null;
-  while ((m = re.exec(file.xml)) !== null) parts.push(m[1]);
+  // The placeholder keeps the first section open.
+  const xml = file.xml.replace(SPLIT_CDATA_END, ']]\u0000');
+  while ((m = re.exec(xml)) !== null) parts.push(m[1].split('\u0000').join('>'));
   return parts.join('\n');
 }
 

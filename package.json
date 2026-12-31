@@ -64,6 +64,7 @@
     "eval": "tsx src/eval/cli.ts",
     "eval:knowledge-audit": "tsx src/eval/audit/knowledgeAuditCli.ts",
     "oracle:sweep": "tsx scripts/oracles/validatorSweep.ts",
+    "oracle:recall": "tsx scripts/oracles/validatorRecall.ts",
     "oracle:form-sweep": "tsx scripts/oracles/formPatternSweep.ts",
     "oracle:form-expansions": "tsx scripts/oracles/formExpansionSweep.ts",
     "oracle:form-patterns": "tsx scripts/oracles/patternAnalyzer.ts",

@@ -232,27 +232,24 @@ populations — most plausibly something in the metadata (the staging table's ow
 properties) rather than in the X++ — measured to fire on few or none of those 31.
 Not a re-reading of the association above: that number is the argument.
 
-## DECL001 / CONV001 — not built, and the evidence is against them
+## DECL001 / CONV001 — built as VAR003 and TYP003 once the statements could be read
 
-**Status:** **rejected 2026-08-31** · **Area:** `src/tools/analysis/validateXpp.ts`
+**Status:** **done 2026-12-31** (rejected 2026-08-31) · **Area:** `src/tools/analysis/flowRules.ts`, `typeRules.ts`
 
-**What was proposed.** Two error-severity rules carried over from the v2.1
-coverage plan (deleted 2026-09-01): DECL001 for
-local-variable shadowing, CONV001 for the implicit conversions the compiler
-refuses (`int i = 1.5`, `str s = 1`, `"a" + 1`).
+**What was proposed.** Two error-severity rules: DECL001 for local-variable
+shadowing, CONV001 for the implicit conversions the compiler refuses
+(`str s = 1`, `"a" + 1`).
 
-**Why rejected rather than deferred.** Both are one-pass regex approximations of
-a question that needs scope, and the first full-install sweep of this repo's
-rules is a direct measurement of what that costs: 99 error-severity findings on
-code that compiles, 75 of them from exactly this shape of rule (ATTR001 and
-SEL010 — pattern matching where the language wanted context). Meanwhile the
-compiler's own messages for both cases are exact and arrive at the same moment a
-build would: "A local variable named 'i' cannot be declared in this scope…" and
-"…loses range and precision". The rule would add risk without adding an answer.
+**Why they were rejected.** Both were one-pass regex approximations of a question
+that needs scope, and the first full-install sweep of this repo's rules had 99
+error-severity findings on code that compiles, 75 of them from that shape of rule.
 
-**What would reopen it.** A corpus record showing an agent shipping one of these
-and being unable to read the compiler's answer — not the observation that the
-rules would be easy to write.
+**What changed.** `src/utils/xppStatements.ts` reads the statements of a method
+from the masked source and answers null where it cannot. Rules on top of it know
+the block a variable belongs to. Swept over the 109,434 objects with X++ that ship
+with 10.0.50, VAR003 and TYP003 report nothing, and `oracle:recall` shows that both
+report what the compiler reports. It is a statement reader, not an AST: a rule that
+needs the type of an arbitrary expression is still out.
 
 ---
 
@@ -441,7 +438,8 @@ These items had no home anywhere else and would otherwise have gone with it:
   multi-day cost each.
 - RSAT, Task recorder, performance / load tests — tooling outside the MCP surface.
 - Code-quality heuristics (complexity, method length) and any rule needing scope —
-  the standing "no AST" decision. `DECL001`, `CONV001`, `EVT001`, the generics
+  the standing "no AST" decision (what `xppStatements.ts` can read is the exception,
+  see DECL001 / CONV001 above). `EVT001`, the generics
   rule, the `*=` rule and the buffer-select rule stay rejected.
 - New MCP tools, or new published enum values not paid for by a measured trim.
 

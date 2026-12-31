@@ -27,8 +27,9 @@
  *
  * This is deliberately not a tokenizer and not a parser: rules stay regex-based
  * over this lexer's masked source. "No AST, one shared lexer" is a standing
- * decision — a rule that genuinely needs scope is rejected rather than
- * approximated (see docs/BACKLOG.md, "DECL001 / CONV001").
+ * decision. A rule that needs scope reads the statements of a method with
+ * xppStatements.ts, which answers null where it cannot read one, and is held to
+ * zero findings on the shipped code (see docs/BACKLOG.md, "DECL001 / CONV001").
  */
 
 export type XppSpanKind = 'string' | 'line-comment' | 'block-comment';

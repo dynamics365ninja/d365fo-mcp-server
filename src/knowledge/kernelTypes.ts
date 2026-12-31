@@ -1,0 +1,65 @@
+/**
+ * Kernel classes, tables and EDTs that shipped X++ declares variables of and that have no
+ * AOT file, so the symbol index cannot know them. Taken from the variables and parameters
+ * of all X++ that ships with 10.0.50 (every one of these compiles there); lower-case.
+ */
+export const KERNEL_TYPE_NAMES: ReadonlySet<string> = new Set(`
+  absolutefieldbinding allowencryptionkeyretrievalpermission asynctaskresult bindata classid
+  classname classnode codeaccesspermission com comdispfunction comerror comvariant
+  configurationkeyid configurationkeyname configurationkeyset containerclass controlfiltervalue
+  createdby createddatetime createdtransactionid cryptoapi dataarea dataareaid databaselog
+  dataentitycontexteventargs dataentitycontextresulteventargs dataentitydatasourceruntimecontext
+  dataentityruntimecontext dataeventargs deploymentrecid dictcompositechilddataentity
+  dictcompositedataentity dictconfigurationkey dictdataentity dictdataentityfield dictfieldgroup
+  dictfulltextindex dictionary dictmethod dicttablemap dll dllfunction enumerator enumid enumname
+  extendeddatatypename extendedtypeid fieldbinding fieldfiltervalue fieldgroupname fieldid fieldname
+  filtervalue form formactivexcontrol formbuildactionpanecontrol formbuildactionpanetabcontrol
+  formbuildbuttoncontrol formbuildbuttongroupcontrol formbuildcheckboxcontrol
+  formbuildcomboboxcontrol formbuildcommandbuttoncontrol formbuildcontainercontrol formbuildcontrol
+  formbuilddatasource formbuilddatecontrol formbuilddatetimecontrol formbuilddesign
+  formbuilddropdialogbuttoncontrol formbuildfunctionbuttoncontrol formbuildgridcontrol
+  formbuildgroupcontrol formbuildguidcontrol formbuildhtmlcontrol formbuildint64control
+  formbuildintcontrol formbuildlistcontrol formbuildprogresscontrol formbuildradiocontrol
+  formbuildrealcontrol formbuildreferencegroupcontrol formbuildsegmentedentrycontrol
+  formbuildstatictextcontrol formbuildstringcontrol formbuildtabcontrol formbuildtabpagecontrol
+  formbuildtimecontrol formbuildtreecontrol formbuttonseparatorcontrol formchangetracker
+  formcontainer formcontainercontrol formcontrolcancelablesupereventargs formcontrolcanceleventargs
+  formcontroleventargs formdatafieldcanceleventargs formdatasourcecanceleventargs
+  formdatasourcecreateeventargs formdatasourcedisplayoptioninitializeeventargs
+  formdropdialogbuttoncontrol formeventargs formguidcontrol formhtmlcontrol formlistboxcontrol
+  formlistcolumn formlistitem formmanagedhostcontrol formname formnotifyeventargs formobjectset
+  formprogresscontrol formradiocontrol formreferencecontrol formreferenceobject formrichtextcontrol
+  formrowdisplayoption formsegmentedentrycontrol formstatictextcontrol formtablecell
+  formtablecontrol formtimecontrol formtreecontrolexpandeventargs formtreeitem
+  globalobjectcachescope heapcheck identifiername imagelist indexid indexname initialqueryparameter
+  installedlanguageid interoppermission label licensecodeid listpage listpageargs
+  listpageinteraction loginproperty managedeventargs mapiterator memberfunction membershiprulename
+  menu menuitem menuitemname menuitemnameaction menuitemnamedisplay menuitemnameoutput menuname
+  menureference methodname modelsecpolruntimeex modifieddatetime modifyfieldeventargs
+  modifyfieldvalueeventargs money moneymst multiselectioncontext networkalias networkdomain
+  objectident objectrun ociconnection odbcconnection page pageinteraction partition partitionkey
+  partitions partlist preferredlocale presenceinfo printjobheader printjobsettings projectgroupnode
+  projectlistnode projectname projectnode querybuilddynalink querybuildstaticlink querygroupbyfield
+  queryname queryorderbyfield recid recordviewcache recversion relationpath relationtype
+  relativefieldbinding report reportautodesignspecs reportcontrol reportdesign reportname
+  reportoutput reportrun reportsection reportshapecontrol reporttextcontrol resourcename
+  resultsetmetadata securablechildname securablename securitycontext securityduty
+  securitydutyidentifier securitydutyname securityobjecteventview securityprivilege
+  securityprivilegeidentifier securityrights securityrole securityroleaotname
+  securityroleassignmentrule securityroledutyexplodedgraph securityroleexplodedgraph
+  securityrolename securityroleprivilegeexplodedgraph securityroleruntime
+  securitysegregationofdutiesconflict securitysegregationofdutiesrule securitysubrole
+  securitytablerights securityuserrole securityuserrolecondition segregationofdutiesrulename
+  selectabledataarea sequencenum setiterator sid skipaosvalidationpermission sqldictionary
+  sqlstorage ssrsreportconceptnode ssrsreportdesignnode surrogatefkreplacementhelper
+  sysbcproxyuseraccount syscacheflush sysclientsessions sysconfig sysglobalconfiguration
+  sysglobalobjectcache sysmodelelement sysmodelelementdata sysmodellayer sysmodelmanifest
+  sysrecordlevelsecurity sysserversessions systemsequence tablecollectionlist tableextension tableid
+  tablename tilereference titlefields treenodeiterator unionallbranchid unitofwork
+  userdataareafilter userid useridstr userinfo utilelementid utilelementname utilelements
+  utilidelements utilidelementsold validateeventargs validatefieldeventargs
+  validatefieldvalueeventargs validfromdate validfromdatetime validtodate validtodatetime
+  virtualdataarea virtualdataarealist vsprojectnode webmenufunction workflowapprovalname
+  workflowcategoryname workflowtypename xargs xaxaptauserdetails xaxaptausermanager xcompany
+  xdsservices xformrun xmenufunction xppprepostargs
+`.trim().split(/\s+/));

@@ -6,6 +6,7 @@
 
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { findCompilerMessage, type CompilerMessage } from '../../knowledge/compilerMessages.js';
 import { READ_METHOD_OPTIONS } from '../../utils/methodBodyHint.js';
 
 // Schema
@@ -55,10 +56,10 @@ const ERROR_DB: ErrorEntry[] = [
     title: 'TTS Level Mismatch',
     explanation:
       'The transaction scope (ttsbegin/ttscommit) is unbalanced. ' +
-      'Each ttsbegin must be paired with exactly one ttscommit (or ttsabort). ' +
-      'This usually happens when an exception is thrown inside a tts block, or when ttsabort is called unnecessarily.',
+      'Each ttsbegin must be paired with exactly one ttscommit. The usual cause is a return, break or continue ' +
+      'that leaves the block before ttscommit. An exception is not one: it rolls back and sets the level to 0.',
     fix: [
-      'Ensure every code path that enters ttsbegin also calls ttscommit (or handles exception correctly)',
+      'Make every path from ttsbegin reach ttscommit: no return, break or continue in between',
       'Put try/catch OUTSIDE the ttsbegin...ttscommit block, NOT inside it',
       'Never call ttsabort() as normal flow — only use it in unrecoverable failure scenarios',
       'Use a boolean success flag: set to true inside tts before ttscommit, check after',
@@ -116,29 +117,28 @@ while (!done && retryCount < 5)
   // Compilation errors
   {
     patterns: ['csuv1', 'cannot be assigned', 'cannot assign', 'type mismatch', 'illegal assignment'],
-    title: 'CSUV1 — Illegal Assignment / Type Mismatch',
+    title: 'Illegal Assignment / Type Mismatch',
     explanation:
       'Assigning a value of an incompatible type to a variable. ' +
-      'Common causes: assigning an integer to a string, assigning null to a non-nullable EDT, ' +
-      'or assigning a RecId (Int64) to an Int field.',
+      'Common causes: assigning an integer to a string, or a RecId (int64) to an int field.',
     fix: [
       'Check the target variable\'s EDT or base type',
-      'Use explicit type conversion: str2Int(), int642Int(), num2Str(), etc.',
+      'Convert explicitly: str2Int(), int642Int(), num2Str(), any2Int(), etc.',
       'For RecId fields: use Int64 / RecId EDT, not Int',
-      'For enum values: use int2Enum(value, enumTypeId) for dynamic conversion',
+      'A number becomes an enum by plain assignment, a stored symbol with symbol2Enum(enumNum(MyEnum), symbol). There is no int2Enum()',
     ],
     related: ['deprecated'],
   },
   {
     patterns: ['sys10028', 'must call next', 'call next', 'missing next'],
-    title: 'SYS10028 — Missing "next" Call in CoC Extension',
+    title: 'SYS10028 — "next" Must Be Called Once in a CoC Method',
     explanation:
-      'A Chain of Command extension method is missing the required "next methodName()" call. ' +
+      'A Chain of Command method does not call "next methodName()" exactly once and unconditionally. ' +
       'Every CoC wrapper MUST call next to invoke the original method and maintain the extension chain.',
     fix: [
-      'Add "next methodName(_params);" inside the CoC method — before, after, or replacing surrounding logic',
+      'Call "next methodName(_params);" once, outside if, loops and switch and before any return',
       'Store the return value: "ReturnType ret = next methodName(_params);"',
-      'Only omit next in extremely rare cases where you intentionally replace (not extend) the method — document this explicitly',
+      'next can be left out only when the original method has [Replaceable]; otherwise the compiler rejects it',
       `Verify the exact method signature with ${READ_METHOD_OPTIONS} first`,
     ],
     example: `[ExtensionOf(tableStr(CustTable))]
@@ -149,7 +149,7 @@ final class CustTable_MyModel_Extension
         boolean ret = next validateWrite(); // ✅ required
         if (ret && this.CreditMax > 500000)
         {
-            ret = checkFailed("Credit limit exceeded");
+            ret = checkFailed("@MyModel:CreditLimitExceeded");
         }
         return ret;
     }
@@ -162,12 +162,11 @@ final class CustTable_MyModel_Extension
     explanation:
       'D365FO cannot parse the XML file for a class, table, form, or other AOT object. ' +
       'This usually means: wrong file location, missing xmlns attribute on root element, ' +
-      'CDATA section missing on <Declaration> or <Source>, or XML written with wrong encoding.',
+      'an element the type does not have, or X++ with a raw < or & outside a CDATA section.',
     fix: [
       'Always use d365fo_file(action="create") (never copy/paste raw files)',
-      'Ensure the file has UTF-8 BOM (D365FO XML requires BOM)',
       'Verify root element has correct xmlns:i="http://www.w3.org/2001/XMLSchema-instance"',
-      '<Declaration> and <Source> blocks MUST use <![CDATA[...]]> — not entity-encoded content',
+      'Put X++ in <Declaration> and <Source> into <![CDATA[...]]>',
       'File must be in the correct folder: AxClass\\, AxTable\\, AxForm\\, etc.',
       'Verify the file name exactly matches the <Name> element inside the XML',
     ],
@@ -218,7 +217,7 @@ TransDate systemDate = DateTimeUtil::getSystemDate(
       'Then set IgnoreEDTRelation on the field: d365fo_file(action="modify", operation="modify-field", fieldName=…, fieldIgnoreEdtRelation=true)',
       'Do not remove the relation from a Microsoft EDT',
     ],
-    related: ['table-relations'],
+    related: [],
   },
   {
     patterns: ['is not declared'],
@@ -262,7 +261,6 @@ while select custTable
     fix: [
       'Add the forupdate keyword to the select statement: "select forupdate myTable where ..."',
       'For tts blocks: always use forupdate inside ttsbegin...ttscommit',
-      'For direct field update: also call myTable.skipEvents(true) / skipDataMethods(true) only when intentional',
     ],
     example: `ttsbegin;
 select forupdate myTable // ✅ required
@@ -358,7 +356,7 @@ d365fo_file(action="modify", objectType="table-extension", operations=[
 <!-- ❌ Adding this on top of the field group entry is the duplicate -->
 d365fo_file(action="modify", objectType="form-extension", operation="add-control",
             params={controlName:"Administration_MyPrefix_Tier", parentControl:"Administration", ...})`,
-    related: ['form-extension', 'add-control', 'add-field-to-field-group'],
+    related: [],
   },
   {
     patterns: ['label does not exist', 'label not found', '@sys', 'undefined label', 'label reference'],
@@ -381,10 +379,9 @@ d365fo_file(action="modify", objectType="form-extension", operation="add-control
       'A .NET (CLR) method threw an exception. In X++, this surfaces as Exception::CLRError. ' +
       'The infolog will contain the original .NET exception type and message.',
     fix: [
-      'Catch with: catch (Exception::CLRError) { str msg = CLRInterop::getLastException()?.ToString(); }',
+      'Catch it with catch (Exception::CLRError) and read System.Exception ex = CLRInterop::getLastException(); X++ has no ?. operator, so test ex for null',
       'Inspect the full stack trace in the infolog or Application Insights',
       'Check for null references before calling .NET methods: if (obj != null)',
-      'For COM objects: always check return values and use try/finally to release',
     ],
     example: `try
 {
@@ -394,7 +391,10 @@ d365fo_file(action="modify", objectType="form-extension", operation="add-control
 catch (Exception::CLRError)
 {
     System.Exception clrEx = CLRInterop::getLastException();
-    error(clrEx.Message);
+    if (clrEx)
+    {
+        error(clrEx.ToString());
+    }
 }`,
     related: ['error-handling'],
   },
@@ -499,6 +499,21 @@ function scoreError(entry: ErrorEntry, errorText: string, errorCode?: string): n
   return score;
 }
 
+function ruleNote(entry: CompilerMessage): string {
+  if (!entry.rule) return '';
+  // Kinds of mode="references" are lower-case; rules of mode="syntax" are codes.
+  return /^[a-z]/.test(entry.rule)
+    ? `. validate_code(mode="references") can report it without a build (${entry.rule})`
+    : `. validate_code can report it without a build (${entry.rule})`;
+}
+
+function formatCompilerMessage(entry: CompilerMessage, fix: string, context?: string): string {
+  const lines = [`## ${entry.key}\n`, `**Compiler message:** ${entry.text}\n`, `**How to fix:** ${fix}${ruleNote(entry)}.`];
+  if (context) lines.push('\n**Your code context:**', '```xpp', context.trim(), '```');
+  if (entry.topic) lines.push(`\n_Related topic: get_knowledge(kind="knowledge", topic="${entry.topic}")_`);
+  return lines.join('\n');
+}
+
 function formatEntry(entry: ErrorEntry, context?: string): string {
   const lines: string[] = [];
   lines.push(`## ${entry.title}\n`);
@@ -531,6 +546,8 @@ function formatEntry(entry: ErrorEntry, context?: string): string {
  * tool round-trip. Returns the best match or undefined.
  */
 export function lookupErrorFix(errorText: string): { title: string; fix: string[] } | undefined {
+  const compiler = findCompilerMessage(errorText);
+  if (compiler) return { title: compiler.entry.key, fix: [compiler.fix + ruleNote(compiler.entry)] };
   const scored = ERROR_DB
     .map(entry => ({ entry, score: scoreError(entry, errorText, undefined) }))
     .filter(s => s.score >= MIN_CONFIDENT_SCORE)
@@ -543,6 +560,12 @@ export function d365foErrorHelpTool(request: CallToolRequest) {
   try {
     const args = D365foErrorHelpArgsSchema.parse(request.params.arguments);
     const { errorText, errorCode, context } = args;
+
+    // The compiler's own wording is exact: no scoring needed.
+    const compiler = findCompilerMessage(errorText);
+    if (compiler) {
+      return { content: [{ type: 'text' as const, text: formatCompilerMessage(compiler.entry, compiler.fix, context) }] };
+    }
 
     // Score all entries
     const scored = ERROR_DB

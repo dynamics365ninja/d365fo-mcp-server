@@ -25,6 +25,7 @@ const buildContext = (opts: {
   const db = {
     prepare: vi.fn((sql: string) => ({
       all: vi.fn((..._params: unknown[]) => {
+        if (sql.includes("type = 'field'")) return [];
         if (sql.includes("type = 'edt'")) return opts.edts ?? [];
         // Collision check goes through the nocase symbol lookup (exact probe
         // + FTS fallback, both filtered on `parent_name IS NULL`).
