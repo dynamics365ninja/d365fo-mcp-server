@@ -7,7 +7,7 @@
  *
  *   TYP001  utcdatetime + int (either order), or date + date
  *
- * An object in a container (TYP003 in the proposal) is not here: shipped code puts
+ * An object in a container is not here: shipped code puts
  * X++ and .NET objects in container literals (EInvoice_IT, WHSTests) and compiles.
  *
  * Only names declared in the same method with one type count. A parameter, a

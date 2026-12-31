@@ -500,7 +500,11 @@ function scoreError(entry: ErrorEntry, errorText: string, errorCode?: string): n
 }
 
 function ruleNote(entry: CompilerMessage): string {
-  return entry.rule ? `. validate_code can report it without a build (${entry.rule})` : '';
+  if (!entry.rule) return '';
+  // Kinds of mode="references" are lower-case; rules of mode="syntax" are codes.
+  return /^[a-z]/.test(entry.rule)
+    ? `. validate_code(mode="references") can report it without a build (${entry.rule})`
+    : `. validate_code can report it without a build (${entry.rule})`;
 }
 
 function formatCompilerMessage(entry: CompilerMessage, fix: string, context?: string): string {

@@ -4,16 +4,18 @@
  * file shipped with 10.0.50 has any of these shapes.
  *
  *   MOD002  modifiers that exclude each other; what an interface member cannot be
- *   MTH001  a required parameter after an optional one, the same name twice, a void parameter
+ *   MTH001  a required parameter after an optional one, the same name twice, a void parameter;
+ *           a field declared twice
  *   MTH002  a constructor that is static or returns a value; a typeNew that is not static
  *   MTH003  `this` in a static method; an instance member of a static class; an abstract method
  *           with a body or in a class that is not abstract
+ *   MTH005  a method name of more than 81 characters
  *   MTH004  a display or edit method with parameters the form cannot fill
  *   RET001  a return that does not match the return type, or none at all
  *   ATTR004 [DataMember] on a method that is no parm method; [Replaceable] on a private or final one
  */
 import { lineNumber } from '../../utils/lineNumber.js';
-import { type XppClass, type XppMembers, type XppMethod, methodsWithOwner, withoutLocalFunctions } from '../../utils/xppMembers.js';
+import { type XppClass, type XppMembers, type XppMethod, methodsWithOwner, splitTopLevel, withoutLocalFunctions } from '../../utils/xppMembers.js';
 import type { ValidationViolation } from './validateXpp.js';
 
 export type Report = (rule: string, offset: number, fix: string, severity?: ValidationViolation['severity']) => void;
@@ -55,6 +57,11 @@ function checkModifiers({ method, owner }: { method: XppMethod; owner?: XppClass
         : 'The only pair of access modifiers X++ has is "protected internal".'));
     return;
   }
+  const twice = method.modifiers.find((m, i) => method.modifiers.indexOf(m) !== i);
+  if (twice) report('MOD002', method.offset, `"${twice}" stands twice on ${method.name}(): remove one.`, 'warning');
+  if (method.name.length > MAX_METHOD_NAME) {
+    report('MTH005', method.offset, `The name of a method has at most ${MAX_METHOD_NAME} characters, and this one has ${method.name.length}.`);
+  }
   if (owner?.kind !== 'interface') return;
   if (method.name.toLowerCase() === 'new') {
     report('MOD002', method.offset, 'An interface has no constructor ("Constructors are not allowed in interfaces"): remove new().');
@@ -65,6 +72,9 @@ function checkModifiers({ method, owner }: { method: XppMethod; owner?: XppClass
     report('MOD002', method.offset, `An interface method cannot be ${illegal}: write "public ${method.returnType || 'void'} ${method.name}(…) { }".`);
   }
 }
+
+/** "Method names must be no more than 81 characters." */
+const MAX_METHOD_NAME = 81;
 
 function checkParameters(method: XppMethod, report: Report): void {
   if (!method.params) return;
@@ -172,6 +182,12 @@ function checkMethodAttributes({ method, owner }: { method: XppMethod; owner?: X
       report('ATTR004', method.offset, `[DataMember] belongs on a parm method: "public ${method.returnType || '<Type>'} ${method.name}` +
         `(${method.returnType || '<Type>'} _value = value) { value = _value; return value; }". Without exactly one optional parameter ` +
         'of the return type the compiler rejects the attribute.');
+    } else {
+      // Two primitives decide; an EDT may well be the other type under a name of its own.
+      const [value, result] = [p.type, method.returnType].map(t => t.toLowerCase().replace(/^str\s+\d+$/, 'str'));
+      if (value !== result && PRIMITIVE.test(value) && PRIMITIVE.test(result) && value !== 'anytype' && result !== 'anytype') {
+        report('ATTR004', method.offset, `[DataMember] needs one type for both directions, and ${method.name}() takes ${p.type} and returns ${method.returnType}.`);
+      }
     }
   }
   if (/\bReplaceable(?:Attribute)?\b(?!\s*\(\s*false)/i.test(method.attributes)) {
@@ -186,7 +202,34 @@ function checkMethodAttributes({ method, owner }: { method: XppMethod; owner?: X
   }
 }
 
+/** The names a field declaration of a class declares; empty for anything else in the block. */
+export function fieldNames(text: string): string[] {
+  if (/^using\b/i.test(text)) return [];
+  const [first, ...more] = splitTopLevel(text);
+  const typed = /^(?:[A-Za-z_][\w.]*(?:<[^=]*>)?(?:\[\s*\])?(?:\s+\d+)?\s+)+(?=[A-Za-z_]\w*\s*(?:$|[=[]))/.exec(first ?? '');
+  if (!typed) return [];
+  const names = [first.slice(typed[0].length), ...more];
+  return names.map(n => /^\s*([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)?(?:=[\s\S]*)?$/.exec(n)?.[1] ?? '').filter(Boolean);
+}
+
+function checkFields(cls: XppClass, report: Report): void {
+  if (cls.conditional) return;
+  const seen = new Set<string>();
+  for (const field of cls.fields) {
+    const names = fieldNames(field.text);
+    if (names.length && cls.kind === 'interface') {
+      report('MOD002', field.offset, `An interface has methods only, and ${names[0]} is a field: move it to the classes that implement ${cls.name}.`);
+      return;
+    }
+    for (const name of names) {
+      if (seen.has(name.toLowerCase())) report('MTH001', field.offset, `${cls.name} declares the field ${name} twice; X++ names are not case-sensitive.`);
+      seen.add(name.toLowerCase());
+    }
+  }
+}
+
 function checkClass(cls: XppClass, report: Report): void {
+  checkFields(cls, report);
   if (cls.modifiers.includes('final') && cls.modifiers.includes('abstract')) {
     report('MOD002', cls.offset, `${cls.name} cannot be final and abstract: an abstract class exists to be extended.`);
   }

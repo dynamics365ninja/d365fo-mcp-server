@@ -141,12 +141,22 @@ export async function findSysTestConsole(binDir: string): Promise<string | null>
   return (await findSysTestConsoles(binDir))[0] ?? null;
 }
 
+const RUN_TIMEOUT_MINUTES = 5;
+
+/** execFile stopped the process at the time limit. */
+const timedOut = (error: any): boolean => error?.killed === true && error?.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+
+/** Binaries that ran into the time limit in this server, where another one did not: tried last. */
+const hungConsoles = new Set<string>();
+
 /**
  * Why a SysTestConsole run never got as far as a test, or null when it did (or failed some other
- * way). Only these two are worth retrying with another SysTestConsole: both live in the binary's
- * own .config and Bin, which a second binary does not share.
+ * way). Only these are worth retrying with another SysTestConsole: a load or login fault lives in
+ * the binary's own .config and Bin, which a second binary does not share, and a versioned binary has
+ * been seen to hang at "Executing test(s) ...." on a VM where the plain one ran the same test.
  */
 function runnerStartupFault(error: any): string | null {
+  if (timedOut(error)) return `it wrote no result in ${RUN_TIMEOUT_MINUTES} minutes`;
   const output = [error?.stdout, error?.stderr, error?.message].filter(Boolean).join('\n');
   const assembly = /Could not load file or assembly '([^']+?),\s*Version=([\d.]+)/i.exec(output);
   if (assembly) return `${assembly[1]} ${assembly[2]} would not load`;
@@ -681,7 +691,14 @@ export const sysTestRunnerTool = async (
     // SysTestConsole.exe is the binary D365FO ships for running SysTest classes from the CLI
     // (`/test:<class> /xml:<file>`). xppbp.exe is the BP checker and cannot run tests.
     // SysTestRunner.exe is a legacy/forward-compat fallback, not observed on real installs.
-    const sysTestConsoles = await findSysTestConsoles(path.join(packagesRoot, 'Bin'));
+    const foundConsoles = await findSysTestConsoles(path.join(packagesRoot, 'Bin'));
+    const sysTestConsoles = [
+      ...foundConsoles.filter(c => !hungConsoles.has(c)),
+      ...foundConsoles.filter(c => hungConsoles.has(c)),
+    ];
+    if (sysTestConsoles[0] !== foundConsoles[0]) {
+      fallbackNotes.push(`${path.basename(foundConsoles[0])} hung in an earlier run, so ${path.basename(sysTestConsoles[0])} was used.`);
+    }
     const sysTestRunnerPath = path.join(packagesRoot, 'Bin', 'SysTestRunner.exe');
 
     let runnerPath: string;
@@ -750,6 +767,7 @@ export const sysTestRunnerTool = async (
         return ''; // Best-effort — fall back to stdout/stderr below.
       }
     };
+    const hung: string[] = [];
     for (let attempt = 0; ; attempt++) {
       console.error(`[run_systest_class] Running: "${runnerPath}" ${args.join(' ')}`);
       try {
@@ -757,10 +775,11 @@ export const sysTestRunnerTool = async (
           `systest:${resolvedModelName}:${className}`,
           () => execFileAsync(runnerPath, args, {
             maxBuffer: 10 * 1024 * 1024,
-            timeout: 300_000, // 5 minutes
+            timeout: RUN_TIMEOUT_MINUTES * 60_000,
             windowsHide: true,
           }),
         ));
+        for (const c of hung) hungConsoles.add(c);
         break;
       } catch (error: any) {
         // SysTestConsole exits non-zero when a test FAILS. A run that wrote its
@@ -768,6 +787,7 @@ export const sysTestRunnerTool = async (
         // below never reads the XML, so it would report only the raw log.
         xmlResult = await readXmlResult();
         if (parseSysTestXml(xmlResult).length > 0) {
+          for (const c of hung) hungConsoles.add(c);
           stdout = error?.stdout ?? '';
           stderr = error?.stderr ?? '';
           break;
@@ -775,7 +795,8 @@ export const sysTestRunnerTool = async (
         const next = sysTestConsoles[attempt + 1];
         const fault = next && runnerPath === sysTestConsoles[attempt] ? runnerStartupFault(error) : null;
         if (!fault) throw error;
-        fallbackNotes.push(`${runnerName} could not start (${fault}), so ${path.basename(next)} ran instead.`);
+        if (timedOut(error)) hung.push(runnerPath);
+        fallbackNotes.push(`${runnerName} ${timedOut(error) ? 'was stopped' : 'could not start'} (${fault}), so ${path.basename(next)} ran instead.`);
         runnerPath = next;
         runnerName = path.basename(next);
       }
@@ -924,6 +945,18 @@ export const sysTestRunnerTool = async (
             `${diagnosis}\n\n` +
             'Until then the tests still run from Visual Studio Test Explorer, which uses the ' +
             'developer session\'s own connection and does not go through this binary.\n\n' + shownOutput,
+        }],
+        isError: true,
+      };
+    }
+
+    if (timedOut(error)) {
+      return {
+        content: [{
+          type: 'text',
+          text: `❌ No test result: ${runnerName} was stopped after ${RUN_TIMEOUT_MINUTES} minutes without writing one.\n\n` +
+            'This does not say that a test failed. Either the runner hung before the first test, or the class needs ' +
+            'longer than this tool waits. Run it from Visual Studio Test Explorer to see which, and split a slow class.\n\n' + shownOutput,
         }],
         isError: true,
       };

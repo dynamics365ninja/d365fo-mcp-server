@@ -49,6 +49,8 @@ export interface XppClass {
   attributes: string;
   attributesOffset: number;
   offset: number;
+  /** The block has `#if` or a macro in it, so `fields` can hold what is never compiled, or both sides of an #if. */
+  conditional: boolean;
   fields: XppField[];
   methods: XppMethod[];
 }
@@ -165,7 +167,8 @@ export function readMembers(masked: string): XppMembers {
           const found: XppClass = {
             kind: cls[2].toLowerCase() as XppClass['kind'],
             modifiers: cls[1].toLowerCase().split(/\s+/).filter(Boolean),
-            name: cls[3], tail: cls[4], attributes, attributesOffset, offset, fields: [], methods: [],
+            name: cls[3], tail: cls[4], attributes, attributesOffset, offset,
+            conditional: /#(?:if|ifnot|localmacro)\b/i.test(text.slice(i + 1, end)), fields: [], methods: [],
           };
           result.classes.push(found);
           scan(i + 1, end, found);

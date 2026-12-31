@@ -63,7 +63,11 @@
  *
  * Compile errors seen in the headers and tokens of one class (xppc 7.0.8358.21, found
  * with npm run oracle:recall):
- *   MOD002, MTH001 to MTH004, RET001, ATTR004   memberShapeRules.ts
+ *   MOD002, MTH001 to MTH005, RET001, ATTR004   memberShapeRules.ts
+ *   RET001, STM005, STM006, VAR003, MTH003      flowRules.ts (reads the statements of a method)
+ *   TYP003, TYP004                              typeRules.ts
+ *   LEX001                                      tokenRules.ts
+ *   SEL023, SEL024                              selectListRules.ts
  *   STM001 to STM005, SEL022, VAR002, STR001    statementShapeRules.ts
  *   EXT002, COC007, EVT004                      extensionShapeRules.ts
  *
@@ -143,6 +147,10 @@ import {
 import { checkMethodHeaders } from './methodShapeRules.js';
 import { checkMemberShapes, reporter } from './memberShapeRules.js';
 import { checkStatementShapes } from './statementShapeRules.js';
+import { checkFlow } from './flowRules.js';
+import { checkTypes } from './typeRules.js';
+import { checkSelectLists } from './selectListRules.js';
+import { checkTokenShapes } from './tokenRules.js';
 import { checkExtensionShapes } from './extensionShapeRules.js';
 import { readMembers } from '../../utils/xppMembers.js';
 import { checkIndexOnUnsavedField } from './tableIndexRules.js';
@@ -2417,9 +2425,7 @@ function isBlankOrCommentMasked(maskedLine: string): boolean {
  * a token, not a rule, and it kills the whole file rather than the method. Nothing
  * in that message tells a developer that the fix is a comma.
  *
- * That is what separates this rule from DECL001/CONV001, which were rejected
- * because "the compiler's own messages are exact and arrive at the same moment a
- * build would". Here the message is neither exact nor local.
+ * The message is neither exact nor local, so the rule is worth more than a build.
  *
  * The rule is worth having because the shape is inviting: the `unit-testing` topic
  * lists [SysTestMethod], [SysTestCheckInTest], [SysTestCategory], [SysTestPriority]
@@ -3634,6 +3640,10 @@ function checkCompileShapes(code: string): ValidationViolation[] {
   checkMemberShapes(members, report);
   checkStatementShapes(masked, members, report);
   checkExtensionShapes(members, report);
+  checkFlow(members, report);
+  checkTypes(members, report);
+  checkSelectLists(masked, report);
+  checkTokenShapes(code, masked, report);
   return violations;
 }
 

@@ -21,7 +21,7 @@ describe('defects the compiler reports', () => {
   const caught = recorded.filter(r => r.rules.length > 0);
 
   it('reports at least as many of them as recorded', () => {
-    expect(caught.length).toBeGreaterThanOrEqual(113);
+    expect(caught.length).toBeGreaterThanOrEqual(168);
   });
 
   it.each(caught.map(r => [r.id, r.rules] as const))('%s', (id, rules) => {
@@ -146,6 +146,128 @@ final class CustTableContoso_Extension
         if (_half) [a, b] = [1, 2];
     }
 }`,
+  'a break behind a return, also in a nested switch': `class ContosoReturns
+{
+    public static int one(NoYes _a, NoYes _b)
+    {
+        switch (_a)
+        {
+            case NoYes::Yes:
+                return 1;
+                break;
+            default:
+                switch (_b)
+                {
+                    case NoYes::Yes:
+                        return 2;
+                    default:
+                        throw error('x');
+                }
+                break;
+        }
+    }
+}`,
+  'fields of an aggregate used in setting, and group by in two parts of a join': `class ContosoSum
+{
+    public void run()
+    {
+        ContosoTmp tmp;
+        CustTrans trans;
+        CustTable custTable;
+
+        update_recordset tmp
+            setting Amount = trans.AmountMST
+            join sum(AmountMST) from trans
+                where trans.AccountNum == tmp.AccountNum;
+        insert_recordset tmp (AccountNum, Amount)
+            select AccountNum from custTable
+                group by custTable.AccountNum
+                join sum(AmountMST) from trans
+                    group by trans.CurrencyCode
+                    where trans.AccountNum == custTable.AccountNum;
+    }
+}`,
+  'a statement and a loop header that go on in the next line': `class ContosoLines
+{
+    public void run(Map _map)
+    {
+        ContosoLines lines = new
+            ContosoLines();
+        CustTable t;
+
+        for
+        (
+            t = CustTable::find('1') ? CustTable::find('1') : CustTable::find('2');
+            t;
+            t = CustTable::find('3')
+        )
+        {
+            lines.run(_map);
+        }
+    }
+}`,
+  'fields on both sides of an #if, and one with an odd type': `class ContosoFields
+{
+    #if.Never
+    str text;
+    #endif
+    #ifnot.Never
+    str text;
+    #endif
+    System.Int32[,] matrix;
+}`,
+  'a table without extends common that overrides kernel methods': `public class ContosoTable
+{
+}
+
+    public void insert()
+    {
+        super();
+    }
+
+    public boolean validateWrite()
+    {
+        boolean ret = super();
+        return ret;
+    }
+`,
+  'the same variable name in blocks beside each other, and in a local function': `class ContosoScopes
+{
+    public void run()
+    {
+        void inner()
+        {
+            int i = 1;
+            info(int2Str(i));
+        }
+
+        for (int i = 0; i < 2; i++)
+        {
+            inner();
+        }
+        if (true)
+        {
+            int i = 3;
+            info(int2Str(i));
+        }
+    }
+}`,
+  'conversions the compiler accepts': `class ContosoConversions
+{
+    public void run()
+    {
+        int i = 1;
+        int64 big = i;
+        real part = i;
+        boolean flag = 1;
+        str text = strFmt('%1', part);
+        anytype any = 'a';
+        str other = any;
+        text = text + other;
+        NoYes answer = flag;
+        info(text + int2Str(big mod 2) + enum2Str(answer));
+    }
+}`,
 };
 
 describe('code that compiles', () => {
@@ -177,5 +299,18 @@ final class ContosoTarget_Extension
   it('leaves a new method alone, and one the index cannot decide', () => {
     expect(coc(wrapper('classStr(SalesFormLetter)', 'contosoRun'), false)).toEqual([]);
     expect(coc(wrapper('classStr(SalesFormLetter)', 'contosoRun'))).toEqual([]);
+  });
+});
+
+describe('a field that a select lists twice', () => {
+  const select = "select AccountNum, AccountNum from custTable;";
+  const inMethod = (body: string) => `class ContosoTwice\n{\n    public void run()\n    {\n        CustTable custTable;\n        ContosoTmp tmp;\n        ${body}\n    }\n}`;
+
+  it('is a mistake in a plain select', () => {
+    expect(rulesOf(inMethod(select))).toContain('SEL024');
+  });
+
+  it('fills two fields in insert_recordset', () => {
+    expect(rulesOf(inMethod(`insert_recordset tmp (AccountNum, Name) ${select}`))).not.toContain('SEL024');
   });
 });

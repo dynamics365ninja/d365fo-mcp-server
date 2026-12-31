@@ -7,8 +7,7 @@
  *   VAR001  `var` declared without a value; `const` initialised from a method call
  *
  * A local redeclared in a nested block ("would give a different meaning to 'i'")
- * is a compile error too, but it is left to the compiler: it needs scope, which
- * this regex-based validator does not model (docs/BACKLOG.md, DECL001).
+ * is VAR003 (flowRules.ts), which reads the statements of the method.
  */
 import { maskXpp } from '../../utils/xppLexer.js';
 import type { ValidationViolation } from './validateXpp.js';

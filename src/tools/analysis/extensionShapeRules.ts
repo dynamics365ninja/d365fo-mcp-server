@@ -42,6 +42,9 @@ function checkExtensionClass(cls: XppClass, report: Report): void {
     } else if (method.name.toLowerCase() === 'new' && method.params?.length) {
       report('EXT002', method.offset, 'The new() of an extension class takes no parameters: it creates the extension, not the extended class. ' +
         'Set the state from a method that you wrap or add.');
+    } else if (method.modifiers.includes('protected') && !/\bnext\b|#/i.test(method.body)) {
+      report('EXT002', method.offset, `A protected method in an extension class only makes sense when it wraps one: call next ${method.name}(…), ` +
+        `or make ${method.name}() private or public.`, 'warning');
     }
   }
 }

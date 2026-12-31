@@ -15,10 +15,10 @@
 import { type XppMembers, type XppMethod, closingBracketOf, methodsWithOwner, splitTopLevel } from '../../utils/xppMembers.js';
 import type { Report } from './memberShapeRules.js';
 
-interface CaseLabel { offset: number; text: string; isDefault: boolean }
+export interface CaseLabel { offset: number; text: string; isDefault: boolean }
 
 /** The labels at the top level of a switch block, not those of a nested switch. */
-function caseLabels(masked: string, open: number, close: number): CaseLabel[] {
+export function caseLabels(masked: string, open: number, close: number): CaseLabel[] {
   const labels: CaseLabel[] = [];
   let depth = 0;
   for (let i = open + 1; i < close; i++) {

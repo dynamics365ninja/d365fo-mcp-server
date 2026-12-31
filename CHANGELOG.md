@@ -30,37 +30,67 @@ those are called out explicitly below.
 
 ### Added
 
-- **`validate_code` reports 18 more compile errors before the build.** They were found by
-  compiling about 250 small defects with xppc and looking which ones no rule reported; the
-  rules now catch 113 of them instead of 21. All 109,434 shipped files with X++ were checked
-  and none is reported. New rules: MOD002 (modifiers that exclude each other), MTH001–004
-  (parameters, `new`/`typeNew`, static and abstract methods, display and edit methods),
-  RET001 (return values), ATTR004 (`[DataMember]`, `[Replaceable]`), STM001–005 (`switch`,
-  misplaced `break`/`continue`/`retry`, a `;` after `if (…)`, a thrown text, `catch` after
-  `finally`), STR001 (index into a string), SEL022 (two `firstonly` hints, field lists of
-  `insert_recordset`, system fields in `update_recordset`), VAR002 (`var x = null`), EXT002
-  (what an extension class cannot contain), COC007 (name and arguments of `next`), EVT004
-  (header and intrinsics of event handlers). CS001 also reports the `?.` operator.
+- **`validate_code` finds most compile errors before the build.** About 250 small defects
+  were compiled with xppc to see which ones no rule reported. It now catches 242 of the
+  249 that the compiler rejects or warns about, instead of 21: 169 with `mode="syntax"`
+  and 73 with `mode="references"`, which needs the symbol index. An error that depends on
+  the type of a longer expression is still left to the build. None of the 109,434
+  shipped files with X++ gets a new error. New rules: MOD002 (modifiers that exclude
+  each other), MTH001–004 (parameters, `new`/`typeNew`, static and abstract methods,
+  display and edit methods), RET001 (return values), ATTR004 (`[DataMember]`,
+  `[Replaceable]`), STM001–005 (`switch`, misplaced `break`/`continue`/`retry`, a `;`
+  after `if (…)`, a thrown text, `catch` after `finally`), STR001 (index into a string),
+  SEL022 (two `firstonly` hints, field lists of `insert_recordset`, system fields in
+  `update_recordset`), VAR002 (`var x = null`), EXT002 (what an extension class cannot
+  contain), COC007 (name and arguments of `next`), EVT004 (header and intrinsics of event
+  handlers). CS001 also reports the `?.` operator.
+- **`validate_code(mode="syntax")` follows the statements of a method.** New rules: STM006
+  (code that never runs), VAR003 (a variable declared again in an inner block, a changed
+  `const`), TYP003 and TYP004 (a text assigned to a number, operands and `case` values of
+  the wrong type, a lost precision), LEX001 (a missing `;`, an unclosed bracket or string,
+  a wrong date), SEL023 and SEL024 (field lists, joins and clauses of `select`) and MTH005
+  (`super()` and `prmIsDefault()` in the wrong place). RET001 checks every path through
+  the method, and STM005 a `return` in `finally`.
+- **`validate_code(mode="references")` checks what a class and its calls bind to.** The
+  new finding `class-target` covers the base class, interfaces and overrides: a final base
+  class, another signature or access, abstract and interface methods left out.
+  `call-target` covers calls: private and protected members, wrong arguments, `::` on an
+  instance method, `new` of an abstract class, a name nobody declares, extensible enums
+  used as numbers, unknown macros, table indexes and set-based statements on a map.
+  `coc-target` also reports a wrapper with another access modifier and an internal target,
+  `handler-target` a pre or post handler without `XppPrePostArgs`. With
+  `GROUNDING_ENFORCE` these errors block a write, like the other reference errors.
 - **COC004 reports a Chain of Command method that never calls `next`.** It reported a
-  conditional or a second `next`, but was silent when there was none. It asks the symbol index
-  whether the extended type has the method, so a new method of your own is left alone.
-- **`get_knowledge(kind="error")` and the build output explain 230 compiler messages.** The
-  message is recognised by the text the compiler uses, and the fix names the class, method and
-  type from your message. Before, 238 of the 249 messages we tested got no advice.
+  conditional or a second `next`, but was silent when there was none. It asks the symbol
+  index whether the extended type has the method, so a new method of your own is left
+  alone.
+- **`get_knowledge(kind="error")` and the build output explain about 750 compiler
+  messages.** The message is recognised by the text the compiler uses, and the fix names
+  the class, method and type from your message, and says which `validate_code` mode
+  reports it without a build. Before, 238 of the 249 messages we tested got no advice.
 
 ### Fixed
 
+- **`run_systest_class` no longer calls a run that hung a failed test.** When
+  `SysTestConsole.<version>.exe` wrote no result in five minutes, the reply said "Tests
+  failed". The tool now runs the next SysTestConsole of the install, starts with that one
+  from then on, and says that no test ran when none of them answers.
+- **Kernel types are no longer reported as unknown.** `validate_code(mode="references")`
+  warned about variables of `XppPrePostArgs`, `DataEventArgs`, `RecId`, `FormBuildControl`
+  and 285 other kernel types, which have no AOT file. It now knows all that shipped code
+  uses.
 - **Compiler errors no longer get the advice of another error.** The lookup compared single
   words, so two lock hints on one select were answered with "Add forupdate". An exact match
   with the compiler's text now comes first.
-- **Wrong advice in the error help is corrected.** It recommended `int2Enum()` and the `?.`
-  operator, which X++ does not have, asked for a byte order mark that shipped object files do
-  not have, said that `next` may be left out when you replace a method (only `[Replaceable]`
-  methods allow that), and named knowledge topics that do not exist.
-- **The event handler topics state what the compiler accepts.** A sender or args parameter of a
-  specific type does not compile, `parmValidateResult()` is on `ValidateEventArgs` and not on
-  the declared `_e`, a post handler may return a value, and an extension of a form can handle
-  its events in instance methods. `coc-authoring` lists what an extension class cannot contain.
+- **Wrong advice in the error help is corrected.** It recommended `int2Enum()` and the
+  `?.` operator, which X++ does not have, asked for a byte order mark that shipped object
+  files do not have, said that `next` may be left out when you replace a method (only
+  `[Replaceable]` methods allow that), and named knowledge topics that do not exist.
+- **The event handler topics state what the compiler accepts.** A sender or args parameter
+  of a specific type does not compile, `parmValidateResult()` is on `ValidateEventArgs`
+  and not on the declared `_e`, a post handler may return a value, and an extension of a
+  form can handle its events in instance methods. `coc-authoring` lists what an extension
+  class cannot contain.
 
 ## [1.29.0] — 2026-12-31
 
