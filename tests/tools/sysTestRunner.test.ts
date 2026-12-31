@@ -932,7 +932,7 @@ describe('run_systest_class — a SysTestConsole that cannot start hands over to
     "Version=4.0.3.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51' or one of its dependencies. The system cannot find the file specified.";
 
   /** Per binary: an error to fail with, or undefined to pass. */
-  function runners(failures: Record<string, { stdout?: string; stderr?: string } | undefined>) {
+  function runners(failures: Record<string, { stdout?: string; stderr?: string; killed?: boolean } | undefined>) {
     execFileMock.mockImplementation((file: string, _a: string[], _o: any, cb: Function) => {
       const failure = failures[path.basename(file)];
       if (failure) cb(Object.assign(new Error('Command failed'), { stdout: '', stderr: '', ...failure }));
@@ -996,6 +996,32 @@ describe('run_systest_class — a SysTestConsole that cannot start hands over to
     expect(result.isError).toBe(true);
     expect(execFileMock).toHaveBeenCalledTimes(1);
     expect(result.content[0].text).not.toContain('ran instead');
+  });
+
+  it('says that no test ran when every SysTestConsole runs into the time limit', async () => {
+    const hang = { stdout: 'Executing test(s) ....', killed: true };
+    runners({ 'SysTestConsole.17.0.exe': hang, 'SysTestConsole.exe': hang });
+
+    const result = await sysTestRunnerTool({ className: 'ContosoMyTest' }, {});
+    const text = result.content[0].text;
+
+    expect(result.isError).toBe(true);
+    expect(execFileMock).toHaveBeenCalledTimes(2);
+    expect(text).toContain('No test result: SysTestConsole.exe was stopped after 5 minutes');
+    expect(text).not.toContain('Tests failed');
+  });
+
+  it('hands a hanging SysTestConsole over to the next, and starts with that one from then on', async () => {
+    runners({ 'SysTestConsole.17.0.exe': { stdout: 'Executing test(s) ....', killed: true } });
+
+    const first = await sysTestRunnerTool({ className: 'ContosoMyTest' }, {});
+    expect(first.isError).toBeFalsy();
+    expect(first.content[0].text).toContain('SysTestConsole.17.0.exe was stopped (it wrote no result in 5 minutes), so SysTestConsole.exe ran instead.');
+
+    execFileMock.mockClear();
+    const second = await sysTestRunnerTool({ className: 'ContosoMyTest' }, {});
+    expect(execFileMock.mock.calls.map((c: unknown[]) => c[0])).toEqual([SYSTEST_CONSOLE]);
+    expect(second.content[0].text).toContain('SysTestConsole.17.0.exe hung in an earlier run, so SysTestConsole.exe was used.');
   });
 
   it('keeps the versioned diagnosis when it is the only SysTestConsole', async () => {

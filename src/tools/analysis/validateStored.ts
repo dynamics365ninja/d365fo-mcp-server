@@ -41,7 +41,8 @@ export const MAX_STORED_OBJECTS = 50;
 const LOOKUP_TYPES = [
   'class', 'table', 'form', 'view', 'query', 'map', 'edt', 'enum', 'report',
   'menu-item-display', 'menu-item-action', 'menu-item-output',
-  'security-privilege', 'security-duty', 'security-role',
+  'security-privilege', 'security-duty', 'security-role', 'security-policy',
+  'data-entity', 'service', 'service-group', 'menu', 'macro', 'configuration-key', 'tile', 'kpi',
   'table-extension', 'form-extension', 'enum-extension', 'edt-extension', 'data-entity-extension',
   'view-extension', 'query-extension', 'menu-extension', 'menu-item-display-extension',
   'menu-item-action-extension', 'menu-item-output-extension', 'security-duty-extension', 'security-role-extension',

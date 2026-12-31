@@ -57,8 +57,10 @@ export function syncFailureText(text: string): string {
 /** What in the text of a BP check changes how its findings are read. */
 function bpNotes(text: string): string[] {
   const incomplete = /^.*? — (INCOMPLETE: .*?)(?= — NOT checked|$)/m.exec(text.split('\n')[0]);
+  const unchecked = / — (NOT checked, xppbp does not check: [^\n]*?)(?= — |$)/.exec(text.split('\n')[0]);
   return [
     ...(incomplete ? [incomplete[1]] : []),
+    ...(unchecked ? [unchecked[1]] : []),
     ...[...text.matchAll(/^(?:⚠️ Labels could not be compiled|Likely label false positives: ).*$/gmu)].map(m => m[0]),
   ];
 }

@@ -7,6 +7,9 @@ import { getLabelInfoTool } from '../../src/tools/readers/getLabelInfo';
 import { codeGenTool } from '../../src/tools/smart/codeGen';
 import { handleGenerateSmartForm } from '../../src/tools/smart/generateSmartForm';
 import { handleGenerateSmartReport } from '../../src/tools/smart/generateSmartReport';
+import { prepareCreateTool } from '../../src/tools/prepare/prepareCreate';
+import { runRules } from '../../src/tools/analysis/validateXpp';
+import { XmlTemplateGenerator } from '../../src/tools/xml/xmlTemplateGenerator';
 import { FormPatternTemplates } from '../../src/utils/formPatternTemplates';
 
 const call = (args: Record<string, unknown>) => ({ method: 'tools/call', params: { name: 'x', arguments: args } }) as any;
@@ -57,8 +60,8 @@ describe('get_knowledge', () => {
 
   it('knows the two errors the evals met', () => {
     expect(lookupErrorFix('BPErrorEDTNotMigrated: CustGroup')?.fix.join(' ')).toContain('fieldIgnoreEdtRelation');
-    expect(lookupErrorFix("'pattern' is not declared.")?.title).toBe('Name Is Not Declared');
-    expect(lookupErrorFix('COC002 [ExtensionOf] class not declared final')?.title).not.toBe('Name Is Not Declared');
+    expect(lookupErrorFix("'pattern' is not declared.")?.title).toBe('NotDeclared');
+    expect(lookupErrorFix('COC002 [ExtensionOf] class not declared final')?.title ?? '').not.toMatch(/not ?declared/i);
   });
 });
 
@@ -101,6 +104,43 @@ describe('scaffolded report', () => {
     expect(text).toContain('<Value>Our &lt;note&gt;</Value>');
     expect(text).toContain('CustGroupId custGroupFilter = contract.parmCustGroup();');
     expect(text).toContain('TransDate FromDate = contract.parmFromDate();');
+    expect(text).toContain('public TransDate parmFromDate(TransDate _fromDate = fromDate)');
+  });
+
+  it('defines a contract parameter alike in the report and in its RDL', () => {
+    const xml = XmlTemplateGenerator.generateAxReportXml('ContosoRentReport', {
+      contractParams: [
+        { name: 'CustGroup', dataType: 'System.String' }, { name: 'FromDate', dataType: 'System.DateTime' },
+        { name: 'Copies', dataType: 'System.Int32' }, { name: 'ShowAll', dataType: 'System.Boolean' },
+      ],
+    }).replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    const read = (name: string) => {
+      const own = new RegExp(`<AxReportParameterBase[^>]*>\\s*<Name>${name}</Name>[\\s\\S]*?</AxReportParameterBase>`).exec(xml)![0];
+      const rdl = new RegExp(`<ReportParameter Name="${name}">[\\s\\S]*?</ReportParameter>`).exec(xml)![0];
+      const flags = (part: string) => ['AllowBlank', 'Nullable'].map(f => part.includes(`<${f}>true</${f}>`));
+      return [/<DataType>(\w+)/.exec(rdl)![1], flags(own), flags(rdl)];
+    };
+    expect(read('CustGroup')).toEqual(['String', [true, true], [true, true]]);
+    expect(read('FromDate')).toEqual(['DateTime', [true, true], [true, true]]);
+    expect(read('Copies')).toEqual(['Integer', [false, false], [false, false]]);
+    expect(read('ShowAll')).toEqual(['Boolean', [false, false], [false, false]]);
+  });
+});
+
+describe('replies the eval wave of 2026-12-31 found misleading', () => {
+  it('suggests the EDT that fields of the same name use', async () => {
+    const index = makeIndex([['SysGroup', 'edt', null], ['CustGroupId', 'edt', null]]);
+    index.addSymbol({ name: 'CustGroup', type: 'field', parentName: 'CustTable', signature: 'CustGroupId', filePath: 'x', model: 'Foundation' });
+    const text = textOf(await prepareCreateTool({ method: 'tools/call', params: { name: 'prepare_create', arguments: {
+      goal: 'rent', objectType: 'table', objectName: 'ContosoRent', fieldsHint: ['CustGroup'] } } } as any, { symbolIndex: index } as any));
+    expect(text).toContain('CustGroup → CustGroupId (used by existing CustGroup fields), SysGroup');
+  });
+
+  it('asks for no alternate key on a temporary table', () => {
+    const rules = (type: string) => runRules(`<AxTable><Name>ContosoTmp</Name><Indexes />${type}</AxTable>`, 'xml-table').map(v => v.rule);
+    expect(rules('')).toContain('XML001');
+    expect(rules('<TableType>TempDB</TableType>')).not.toContain('XML001');
+    expect(rules('<TableType>InMemory</TableType>')).not.toContain('XML001');
   });
 });
 

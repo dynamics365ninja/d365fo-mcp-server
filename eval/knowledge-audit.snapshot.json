@@ -1,6 +1,6 @@
 {
-  "capturedAt": "2026-12-30T08:09:18.811Z",
-  "indexedAt": "2026-12-25T14:52:27.689Z",
+  "capturedAt": "2026-12-31T11:02:07.530Z",
+  "indexedAt": "2026-12-30T19:20:37.783Z",
   "ok": [
     "ai-tools-custom-api|attribute|AIPluginOperationAttribute",
     "ai-tools-custom-api|attribute|CustomAPI",
@@ -209,6 +209,7 @@
     "financial-dimensions|static-call|LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions",
     "financial-dimensions|static-call|LedgerDimensionFacade::getDisplayValueForLedgerDimension",
     "financial-dimensions|static-call|LedgerDimensionFacade::serviceCreateLedgerDimension",
+    "form-event-handlers|attribute|ExtensionOf",
     "form-event-handlers|attribute|FormControlEventHandler",
     "form-event-handlers|attribute|FormDataFieldEventHandler",
     "form-event-handlers|attribute|FormDataSourceEventHandler",

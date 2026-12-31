@@ -29,6 +29,7 @@ public class MyModelContosoHeaderList extends FormRun
 
         ContosoHeader_ds.queryBuildDataSource().addSortField(fieldNum(ContosoHeader, CreatedDateTime), SortOrder::Descending);
     }
+
 ]]></Source>
 			</Method>
 		</Methods>

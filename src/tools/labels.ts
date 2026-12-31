@@ -346,7 +346,8 @@ async function batchSearch(
   const missedSet = new Set(missed.map(r => r.query));
   const sections = runs
     .filter(r => !missedSet.has(r.query))
-    .map(r => `## "${r.query}"${r.failed ? ' — ❌ SEARCH FAILED' : ''}\n\n${r.text}`);
+    // The verdict on top says once that the search budget is used up.
+    .map(r => `## "${r.query}"${r.failed ? ' — ❌ SEARCH FAILED' : ''}\n\n${r.text.replace(/🛑 \*\*STOP — [^\n]*\n/u, '')}`);
   if (missed.length > 0) {
     sections.push(
       `## No match — ${missed.length} phrasing(s)\n\n` +
@@ -401,7 +402,7 @@ async function batchSearch(
       ? `**Verdict:** ${searched} search(es) ran and at least one label this model can resolve came back — ` +
         `see the section(s) marked "${REUSABLE_MARKER}". Read the TEXT of those hits before adopting one: ` +
         `the index matches wording, not meaning, so a hit is a candidate, not a verdict. ` +
-        `If none of them says what you need, do NOT rephrase and search again — nothing new will surface.\n` +
+        `If none of them says what you need, create the label; another phrasing rarely finds more.\n` +
         priorWork +
         `\n${SOME_REUSE_ADVICE}`
       : `**Verdict:** none of these ${searched} phrasings found a label this model is known to resolve. ` +

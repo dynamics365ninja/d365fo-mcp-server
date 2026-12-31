@@ -218,7 +218,9 @@ describe('what a whole-model run left out', () => {
   it('counts them per kind when there are many', async () => {
     for (let i = 0; i < 9; i++) object('AxTile', `ConTile${i}`);
     xppbpExits(all(2));
-    expect(firstLine(await checkModel())).toContain('does not check: 9 AxTile');
+    const reply = await checkModel();
+    expect(firstLine(reply)).toContain('does not check: 9 AxTile');
+    expect((reply as any).structuredContent).toMatchObject({ notChecked: 0, notCheckable: 9 });
   });
 
   it('says so next to findings too', async () => {

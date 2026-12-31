@@ -137,7 +137,7 @@ mutationOneOf: ["fieldType","fieldMandatory","fieldLabel","fieldHelpText","field
 Parameter spec for operation 'rename-field' — pass these NESTED inside `params` (strict MCP clients drop undeclared top-level keys). Re-fetch: get_knowledge(kind="op-spec", topic="rename-field").
   REQUIRED fieldName (string): Field name.
   REQUIRED fieldNewName (string): New field name (index DataField refs and TitleField1/2 are fixed automatically).
-Note: Also fixes index DataField refs and TitleField1/2.
+Note: Also fixes the field in indexes, field groups and TitleField1/2.
 mutationOneOf: null
 
 ## remove-field

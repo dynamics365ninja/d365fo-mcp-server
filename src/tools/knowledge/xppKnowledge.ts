@@ -195,7 +195,7 @@ export const KNOWLEDGE_BASE: KnowledgeEntry[] = [
   {
     id: 'sysoperation',
     title: 'SysOperation Framework (replaces RunBase)',
-    keywords: ['batch', 'sysoperation', 'runbase', 'batch job', 'dialog', 'contract', 'controller', 'service', 'srsreportruncontroller'],
+    keywords: ['batch', 'sysoperation', 'runbase', 'batch job', 'dialog', 'contract', 'data contract', 'controller', 'service', 'srsreportruncontroller'],
     summary:
       'D365FO uses the SysOperation framework for batch-capable operations. ' +
       'RunBase still works but is legacy — new code should always use SysOperation. ' +
@@ -583,9 +583,10 @@ final class SalesFormLetter_MyModel_Extension
       'Data event types: Inserting, Inserted, Updating, Updated, Deleting, Deleted, ValidatedWrite, ValidatedDelete, ValidatingWrite, ValidatingDelete, etc.',
       'Custom delegates: use [SubscribesTo(classStr(X), delegateStr(X, myDelegate))]',
       'Pre/Post: use [PreHandlerFor(classStr(X), methodStr(X, myMethod))] or PostHandlerFor',
-      'Handlers bound by attribute (SubscribesTo, PreHandlerFor, PostHandlerFor and the table data-event attribute) MUST be public static void. A handler added at run time with += eventhandler(this.myHandler) may be an INSTANCE method (xppc-verified)',
-      'DataEventHandler signature: static void handler(Common _sender, DataEventArgs _e)',
-      'Validating events: cast _e to ValidateEventArgs, call _e.parmValidateResult(false) to fail',
+      'Write handlers bound by attribute as public static void. The compiler rejects a private or protected one, a non-static one, and a return type other than void on a data event or a delegate (xppc-verified).'
+        + ' A handler added at run time with += eventhandler(this.myHandler) may be an INSTANCE method (xppc-verified)',
+      'DataEventHandler signature: public static void handler(Common _sender, DataEventArgs _e), with exactly these two types: CustTable _sender or ValidateEventArgs _e in the header does not compile. Narrow inside: CustTable custTable = _sender as CustTable',
+      'Validating events: ValidateEventArgs args = _e as ValidateEventArgs; then args.parmValidateResult(false) to fail. The method is on ValidateEventArgs, not on the declared _e',
       'NEVER use SubscribesTo + delegateStr for standard table data events — use DataEventHandler',
       'REUSE BEFORE CREATING: call extension_info(mode="events") first — if a handler class for the target already exists in the custom model, add the new handler method there instead of creating a parallel class',
       'Both _EH and _EventHandler handler-class naming styles exist — follow the style already used in the model; never introduce a feature-named handler class (<Form>_<Feature>_EH) unless the user explicitly asks for a separate class',
@@ -3553,6 +3554,7 @@ select salesTable where salesTable.ShippingDateRequested == cutoffDate;`,
       'Extension class shape: [ExtensionOf(<Str>(...))] final class <Target>_Extension — MUST be final, or static when it holds only static methods',
       '[Hookable(false)] blocks CoC entirely. [Wrappable(false)] blocks wrapping; final methods need [Wrappable(true)] to allow wrapping',
       'Form-nested wrapping uses formdatasourcestr, formdatafieldstr, formControlStr. Cannot ADD new methods via CoC — only wrap existing ones (init, validateWrite, clicked, …). Only KERNEL methods of these nested types can be wrapped: a wrapper on a method the form itself adds in X++ compiles and never runs (Learn method-wrapping-coc — see extension-runtime-semantics)',
+      'An extension class cannot have: extends or implements, a delegate, a protected field, or a new() with parameters. An extension of a table, view, map or data entity cannot have any field, not even static or const; extensions of classes and forms can (xppc-verified, validate_code rule EXT002)',
       'Wrappers can read/call protected members of the augmented class (PU9+); cannot reach private',
       'Pre-processing: call business logic before next. Post-processing: call next first, then business logic. Wrap: call next inside the logic',
       `Use ${READ_METHOD_OPTIONS} to get exact parameter types before writing the wrapper`,
@@ -5621,7 +5623,7 @@ public class MyPostingContract implements SysOperationInitializable, SysOperatio
     rules: [
       'The four attributes and their senders (shipped signatures): [FormEventHandler(formStr(MyForm), FormEventType::Initialized)] public static void h(xFormRun _sender, FormEventArgs _e) — note xFormRun, not FormRun; [FormControlEventHandler(formControlStr(MyForm, MyButton), FormControlEventType::Clicked)] public static void h(FormControl _sender, FormControlEventArgs _e); [FormDataSourceEventHandler(formDataSourceStr(MyForm, MyTable), FormDataSourceEventType::Activated)] public static void h(FormDataSource _sender, FormDataSourceEventArgs _e); [FormDataFieldEventHandler(formDataFieldStr(MyForm, MyTable, MyField), FormDataFieldEventType::Modified)] public static void h(FormDataObject _sender, FormDataFieldEventArgs _e)',
       'Event types that actually occur in shipped handlers — FormEventType: Initializing, Initialized, PostRun, Activated, Closing. FormControlEventType: Clicked, Modified, Lookup, Validating, Validated, Enter, GotFocus, PageActivated, SelectionChanged, TabChanged, JumpRef, Expanded. FormDataSourceEventType: Initialized, Activated, Created, Written, Writing, ValidatingWrite, ValidatedWrite, Deleting, Deleted, ValidatingDelete, ValidatedDelete, InitValue, QueryExecuting, QueryExecuted, SelectionChanged, LeavingRecord, MarkChanged, PostLinkActive. FormDataFieldEventType: Modified, Validating, Validated, JumpRef',
-      'The handler is static and lives in any class — one handler class per form is the readable convention; the compiler does not care where it sits',
+      'The handler is public static and lives in an ordinary class, by convention one per form. Only a class with [ExtensionOf(formStr(…))] can also handle the events of its form in instance methods (200 shipped handlers do). In an extension of a class the compiler warns: "Adding event handlers in extension classes is not recommended"',
       'Reach the form from the sender: FormRun formRun = _sender as FormRun (or _sender.formRun() on a control/datasource), then formRun.dataSource(formDataSourceStr(MyForm, MyTable)) and formRun.design().controlName(formControlStr(MyForm, MyControl))',
       'Lookup is the one event you usually want on a control: subscribe to FormControlEventType::Lookup, build a SysTableLookup, then call CancelSuperCall() to replace the standard lookup — without it BOTH lookups run. The method is NOT on the declared parameter: `_e.CancelSuperCall()` is a compile error, "Class \'FormControlEventArgs\' does not contain a definition for \'CancelSuperCall\'" (xppc-verified). Narrow it first: `FormControlCancelableSuperEventArgs cancelArgs = _e as FormControlCancelableSuperEventArgs;` and test the result before calling',
       'A data source write is cancelled the same way and with its own args type: in a ValidatingWrite handler, `FormDataSourceCancelEventArgs cancelArgs = _e as FormDataSourceCancelEventArgs;` then `cancelArgs.cancel(true)` (xppc-verified)',
@@ -5672,7 +5674,8 @@ public class MyPostingContract implements SysOperationInitializable, SysOperatio
     keywords: ['runtime function', 'predefined function', 'global function', 'strlen', 'substr', 'strfmt',
                'conpeek', 'conlen', 'any2str', 'str2int', 'num2str', 'date2str', 'mkdate', 'round', 'decround',
                'abs', 'power', 'today', 'curext', 'curuserid', 'funcname', 'prmisdefault', 'newguid', 'sleep',
-               'arity', 'argument count', 'does not denote a predefined function', 'strsplit', 'strreplace'],
+               'arity', 'argument count', 'does not denote a predefined function', 'strsplit', 'strreplace',
+               'string function', 'strupr', 'strlwr', 'strltrim', 'strrtrim', 'strlrtrim', 'strfind', 'strrep'],
     summary:
       'The ~170 functions that are not members of any class. The compiler is the authority on which ' +
       'exist and how many arguments each takes (validate_code checks it as FN001/FN002 from a captured ' +
@@ -6719,6 +6722,14 @@ function unknownTokenNotice(topic: string): string {
 /** Below this share of the best score an entry matched a stray word of the query, not the query. */
 const RELEVANT_SHARE = 1 / 3;
 
+/** The whole query is a keyword of several words: that beats matches of its single words. */
+const PHRASE_SCORE = 20;
+
+/** Lower case, one space between words, without a plural `s`: "Data contracts" → "data contract". */
+function singular(text: string): string {
+  return text.toLowerCase().trim().split(/[\s_-]+/).map(w => w.replace(/([^s])s$/, '$1')).join(' ');
+}
+
 function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: number } {
   const tokens = tokenize(topic);
 
@@ -6730,8 +6741,9 @@ function searchKnowledge(topic: string): { entries: KnowledgeEntry[]; topScore: 
     };
   }
 
+  const phrase = singular(topic);
   const scored = KNOWLEDGE_BASE
-    .map(entry => ({ entry, score: scoreEntry(entry, tokens) }))
+    .map(entry => ({ entry, score: scoreEntry(entry, tokens) + (entry.keywords.some(k => singular(k) === phrase) ? PHRASE_SCORE : 0) }))
     .filter((item, _i, all) => item.score > 0 && item.score >= Math.max(...all.map(a => a.score)) * RELEVANT_SHARE)
     .sort((a, b) => b.score - a.score);
 

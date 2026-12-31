@@ -230,7 +230,7 @@ function typeKind(db: DbLike, name: string): TypeKind {
  * class or table type is left as a warning because a base buffer type is
  * assignment compatible with its subtypes.
  */
-function typeMismatchSeverity(db: DbLike, a: string, b: string): 'error' | 'warning' | undefined {
+export function typeMismatchSeverity(db: DbLike, a: string, b: string): 'error' | 'warning' | undefined {
   const la = a.toLowerCase().replace(/\s+/g, '');
   const lb = b.toLowerCase().replace(/\s+/g, '');
   if (la === lb || OPEN_TYPES.has(la) || OPEN_TYPES.has(lb)) return undefined;
@@ -249,19 +249,19 @@ export function hasModifier(decl: XppDeclaration, modifier: string): boolean {
   return decl.modifiers.some(m => m.toLowerCase() === modifier);
 }
 
-function render(decl: XppDeclaration): string {
+export function render(decl: XppDeclaration): string {
   const mods = decl.modifiers.length ? `${decl.modifiers.join(' ')} ` : '';
   const params = decl.parameters.map(p => `${p.type} ${p.name}`).join(', ');
   return `${mods}${decl.returnType} ${decl.name}(${params})`;
 }
 
-interface Compared {
+export interface Compared {
   severity: 'error' | 'warning';
   reason: string;
 }
 
 /** Compare a wrapper's or handler's parameter list with the declaration it must repeat. */
-function compareParameters(db: DbLike, mine: XppDeclaration, theirs: XppDeclaration): Compared[] {
+export function compareParameters(db: DbLike, mine: XppDeclaration, theirs: XppDeclaration): Compared[] {
   const out: Compared[] = [];
   if (mine.parameters.length !== theirs.parameters.length) {
     out.push({
@@ -374,6 +374,13 @@ function checkWrappers(code: string, blanked: string, db: DbLike, kernel: Kernel
           reason: baseStatic ? 'the target is static, the wrapper is not' : 'the wrapper is static, the target is not',
         });
       }
+      const access = (d: XppDeclaration): string => ['private', 'protected', 'internal'].find(a => hasModifier(d, a)) ?? 'public';
+      if (access(base) === 'internal' && header.wrappable !== true) {
+        // The compiler refuses this in the model that declares the method too.
+        reasons.push({ severity: 'error', reason: 'the target is internal and has no [Wrappable(true)]' });
+      } else if (/^p(?:ublic|rotected)$/.test(access(base)) && /^p/.test(access(mine)) && access(mine) !== access(base)) {
+        reasons.push({ severity: 'error', reason: `the wrapper is ${access(mine)}, the target ${access(base)}` });
+      }
       reasons.push(...compareParameters(db, mine, base));
       const ret = typeMismatchSeverity(db, mine.returnType, base.returnType);
       if (ret) {
@@ -457,6 +464,11 @@ function checkHandlers(code: string, blanked: string, db: DbLike, kernel: Kernel
     if (decl && hasModifier(decl, 'private') && header.hookable !== true) {
       reasons.push('the target is private and not marked [Hookable(true)]');
     }
+    const handler = handlerAfter(code, blanked, (m.index ?? 0) + m[0].length);
+    if (handler && decl && !(handler.parameters.length === 1 && /^XppPrePostArgs$/i.test(handler.parameters[0].type)) &&
+      compareParameters(db, handler, decl).some(c => c.severity === 'error')) {
+      reasons.push(`the handler ${handler.name} must have exactly one parameter, of type XppPrePostArgs`);
+    }
     if (reasons.length === 0) continue;
     violations.push({
       kind: 'handler-target',
@@ -464,7 +476,7 @@ function checkHandlers(code: string, blanked: string, db: DbLike, kernel: Kernel
       line: lineOf(code, m.index ?? 0),
       identifier: `${owner}.${name}`,
       detail: `[${m[1]}HandlerFor] cannot subscribe to ${owner}.${name}: ${reasons.join(' and ')}. ` +
-        'Subscribe to a delegate or a public/protected hookable method instead.',
+        (header.hookable === false || reasons[0].includes('private') ? 'Subscribe to a delegate or a public/protected hookable method instead.' : 'Read the arguments with _args.getArg().'),
     });
   }
 

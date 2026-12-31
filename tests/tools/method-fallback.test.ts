@@ -252,7 +252,25 @@ describe('get_method_signature fallback chain', () => {
       ctx,
     );
     expect(result.isError).toBeFalsy();
-    expect(result.content[0].text).toMatch(/ExtensionOf|next run/);
+    expect(result.content[0].text).toContain('[ExtensionOf(classStr(TestClass))]');
+    expect(result.content[0].text).toContain('final class TestClass_Extension');
+  });
+
+  it.each([
+    ['table', '/x/AxTable/TestClass.xml', 'tableStr'],
+    ['view', '/x/AxView/TestClass.xml', 'viewStr'],
+    ['view', 'K:\\x\\AxDataEntityView\\TestClass.xml', 'dataEntityViewStr'],
+    ['map', '/x/AxMap/TestClass.xml', 'mapStr'],
+  ])('names a %s in %s with %s in the CoC template', async (type, file_path, intrinsic) => {
+    const db = { prepare: vi.fn(() => makeStmt([], { name: 'TestClass', type, model: 'ContosoExt', file_path })) };
+    (ctx.symbolIndex as any).getReadDb = vi.fn(() => db);
+    ctx.bridge = {
+      isReady: true, metadataAvailable: true,
+      getMethodSource: vi.fn(async () => ({ found: true, source: SAMPLE_SOURCE })),
+    } as any;
+    const result = await getMethodSignatureTool(
+      req('get_method_signature', { className: 'TestClass', methodName: 'run', includeCocTemplate: true }), ctx);
+    expect(result.content[0].text).toContain(`[ExtensionOf(${intrinsic}(TestClass))]`);
   });
 
   it('method name matching is case-insensitive in XML fallback', async () => {

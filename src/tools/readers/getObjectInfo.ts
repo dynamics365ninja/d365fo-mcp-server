@@ -335,6 +335,7 @@ async function readObjectUnchecked(ref: ObjectRef, context: XppServerContext, al
           // documented way to disambiguate a name that two models both define
           // do nothing at all.
           modelName: options.modelName,
+          includeCocTemplate: options.includeCocTemplate,
         },
       },
     };

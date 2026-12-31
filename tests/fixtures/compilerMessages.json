@@ -1,0 +1,1967 @@
+[
+ {
+  "id": "MultipleDefaultParts",
+  "message": "Switch statements may not have multiple default parts.",
+  "rules": [
+   "STM001"
+  ],
+  "references": []
+ },
+ {
+  "id": "CaseLabelConflict",
+  "message": "The label case 1 already occurs in this switch statement.",
+  "rules": [
+   "STM001"
+  ],
+  "references": []
+ },
+ {
+  "id": "SwitchUnexpectedCaseType",
+  "message": "The label case 'a' type is str, expected type is int.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "UnreachableStatement",
+  "message": "The statement is unreachable.",
+  "rules": [
+   "STM006"
+  ],
+  "references": []
+ },
+ {
+  "id": "NotAllPathsReturn",
+  "message": "Not all paths return a value in 'run'.",
+  "rules": [
+   "RET001"
+  ],
+  "references": []
+ },
+ {
+  "id": "VoidMethodCannotReturnValue",
+  "message": "A method body cannot return a value if the method is declared to return void.",
+  "rules": [
+   "RET001"
+  ],
+  "references": []
+ },
+ {
+  "id": "VoidReturnedFromMethodWithType",
+  "message": "An object of a type convertible to 'int' is required.",
+  "rules": [
+   "RET001"
+  ],
+  "references": []
+ },
+ {
+  "id": "BreakStatementsOutsideLoopsOrCase",
+  "message": "'break' statements can occur only inside loops or in 'switch case' entries.",
+  "rules": [
+   "STM002"
+  ],
+  "references": []
+ },
+ {
+  "id": "ContinueStatementOutsideLoop",
+  "message": "'continue' statements are only allowed within loops.",
+  "rules": [
+   "STM002"
+  ],
+  "references": []
+ },
+ {
+  "id": "RetryOutsideCatch",
+  "message": "The keyword 'retry' cannot be used outside a 'catch' block.",
+  "rules": [
+   "STM002"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalRethrow",
+  "message": "Rethrow statements (i.e. throw without an exception) can only be used in catch blocks",
+  "rules": [
+   "STM002"
+  ],
+  "references": []
+ },
+ {
+  "id": "ControlCannotLeaveFinally",
+  "message": "Control cannot leave a finally block.",
+  "rules": [
+   "STM005"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidThrownExceptionValue",
+  "message": "The value thrown must either be a member of the Exception enum or be derived from System.Exception.",
+  "rules": [
+   "STM004"
+  ],
+  "references": []
+ },
+ {
+  "id": "CatchShouldSpecifyExceptionEnum",
+  "message": "The type of an expression used in a catch statement must be an element of the Exception enumeration or must be derived from System.Exception.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "TypeUsedMustBeDisposable",
+  "message": "'Query' type used in a using statement must be implicitly convertible to 'System.IDisposable'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "AssignmentOfThis",
+  "message": "Assignment to the 'this' variable is not allowed.",
+  "rules": [
+   "VAR003"
+  ],
+  "references": []
+ },
+ {
+  "id": "AmbiguousScopedVariable",
+  "message": "A local variable named 'i' cannot be declared in this scope because it would give a different meaning to 'i', which is already used in a parent or current scope to denote something else.",
+  "rules": [
+   "VAR003"
+  ],
+  "references": []
+ },
+ {
+  "id": "AlreadyDefined",
+  "message": "A local variable named 'k' cannot be declared in this scope because it would give a different meaning to 'k', which is already used in a parent or current scope to denote something else.",
+  "rules": [
+   "VAR003"
+  ],
+  "references": []
+ },
+ {
+  "id": "VarTypeRequiresInitializer",
+  "message": "The implicitly typed variable 'k' requires a value to be assigned to it.",
+  "rules": [
+   "VAR001"
+  ],
+  "references": []
+ },
+ {
+  "id": "NullInvalidForImplicitType",
+  "message": "The type of the variable 'k' cannot be inferred from an assignment of null.",
+  "rules": [
+   "VAR002"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidVoidAssignment",
+  "message": "Cannot convert from type 'int' to type 'void'.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidMethodCallWithNoParenthesis",
+  "message": "The method call to 'num' requires the usage of parenthesis.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "ConstFieldAssignment",
+  "message": "The const variable 'k' cannot be changed.",
+  "rules": [
+   "VAR003"
+  ],
+  "references": []
+ },
+ {
+  "id": "CannotDivideByZero",
+  "message": "The type conversion from 'real' to 'int' loses range and precision.",
+  "rules": [
+   "TYP004"
+  ],
+  "references": []
+ },
+ {
+  "id": "CannotModifyNonVariable",
+  "message": "';' expected.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "PrmIsDefaultIllegal",
+  "message": "PrmIsDefaultIllegal: The name of a default parameter must be passed to the prmIsDefault function.",
+  "rules": [
+   "MTH005"
+  ],
+  "references": []
+ },
+ {
+  "id": "IndexesOnlyOnArrayTypes",
+  "message": "The array indexing syntax can only be applied to X++ array types. Use the SetValue and GetValue methods on managed array types.",
+  "rules": [
+   "STR001"
+  ],
+  "references": []
+ },
+ {
+  "id": "TypeConversionLosesPrecision",
+  "message": "The type conversion from 'real' to 'int' loses range and precision.",
+  "rules": [
+   "TYP004"
+  ],
+  "references": []
+ },
+ {
+  "id": "ImplicitConversionNotAllowed",
+  "message": "Cannot implicitly convert from type 'str' to type 'int'.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "ImplicitConversionFromDateToUtcDateTime",
+  "message": "The implicit conversion from date to utcDateTime is not supported.",
+  "rules": [
+   "TYP004"
+  ],
+  "references": []
+ },
+ {
+  "id": "ImplicitConversionFromUtcDateTimeToDate",
+  "message": "The implicit conversion from utcDateTime to date is not supported.",
+  "rules": [
+   "TYP004"
+  ],
+  "references": []
+ },
+ {
+  "id": "EnumTypesIncompatible",
+  "message": "Cannot implicitly convert from type 'Extensible Enumeration(CustVendorBlocked)' to type 'Enumeration(NoYes)'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "IllegalTypesForOperator",
+  "message": "Operator '==' cannot be applied to operands of type 'int' and 'str'.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalTypeForOperatorPlus",
+  "message": "Types 'str' and 'int' are not compatible with operator '+'.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "ErroneousUnaryMinusOperatorType",
+  "message": "The unary minus operator can be applied only to numeric types.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "IlegalTypesInLikeOperator",
+  "message": "Only 'str' type is supported in Like operator.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "ExtensibleEnumInArithmetic",
+  "message": "Cannot use extensible enumerated type 'Dynamics.AX.Application.InventTransType' in arithmetic.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ExtensibleEnumInNonEqualityComparison",
+  "message": "Cannot use extensible enumerated type 'Extensible Enumeration(InventTransType)' in non-equality comparison.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ExtensibleEnumInComparisonAgainstNumericalValue",
+  "message": "Comparing a numerical value with extensible enum 'Extensible Enumeration(InventTransType)' will yield unexpected results. Extensible enum values are not deterministically assigned to a numerical value.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ExtensibleEnumInNumericalAssignment",
+  "message": "Assigning a numerical value to extensible enum 'Extensible Enumeration(InventTransType)' will yield unexpected results. Extensible enum values are not deterministically assigned to a numerical value.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "CastFromExtensibleEnum",
+  "message": "Cast from extensible enum 'Extensible Enumeration(InventTransType)' to 'int' potentially harmful and deprecated.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "TypeInContainerNotSupported",
+  "message": "Instances of type 'Query' cannot be added to a container.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "IsAsLeftHandSideMustBeClassOrTable",
+  "message": "The operand on the left side of the 'is' or 'as' operator must be a table, class, or form.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidNewObjectInstantiation",
+  "message": "'QueryRun.new' is missing argument 1 of type 'anytype'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "UnrelatedTypes",
+  "message": "Cannot convert from type 'ConProbeHelpBase' to type 'ConProbeHelpFinal'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "MultipleFieldAssignmentRHSMustBeContainer",
+  "message": "The right side of a multiple assignment statement must be a container.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "ConversionNotAllowed",
+  "message": "Cannot implicitly convert from type 'System.DateTime' to type 'int'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "EnumerationLiteralNotDefined",
+  "message": "The qualifier 'NoYes' is not valid for field 'Maybe'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "EnumerationUndefined",
+  "message": "The qualifier 'ConProbeNoSuchEnum' is not valid for field 'One'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "TableDoesNotContainField",
+  "message": "Table 'CustTable' does not contain a field named 'ConProbeNoField'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ClassDoesNotContainMethod",
+  "message": "ClassDoesNotContainMethod: Class 'ConProbeHelpBase' does not contain a definition for method 'conProbeNoMethod' and no extension method 'conProbeNoMethod' accepting a first argument of type 'ConProbeHelpBase' is found on any extension class.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ClassDoesNotContainStaticMethod",
+  "message": "Class 'ConProbeHelpBase' does not contain the static method 'conProbeNoStatic'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ClassMethodStatic",
+  "message": "Class 'ConProbeHelpBase' contains the static method 'stat' which must be qualified by using the separator '::' instead of '.'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "ClassMethodNotStatic",
+  "message": "Class 'ConProbeHelpBase' contains the non-static method 'num' which must be qualified by using the separator '.' instead of '::'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "PrivateMethodInaccessible",
+  "message": "Method 'priv' is private and can be called only from methods in 'ConProbeHelpBase'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "ProtectedMethodInaccessible",
+  "message": "Method 'prot' is protected and can be called only from methods in 'ConProbeHelpBase', or from classes or tables that derive from 'ConProbeHelpBase'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "PrivateFieldInaccessible",
+  "message": "Field 'b.hidden' is private and can only be referenced from within the element in which it is declared.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "QualifiedFieldIsStatic",
+  "message": "Use the '::' separator when referencing the static field 'ConProbeHelpBase::shared'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "QualifiedFieldIsConst",
+  "message": "Use the '::' separator when referencing the constant 'ConProbeHelpBase::Limit'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "AbstractClassCannotInstantiate",
+  "message": "Object could not be created because class 'ConProbeHelpAbstract' is abstract.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "InterfaceCannotInstantiate",
+  "message": "Cannot create an instance of 'ConProbeHelpInterface' because it is an interface.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "ConstructorCalledAsMethod",
+  "message": "A constructor cannot be called directly. Use the expression 'new ConProbeHelpBase()' instead.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "ParameterMissing",
+  "message": "'ConProbeHelpBase.virt' is missing argument 1 of type 'int'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "ParameterExtra",
+  "message": "'ConProbeHelpBase.virt' expects 1 argument(s), but 2 specified.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "ParameterMismatch",
+  "message": "Type mismatch in 'ConProbeHelpBase.virt' argument 1. The expected type is 'int', but the actual type is 'str'.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "NotDeclared",
+  "message": "'conProbeNoVariable' is not declared.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "NoSuchFunction",
+  "message": "The name 'conProbeNoFunction' does not denote a predefined function,  a static method on the Global class nor a previously defined local function.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ClassNotFound",
+  "message": "The name 'ConProbeNoClass' does not designate a class or table.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "TypeNotFound",
+  "message": "The name 'ConProbeNoType' does not denote a class, a table, or an extended data type.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "IntrinsicArgDoesNotDenoteExistingMetadata",
+  "message": "The 'ConProbeNoTable' argument of the 'tableStr' compile-time function does not specify a known table/map/view/data entity.",
+  "rules": [],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "IntrinsicArgInstanceMethodDoesNotExist",
+  "message": "The instance method designated by argument 'conProbeNoMethodStr' does not exist.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "IntrinsicArgStaticMethodDoesNotExist",
+  "message": "The static method designated by argument 'conProbeNoStaticStr' does not exist.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "IntrinsicArgCountWrong",
+  "message": "The intrinsic function 'fieldStr' takes 2 arguments.",
+  "rules": [
+   "FN001"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "InternalMethodInaccessible",
+  "message": "'CustTable.find' is missing argument 1 of type 'str(CustAccount)'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "InvalidVariableNameXppKeyword",
+  "message": "'select' is an invalid name for a variable because it is an X++ keyword.",
+  "rules": [
+   "KW001"
+  ],
+  "references": []
+ },
+ {
+  "id": "ClrTypeNotFound",
+  "message": "The name 'System.ConProbeNoClrType' does not denote a class, a table, or an extended data type.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "DuplicateSelectHint",
+  "message": "The selection hint 'FirstOnly' is given more than once.",
+  "rules": [
+   "SEL022"
+  ],
+  "references": []
+ },
+ {
+  "id": "SelectHintInconsistentFirstOnly",
+  "message": "No more than one FirstOnly hint can be provided.",
+  "rules": [
+   "SEL022"
+  ],
+  "references": []
+ },
+ {
+  "id": "SelectHintInconsistencyOptimisticPessimistic",
+  "message": "The optimisticLock, pessimisticLock, repeatableRead, and forUpdate hints are mutually exclusive.",
+  "rules": [
+   "SEL019"
+  ],
+  "references": []
+ },
+ {
+  "id": "DuplicateSelectField",
+  "message": "The selection field 'AccountNum' cannot be given more than one time.",
+  "rules": [
+   "SEL024"
+  ],
+  "references": []
+ },
+ {
+  "id": "DuplicateGroupByField",
+  "message": "The Group By field 'CustGroup asc' was given more than once.",
+  "rules": [
+   "SEL024"
+  ],
+  "references": []
+ },
+ {
+  "id": "DuplicateOrderByField",
+  "message": "The Order By field 'CustGroup asc' was given more than once.",
+  "rules": [
+   "SEL024"
+  ],
+  "references": []
+ },
+ {
+  "id": "MoreThanOneQualifiedOrderGroupClauseNotSupported",
+  "message": "When using qualified field names, statements can contain a maximum of one 'order by' clause and one 'group by' clause. When using unqualified field names, statements can either contain multiple 'order by' clauses or multiple 'group by' clauses.",
+  "rules": [
+   "SEL023"
+  ],
+  "references": []
+ },
+ {
+  "id": "TableReferenceBeforeJoin",
+  "message": "The table 'g' is  referenced before being joined. Move this reference after the table has been joined in the statement.",
+  "rules": [
+   "SEL024"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidOrderByField",
+  "message": "Column 'AccountNum' is invalid in the ORDER BY clause because it is not contained in either an aggregate function or the GROUP BY clause.",
+  "rules": [
+   "SEL023"
+  ],
+  "references": []
+ },
+ {
+  "id": "TableDoesNotContainIndex",
+  "message": "Table 'CustTable' does not contain an index named 'conProbeNoIdx'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "UnBoundedStringInOrderByList",
+  "message": "Unbounded string field 'Notes' is not allowed in an order by list.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ContainerLiteralInInExpression",
+  "message": "Container literals in 'in' expression are not supported. Declare container variable instead.",
+  "rules": [
+   "SEL009"
+  ],
+  "references": []
+ },
+ {
+  "id": "TypeMustBeContainer",
+  "message": "The parameter in a crosscompany clause must be a 'container' type.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "NoJoinsInLookupExpressions",
+  "message": "Data lookup statements cannot contain joins.",
+  "rules": [
+   "SEL015"
+  ],
+  "references": []
+ },
+ {
+  "id": "AggregateFieldTypeMismatch",
+  "message": "The aggregate function 'Sum(AccountNum)' returns a numeric result, but field 'AccountNum' is of type 'str(CustAccount)'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "SystemFieldsUpdateNotSupported",
+  "message": "System fields may not be inserted or updated.",
+  "rules": [
+   "SEL022"
+  ],
+  "references": []
+ },
+ {
+  "id": "UpdateRecordsetTernaryOperatorNotSupported",
+  "message": "The use of a ternary operator with the field 'CreditRating' is not allowed in the update_recordset statement",
+  "rules": [
+   "SEL024"
+  ],
+  "references": []
+ },
+ {
+  "id": "UpdateRecordsetOrderGroupByNotSupported",
+  "message": "'join' expected.",
+  "rules": [
+   "SEL021"
+  ],
+  "references": []
+ },
+ {
+  "id": "DeleteStatementJoinsMustBeExistOrNotExists",
+  "message": "Only exists or notexists joins are allowed in this context.",
+  "rules": [
+   "SEL013"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalUseOfOrderByInDelete",
+  "message": "The order by clause cannot be used on a delete_from statement.",
+  "rules": [
+   "SEL024"
+  ],
+  "references": []
+ },
+ {
+  "id": "InsertFieldListAndSelectionCountDoNotMatch",
+  "message": "The count of fields being inserted into (2) differs from the count of fields being selected (1).",
+  "rules": [
+   "SEL022"
+  ],
+  "references": []
+ },
+ {
+  "id": "InsertFieldAlreadyListed",
+  "message": "Field 'Name' occurs more than once in the list of fields to insert.",
+  "rules": [
+   "SEL022"
+  ],
+  "references": []
+ },
+ {
+  "id": "InsertIntoMapNotSupported",
+  "message": "Maps cannot be updated.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "InvalidUseOfFieldInFunctionCall",
+  "message": "Invalid usage of joining table 'g' in a method or function call in the setting clause.",
+  "rules": [
+   "SEL023"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidUseOfUnselectedField",
+  "message": "A field in the Setting clause is invalid because the field is not selected in at least one of the Join clauses, in the update_recordset statement.",
+  "rules": [
+   "SEL023"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidUseOfFieldFromExistsJoin",
+  "message": "Attempt to use 'PaymTermId' field from an exists or notexists join in an illegal context.",
+  "rules": [
+   "SEL023"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidToUpdateViews",
+  "message": "The name 'CustTableListPageView' does not denote a class, a table, or an extended data type.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ChangeCompanyArgMustBeString",
+  "message": "The argument given to the changeCompany statement must be of type string.",
+  "rules": [
+   "TYP003"
+  ],
+  "references": []
+ },
+ {
+  "id": "AbstractMethodInNonAbstractClass",
+  "message": "Method 'ConProbeAbstractMethodInNonAbstractClass.run' cannot be declared abstract in a non-abstract class.",
+  "rules": [
+   "MTH003"
+  ],
+  "references": []
+ },
+ {
+  "id": "AbstractMethodsMustBeEmpty",
+  "message": "Abstract methods define only a parameter profile. No body is allowed in method 'ConProbeAbstractMethodsMustBeEmpty.run'.",
+  "rules": [
+   "MTH003"
+  ],
+  "references": []
+ },
+ {
+  "id": "AbstractMethodCannotBePrivate",
+  "message": "The abstract method 'ConProbeAbstractMethodCannotBePrivate.run' cannot be private.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "AbstractMethodCannotBeStatic",
+  "message": "The method 'ConProbeAbstractMethodCannotBeStatic.run' cannot be both abstract and static.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "AbstractMethodNotImplemented",
+  "message": "Class 'ConProbeAbstractMethodNotImplemented' does not implement the abstract method 'doIt' from the class 'ConProbeHelpAbstract'.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "InterfaceMethodNotImplemented",
+  "message": "Class 'ConProbeInterfaceMethodNotImplemented' does not implement the method 'doIt' from the interface 'ConProbeHelpInterface'.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "InterfaceMethodImpMustBePublic",
+  "message": "The method 'ConProbeInterfaceMethodImpMustBePublic.doIt' must be public to implement the interface 'ConProbeHelpInterface'.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "NoImplementParameterCount",
+  "message": "Method 'void ConProbeNoImplementParameterCount.doIt()' does not implement method 'void ConProbeHelpInterface.doIt(int _a)' because the parameter count must be 1 instead of 0.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "InterfaceMethodCannotBePrivate",
+  "message": "The visiblity of an interface method is ignored. Either remove the specifier from 'ConProbeInterfaceMethodCannotBePrivate.doIt', or make it public.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "NoNewInInterfaces",
+  "message": "Constructors are not allowed in interfaces.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "MustBeInterface",
+  "message": "The name 'ConProbeHelpBase' that appears in an 'implements' list, or that extends an interface, must designate an interface.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "CannotDeriveFromFinalClass",
+  "message": "Cannot derive from 'ConProbeHelpFinal' because it is declared as final.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "CannotDeriveFromStaticClass",
+  "message": "Cannot derive from class 'ConProbeHelpStatic' because it is static.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "InconsistentClassModifiers",
+  "message": "The class modifiers 'final' and 'abstract' are mutually exclusive.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "NonStaticMethodInStaticClass",
+  "message": "The method 'run' must be declared as static because it is declared in a static class.",
+  "rules": [
+   "MTH003"
+  ],
+  "references": []
+ },
+ {
+  "id": "FinalMethodsCannotBeOverridden",
+  "message": "Methods marked as final cannot be overridden.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "NoOverrideParameterTypes",
+  "message": "Method 'void ConProbeNoOverrideParameterTypes.virt(str _a)' does not override 'void ConProbeHelpBase.virt(int _a)' because parameter 1 must be of type 'int' instead of 'str'.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "NoOverrideParameterCount",
+  "message": "Method 'void ConProbeNoOverrideParameterCount.virt()' does not override 'void ConProbeHelpBase.virt(int _a)' because the parameter count must be 1 instead of 0.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "NoOverrideReturnType",
+  "message": "Method 'str ConProbeNoOverrideReturnType.num()' does not override 'int ConProbeHelpBase.num()' because the return type must be 'int' instead of 'str'.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "OverrideParameterMustBeOptional",
+  "message": "Parameter '_b' of method 'void ConProbeOverrideParameterMustBeOptional.opt(int _a, str _b)' is required to be optional because it is optional in base class method 'void ConProbeHelpBase.opt(int _a, str _b = '')'.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "OverrideMoreRestrictive",
+  "message": "OverrideMoreRestrictive: Method 'ConProbeOverrideMoreRestrictive.virt' cannot have a more restrictive visibility than the method 'ConProbeHelpBase.virt' which it overrides.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "DerivedMethodMustBeStatic",
+  "message": "Must use the keyword 'static' on method 'stat' that is derived from class 'ConProbeHelpBase' because the class has a static method of the same name.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "PrivateMethodNotOverridable",
+  "message": "Method 'priv' is declared private on the base class 'ConProbeHelpBase' and may not be overridden.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "SuperNotAllowed",
+  "message": "A call to 'super()' is not allowed here.",
+  "rules": [
+   "MTH005"
+  ],
+  "references": []
+ },
+ {
+  "id": "ConstructorMustCallSuper",
+  "message": "Not all paths in the constructor call 'super()'.",
+  "rules": [],
+  "references": [
+   "class-target"
+  ]
+ },
+ {
+  "id": "CannotDeclareNewAsStatic",
+  "message": "A method named 'new' cannot be declared as static. To declare a static constructor, use 'typenew' instead.",
+  "rules": [
+   "MTH002"
+  ],
+  "references": []
+ },
+ {
+  "id": "ConstructorTypeShouldBeVoid",
+  "message": "The constructor should always return void.",
+  "rules": [
+   "MTH002"
+  ],
+  "references": []
+ },
+ {
+  "id": "TypeInitializerMustBeStatic",
+  "message": "The type constructor must be static.",
+  "rules": [
+   "MTH002"
+  ],
+  "references": []
+ },
+ {
+  "id": "NonDefaultParametersFollowDefaultParameters",
+  "message": "Non-default parameter '_b' cannot follow default parameters.",
+  "rules": [
+   "MTH001"
+  ],
+  "references": []
+ },
+ {
+  "id": "DuplicateParameter",
+  "message": "The name '_a' denotes a parameter, and cannot be reused in this context.",
+  "rules": [
+   "MTH001"
+  ],
+  "references": []
+ },
+ {
+  "id": "DuplicateModifiers",
+  "message": "Modifier 'public' occurs more than once.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "InconsistentModifiers",
+  "message": "Conflicting modifiers 'public private'.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "CannotUseThisFromStaticMethod",
+  "message": "Variable 'this' is not found in scope.",
+  "rules": [
+   "MTH003"
+  ],
+  "references": []
+ },
+ {
+  "id": "AccessNonStaticField",
+  "message": "Instance field 'total' is not accessible from static method 'run'.",
+  "rules": [
+   "MTH003"
+  ],
+  "references": []
+ },
+ {
+  "id": "DuplicateClassField",
+  "message": "The name 'total' denotes a field, and cannot be reused in this context.",
+  "rules": [
+   "MTH001"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidFieldNameXppKeyword",
+  "message": "'select' is an invalid name for a field because it is an X++ keyword.",
+  "rules": [
+   "KW001"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidParameterNameXppKeyword",
+  "message": "'select' is an invalid name for a parameter because it is an X++ keyword.",
+  "rules": [
+   "KW001"
+  ],
+  "references": []
+ },
+ {
+  "id": "VoidTypeIllegal",
+  "message": "The 'void' type cannot be used for member declarations. 'void' can be a return type.",
+  "rules": [
+   "MTH001"
+  ],
+  "references": []
+ },
+ {
+  "id": "LocalFunctionDuplicateName",
+  "message": "The method 'run' already contains a function named 'a'.",
+  "rules": [
+   "MTH005"
+  ],
+  "references": []
+ },
+ {
+  "id": "DisplayMethodWithArgs",
+  "message": "Display methods can take only optional arguments, other than the first argument which can be a table.",
+  "rules": [
+   "MTH004"
+  ],
+  "references": []
+ },
+ {
+  "id": "EditMethodInvalidArgCount",
+  "message": "An edit method must have either 2 or 3 arguments.",
+  "rules": [
+   "MTH004"
+  ],
+  "references": []
+ },
+ {
+  "id": "EditMethodArgOneMustBeBool",
+  "message": "The first argument of an edit method must be boolean.",
+  "rules": [
+   "MTH004"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidMethodNameLength",
+  "message": "Method names must be no more than 81 characters.",
+  "rules": [
+   "MTH005"
+  ],
+  "references": []
+ },
+ {
+  "id": "DelegatesMustBeEmpty",
+  "message": "'}' expected.",
+  "rules": [
+   "EVT003"
+  ],
+  "references": []
+ },
+ {
+  "id": "ChainOfCommandNextCallMustBeUnconditioned",
+  "message": "Call to 'next' should be done only once and unconditionally.",
+  "rules": [
+   "COC004"
+  ],
+  "references": []
+ },
+ {
+  "id": "ChainOfCommandNextCallTwice",
+  "message": "Call to 'next' should be done only once and unconditionally.",
+  "rules": [
+   "COC004"
+  ],
+  "references": []
+ },
+ {
+  "id": "ChainOfCommandNextCallInLoop",
+  "message": "Call to 'next' should be done only once and unconditionally.",
+  "rules": [
+   "COC004"
+  ],
+  "references": []
+ },
+ {
+  "id": "ChainOfCommandNextAfterReturn",
+  "message": "Call to 'next' should be done only once and unconditionally.",
+  "rules": [
+   "COC004"
+  ],
+  "references": []
+ },
+ {
+  "id": "ChainOfCommandNextCallMustExist",
+  "message": "Chain of command method must contain one next call.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "ChainOfCommandReturnTypeMismatch",
+  "message": "Method 'retType' cannot be used as a chain of command because the return type must be 'int' instead of 'str'.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandParameterMismatch",
+  "message": "Method 'paramType' cannot be used as a chain of command because parameter '1' must be of type 'int' instead of 'str'.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandParameterCountMismatch",
+  "message": "The augmented class 'ConProbeHelpTarget' provides a method by this name, but this method cannot be used as a chain of command method since the parameter profile does not match the original method.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandMethodAccessModifierMismatch",
+  "message": "The access modifier of chain of command method 'access' is not same as its target method.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandMethodStaticModifierMismatch",
+  "message": "The chain of command method 'stat' must be static since its extension target is static.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandMethodNoSupportDefaultParameter",
+  "message": "Default parameter values on chain of command methods may not be provided on the corresponding extension methods. Make the parameter on the extension method non-default, omitting the default value.",
+  "rules": [
+   "COC001"
+  ],
+  "references": []
+ },
+ {
+  "id": "ChainOfCommandMethodIsFinal",
+  "message": "Method 'fin' can not be wrapped because it has been set with attribute Wrappable = false in the augmented class 'ConProbeHelpTarget'.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandMethodMustBeProtectedOrPublic",
+  "message": "The method 'priv' can not be used as chain of command method because its target method is not protected or public in class 'ConProbeHelpTarget'.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandInInternalMethodIsNotSupported",
+  "message": "Chain of command is not supported on method 'inter' because it is internal or marked as InternalUseOnly.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandMethodOnNonWrappable",
+  "message": "Method 'nowrap' can not be wrapped because it has been set with attribute Wrappable = false in the augmented class 'ConProbeHelpTarget'.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "ChainOfCommandNextCallNameMismatch",
+  "message": "The name of next call 'nameMismatchX' should match its extension method name 'nameMismatch'.",
+  "rules": [
+   "COC007"
+  ],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "NextCallParamtersMismatch",
+  "message": "Next call must include all parameters of the base method, including any optional parameters.",
+  "rules": [
+   "COC007"
+  ],
+  "references": []
+ },
+ {
+  "id": "ChainOfCommandMethodNotFoundInExtensionTarget",
+  "message": "The next method cannot be invoked in method 'conProbeNotThere' because it's not a Chain Of Command Method.",
+  "rules": [],
+  "references": [
+   "coc-target"
+  ]
+ },
+ {
+  "id": "DelegateNotSupportedInExtensionClass",
+  "message": "Delegates are not supported on extension classes.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidExtensionConstructorWithParameters",
+  "message": "An extension class can only have a parameterless constructor.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": []
+ },
+ {
+  "id": "NotCoCProtectedMethodInExtensionClass",
+  "message": "Can't define protected method conProbeOwnProtected() in a final class ConProbeNotCoCProtectedMethodInExtensionClass_Extension. Only protected methods which are used in ChainOfCommand are allowed.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": []
+ },
+ {
+  "id": "ExtensionClassMustBeFinal",
+  "message": "The extension class 'ConProbeExtensionClassMustBeFinal_Extension' must be final.",
+  "rules": [
+   "COC002"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidExtensionClassName",
+  "message": "Invalid extension class name 'ConProbeInvalidExtensionClassName'. The class name should end with '_Extension'.",
+  "rules": [
+   "COC003"
+  ],
+  "references": []
+ },
+ {
+  "id": "ExtensionClassCanNotInherit",
+  "message": "An extension class cannot inherit from another class.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": []
+ },
+ {
+  "id": "ExtensionClassCanNotImplementInterface",
+  "message": "An extension class cannot implement an interface.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": []
+ },
+ {
+  "id": "ExtensionFieldsShouldNotBeProtected",
+  "message": "Fields defined on an extension can only be private, internal or public, but not protected.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": []
+ },
+ {
+  "id": "ExtensionOfWithStateSupportedOnlyOnClassesAndForms",
+  "message": "Fields on an extension class is only supported if the ExtensionOf attribute is used on a class or a form.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "ExtensionClassCannotInstantiate",
+  "message": "Object could not be created because class 'ConProbeDelegateNotSupportedInExtensionClass_Extension' is an extension. Instantiate class 'ConProbeHelpTarget' instead.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "DataEventHandlerMustBeStatic",
+  "message": "Method 'run' must be static to subscribe to a data event.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "DataEventHandlerMustBePublic",
+  "message": "Method 'run' must be publicly-accessible to subscribe to a data event.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "DataEventHandlerParameterMismatch",
+  "message": "Method 'run' does not have parameters matching data events. Data event handlers must have first parameter of table buffer as Common and a second parameter of DataEventArgs for arguments.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "DavaEventHandlerMustHaveVoidReturnType",
+  "message": "Data event handler method 'run' must be of void return type.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "DataEventHandlerTableIntrinsicParameterError",
+  "message": "DataEventHandler attribute must specify table with the tablestr intrinsic function.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "FormEventHandlerParameterMismatch",
+  "message": "Method 'run' does not have parameters matching form events. Form event handlers must have first parameter of form as xFormRun and a second parameter of FormEventArgs for arguments.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "FormDataSourceEventHandlerParameterMismatch",
+  "message": "Method 'run' does not have parameters matching form events. Form data source event handlers must have first parameter of form as FormDataSource and a second parameter of FormDataSourceEventArgs for arguments.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "FormControlNotFound",
+  "message": "Form control 'ConProbeNoControl' is not found in 'CustGroup'.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "InvalidMethodEventHandlerSignature",
+  "message": "Method 'void ConProbeInvalidMethodEventHandlerSignature.run(str _a)' cannot be used as an event handler for method 'void ConProbeHelpBase.virt(int _a)' because the event handler must have exactly one argument of type XppPrePostArgs.",
+  "rules": [],
+  "references": [
+   "handler-target"
+  ]
+ },
+ {
+  "id": "InvalidPrePostTargetNotHookable",
+  "message": "Method 'void ConProbeHelpTarget.nohook()' cannot be subscribed to by a Pre- or Post-method event handler. The target is marked with attribute Hookable set to 'false'",
+  "rules": [],
+  "references": [
+   "handler-target"
+  ]
+ },
+ {
+  "id": "InvalidPrePostTarget",
+  "message": "Method 'void ConProbeHelpBase.priv()' cannot be subscribed to by a Pre- or Post-method event handler. The target must be a public, non-abstract, X++ method.",
+  "rules": [],
+  "references": [
+   "handler-target"
+  ]
+ },
+ {
+  "id": "SubscribesToAttributeWithMethod",
+  "message": "The 'SubscribesTo' attribute identifies a handler a delegate. Use the 'PreHandlerFor' or 'PostHandlerFor' attributes if you require pre and post handlers for methods.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "SubscribesToAttributeElementName",
+  "message": "The first argument to the 'SubscribesTo' attribute must use the appropriate intrinsic function classstr, tablestr, formstr or querystr.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "InvalidDelegateEventHandlerSignature",
+  "message": "Method 'void ConProbeInvalidDelegateEventHandlerSignature::run(str _a)' cannot be used as an event handler for 'void ConProbeHelpBase.changed(int _a) because parameter 1 must be of type 'int' instead of 'str'.",
+  "rules": [],
+  "references": [
+   "handler-target"
+  ]
+ },
+ {
+  "id": "SubscribesToHandlerNotStatic",
+  "message": "Event handler 'ConProbeSubscribesToHandlerNotStatic.run' must be static.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "DataMemberAttributeSpecificationError",
+  "message": "The attribute 'DataMemberAttribute' can be specified on a parm method only if the method takes one optional parameter whose type matches the return type of the method.",
+  "rules": [
+   "ATTR004"
+  ],
+  "references": []
+ },
+ {
+  "id": "RestrictedMultipleAttributeUse",
+  "message": "The attribute 'ObsoleteAttribute' on 'run' is a duplicate.",
+  "rules": [
+   "ATTR002"
+  ],
+  "references": []
+ },
+ {
+  "id": "ReplaceableAttributeOnFinal",
+  "message": "The final method 'run' can never be replaced, so the usage of 'Replaceable' attribute in this context is invalid.",
+  "rules": [
+   "ATTR004"
+  ],
+  "references": []
+ },
+ {
+  "id": "ThrowStrFmt",
+  "message": "The value thrown must either be a member of the Exception enum or be derived from System.Exception.",
+  "rules": [
+   "STM004"
+  ],
+  "references": []
+ },
+ {
+  "id": "OkReturnsByLoop",
+  "message": "Not all paths return a value in 'run'.",
+  "rules": [
+   "RET001"
+  ],
+  "references": []
+ },
+ {
+  "id": "NotAllPathsReturnEmpty",
+  "message": "Not all paths return a value in 'run'.",
+  "rules": [
+   "RET001"
+  ],
+  "references": []
+ },
+ {
+  "id": "OkStaticDisplay",
+  "message": "Conflicting modifiers 'static display'.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "DisplayRequiredPrimitive",
+  "message": "Display methods can take only optional arguments, other than the first argument which can be a table.",
+  "rules": [
+   "MTH004"
+  ],
+  "references": []
+ },
+ {
+  "id": "PrivateProtected",
+  "message": "Conflicting modifiers 'protected private'.",
+  "rules": [
+   "CS001",
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "AbstractFinal",
+  "message": "The abstract method 'ConProbeAbstractFinal.run' cannot be final.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "StaticThisField",
+  "message": "'this' is not valid in a static method.",
+  "rules": [
+   "MTH003"
+  ],
+  "references": []
+ },
+ {
+  "id": "NonStaticFieldInStaticClass",
+  "message": "The field 'total' must be declared as static because it is declared in a static class.",
+  "rules": [
+   "MTH003"
+  ],
+  "references": []
+ },
+ {
+  "id": "TypeInitializerWithParameters",
+  "message": "The type constructor must not have parameters.",
+  "rules": [
+   "MTH002"
+  ],
+  "references": []
+ },
+ {
+  "id": "DataMemberWithoutParameter",
+  "message": "The attribute 'DataMemberAttribute' can be specified on a parm method only if the method takes one optional parameter whose type matches the return type of the method.",
+  "rules": [
+   "ATTR004"
+  ],
+  "references": []
+ },
+ {
+  "id": "DataMemberTypeMismatch",
+  "message": "The attribute 'DataMemberAttribute' can be specified on a parm method only if the method takes one optional parameter whose type matches the return type of the method.",
+  "rules": [
+   "ATTR004"
+  ],
+  "references": []
+ },
+ {
+  "id": "ReplaceableOnPrivate",
+  "message": "The private method 'run' can never be replaced, so the usage of 'Replaceable' attribute in this context is invalid.",
+  "rules": [
+   "ATTR004"
+  ],
+  "references": []
+ },
+ {
+  "id": "InterfaceMethodStatic",
+  "message": "The interface 'ConProbeInterfaceMethodStatic' cannot contain the method 'doIt' because the method is static.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "InterfaceMethodFinal",
+  "message": "The interface 'ConProbeInterfaceMethodFinal' cannot contain the method 'doIt' because the method is final.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "InterfaceMethodProtected",
+  "message": "The visiblity of an interface method is ignored. Either remove the specifier from 'ConProbeInterfaceMethodProtected.doIt', or make it public.",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "InterfaceField",
+  "message": "Interfaces cannot contain declarations or statements (Field).",
+  "rules": [
+   "MOD002"
+  ],
+  "references": []
+ },
+ {
+  "id": "EventTypedSender",
+  "message": "Method 'run' does not have parameters matching data events. Data event handlers must have first parameter of table buffer as Common and a second parameter of DataEventArgs for arguments.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "EventWrongArgs",
+  "message": "Method 'run' does not have parameters matching data events. Data event handlers must have first parameter of table buffer as Common and a second parameter of DataEventArgs for arguments.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "FormEventTypedSender",
+  "message": "Method 'run' does not have parameters matching form events. Form event handlers must have first parameter of form as xFormRun and a second parameter of FormEventArgs for arguments.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "FormEventNotStatic",
+  "message": "Method 'run' must be static to subscribe to a form event.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "FormEventPrivate",
+  "message": "Method 'run' must be publicly-accessible to subscribe to a form event.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "FormControlTypedSender",
+  "message": "Form control 'CustGroup_CustGroup' is not found in 'CustGroup'.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "PostHandlerNotStatic",
+  "message": "Event handler 'ConProbePostHandlerNotStatic.run' must be static.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "PostHandlerPrivate",
+  "message": "Event handler 'ConProbePostHandlerPrivate.run' must be public.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "PostHandlerOnDelegate",
+  "message": "The 'PostHandlerFor' attribute identifies a handler a method. Use the  'SubscribesTo' attribute if you require handler for delegate.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "SubscribesToPrivate",
+  "message": "Event handler 'ConProbeSubscribesToPrivate.run' must be public.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "SubscribesToNotVoid",
+  "message": "Method 'int ConProbeSubscribesToNotVoid::run(int _a)' cannot be used as an event handler for 'void ConProbeHelpBase.changed(int _a) because the return type must be 'void' instead of 'int'.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "SubscribesToStringName",
+  "message": "The second argument to the 'SubscribesTo' attribute must use the intrinsic function 'delegatestr / staticdelegatestr / methodstr / staticmethodstr'.",
+  "rules": [
+   "EVT004"
+  ],
+  "references": []
+ },
+ {
+  "id": "EventHandlerInClassExtension",
+  "message": "Adding event handlers in extension classes is not recommended, please use instead a regular X++ class for that purpose.",
+  "rules": [],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "TableExtensionStaticField",
+  "message": "Fields on an extension class is only supported if the ExtensionOf attribute is used on a class or a form.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "TableExtensionConst",
+  "message": "Fields on an extension class is only supported if the ExtensionOf attribute is used on a class or a form.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "MapExtensionField",
+  "message": "Fields on an extension class is only supported if the ExtensionOf attribute is used on a class or a form.",
+  "rules": [
+   "EXT002"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "TableCocWithoutNext",
+  "message": "Chain of command method must contain one next call.",
+  "rules": [
+   "COC004"
+  ],
+  "references": [
+   "unknown-intrinsic-target"
+  ]
+ },
+ {
+  "id": "UpdateDataAreaId",
+  "message": "System fields may not be inserted or updated.",
+  "rules": [
+   "SEL022"
+  ],
+  "references": []
+ },
+ {
+  "id": "StringIndexEdt",
+  "message": "The array indexing syntax can only be applied to X++ array types. Use the SetValue and GetValue methods on managed array types.",
+  "rules": [],
+  "references": []
+ },
+ {
+  "id": "NullCoalesce",
+  "message": "Invalid token '?'.",
+  "rules": [
+   "CS001"
+  ],
+  "references": []
+ },
+ {
+  "id": "TernaryVoid",
+  "message": "Invalid token 'true'.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "SwitchDefaultMustBeLast",
+  "message": "A default part must be the last case item in the switch statement.",
+  "rules": [
+   "STM001"
+  ],
+  "references": []
+ },
+ {
+  "id": "FinallyMustBeLast",
+  "message": "If a finally block is provided for a try / catch statement, it must appear after all catch blocks.",
+  "rules": [
+   "STM005"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalSemiColon",
+  "message": "Invalid use of  ';'. Use '{ }' if an empty statement is intended.",
+  "rules": [
+   "STM003"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalLocalDeclaration",
+  "message": "The declaration 'int i = 1;' cannot be used where a single statement is required.",
+  "rules": [
+   "STM006"
+  ],
+  "references": []
+ },
+ {
+  "id": "UnterminatedStringConstant",
+  "message": "Unterminated string constant.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "ExpectedTokenParen",
+  "message": "')' expected.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "ExpectedTokenSemicolon",
+  "message": "';' expected.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalToken",
+  "message": "Invalid token '$'.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "MacroNotDefined",
+  "message": "The macro 'ConProbeNoMacro' is not defined.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "MacroLibraryNotFound",
+  "message": "The macro 'ConProbeNoMacroLibrary' is not defined.",
+  "rules": [],
+  "references": [
+   "call-target"
+  ]
+ },
+ {
+  "id": "IfMacroNotFollowedByEndif",
+  "message": "'#if' is not followed by a matching '#endif'.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalDateFormat",
+  "message": "Cannot implicitly convert from type 'real' to type 'date'.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalDateMonth",
+  "message": "Date '1\\13\\2026' does not denote a valid date.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "IndexingMethodResult",
+  "message": "Indexing the result of a method call is not supported.",
+  "rules": [
+   "LEX001"
+  ],
+  "references": []
+ },
+ {
+  "id": "NullConditional",
+  "message": "Invalid token '.'.",
+  "rules": [
+   "CS001"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalSemiColonWhile",
+  "message": "Invalid use of  ';'. Use '{ }' if an empty statement is intended.",
+  "rules": [
+   "STM003"
+  ],
+  "references": []
+ },
+ {
+  "id": "IllegalSemiColonFor",
+  "message": "Invalid use of  ';'. Use '{ }' if an empty statement is intended.",
+  "rules": [
+   "STM003"
+  ],
+  "references": []
+ }
+]

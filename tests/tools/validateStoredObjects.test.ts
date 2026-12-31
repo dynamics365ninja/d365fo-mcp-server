@@ -145,6 +145,18 @@ describe('validate_code on stored objects', () => {
         expect(typesOf(r)).toEqual(['xml-form']);
       });
 
+    it.each([['menu', 'AxMenu'], ['configuration-key', 'AxConfigurationKey'], ['data-entity', 'AxDataEntityView'], ['macro', 'AxMacroDictionary']])(
+      'finds a %s by name alone', async (type, folder) => {
+        const file = nodePath.join(ws.repo, 'ContosoExt', 'ContosoExt', folder, 'ContosoRentOther.xml');
+        fs.mkdirSync(nodePath.dirname(file), { recursive: true });
+        fs.writeFileSync(file, `<${folder}><Name>ContosoRentOther</Name></${folder}>`);
+        index.addSymbol({ name: 'ContosoRentOther', type: type as any, filePath: file, model: 'ContosoExt' });
+        const r = await resolve('ContosoRentOther');
+        fs.rmSync(file, { force: true });
+        expect(r.notes).toEqual([]);
+        expect(r.targets).toHaveLength(1);
+      });
+
     it('asks for the type instead of picking one', async () => {
       addObjects('form', 'table', 'menu-item-display');
       const r = await resolve(NAME);

@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import path from 'path';
-import { removeCompilerMetadataFor } from '../../src/tools/sdlc/compilerMetadataPrune';
+import { removeCompilerMetadataFor, removeGeneratedSourceFor } from '../../src/tools/sdlc/compilerMetadataPrune';
 
 let root: string;
 let source: string;
@@ -64,5 +64,22 @@ describe('removeCompilerMetadataFor', () => {
     await fs.unlink(source);
     await fs.unlink(copy);
     await expect(removeCompilerMetadataFor(source)).resolves.toBeNull();
+  });
+});
+
+describe('removeGeneratedSourceFor', () => {
+  it('removes the X++ generated for a deleted data entity only', async () => {
+    const entity = path.join(root, 'Contoso', 'Contoso', 'AxDataEntityView', 'ContosoRentEntity.xml');
+    const folder = path.join(root, 'Contoso', 'bin', 'GeneratedXppSource');
+    const generated = path.join(folder, 'DataEntityView_ContosoRentEntity+__Persister__.xpp');
+    const other = path.join(folder, 'DataEntityView_ContosoRentEntityV2+__Persister__.xpp');
+    for (const file of [entity, generated, other]) await write(file);
+    expect(await removeGeneratedSourceFor(entity)).toBeNull();
+    await fs.rm(entity);
+    expect(await removeGeneratedSourceFor(entity)).toBe(generated);
+    expect(await exists(generated)).toBe(false);
+    expect(await exists(other)).toBe(true);
+    await fs.rm(source);
+    expect(await removeGeneratedSourceFor(source)).toBeNull();
   });
 });

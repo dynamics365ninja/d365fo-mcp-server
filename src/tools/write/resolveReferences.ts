@@ -47,6 +47,8 @@ import {
 } from './enumValueNames.js';
 import { closestName, lookupClassConstant } from './classConstants.js';
 import { checkExtensionTargets, obsoleteCallViolation } from './extensionTargets.js';
+import { KERNEL_TYPE_NAMES } from '../../knowledge/kernelTypes.js';
+import { checkClassTargets } from './classTargets.js';
 import { checkIntrinsicMember, isMemberIntrinsic } from './intrinsicMembers.js';
 import { findSystemEnum, type FoundSystemEnum } from '../../metadata/systemEnums.js';
 
@@ -88,6 +90,10 @@ export interface ReferenceViolation {
     | 'coc-target'
     /** An event handler whose delegate or pre/post target is missing, of the wrong kind or not hookable. */
     | 'handler-target'
+    /** A class whose base class, interface or overridden method does not allow what it declares. */
+    | 'class-target'
+    /** A call, `new`, field access or select that the declaration of its target rejects. */
+    | 'call-target'
     /** A call to a method marked [SysObsolete] (an error when its isError argument is true). */
     | 'obsolete-method'
     /** An intrinsic member of the wrong kind: static vs instance, method vs delegate, a table in methodStr. */
@@ -198,6 +204,7 @@ const KERNEL_TYPES = new Set([
   // here, which is why this path accepted NoYes:: while the XML <EnumType> checker
   // hard-errored on the same enum — the knowledge existed in one path only.
   ...KERNEL_ENUM_NAMES,
+  ...KERNEL_TYPE_NAMES,
 ]);
 
 /** Methods available on every table buffer via the kernel xRecord/Common base. */
@@ -1188,6 +1195,12 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     object: OBJECT_BUILTIN_METHODS,
   }));
 
+  // 7. What the class and its calls bind to: base class, overrides, access, arguments
+  violations.push(...checkClassTargets(code, deps.db, {
+    table: TABLE_BUILTIN_METHODS,
+    object: OBJECT_BUILTIN_METHODS,
+  }));
+
   return { violations, verifiedCount };
 }
 
@@ -1426,8 +1439,12 @@ export async function resolveReferencesTool(
       content: [{
         type: 'text',
         text:
-          `✅ validate_code(references): all ${result.verifiedCount} reference(s) verified against the index${suffix}.\n` +
-          `No hallucinated symbols detected. This is a name-existence check, not a compile: ` +
+          (result.verifiedCount > 0
+            ? `✅ validate_code(references): all ${result.verifiedCount} reference(s) verified against the index${suffix}.\n` +
+              'No hallucinated symbols detected. '
+            : `⚠️ validate_code(references): the code has no reference this check could verify${suffix}. ` +
+              'Members of `this` and of untyped variables need the whole class in the code.\n') +
+          `This is a name-existence check, not a compile: ` +
           `arity/type compatibility, table extensions contributed by unreferenced packages, ` +
           `and anything the index could not read are outside its reach. ` +
           `build_d365fo_project remains the only proof it compiles.`,
@@ -1453,8 +1470,9 @@ export async function resolveReferencesTool(
     lines.push(
       '**Fix all errors before writing** — these identifiers could not be resolved against the ' +
       'indexed codebase (`not-visible-from-model` means the name exists but its package is not ' +
-      'referenced by the target model; `coc-target`, `handler-target` and `obsolete-method` mean the ' +
-      'name exists but its indexed declaration rejects this use).',
+      'referenced by the target model; `coc-target`, `handler-target`, `class-target`, `call-target` and `obsolete-method` mean the ' +
+      'name exists but its indexed declaration rejects this use). An object you have not written yet is ' +
+      'unknown too: write that one first.',
     );
   } else {
     lines.push('Warnings are informational (kernel classes and new labels are not indexable). Review, then proceed.');

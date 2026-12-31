@@ -166,6 +166,37 @@ export function sandboxResidue(modelDir: string): string[] {
     .flatMap(d => findObjects(modelDir, `${d.name}/*`).map(f => `${d.name}/${path.basename(f)}`));
 }
 
+/**
+ * Ids of the labels in the sandbox's label files. They do not make it dirty, because the files
+ * belong to the model, but a later task finds them and may reuse them.
+ */
+export function leftoverLabels(modelDir: string): string[] {
+  const root = path.join(modelDir, 'AxLabelFile', 'LabelResources');
+  if (!fs.existsSync(root)) return [];
+  const ids = fs.readdirSync(root).flatMap(language => {
+    const dir = path.join(root, language);
+    return fs.statSync(dir).isDirectory()
+      ? fs.readdirSync(dir).filter(f => /\.label\.txt$/i.test(f)).flatMap(f =>
+          fs.readFileSync(path.join(dir, f), 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)
+            .filter(line => /^[A-Za-z_@]\w*=/.test(line)).map(line => line.slice(0, line.indexOf('='))))
+      : [];
+  });
+  return [...new Set(ids)];
+}
+
+/**
+ * X++ that builds generated for data entities that are not in the sandbox: deleted ones, and those
+ * of other models that a class extended. No build removes it.
+ */
+export function leftoverGeneratedSources(modelDir: string): string[] {
+  const dir = path.join(path.dirname(modelDir), 'bin', 'GeneratedXppSource');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(f => {
+    const entity = /^DataEntityView_(\w+)\+__Persister__\.xpp$/.exec(f)?.[1];
+    return entity !== undefined && !fs.existsSync(path.join(modelDir, 'AxDataEntityView', `${entity}.xml`));
+  });
+}
+
 async function checkObject(modelDir: string, expectation: ObjectExpectation): Promise<string[]> {
   const { object } = expectation;
   const files = findObjects(modelDir, object);

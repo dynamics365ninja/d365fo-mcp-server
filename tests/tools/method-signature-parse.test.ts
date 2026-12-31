@@ -128,6 +128,12 @@ describe('parseMethodSignature', () => {
     expect(sig!.cocTemplate).not.toContain('internal');
   });
 
+  it('gives the wrapper the access of its target', () => {
+    const template = (source: string) => parseMethodSignature(source, 'doWork')!.cocTemplate;
+    expect(template('protected static void doWork()\n{\n}')).toContain('\tprotected static void doWork()');
+    expect(template('void doWork()\n{\n}')).toContain('\tpublic void doWork()');
+  });
+
   it('ignores the method name inside a preceding attribute string or comment', () => {
     const src = [
       "[SysObsolete('use construct() instead of newStandard()')]",

@@ -28,8 +28,134 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+
+- **`validate_code` finds most compile errors before the build.** About 250 small defects
+  were compiled with xppc to see which ones no rule reported. It now catches 242 of the
+  249 that the compiler rejects or warns about, instead of 21: 169 with `mode="syntax"`
+  and 73 with `mode="references"`, which needs the symbol index. An error that depends on
+  the type of a longer expression is still left to the build. None of the 109,434
+  shipped files with X++ gets a new error. New rules: MOD002 (modifiers that exclude
+  each other), MTH001–004 (parameters, `new`/`typeNew`, static and abstract methods,
+  display and edit methods), RET001 (return values), ATTR004 (`[DataMember]`,
+  `[Replaceable]`), STM001–005 (`switch`, misplaced `break`/`continue`/`retry`, a `;`
+  after `if (…)`, a thrown text, `catch` after `finally`), STR001 (index into a string),
+  SEL022 (two `firstonly` hints, field lists of `insert_recordset`, system fields in
+  `update_recordset`), VAR002 (`var x = null`), EXT002 (what an extension class cannot
+  contain), COC007 (name and arguments of `next`), EVT004 (header and intrinsics of event
+  handlers). CS001 also reports the `?.` operator.
+- **`validate_code(mode="syntax")` follows the statements of a method.** New rules: STM006
+  (code that never runs), VAR003 (a variable declared again in an inner block, a changed
+  `const`), TYP003 and TYP004 (a text assigned to a number, operands and `case` values of
+  the wrong type, a lost precision), LEX001 (a missing `;`, an unclosed bracket or string,
+  a wrong date), SEL023 and SEL024 (field lists, joins and clauses of `select`) and MTH005
+  (`super()` and `prmIsDefault()` in the wrong place). RET001 checks every path through
+  the method, and STM005 a `return` in `finally`.
+- **`validate_code(mode="references")` checks what a class and its calls bind to.** The
+  new finding `class-target` covers the base class, interfaces and overrides: a final base
+  class, another signature or access, abstract and interface methods left out.
+  `call-target` covers calls: private and protected members, wrong arguments, `::` on an
+  instance method, `new` of an abstract class, a name nobody declares, extensible enums
+  used as numbers, unknown macros, table indexes and set-based statements on a map.
+  `coc-target` also reports a wrapper with another access modifier and an internal target,
+  `handler-target` a pre or post handler without `XppPrePostArgs`. With
+  `GROUNDING_ENFORCE` these errors block a write, like the other reference errors.
+- **COC004 reports a Chain of Command method that never calls `next`.** It reported a
+  conditional or a second `next`, but was silent when there was none. It asks the symbol
+  index whether the extended type has the method, so a new method of your own is left
+  alone.
+- **`get_knowledge(kind="error")` and the build output explain about 750 compiler
+  messages.** The message is recognised by the text the compiler uses, and the fix names
+  the class, method and type from your message, and says which `validate_code` mode
+  reports it without a build. Before, 238 of the 249 messages we tested got no advice.
+
 ### Fixed
 
+- **`run_systest_class` no longer calls a run that hung a failed test.** When
+  `SysTestConsole.<version>.exe` wrote no result in five minutes, the reply said "Tests
+  failed". The tool now runs the next SysTestConsole of the install, starts with that one
+  from then on, and says that no test ran when none of them answers.
+- **Several replies no longer mislead.** `validate_code(objects=[…])` finds a menu, macro,
+  data entity, service, configuration key, tile, KPI or security policy by its bare name.
+  `validate_code(mode="references")` no longer says "all 0 reference(s) verified".
+  `prepare(mode="create")` names only the readers and scaffolds that exist for the type, and
+  `prepare(mode="change")` on an `*-extension` says how to get the create contract.
+  `get_object_info` shows that a class is an interface. `d365fo_file(action="generate")`
+  points to `create` for a type it cannot preview.
+- **`prepare(mode="create")` suggests the EDT that existing fields of the same name use.** It
+  only looked for EDTs with a similar name, so `CustGroup` got `SysGroup` and `TaxGroup` and
+  not `CustGroupId`.
+- **A scaffolded report defines its contract parameters the same way in both places.** The RDL
+  allowed an empty value and had the type `String` for every parameter; the parameter of the
+  report object did not. Now text and dates may be empty in both, and the RDL has the real type.
+- **A method whose attributes go over several lines gets its documentation and keeps its
+  indentation.** `[`, one attribute per line and `]` were read as the start of the method, so
+  the `///` comment was left out (an xppbp finding) and the signature moved one level in. The
+  same attributes are now laid out as in shipped code.
+- **`get_object_info` on a table shows more:** the enum of an enum field, the field groups,
+  the alternate key, the table type, the configuration key, the title fields and the
+  replacement key. A table with more than 12 field groups lists their names only;
+  `options:{"compact":false}` adds the fields.
+- **`get_object_info` reads `includeCocTemplate`,** the option its own hint recommends for a
+  method. It was dropped before the method was read. The template names the object with
+  the function for its kind (`tableStr`, `viewStr`, `dataEntityViewStr`, `mapStr`) and gives
+  the wrapper the access of its target; without `protected` it did not compile. A method of
+  a map gets a template too.
+- **The best-practice step of a build names the objects xppbp does not check.** Only
+  `run_bp_check` said so.
+- **Advice in generated code is correct:** the event handler points to `DataEventHandler` for
+  more table events, the test scaffold asks for a `TestEssentials` reference only with the
+  attributes that need it, and raw texts are named as placeholders for labels.
+- **`prepare(mode="create")` offers only labels the model can use** and no longer looks for
+  words like "over".
+- **`get_knowledge` puts the topic first whose keyword is the whole query.** "data contracts"
+  answered with SSRS reports and "string functions" with data types.
+- **`members="names"` shows whole signatures.** Inherited methods and those with a macro, an
+  attribute list or parameters over several lines had a cut-off signature or none; the
+  symbol index now completes them.
+- **Creating a table names every property it set by itself,** read from the finished file. The
+  reply listed five of them.
+- **The contract of a scaffolded report starts its members lower case,** so a parameter
+  `CustGroupId` no longer gives `CustGroupId CustGroupId`. The code that reads the
+  parameters is a comment until the query is written, so xppbp no longer reports a
+  `BPLocalVariableNotUsed` for each of them.
+- **Methods are always one blank line apart in the editor.** The methods a form pattern
+  brings and those of XML sent in `xmlContent` could follow each other directly, and a table
+  created with `properties.methods` got two blank lines. The blank line is now always at the
+  end of the method's source, where Visual Studio keeps it, and no longer also between the
+  `<Method>` elements, where it never is.
+- **Deleting a data entity also removes the X++ a build generated for it**
+  (`bin/GeneratedXppSource`). No build removes that file.
+- **`run_bp_check` counts the objects xppbp cannot check** in the new result field
+  `notCheckable`. Only the text named them.
+- **`run_bp_check` says where a finding of severity Information is.** Those lines of xppbp
+  were not read, so the reply could only count the rule and had no path for it.
+- **`prepare(mode="create")` finds similar objects by whole words:** a name with "Live" got
+  `RetailDeliveryMode` as an example.
+- **Smaller corrections:** `delete` offers an undo only in a git repository, a create with
+  `addToProject=false` no longer asks for the project entry, a search for several labels says
+  once that the search budget is used up, a preview from `d365fo_file(action="generate")`
+  points to `create` instead of a list of manual steps, security duties ending in Enable,
+  Review, Submit, Inquiry, Configure or Duty get no naming warning, and the overview group of
+  a DetailsMaster form is bound to a field group only when it holds all its fields.
+- **XML001 no longer asks for an alternate key on a TempDB or InMemory table.** 1,766 of the
+  1,933 temporary tables in Application Suite have none.
+- **Kernel types are no longer reported as unknown.** `validate_code(mode="references")`
+  warned about variables of `XppPrePostArgs`, `DataEventArgs`, `RecId`, `FormBuildControl`
+  and 285 other kernel types, which have no AOT file. It now knows all that shipped code
+  uses.
+- **Compiler errors no longer get the advice of another error.** The lookup compared single
+  words, so two lock hints on one select were answered with "Add forupdate". An exact match
+  with the compiler's text now comes first.
+- **Wrong advice in the error help is corrected.** It recommended `int2Enum()` and the
+  `?.` operator, which X++ does not have, asked for a byte order mark that shipped object
+  files do not have, said that `next` may be left out when you replace a method (only
+  `[Replaceable]` methods allow that), and named knowledge topics that do not exist.
+- **The event handler topics state what the compiler accepts.** A sender or args parameter
+  of a specific type does not compile, `parmValidateResult()` is on `ValidateEventArgs`
+  and not on the declared `_e`, a post handler may return a value, and an extension of a
+  form can handle its events in instance methods. `coc-authoring` lists what an extension
+  class cannot contain.
 - **Deleted objects leave the index at the next start or `update_symbol_index(model)`, also after
   a full build.** A full build stores the files of a custom model relative to
   `PackagesLocalDirectory`, but only full paths were checked. `search` kept listing a deleted

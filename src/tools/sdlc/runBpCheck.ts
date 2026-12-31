@@ -34,7 +34,7 @@ const execFileAsync = util.promisify(execFile);
 const HELP_TEXT_PATTERN = /^usage:|BPCheck Tool|^xppbp\.exe|unrecognized|missing required|X\+\+ Best Practice Options/im;
 
 // Lines that carry an actual finding — never folded into the shared preamble.
-const FINDING_LINE_PATTERN = /BPError|BPWarning|<Diagnostic|BestPractices (Warning|Error):/i;
+const FINDING_LINE_PATTERN = /BPError|BPWarning|<Diagnostic|BestPractices (Warning|Error|Information):/i;
 
 /** More changed objects than this: one whole-model run instead of one xppbp run per object. */
 const CHANGED_WHOLE_MODEL_THRESHOLD = 25;
@@ -160,8 +160,8 @@ export function condenseRuleList(output: string): string {
 /** Does the output report anything — a finding line, or a non-zero tally? */
 function hasIssues(output: string): boolean {
   // xppbp emits either "BPError..."/XML <Diagnostic severity="error"> or
-  // "BestPractices Warning/Error: ..." — both count as a violation.
-  return /BPError|<Diagnostic|severity="error"|BestPractices (Warning|Error):/i.test(output)
+  // "BestPractices Warning/Error/Information: ..." — both count as a violation.
+  return /BPError|<Diagnostic|severity="error"|BestPractices (Warning|Error|Information):/i.test(output)
     || /severity\s*[:=]\s*error/i.test(output)
     || /^Warnings:\s*[1-9]/m.test(output)
     || /^Errors:\s*[1-9]/m.test(output);
@@ -358,7 +358,7 @@ const isRuleName = (name: string): boolean => /^BP[A-Za-z0-9]+$/.test(name) || C
  * '_e' is not used.`); those do not match, and their rule is read off the tally.
  */
 const BP_DETAIL_LINE =
-  /^\s*BestPractices\s+(Warning|Error)\s*:\s*(.*?):\s*(BP[A-Za-z0-9]+|[A-Z][A-Za-z0-9_]*[a-z][A-Z][A-Za-z0-9_]*)\s*:\s*(.*?)\s*$/;
+  /^\s*BestPractices\s+(Warning|Error|Information)\s*:\s*(.*?):\s*(BP[A-Za-z0-9]+|[A-Z][A-Za-z0-9_]*[a-z][A-Z][A-Za-z0-9_]*)\s*:\s*(.*?)\s*$/;
 
 /** Split `AxClass dynamics://…/run: [(6,5),(8,6)]` into its three parts. */
 function splitLocus(locus: string): { elementType?: string; path?: string; position?: string } {
@@ -446,7 +446,7 @@ export function parseBpFindings(output: string): ParsedBpFinding[] {
 }
 
 /** A detail line that names no rule: `BestPractices Warning: AxEnum dynamics://Enum/X: Unknown label '@A:B'.` */
-const UNNAMED_DETAIL_LINE = /^\s*BestPractices\s+(Warning|Error)\s*:\s*(\w+)\s+(dynamics:\/\/\S+?):(?:\s+(\[[^\]]*\]):)?\s+(.*?)\s*$/;
+const UNNAMED_DETAIL_LINE = /^\s*BestPractices\s+(Warning|Error|Information)\s*:\s*(\w+)\s+(dynamics:\/\/\S+?):(?:\s+(\[[^\]]*\]):)?\s+(.*?)\s*$/;
 
 /** Is `message` the text the catalog has for `moniker`, its `{0}` places filled with anything? */
 function saysRule(message: string, moniker: string): boolean {
@@ -614,6 +614,7 @@ function structuredBp(
   model: string,
   checked: number,
   notChecked: number,
+  uncheckable: Array<{ names: string[] }>,
   delta: KeyedDelta<ParsedBpFinding> | undefined,
   facts: ListFacts,
   listed: ReplyFinding[],
@@ -629,6 +630,7 @@ function structuredBp(
     model,
     checked,
     notChecked,
+    ...(uncheckable.length > 0 ? { notCheckable: uncheckable.reduce((n, kind) => n + kind.names.length, 0) } : {}),
     ...(delta ? { newFindings: delta.fresh.length, knownFindings: delta.knownCount } : {}),
     ...facts,
     findings: listed.map(({ finding, known }) => ({ ...entry(finding), ...(known ? { known: true } : {}) })),
@@ -1236,7 +1238,7 @@ export const runBpCheckTool = async (
                   (withRaw ? renderFindingsSection(combined) : findingsSection(fresh))) +
               parity.notes[0],
           }],
-          structuredContent: structuredBp(modelName, 1, 0, view?.delta, facts, listed),
+          structuredContent: structuredBp(modelName, 1, 0, uncheckable, view?.delta, facts, listed),
         };
       });
     }
@@ -1308,7 +1310,7 @@ export const runBpCheckTool = async (
             : '') +
           `\n\n${groupsOf(listed, withRaw).join('\n\n')}`
       }],
-      structuredContent: structuredBp(modelName, runTargets.length - notRunCount, notRunCount, view?.delta, facts, listed),
+      structuredContent: structuredBp(modelName, runTargets.length - notRunCount, notRunCount, uncheckable, view?.delta, facts, listed),
       ...(notRunCount > 0 ? { isError: true } : {}),
     }));
   } catch (error: any) {

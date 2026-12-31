@@ -53,7 +53,7 @@ import { resolvePackageNameAsModel, resolveWriteTarget } from './resolveWriteTar
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
 import { readOnlyModelRefusal } from '../../utils/metadataRoots.js';
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
-import { xppMethodSourceForXml } from '../../utils/xppFormat.js';
+import { withBlankLineAfterMethods, xppMethodSourceForXml } from '../../utils/xppFormat.js';
 import { bridgeValidateAfterWrite, canBridgeCreate, bridgeCreateObject, bridgeCreateSmartTable, isBridgeFailure, describeBridgeFailure, rejectedBridgeInput } from '../../bridge/index.js';
 import type { BridgeFailure } from '../../bridge/index.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
@@ -80,7 +80,7 @@ import {
   reconcileTableCreateProperties,
   renderTableCreateHonestyReport,
 } from '../xml/createTablePropertyHonesty.js';
-import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
+import { relationFieldsFromSpecs, relationOnDeleteFromSpecs, unaskedTableProperties, type TableBpDefaultsOptions } from '../xml/tableBpDefaults.js';
 import { fieldEdtNames, resolveEdtRelations } from '../xml/edtRelationResolver.js';
 import { applyMenuItemBpDefaults, renderMenuItemBpNote } from '../xml/menuItemBpDefaults.js';
 import { menuItemFormAllLocal, menuItemFormRefHint } from '../xml/formDataSourceDomain.js';
@@ -2040,12 +2040,11 @@ async function runCreate(
               // (CacheLookup=None on ConDemoRentLine). Refresh AFTER the last byte
               // this call writes, never before it.
               void debouncedRefresh.refresh(context.bridge);
-              const bp = smartResult.bpDefaults;
-              const bpSummary = bp
-                ? `\n📋 BP defaults: CacheLookup=${bp.cacheLookup ?? '(n/a)'}, TitleField1=${bp.titleField1 ?? '(none)'}, ` +
-                  `TitleField2=${bp.titleField2 ?? '(none)'}, PrimaryIndex=${bp.primaryIndex ?? '(none)'}, ` +
-                  `ClusteredIndex=${bp.clusteredIndex ?? '(none)'}`
-                : '';
+              const written = await fs.readFile(smartResult.filePath, 'utf-8').catch(() => '');
+              const fromFile = unaskedTableProperties(written, args.properties).filter(d => !honestyReport.includes(`• ${d}`));
+              const defaults = fromFile.length > 0 ? fromFile
+                : Object.entries(smartResult.bpDefaults ?? {}).filter(([, value]) => value).map(([name, value]) => `${name}=${value}`);
+              const bpSummary = defaults.length > 0 ? `\n📋 BP defaults: ${defaults.join(', ')}` : '';
 
               // Record the freshly-created file so undo_last_modification can roll
               // it back even in a non-git sandbox (PackagesLocalDirectory).
@@ -2381,15 +2380,7 @@ async function runCreate(
       }
     }
 
-    // Safety net: ensure every pair of adjacent </Method>…<Method> is separated by
-    // exactly one blank line. This guards against xmlContent supplied by callers
-    // (e.g. from generate or generate_d365fo_xml) that might already be
-    // correct, or against edge-cases in the generator that produces no blank line.
-    // The replacement is idempotent: \n\n\n → \n\n (no double-blank lines created).
-    xmlContent = xmlContent.replace(
-      /<\/Method>\n(\t*)<Method>/g,
-      '</Method>\n\n$1<Method>'
-    );
+    xmlContent = withBlankLineAfterMethods(xmlContent);
 
     // #35: the template writer knows a FIXED property list too — anything else the
     // caller passed lands nowhere. Reconcile before the write so a repairable
@@ -2774,7 +2765,8 @@ async function runCreate(
     // same in 47 chars.
     const nextSteps = (args.addToProject
       ? `Next: build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call.\n`
-      : `Next: add the file to your .rnrproj, then build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call.\n`) +
+      : `Next: build_d365fo_project(bpCheck:true) — builds AND best-practice-checks in one call. ` +
+        `The file is in no .rnrproj, as asked; Visual Studio shows it only once a project lists it.\n`) +
       // finalObjectName, not args.objectName — see renderBatchEditHint.
       renderBatchEditHint(args.objectType, finalObjectName, { afterCreate: true }) +
       `It exists now — do not create it again.\n`;

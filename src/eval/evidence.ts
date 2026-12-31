@@ -25,10 +25,34 @@ export interface SysTestEvidence {
   failures: string[];
 }
 
+type Json = Record<string, unknown>;
+
+/**
+ * The structured form of a reply. Claude Code hands the agent `structuredContent` INSTEAD
+ * of the text, so that is what a run saves. The JSON is one line; a label may stand above it.
+ */
+function structuredReply(reply: string): Json | undefined {
+  for (const candidate of [reply, ...reply.split(/\r?\n/)]) {
+    if (!candidate.trimStart().startsWith('{')) continue;
+    try {
+      return JSON.parse(candidate) as Json;
+    } catch {
+      // Not the JSON line.
+    }
+  }
+  return undefined;
+}
+
 const BP_SECTION = /^--- Best practices \(bpCheck=true\)[^\n]*---[^\n]*$/m;
 
 /** Split a `build_d365fo_project(bpCheck=true)` reply into compile and best-practice parts. */
 export function splitBuildReply(reply: string): { build: string; bp?: string } {
+  const json = structuredReply(reply);
+  if (json) {
+    // `summary` is the first line of the text: the verdict, with what is wrong about it.
+    const step = (json.steps as Json | undefined)?.bpCheck;
+    return { build: String(json.summary ?? ''), ...(step === undefined ? {} : { bp: JSON.stringify({ bpCheck: step }) }) };
+  }
   const heading = BP_SECTION.exec(reply);
   if (!heading) return { build: reply };
   return { build: reply.slice(0, heading.index), bp: reply.slice(heading.index) };
@@ -103,6 +127,40 @@ function countedByXppbp(text: string): number {
     .reduce((sum, m) => sum + Number(m[1]), 0);
 }
 
+/** The `bpCheck` step of a build reply, or a run_bp_check reply, as JSON. */
+function judgeStructuredBp(json: Json, allow: Set<string>, ignored: string[]): BpEvidence {
+  const unknown = (note: string): BpEvidence => ({ ok: null, note, findings: [] });
+  const isStep = json.bpCheck !== undefined;
+  if (json.bpCheck === 'ok') return { ok: true, note: 'clean', findings: [] };
+  const reply = (isStep ? json.bpCheck : json) as Json;
+
+  const listed = Array.isArray(reply.findings) ? (reply.findings as Json[]) : [];
+  const findings = listed
+    .filter(f => !(typeof f.moniker === 'string' && allow.has(f.moniker.toLowerCase())))
+    .map(f => [f.moniker ?? 'BPUnknown', f.path, f.message].filter(Boolean).join(' '))
+    .filter(text => !ignored.some(o => text.toLowerCase().includes(o)));
+  if (findings.length > 0) return { ok: false, note: `${findings.length} BP finding(s)`, findings };
+
+  const summary = String(reply.summary ?? '');
+  const notes = Array.isArray(reply.notes) ? reply.notes.join('\n') : '';
+  const finished = isStep ? reply.status === 'ok' || reply.status === 'findings'
+    : reply.ok === true && !Number(reply.notChecked) && !replyLeavesBpUnchecked(summary);
+  if (!finished || /INCOMPLETE/.test(notes)) return unknown('the BP check did not run or did not finish');
+  if (/NOT compiled|build is STALE/.test(summary)) return unknown('BP ran against an uncompiled or stale model');
+
+  const count = (value: unknown): number => (typeof value === 'number' ? value : 0);
+  const listedKnown = listed.filter(f => f.known === true).length;
+  if (count(reply.knownFindings) > listedKnown) {
+    return unknown('known findings are hidden — delete the BP baseline file the reply names and rerun');
+  }
+  const unread = listed.length < count(reply.total)
+    || listed.length - listedKnown < count(reply.newFindings)
+    || (listed.length === 0 && (reply.status === 'findings' || /completed with issues/.test(summary)));
+  if (unread) return unknown('the reply reports issues that could not be read');
+  if (!isStep && !/BP Check|BP clean/.test(summary)) return unknown('the reply carries no BP verdict');
+  return { ok: true, note: 'clean', findings: [] };
+}
+
 export function judgeBp(
   reply: string | undefined,
   options: { allow?: string[]; ignoreObjects?: string[] } = {},
@@ -111,6 +169,9 @@ export function judgeBp(
   const text = reply.replace(/^﻿/, '');
   const allow = new Set((options.allow ?? []).map(m => m.toLowerCase()));
   const ignored = (options.ignoreObjects ?? []).map(o => o.toLowerCase());
+
+  const json = structuredReply(text);
+  if (json) return judgeStructuredBp(json, allow, ignored);
 
   const delta = DELTA_HEADER.exec(text);
   const listed = delta ? bulletFindings(text) : lineFindings(text);

@@ -30,6 +30,7 @@ import * as debouncedRefresh from './debouncedRefresh.js';
 import { debugLog } from '../utils/logger.js';
 import { xppMethodSourceForXml, methodBaseDepth } from '../utils/xppFormat.js';
 import { withEol, type Eol } from '../utils/eolUtils.js';
+import { maskXpp } from '../utils/xppLexer.js';
 import { ensureXppDocComment, ensureBlankLineBeforeClosingBrace } from '../utils/xppDocGen.js';
 import { parseXppDeclaration, parseXppClassHeader } from '../metadata/xppDeclaration.js';
 import { BINARY_ISV_LIST_FOOTNOTE, BINARY_ISV_NOTE } from '../metadata/binaryModelImport.js';
@@ -161,7 +162,25 @@ export interface TableRenderOptions {
   compact?: boolean;
   /** true → the full relation list with its constraints. Default false. */
   relations?: boolean;
+  /** The table's own XML, for the properties the bridge does not send. */
+  readXml?: () => Promise<string | null>;
 }
+
+/** Table properties read from the XML because the bridge does not send them. */
+const TABLE_XML_PROPERTIES = ['ConfigurationKey', 'TitleField1', 'TitleField2', 'ReplacementKey'];
+
+function tableXmlProperties(xml: string | null | undefined): string {
+  // Only the table's own properties: fields and groups can have a ConfigurationKey too.
+  const own = (xml ?? '').split(/<(?:DeleteActions|FieldGroups|Fields)\b/)[0].replace(/<SourceCode>[\s\S]*?<\/SourceCode>/, '');
+  return TABLE_XML_PROPERTIES.map(name => {
+    const open = own.indexOf(`<${name}>`);
+    const value = open < 0 ? '' : own.slice(open + name.length + 2, own.indexOf('<', open + 1));
+    return value ? `**${name}:** ${value}\n` : '';
+  }).join('');
+}
+
+/** Above this many field groups their fields are listed only with `compact:false`. */
+const FIELD_GROUPS_WITH_FIELDS = 12;
 
 export async function tryBridgeTable(
   bridge: BridgeClient | undefined,
@@ -175,7 +194,8 @@ export async function tryBridgeTable(
   try {
     const t = await bridge.readTable(tableName);
     if (!t) return null;
-    return { content: [{ type: 'text', text: formatTable(t, methodOffset, fieldsOffset, fieldFilter, render) }] };
+    const xml = await render.readXml?.().catch(() => null);
+    return { content: [{ type: 'text', text: formatTable(t, methodOffset, fieldsOffset, fieldFilter, render, xml) }] };
   } catch (e) {
     recordBridgeFailure(`readTable(${tableName})`, e);
     return null;
@@ -188,6 +208,7 @@ function formatTable(
   fieldsOffset = 0,
   fieldFilter?: string,
   render: TableRenderOptions = {},
+  xml?: string | null,
 ): string {
   const compact = render.compact !== false;
   const showRelations = render.relations === true || !compact;
@@ -201,6 +222,8 @@ function formatTable(
   if (t.primaryIndex) out += `**PrimaryIndex:** ${t.primaryIndex}\n`;
   if (t.subscriberAccessLevel) out += `**SubscriberAccessLevel:** ${t.subscriberAccessLevel}\n`;
   if (t.allowRowVersionChangeTracking === 'Yes') out += `**AllowRowVersionChangeTracking:** Yes\n`;
+  if (t.tabletype && t.tabletype !== 'Regular') out += `**TableType:** ${t.tabletype}\n`;
+  out += tableXmlProperties(xml);
   out += `_Source: C# bridge (IMetadataProvider)_\n\n`;
 
   // Fields — paged like methods below. A Microsoft table can carry 400+ fields,
@@ -216,7 +239,7 @@ function formatTable(
     const label = f.label ? ` - ${f.label}` : '';
     const typeInfo = f.extendedDataType
       ? `EDT: ${f.extendedDataType} (base: ${f.fieldType})`
-      : `Type: ${f.fieldType}`;
+      : f.enumType ? `Enum: ${f.enumType}` : `Type: ${f.fieldType}`;
     out += `- **${f.name}**: ${typeInfo}${required}${label}\n`;
   }
   out += fieldsFooter(fieldPage);
@@ -224,13 +247,21 @@ function formatTable(
   // Indexes
   out += `\n## Indexes (${t.indexes.length})\n\n`;
   for (const idx of t.indexes) {
-    const unique = !idx.allowDuplicates ? ' **(unique)**' : '';
+    const unique = (!idx.allowDuplicates ? ' **(unique)**' : '') + (idx.alternateKey ? ' **(alternate key)**' : '');
     const nameOf = (f: any) => typeof f === 'string' ? f : f.dataField ?? f.name;
     const isIncluded = (f: any) => typeof f !== 'string' && f?.includedColumn === true;
     const fieldNames = idx.fields.filter((f: any) => !isIncluded(f)).map(nameOf).join(', ');
     const included = idx.fields.filter(isIncluded).map(nameOf);
     const includedText = included.length ? ` included: [${included.join(', ')}]` : '';
     out += `- **${idx.name}**: [${fieldNames}]${includedText}${unique}\n`;
+  }
+
+  const groups = t.fieldGroups ?? [];
+  if (groups.length > 0) {
+    out += `\n## Field groups (${groups.length})\n\n`;
+    out += !compact || groups.length <= FIELD_GROUPS_WITH_FIELDS
+      ? groups.map(g => `- **${g.name}**: ${g.fields.join(', ') || '(empty)'}\n`).join('')
+      : `${groups.map(g => g.name).join(', ')}\n\n> 💡 \`options:{"compact":false}\` lists their fields.\n`;
   }
 
   // Relations — the single largest block on a Microsoft table (CustTable: 75 of
@@ -372,6 +403,7 @@ function formatClass(cls: BridgeClassInfo, compact: boolean, methodOffset: numbe
   // package scope from a line's absence. Silent only when there was no
   // declaration to read at all (#902).
   if (cls.declaration) out += `**Access:** ${visibility ?? 'public'}\n`;
+  if (/^\s*(?:(?:public|internal)\s+)?interface\s/m.test(maskXpp(cls.declaration ?? ''))) out += '**Kind:** interface\n';
   out += `**Abstract:** ${cls.isAbstract ? 'Yes' : 'No'}\n`;
   out += `**Final:** ${cls.isFinal ? 'Yes' : 'No'}\n`;
   out += `_Source: C# bridge (IMetadataProvider)_\n\n`;
@@ -3226,6 +3258,8 @@ export async function tryBridgeCompletion(
   symbolName: string,
   prefix?: string,
   ancestors?: string[],
+  /** Signatures of a class or table by lower-case method name, for lines the bridge cut off. */
+  signaturesOf?: (owner: string) => Map<string, string>,
 ): Promise<ToolResult | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
   try {
@@ -3256,11 +3290,34 @@ export async function tryBridgeCompletion(
       }
     }
 
+    if (signaturesOf) completeSignatures(result, signaturesOf);
     return { content: [{ type: 'text', text: formatCompletion(result, prefix) }] };
   } catch (e) {
     recordBridgeFailure(`getCompletionMembers(${symbolName})`, e);
     return null;
   }
+}
+
+/**
+ * The bridge sends the first line of a method that is no comment and no `[`. That is a macro or
+ * an attribute argument when one stands there, and the start of a signature that goes on over
+ * several lines. The index has the whole signature.
+ */
+function completeSignatures(r: BridgeCompletionResult, signaturesOf: (owner: string) => Map<string, string>): void {
+  const byOwner = new Map<string, Map<string, string>>();
+  for (const m of r.members) {
+    if (m.kind !== 'method' || signatureIsWhole(m)) continue;
+    const owner = m.inheritedFrom ?? r.symbolName;
+    if (!byOwner.has(owner)) byOwner.set(owner, signaturesOf(owner));
+    m.signature = byOwner.get(owner)?.get(m.name.toLowerCase()) ?? m.signature;
+  }
+}
+
+/** Does the line name the method and close the parentheses it opens? */
+function signatureIsWhole(m: { name: string; signature?: string }): boolean {
+  const sig = m.signature ?? '';
+  const open = sig.toLowerCase().indexOf(`${m.name.toLowerCase()}(`);
+  return open >= 0 && sig.split('(').length === sig.split(')').length;
 }
 
 /**

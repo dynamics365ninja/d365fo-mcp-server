@@ -455,7 +455,7 @@ export class XmlTemplateGenerator {
               m =>
                 `\t\t\t<Method>\n\t\t\t\t<Name>${m.name}</Name>\n\t\t\t\t<Source><![CDATA[\n${reindentXppSource(ensureXppDocComment(m.source))}\n\n]]></Source>\n\t\t\t</Method>`
             )
-            .join('\n\n')}\n\t\t</Methods>\n`;
+            .join('\n')}\n\t\t</Methods>\n`;
 
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
@@ -831,12 +831,19 @@ ${contractDatasetParamsXml ? contractDatasetParamsXml + '\n' : ''}\t\t\t\t<AxRep
     // Contract parameters (from DataContract class with [DataMember] attributes)
     // One report parameter per name, whichever dataset asks for it.
     const reportParams = [...new Map(datasets.flatMap(d => d.contractParams ?? []).map(cp => [cp.name.toLowerCase(), cp])).values()];
+    // The parameter is defined here and in the RDL, and shipped reports keep the two alike: text
+    // and dates may be left empty, numbers and booleans may not.
+    const rdlTypeOf = (cp: { dataType?: string }) =>
+      ({ 'system.boolean': 'Boolean', 'system.int32': 'Integer', 'system.double': 'Float', 'system.datetime': 'DateTime' })[
+        (cp.dataType ?? '').toLowerCase()] ?? 'String';
+    const mayBeEmpty = (cp: { dataType?: string }) =>
+      rdlTypeOf(cp) === 'DateTime' || (rdlTypeOf(cp) === 'String' && !/int64/i.test(cp.dataType ?? ''));
     const contractParamsXml = reportParams.map(cp => {
       const dataTypeLine = cp.dataType ? `\n\t\t\t\t<DataType>${cp.dataType}</DataType>` : '';
       const promptLine = cp.label ? `\n\t\t\t\t<PromptString>${cp.label}</PromptString>` : '';
       return `\t\t\t<AxReportParameterBase xmlns=""
 \t\t\t\t\ti:type="AxReportParameter">
-\t\t\t\t<Name>${cp.name}</Name>${dataTypeLine}${promptLine}
+\t\t\t\t<Name>${cp.name}</Name>${mayBeEmpty(cp) ? '\n\t\t\t\t<AllowBlank>true</AllowBlank>' : ''}${dataTypeLine}${mayBeEmpty(cp) ? '\n\t\t\t\t<Nullable>true</Nullable>' : ''}${promptLine}
 \t\t\t\t<DefaultValue />
 \t\t\t\t<Values />
 \t\t\t</AxReportParameterBase>`;
@@ -1045,10 +1052,10 @@ ${rdlFields}      <rd:DataSetInfo>
 
       // ReportParameters — 6 AX system params + DynamicParameter + contract params (all hidden)
       const contractRdlParams = reportParams.map(cp => ({
-        name: cp.name,
-        nullable: true, blank: true, usedInQuery: true,
+        name: cp.name, type: rdlTypeOf(cp),
+        nullable: mayBeEmpty(cp), blank: mayBeEmpty(cp), usedInQuery: true,
       }));
-      const rdlParamDefs = [
+      const rdlParamDefs: Array<{ name: string; type?: string; nullable: boolean; blank: boolean; usedInQuery: boolean }> = [
         { name: 'AX_PartitionKey',      nullable: true,  blank: true,  usedInQuery: false },
         { name: 'AX_CompanyName',        nullable: false, blank: false, usedInQuery: false },
         { name: 'AX_UserContext',        nullable: true,  blank: true,  usedInQuery: false },
@@ -1063,7 +1070,7 @@ ${rdlFields}      <rd:DataSetInfo>
           const nullLine  = p.nullable     ? `\n      <Nullable>true</Nullable>`        : '';
           const blankLine = p.blank        ? `\n      <AllowBlank>true</AllowBlank>`    : '';
           const usedLine  = p.usedInQuery  ? `\n      <UsedInQuery>true</UsedInQuery>` : '';
-          return `    <ReportParameter Name="${p.name}">\n      <DataType>String</DataType>${nullLine}${blankLine}\n      <Prompt>${p.name}</Prompt>\n      <Hidden>true</Hidden>${usedLine}\n    </ReportParameter>`;
+          return `    <ReportParameter Name="${p.name}">\n      <DataType>${p.type ?? 'String'}</DataType>${nullLine}${blankLine}\n      <Prompt>${p.name}</Prompt>\n      <Hidden>true</Hidden>${usedLine}\n    </ReportParameter>`;
         }).join('\n') + `\n  </ReportParameters>`;
 
       // ReportParametersLayout

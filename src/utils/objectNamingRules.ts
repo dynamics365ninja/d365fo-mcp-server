@@ -676,10 +676,10 @@ export async function checkObjectNaming(
 
       if (args.objectType === 'security-duty') {
         if (
-          !/(Maintain|View|Inquire|Admin|Approve|Process)$/.test(nameWithoutSuffix) &&
+          !/(Maintain|View|Inquire|Admin|Approve|Process|Enable|Review|Submit|Inquiry|Configure|Duty)$/.test(nameWithoutSuffix) &&
           !(name.toLowerCase().includes('maintain') || name.toLowerCase().includes('view'))
         ) {
-          warnings.push(`Security duties typically end with: Maintain, View, Inquire, Admin, Approve, or Process.`);
+          warnings.push(`Security duties typically end with: Maintain, Inquire, View, Enable, Approve, Review, or Process.`);
         }
       }
 
