@@ -770,13 +770,15 @@ export async function handleGenerateSmartReport(
     (lookupSymbolNocase(rdb, name, ['table']) ? `${name.charAt(0).toLowerCase()}${name.slice(1)}Filter`
       : name.toLowerCase() === type?.toLowerCase() ? memberOf(name) : name);
 
-  // Contract parameter fetch — identical for the pre-processed variant
+  // Contract parameter fetch, identical for the pre-processed variant. A comment, because a
+  // variable that the query to be written does not use yet is a BPLocalVariableNotUsed.
   const contractFetchLines = (contractParms.length > 0)
     ? [
-        `        ${contractClassName} ${contractVarName} = this.parmDataContract() as ${contractClassName};`,
+        `        // TODO: read the parameters and use them in the query:`,
+        `        //   ${contractClassName} ${contractVarName} = this.parmDataContract() as ${contractClassName};`,
         ...contractParms.map(p => {
           const methodName = `parm${p.name.charAt(0).toUpperCase()}${p.name.slice(1)}`;
-          return `        ${p.type} ${localNameOf(p.name, p.type)} = ${contractVarName}.${methodName}();`;
+          return `        //   ${p.type} ${localNameOf(p.name, p.type)} = ${contractVarName}.${methodName}();`;
         }),
         ``,
       ]

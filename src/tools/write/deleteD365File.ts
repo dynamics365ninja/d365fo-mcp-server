@@ -54,7 +54,7 @@ import {
   axFolderForObjectType, resolveMembership, projectDisplayName,
 } from '../../workspace/projectMembership.js';
 import { forgetCreatedArtifact } from '../../workspace/createdArtifactLedger.js';
-import { removeCompilerMetadataFor } from '../sdlc/compilerMetadataPrune.js';
+import { removeCompilerMetadataFor, removeGeneratedSourceFor } from '../sdlc/compilerMetadataPrune.js';
 import { crossModelWriteRefusal } from '../../utils/crossModelWriteGuard.js';
 import { enforceGrounding } from '../../utils/provenanceStore.js';
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
@@ -348,6 +348,8 @@ export async function handleDeleteD365File(
   // manifests until an incremental build of this server prunes it.
   const removedMeta = await removeCompilerMetadataFor(filePath);
   if (removedMeta) indexNote += `\n🧹 Removed its compiler-metadata copy: ${removedMeta}`;
+  const removedSource = await removeGeneratedSourceFor(filePath);
+  if (removedSource) indexNote += `\n🧹 Removed the X++ generated for it: ${removedSource}`;
   indexNote += resourceNote;
   try {
     await bridgeRefreshProvider(context?.bridge);

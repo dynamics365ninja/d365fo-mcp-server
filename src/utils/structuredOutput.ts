@@ -72,6 +72,8 @@ export const OUTPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> =
       model: STR,
       checked: INT,
       notChecked: INT,
+      /** Objects in scope of kinds xppbp has no rules for; the text names them. */
+      notCheckable: INT,
       newFindings: INT,
       knownFindings: INT,
       /** Of `findings`: the new ones, errors first, then the known ones with showKnown=true. */

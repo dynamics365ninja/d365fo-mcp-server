@@ -123,7 +123,7 @@ export class SmartXmlBuilder {
       xml += `\t\t<Methods>\n`;
       xml += methods
         .map(m => `\t\t\t<Method>\n\t\t\t\t<Name>${m.name}</Name>\n\t\t\t\t<Source><![CDATA[\n${ensureXppDocComment(decodeXmlEntitiesFromXppSource(m.source))}\n\n]]></Source>\n\t\t\t</Method>`)
-        .join('\n\n') + '\n';
+        .join('\n') + '\n';
       xml += `\t\t</Methods>\n`;
     } else {
       xml += `\t\t<Methods />\n`;

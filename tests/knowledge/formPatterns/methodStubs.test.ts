@@ -46,6 +46,8 @@ describe('injectMethodStubs — datasource method placement', () => {
       gridFields: ['AccountNum'],
     });
     const result = injectMethodStubs(xml, stubs, 'CustTable');
+    const sources = [...result.xml.matchAll(/<Source><!\[CDATA\[([\s\S]*?)\]\]>/g)].map(m => m[1]);
+    expect(sources.filter(source => /\bsuper\(/.test(source)).every(source => /\}\n\n$/.test(source))).toBe(true);
 
     // The top-level <DataSources><AxFormDataSource> element must be untouched:
     // Name immediately followed by Table, no <Methods> in between (this is the

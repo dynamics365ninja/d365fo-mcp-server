@@ -180,7 +180,7 @@ function methodXml(stub: MethodStub, indent: string): string {
   return (
     `${indent}<Method>\n` +
     `${indent}\t<Name>${stub.name}</Name>\n` +
-    `${indent}\t<Source><![CDATA[\n${xppMethodSourceForXml(stub.source, DATA_SOURCE_METHOD_DEPTH)}]]></Source>\n` +
+    `${indent}\t<Source><![CDATA[\n${xppMethodSourceForXml(stub.source, DATA_SOURCE_METHOD_DEPTH)}\n]]></Source>\n` +
     `${indent}</Method>\n`
   );
 }
@@ -301,7 +301,7 @@ export function injectMethodStubs(
     if (closeIdx !== -1) {
       const insertAt = closeIdx + '</Method>'.length;
       const block = stubs.formMethods
-        .map((s) => `\n\t\t\t<Method>\n\t\t\t\t<Name>${s.name}</Name>\n\t\t\t\t<Source><![CDATA[\n${xppMethodSourceForXml(s.source)}]]></Source>\n\t\t\t</Method>`)
+        .map((s) => `\n\t\t\t<Method>\n\t\t\t\t<Name>${s.name}</Name>\n\t\t\t\t<Source><![CDATA[\n${xppMethodSourceForXml(s.source)}\n]]></Source>\n\t\t\t</Method>`)
         .join('');
       result = result.slice(0, insertAt) + block + result.slice(insertAt);
       injected.push(...stubs.formMethods.map((s) => s.name));

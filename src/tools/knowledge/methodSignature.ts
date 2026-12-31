@@ -94,7 +94,7 @@ export async function getMethodSignatureTool(request: CallToolRequest, context: 
     const methodRow = methodStmt.get(className, methodName);
 
     // 3. C# bridge (IMetadataProvider — live source, always current)
-    const includeCoc = args.includeCocTemplate ?? false;
+    const includeCoc = args.includeCocTemplate ? extensionIntrinsic(classRow) : undefined;
     const bridgeSignature = await tryBridgeMethodSignature(
       context.bridge, className, methodName, classRow.model, includeCoc,
     );
@@ -236,6 +236,12 @@ export async function getMethodSignatureTool(request: CallToolRequest, context: 
   }
 }
 
+/** The function [ExtensionOf] takes for the owner. The index stores a data entity as a view. */
+function extensionIntrinsic(owner: { type: string; file_path?: string }): string {
+  if (owner.type === 'data-entity' || /[\\/]AxDataEntityView[\\/]/i.test(owner.file_path ?? '')) return 'dataEntityViewStr';
+  return `${owner.type}Str`;
+}
+
 /**
  * Locate a method owner (class/table/view/data-entity) in the index. `name` is
  * expected to be canonical, so this stays a BINARY probe on idx_name_type.
@@ -275,7 +281,7 @@ async function tryBridgeMethodSignature(
   className: string,
   methodName: string,
   modelName: string,
-  includeCoc: boolean,
+  includeCoc: string | undefined,
   inheritedBy?: string,
 ): Promise<any | null> {
   if (!bridge?.isReady || !bridge.metadataAvailable) return null;
@@ -305,7 +311,7 @@ async function tryXmlMethodSignature(
   className: string,
   methodName: string,
   modelName: string,
-  includeCoc: boolean,
+  includeCoc: string | undefined,
   objectType?: string,
   inheritedBy?: string,
 ): Promise<any | null> {
@@ -350,6 +356,7 @@ function parseByObjectType(
     case 'table':       return parser.parseTableFile(filePath, modelName);
     case 'view':
     case 'data-entity': return parser.parseViewFile(filePath, modelName);
+    case 'map':         return parser.parseMapFile(filePath);
     default:            return parser.parseClassFile(filePath, modelName);
   }
 }
@@ -497,7 +504,8 @@ function formatOutput(
   className: string,
   signature: MethodSignature,
   modelName: string,
-  includeCocTemplate: boolean = false,
+  /** The intrinsic function that names the owner in [ExtensionOf]; no template without it. */
+  extensionOf: string | undefined,
   obsoleteWarning: string = '',
   inheritedBy?: string
 ): any {
@@ -514,9 +522,9 @@ function formatOutput(
     output += `\n**Parameters:** ${signature.parameters.map(p => `${p.type} ${p.name}${p.defaultValue ? ` = ${p.defaultValue}` : ''}`).join(', ')}\n`;
   }
 
-  if (includeCocTemplate) {
-    output += `\n## Chain of Command Template\n\`\`\`xpp\n${signature.cocTemplate.replaceAll('OriginalClassName', inheritedBy ?? className)}\`\`\`\n`;
-    output += 'Put your prefix before `_Extension`. For a table, use `tableStr` instead of `classStr`; for a form, `formStr`.\n';
+  if (extensionOf) {
+    output += `\n## Chain of Command Template\n\`\`\`xpp\n${signature.cocTemplate.replace('classStr(', `${extensionOf}(`).replaceAll('OriginalClassName', inheritedBy ?? className)}\`\`\`\n`;
+    output += 'Put your prefix before `_Extension`.\n';
     if (inheritedBy) {
       output += `\n**Pick the target deliberately — both compile:**\n` +
         `- \`[ExtensionOf(classStr(${inheritedBy}))]\` — wraps the inherited method for \`${inheritedBy}\` only. ` +

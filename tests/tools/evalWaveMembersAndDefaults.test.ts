@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tryBridgeCompletion } from '../../src/bridge/bridgeAdapter';
-import { leftoverLabels } from '../../src/eval/assertions';
+import { leftoverGeneratedSources, leftoverLabels } from '../../src/eval/assertions';
 import { unaskedTableProperties } from '../../src/tools/xml/tableBpDefaults';
 
 describe('member names of a class', () => {
@@ -57,5 +57,25 @@ describe('leftoverLabels', () => {
       fs.writeFileSync(path.join(folder, `ContosoExt.${language}.label.txt`), '\uFEFFRentId=Rent\r\n ;a=b\r\nStatus=Status\r\n');
     }
     expect(leftoverLabels(dir)).toEqual(['RentId', 'Status']);
+  });
+});
+
+describe('leftoverGeneratedSources', () => {
+  it('names the generated X++ of entities that are gone', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leftover-sources-'));
+    try {
+      const model = path.join(root, 'ContosoExt');
+      const generated = path.join(root, 'bin', 'GeneratedXppSource');
+      fs.mkdirSync(path.join(model, 'AxDataEntityView'), { recursive: true });
+      expect(leftoverGeneratedSources(model)).toEqual([]);
+      fs.mkdirSync(generated, { recursive: true });
+      fs.writeFileSync(path.join(model, 'AxDataEntityView', 'ContosoRentEntity.xml'), '');
+      for (const entity of ['ContosoRentEntity', 'ContosoOldEntity']) {
+        fs.writeFileSync(path.join(generated, `DataEntityView_${entity}+__Persister__.xpp`), '');
+      }
+      expect(leftoverGeneratedSources(model)).toEqual(['DataEntityView_ContosoOldEntity+__Persister__.xpp']);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -564,6 +564,12 @@ describe('what the report needs to run', () => {
     expect(text).toContain('<ReportParameter Name="CustGroup">');
   });
 
+  it('leaves no variable in processReport that nothing uses', async () => {
+    const lines = (await report()).split(/\r?\n/).filter(l => l.includes('contract.parmCustGroup()'));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line.trim()).toMatch(/^\/\//);
+  });
+
   it('names the report, not a label id, in the doc comments', async () => {
     expect(await report()).not.toMatch(/\/\/\/ .*@SYS16445/);
   });

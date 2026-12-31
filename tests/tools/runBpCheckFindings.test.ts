@@ -245,6 +245,20 @@ describe('parseBpFindings — rule names without a BP prefix', () => {
       expect(rules([key, unused, ...counts, bullet])).toEqual(expected);
     });
 
+    it('reads the lines of severity Information', () => {
+      const lines = ['insert', 'update'].flatMap(method => [
+        `BestPractices Information: AxTable dynamics://Table/ContosoRent: [(6,1),(9,6)]: ContosoRent table has an empty ${method} method.`,
+        `BestPractices Warning: AxTable dynamics://Table/ContosoRent: [(6,5),(9,6)]: Override method ${method} is empty. An empty override method in a table or view might reduce performance at run time.`,
+      ]);
+      const findings = parseBpFindings([...lines, 'BPErrorEmptyTableMethod: 2', 'BPUpgradeCodeEmptyOverrideMethod: 2'].join('\n'));
+      expect(findings.map(f => [f.moniker, f.severity, f.path])).toEqual([
+        ['BPErrorEmptyTableMethod', 'Information', 'dynamics://Table/ContosoRent'],
+        ['BPUpgradeCodeEmptyOverrideMethod', 'Warning', 'dynamics://Table/ContosoRent'],
+        ['BPErrorEmptyTableMethod', 'Information', 'dynamics://Table/ContosoRent'],
+        ['BPUpgradeCodeEmptyOverrideMethod', 'Warning', 'dynamics://Table/ContosoRent'],
+      ]);
+    });
+
     it('still names both rules when neither text settles it', () => {
       const other = unused.replace("The parameter '_e' is not used.", 'Something else.');
       const findings = parseBpFindings([other, unused, ...counts].join('\n'));

@@ -42,6 +42,31 @@ export async function removeCompilerMetadataFor(sourceFile: string): Promise<str
 }
 
 /**
+ * Remove the X++ that a build generated for a data entity whose source was just deleted:
+ * `<root>\<Package>\bin\GeneratedXppSource\DataEntityView_<Entity>+__Persister__.xpp`. No build
+ * removes it. Same terms as {@link removeCompilerMetadataFor}.
+ */
+export async function removeGeneratedSourceFor(sourceFile: string): Promise<string | null> {
+  const typeDir = path.dirname(sourceFile);
+  if (path.basename(typeDir) !== 'AxDataEntityView') return null;
+  try {
+    await stat(sourceFile);
+    return null;
+  } catch (err: any) {
+    if (err?.code !== 'ENOENT') return null;
+  }
+  const packageDir = path.dirname(path.dirname(typeDir));
+  const entity = path.basename(sourceFile, path.extname(sourceFile));
+  const generated = path.join(packageDir, 'bin', 'GeneratedXppSource', `DataEntityView_${entity}+__Persister__.xpp`);
+  try {
+    await unlink(generated);
+    return generated;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * What {@link pruneStaleCompilerMetadata} did to one package's XppMetadata tree.
  * Paths are the XppMetadata files removed, so the build log can name them.
  */
