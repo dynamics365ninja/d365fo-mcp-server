@@ -9,7 +9,7 @@ import * as path from 'path';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { labelsTool } from '../../src/tools/labels';
-import { importLabelsTool, parseCsv, parseXliff, toCsv } from '../../src/tools/analysis/labelExchange';
+import { exportLabelsTool, importLabelsTool, parseCsv, parseXliff, toCsv } from '../../src/tools/analysis/labelExchange';
 import { readLabelFileOnDisk } from '../../src/tools/analysis/labelFileDisk';
 
 vi.mock('../../src/utils/configManager', () => ({
@@ -52,6 +52,19 @@ const call = (args: Record<string, unknown>) => labelsTool(
 const out = (r: any) => r.content[0].text as string;
 
 describe('labels export', () => {
+  it('writes no file on a read-only server, but still answers inline', async () => {
+    const outputPath = path.join(root, 'out', 'ContosoExt.csv');
+    const run = (args: Record<string, unknown>) => exportLabelsTool({
+      method: 'tools/call',
+      params: { name: 'labels', arguments: { model: 'ContosoExt', labelFileId: 'ContosoExt', export: 'csv', ...args } },
+    } as CallToolRequest, { symbolIndex: index } as any, 'read-only');
+    const refused: any = await run({ outputPath });
+    expect(refused.isError).toBe(true);
+    expect(out(refused)).toContain('read-only');
+    await expect(fs.access(path.dirname(outputPath))).rejects.toThrow();
+    expect(out(await run({}))).toContain('3 of 3 label(s)');
+  });
+
   it('exports XLIFF 1.2 inline with escaped text, states and notes', async () => {
     const text = out(await call({ action: 'list', params: { export: 'xliff', targetLanguage: 'de' } }));
     expect(text).toContain('3 of 3 label(s) of ContosoExt [ContosoExt] (XLIFF 1.2, en-US → de)');

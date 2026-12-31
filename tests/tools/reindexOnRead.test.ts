@@ -20,6 +20,11 @@ vi.mock('../../src/tools/sdlc/updateSymbolIndex', async (orig) => ({
   }),
 }));
 
+vi.mock('../../src/utils/packagesRoot', async (orig) => {
+  const actual = await orig<typeof import('../../src/utils/packagesRoot')>();
+  return { ...actual, resolveIndexedFilePath: (p: string) => actual.resolveIndexedFilePath(p, { roots: [path.join(root, 'Packages')] }) };
+});
+
 import {
   fileChangedSinceIndexed, isIndexablePath, reindexIfChangedOnRead, watchModelFolders,
 } from '../../src/tools/sdlc/reindexOnRead';
@@ -94,6 +99,17 @@ describe('re-index on read', () => {
     expect(fileChangedSinceIndexed(index, newer, 'ContosoExt')).toBe(true);
     expect(await reindexIfChangedOnRead('class', 'ContosoNew', context())).not.toBeNull();
     expect(indexed.files).toEqual([newer]);
+  });
+
+  it('finds the file of a path that a full build stored relative to the packages folder', async () => {
+    const file = writeClass('ContosoRentalHelper', HOUR);
+    index.removeSymbolsByFile(file);
+    index.addSymbol({
+      name: 'ContosoRentalHelper', type: 'class', filePath: 'ContosoExt/ContosoExt/AxClass/ContosoRentalHelper.xml', model: 'ContosoExt',
+    });
+    index.recordIndexedFile(file, 1, 'ContosoExt');
+    expect(await reindexIfChangedOnRead('class', 'ContosoRentalHelper', context())).not.toBeNull();
+    expect(indexed.files.map(f => path.normalize(f))).toEqual([file]);
   });
 
   it('leaves standard models, extensions and missing files alone', async () => {

@@ -487,6 +487,17 @@ function methodsWithHeaders(masked: string): Array<{
   return out;
 }
 
+/** `next foo`, and `if (next foo(` with next as the first operand. Group 1 is the method. */
+const NEXT_CALL = /\bnext\s+(\w+)/gi;
+const NEXT_AS_IF_CONDITION = /(?:^|[;{}])\s*if\s*\([!(\s]*next\s+(\w+)\s*\(/gi;
+
+/** Does `pattern` find this method in the code? X++ names are case-insensitive. */
+function namesMethod(code: string, pattern: RegExp, name: string): boolean {
+  const wanted = name.toLowerCase();
+  for (const m of code.matchAll(pattern)) if (m[1].toLowerCase() === wanted) return true;
+  return false;
+}
+
 /**
  * COC001 — Default parameter value copied into CoC wrapper signature.
  * Detects: inside an [ExtensionOf] class, a method that calls `next` (a CoC wrapper)
@@ -505,7 +516,7 @@ function checkCocDefaultParam(code: string): ValidationViolation[] {
     // platform ships 20 such classes (HRMAbsenceCode_AppSuite_Extension.findByJobId,
     // SalesLineType_ApplicationSuite_Extension.saveStockPurchaseLine, …). The
     // distinguishing mark is a call to next inside the body.
-    if (!new RegExp(`\\bnext\\s+${method.name}\\b`, 'i').test(method.body)) continue;
+    if (!namesMethod(method.body, NEXT_CALL, method.name)) continue;
     // Skip constructors (new()) — defaults there are intentional
     if (method.name.toLowerCase() === 'new') continue;
     // Skip parm* accessor methods (standard DataContract pattern: parmX(T _v = v))
@@ -1157,14 +1168,11 @@ function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationV
 
     if (method) {
       // X++ names are case-insensitive: `next Insert()` calls insert.
-      const nextCall = new RegExp(`\\bnext\\s+${method.name}\\b`, 'i').exec(clean);
-      if (nextCall) {
+      if (namesMethod(clean, NEXT_CALL, method.name)) {
         // `if (next foo())` (also `!next`, or next as the first operand) evaluates the
         // call on every path: the condition always runs, and the compiler accepts it.
         // Not `else if`, and not after `&&`/`||`, which short-circuit past it.
-        const nextIsIfCondition = new RegExp(
-          `(?:^|[;{}])\\s*if\\s*\\(\\s*[!(\\s]*next\\s+${method.name}\\s*\\(`, 'i',
-        ).test(clean);
+        const nextIsIfCondition = namesMethod(clean, NEXT_AS_IF_CONDITION, method.name);
         method.nexts.push({
           line: i + 1,
           excerpt: lines[i].trim(),

@@ -28,6 +28,12 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+## [1.29.0] — 2026-12-31
+
+Update all servers that share a symbol index together (see *Breaking*). Then rebuild the C# bridge
+(`d365fo-mcp update` offers it), extract the metadata again and rebuild the symbol index: several
+entries below take effect only then, and each of those says so.
+
 ### Breaking
 
 - **Update all servers that share a symbol index together; 1.28 and older cannot use an index
@@ -237,7 +243,8 @@ those are called out explicitly below.
   and cannot see the target package (it says when adding that reference would close a cycle).
   Any problem refuses the move. Refused for Microsoft models on either side and for models the
   workspace does not develop. Types from Microsoft packages are not read, so build both packages
-  afterwards. Not allowed inside `operations[]`, like rename-object.
+  afterwards. A resource or skill is refused too, because its content files would stay behind.
+  Not allowed inside `operations[]`, like rename-object.
 
 - **`d365fo_file(action="modify", operation="add-part")` adds a FactBox, info part or form part
   to a form or a form extension.** Nothing wrote `<Parts>` before, so a part on a form meant
@@ -324,7 +331,8 @@ those are called out explicitly below.
   back: only labels the file already has change, an empty text never clears one, a text with
   a line break is skipped (a label is one line), and each language is written through the
   normal label update. `dryRun=true` lists the changes and
-  writes nothing. Before, the round trip meant one `update` call per label.
+  writes nothing. Before, the round trip meant one `update` call per label. A server with
+  `MCP_SERVER_MODE=read-only` refuses `outputPath` and returns the export inline.
 
 - **`labels(action="create", params={externalize})` moves an object's hard-coded strings
   into labels, as a dry run unless asked to write.** `externalize` is the absolute path of an
@@ -335,7 +343,8 @@ those are called out explicitly below.
   padded for concatenation, or commented-out calls), and lists per text the label it would
   reuse (same text in the model) or create. Nothing is written until `dryRun=false`. Then each text goes through the
   same reuse-or-create path `d365fo_file` uses for raw label text, and the file gets the
-  references, everything else unchanged. Standard models are refused. The BP001 advice of
+  references, everything else unchanged. Standard models are refused, and so are files outside
+  the package folders and objects of models the workspace does not develop. The BP001 advice of
   `validate_code` names it.
 
 - **`run_systest_class(changedSince="<ref>")` picks and runs the test classes of a change
