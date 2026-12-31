@@ -57,8 +57,8 @@ describe('get_knowledge', () => {
 
   it('knows the two errors the evals met', () => {
     expect(lookupErrorFix('BPErrorEDTNotMigrated: CustGroup')?.fix.join(' ')).toContain('fieldIgnoreEdtRelation');
-    expect(lookupErrorFix("'pattern' is not declared.")?.title).toBe('Name Is Not Declared');
-    expect(lookupErrorFix('COC002 [ExtensionOf] class not declared final')?.title).not.toBe('Name Is Not Declared');
+    expect(lookupErrorFix("'pattern' is not declared.")?.title).toBe('NotDeclared');
+    expect(lookupErrorFix('COC002 [ExtensionOf] class not declared final')?.title ?? '').not.toMatch(/not ?declared/i);
   });
 });
 

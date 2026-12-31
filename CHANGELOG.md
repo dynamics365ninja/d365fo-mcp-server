@@ -28,6 +28,40 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+
+- **`validate_code` reports 18 more compile errors before the build.** They were found by
+  compiling about 250 small defects with xppc and looking which ones no rule reported; the
+  rules now catch 113 of them instead of 21. All 109,434 shipped files with X++ were checked
+  and none is reported. New rules: MOD002 (modifiers that exclude each other), MTH001–004
+  (parameters, `new`/`typeNew`, static and abstract methods, display and edit methods),
+  RET001 (return values), ATTR004 (`[DataMember]`, `[Replaceable]`), STM001–005 (`switch`,
+  misplaced `break`/`continue`/`retry`, a `;` after `if (…)`, a thrown text, `catch` after
+  `finally`), STR001 (index into a string), SEL022 (two `firstonly` hints, field lists of
+  `insert_recordset`, system fields in `update_recordset`), VAR002 (`var x = null`), EXT002
+  (what an extension class cannot contain), COC007 (name and arguments of `next`), EVT004
+  (header and intrinsics of event handlers). CS001 also reports the `?.` operator.
+- **COC004 reports a Chain of Command method that never calls `next`.** It reported a
+  conditional or a second `next`, but was silent when there was none. It asks the symbol index
+  whether the extended type has the method, so a new method of your own is left alone.
+- **`get_knowledge(kind="error")` and the build output explain 230 compiler messages.** The
+  message is recognised by the text the compiler uses, and the fix names the class, method and
+  type from your message. Before, 238 of the 249 messages we tested got no advice.
+
+### Fixed
+
+- **Compiler errors no longer get the advice of another error.** The lookup compared single
+  words, so two lock hints on one select were answered with "Add forupdate". An exact match
+  with the compiler's text now comes first.
+- **Wrong advice in the error help is corrected.** It recommended `int2Enum()` and the `?.`
+  operator, which X++ does not have, asked for a byte order mark that shipped object files do
+  not have, said that `next` may be left out when you replace a method (only `[Replaceable]`
+  methods allow that), and named knowledge topics that do not exist.
+- **The event handler topics state what the compiler accepts.** A sender or args parameter of a
+  specific type does not compile, `parmValidateResult()` is on `ValidateEventArgs` and not on
+  the declared `_e`, a post handler may return a value, and an extension of a form can handle
+  its events in instance methods. `coc-authoring` lists what an extension class cannot contain.
+
 ## [1.29.0] — 2026-12-31
 
 Update all servers that share a symbol index together (see *Breaking*). Then rebuild the C# bridge

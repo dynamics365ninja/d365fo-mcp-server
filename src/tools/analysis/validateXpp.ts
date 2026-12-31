@@ -61,6 +61,12 @@
  *   SEL020  update_recordset that sets a field from an aggregate of a join (setBasedCompileRules.ts)
  *   SEL021  group by or order by in update_recordset (setBasedCompileRules.ts)
  *
+ * Compile errors seen in the headers and tokens of one class (xppc 7.0.8358.21, found
+ * with npm run oracle:recall):
+ *   MOD002, MTH001 to MTH004, RET001, ATTR004   memberShapeRules.ts
+ *   STM001 to STM005, SEL022, VAR002, STR001    statementShapeRules.ts
+ *   EXT002, COC007, EVT004                      extensionShapeRules.ts
+ *
  * Runtime-only defects (compile cleanly, confirmed wrong on a runtime, Dec 2026):
  *   SEL012  next on a buffer fetched with select firstOnly
  *   SEL016  while select whose where tests no field of a selected buffer (evaluated once)
@@ -135,10 +141,15 @@ import {
   checkUpdateRecordsetAggregates,
 } from './setBasedCompileRules.js';
 import { checkMethodHeaders } from './methodShapeRules.js';
+import { checkMemberShapes, reporter } from './memberShapeRules.js';
+import { checkStatementShapes } from './statementShapeRules.js';
+import { checkExtensionShapes } from './extensionShapeRules.js';
+import { readMembers } from '../../utils/xppMembers.js';
 import { checkIndexOnUnsavedField } from './tableIndexRules.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { isTestClassInIndex, isTestClassSource } from './testClassContext.js';
-import { replaceableLookup } from './replaceableLookup.js';
+import { declaredMethodLookup, replaceableLookup } from './replaceableLookup.js';
+import { lookupTableDataMethod } from '../../knowledge/tableDataMethods.js';
 import {
   COMPILER_VERSION,
   acceptsArgumentCount,
@@ -1050,6 +1061,8 @@ export type ReplaceableLookup = (owner: string, method: string) => boolean | und
 /** What a rule may use beyond the source: lookups backed by the symbol index. */
 export interface RuleContext {
   isReplaceable?: ReplaceableLookup;
+  /** Does the type, or an ancestor, declare the method? undefined when the index cannot tell. */
+  declaresMethod?: ReplaceableLookup;
 }
 
 /**
@@ -1083,7 +1096,7 @@ function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationV
   let pendingHeader = '';
   let classBodyDepth: number | null = null;
   // The method currently being walked, if any.
-  let method: { name: string; bodyDepth: number; nexts: Array<{ line: number; excerpt: string; conditional: boolean }>; earlyReturn: number | null } | null = null;
+  let method: { name: string; line: number; bodyDepth: number; nexts: Array<{ line: number; excerpt: string; conditional: boolean }>; earlyReturn: number | null } | null = null;
 
   const closeMethod = (): void => {
     if (!method) return;
@@ -1109,6 +1122,26 @@ function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationV
       ? ` This does not apply when the base method is [Replaceable]: check it with ` +
         `get_object_info("${targetName}"), or run validate_code with the symbol index available.`
       : '';
+
+    // No `next` at all. Only a wrapper needs one, so the target must be known to have the
+    // method: a data method every table has, or a row in the index.
+    if (nexts.length === 0 && classOrTable && targetName) {
+      const tableMethod = /^tablestr$/i.test(targetKind) ? lookupTableDataMethod(name) : undefined;
+      const wraps = (tableMethod !== undefined && tableMethod.cocEligible !== false)
+        || ctx?.declaresMethod?.(targetName, name) === true;
+      if (wraps) {
+        violations.push({
+          rule: 'COC004',
+          severity: 'error',
+          line: method.line,
+          excerpt: `${targetName}.${name}`,
+          fix:
+            `${targetName} has a method ${name}, so this one wraps it, and it never calls "next ${name}(…)": ` +
+            '"Chain of command method must contain one next call". Call it exactly once, outside any condition. ' +
+            'If you meant a method of your own, give it another name.' + replaceableNote,
+        });
+      }
+    }
 
     for (const n of nexts) {
       if (n.conditional) {
@@ -1204,7 +1237,7 @@ function checkCocNextUnconditional(code: string, ctx?: RuleContext): ValidationV
             .trim();
           const decl = METHOD_HEADER.exec(header);
           if (decl && decl[1].toLowerCase() !== 'new') {
-            method = { name: decl[1], bodyDepth: classBodyDepth + 1, nexts: [], earlyReturn: null };
+            method = { name: decl[1], line: i + 1, bodyDepth: classBodyDepth + 1, nexts: [], earlyReturn: null };
           }
         }
         depth++;
@@ -1569,6 +1602,11 @@ function checkCSharpIsms(code: string): ValidationViolation[] {
     {
       re: /\?\?/g,
       fix: 'X++ has no null-coalescing operator (??) — value types hold null-EQUIVALENT values (0, empty string, 1900-01-01); test explicitly.',
+    },
+    {
+      // `x ? .5 : 1` is a real.
+      re: /\?\.(?!\d)/g,
+      fix: 'X++ has no null-conditional operator (?.) — test first: if (obj) { obj.method(); }.',
     },
     {
       re: /\bstring\s+\w+\s*[;=]/g,
@@ -3584,6 +3622,21 @@ function checkDelegateShape(code: string): ValidationViolation[] {
   return violations;
 }
 
+/**
+ * The rules that need the members of the class: its fields, its methods and their
+ * headers. One group, so the source is read once.
+ */
+function checkCompileShapes(code: string): ValidationViolation[] {
+  const violations: ValidationViolation[] = [];
+  const masked = maskStringsAndComments(code);
+  const members = readMembers(masked);
+  const report = reporter(code, violations);
+  checkMemberShapes(members, report);
+  checkStatementShapes(masked, members, report);
+  checkExtensionShapes(members, report);
+  return violations;
+}
+
 const XPP_RULES: Array<(code: string, ctx?: RuleContext) => ValidationViolation[]> = [
   checkTodayDeprecated,
   checkNextAfterFirstOnly,
@@ -3645,6 +3698,7 @@ const XPP_RULES: Array<(code: string, ctx?: RuleContext) => ValidationViolation[
   checkTestMethodWithoutAssert,
   checkReservedIdentifiers,
   checkVarAndConstDeclarations,
+  checkCompileShapes,
 ];
 
 const REPORT_XML_RULES = [
@@ -3912,7 +3966,7 @@ export function ruleContextFor(
   if (!/\[\s*ExtensionOf\s*\(/i.test(code)) return undefined;
   try {
     const db = symbolIndex?.getReadDb?.();
-    return db ? { isReplaceable: replaceableLookup(db) } : undefined;
+    return db ? { isReplaceable: replaceableLookup(db), declaresMethod: declaredMethodLookup(db) } : undefined;
   } catch {
     return undefined; // index unavailable: COC004 says it cannot tell
   }

@@ -59,3 +59,29 @@ export function replaceableLookup(db: DbLike): ReplaceableLookup {
     return answer;
   };
 }
+
+/**
+ * Does the class or table, or an ancestor, declare the method? COC004 asks before it
+ * reports a missing `next`: a method the target does not have is a new one and needs none.
+ * Private methods do not count: a wrapper with that name is a new method as well.
+ */
+export function declaredMethodLookup(db: DbLike): ReplaceableLookup {
+  return (owner, method) => {
+    try {
+      const canonical = canonicalSymbolName(db, owner, OWNER_TYPES);
+      if (!canonical) return undefined;
+      const stmt = db.prepare(
+        `SELECT source, source_snippet FROM symbols
+         WHERE type = 'method' AND parent_name = ? AND name = ? COLLATE NOCASE
+         LIMIT 1`,
+      );
+      for (const type of [canonical, ...inheritanceAncestors(db, canonical)]) {
+        const row = stmt.get(type, method) as { source?: string | null; source_snippet?: string | null } | undefined;
+        if (row) return !/\bprivate\b/i.test((row.source || row.source_snippet || '').split('{', 1)[0]);
+      }
+      return false;
+    } catch {
+      return undefined; // index unavailable: cannot say
+    }
+  };
+}
