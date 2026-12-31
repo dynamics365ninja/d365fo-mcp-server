@@ -53,7 +53,7 @@ import { resolvePackageNameAsModel, resolveWriteTarget } from './resolveWriteTar
 import { crossModelWriteRefusal, standDownNotice } from '../../utils/crossModelWriteGuard.js';
 import { readOnlyModelRefusal } from '../../utils/metadataRoots.js';
 import { resolveAnchorModel, resolveModelDependency } from './writeAnchorGuard.js';
-import { xppMethodSourceForXml } from '../../utils/xppFormat.js';
+import { withBlankLineAfterMethods, xppMethodSourceForXml } from '../../utils/xppFormat.js';
 import { bridgeValidateAfterWrite, canBridgeCreate, bridgeCreateObject, bridgeCreateSmartTable, isBridgeFailure, describeBridgeFailure, rejectedBridgeInput } from '../../bridge/index.js';
 import type { BridgeFailure } from '../../bridge/index.js';
 import * as debouncedRefresh from '../../bridge/debouncedRefresh.js';
@@ -2380,15 +2380,7 @@ async function runCreate(
       }
     }
 
-    // Safety net: ensure every pair of adjacent </Method>…<Method> is separated by
-    // exactly one blank line. This guards against xmlContent supplied by callers
-    // (e.g. from generate or generate_d365fo_xml) that might already be
-    // correct, or against edge-cases in the generator that produces no blank line.
-    // The replacement is idempotent: \n\n\n → \n\n (no double-blank lines created).
-    xmlContent = xmlContent.replace(
-      /<\/Method>\n(\t*)<Method>/g,
-      '</Method>\n\n$1<Method>'
-    );
+    xmlContent = withBlankLineAfterMethods(xmlContent);
 
     // #35: the template writer knows a FIXED property list too — anything else the
     // caller passed lands nowhere. Reconcile before the write so a repairable

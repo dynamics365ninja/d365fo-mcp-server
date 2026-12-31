@@ -336,7 +336,7 @@ export function buildAxTableXml(
     : `\t\t<Methods>\n${methodsFromSource
         .map(m =>
           `\t\t\t<Method>\n\t\t\t\t<Name>${m.name}</Name>\n` +
-          `\t\t\t\t<Source><![CDATA[\n${m.source ?? ''}\n\n]]></Source>\n\t\t\t</Method>`)
+          `\t\t\t\t<Source><![CDATA[\n${(m.source ?? '').trimEnd()}\n\n]]></Source>\n\t\t\t</Method>`)
         .join('\n')}\n\t\t</Methods>`;
 
   return `<?xml version="1.0" encoding="utf-8"?>

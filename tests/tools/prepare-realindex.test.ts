@@ -153,6 +153,15 @@ describe('prepare_create with a real index', () => {
     expect(text).toContain('CustParameters');       // similar object via idx_type_name
     expect(text).toContain('AccountNum');           // EDT suggestion via idx_type_name
   });
+
+  it('matches a word of the name only where a word starts', async () => {
+    const similar = async (objectName: string) => {
+      const result = await prepareCreateTool(req('prepare_create', { goal: 'x', objectName, objectType: 'table' }), context);
+      return (result.content?.[0]?.text ?? '').split('### Similar existing objects')[1].split('###')[0];
+    };
+    expect(await similar('ContosoParameters')).toContain('CustParameters');
+    expect(await similar('ContosoMeters')).not.toContain('CustParameters');
+  });
 });
 
 describe('searchLabels language routing', () => {

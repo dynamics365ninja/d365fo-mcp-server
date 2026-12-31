@@ -455,7 +455,7 @@ export class XmlTemplateGenerator {
               m =>
                 `\t\t\t<Method>\n\t\t\t\t<Name>${m.name}</Name>\n\t\t\t\t<Source><![CDATA[\n${reindentXppSource(ensureXppDocComment(m.source))}\n\n]]></Source>\n\t\t\t</Method>`
             )
-            .join('\n\n')}\n\t\t</Methods>\n`;
+            .join('\n')}\n\t\t</Methods>\n`;
 
     return `<?xml version="1.0" encoding="utf-8"?>
 <AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">

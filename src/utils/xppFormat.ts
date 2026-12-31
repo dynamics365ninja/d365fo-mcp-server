@@ -315,6 +315,23 @@ export function xppMethodSourceForXml(source: string, baseDepth = 1): string {
 }
 
 /**
+ * AOT XML in which every method ends with a blank line, so that the editor shows one between
+ * methods. It belongs inside `<Source>`; the XML between two `<Method>` elements never has one.
+ * A class declaration needs none, and longer gaps are left alone.
+ */
+export function withBlankLineAfterMethods(xml: string): string {
+  return xml.replace(
+    /(<Method>\s*<Name>([^<]*)<\/Name>\s*<Source><!\[CDATA\[)([\s\S]*?)(\]\]><\/Source>)/g,
+    (whole, open: string, name: string, source: string, close: string) => {
+      const body = source.trimEnd();
+      if (name === 'classDeclaration' || body === '' || source.slice(body.length).split('\n').length > 2) return whole;
+      const eol = xml.includes('\r\n') ? '\r\n' : '\n';
+      return `${open}${body}${eol}${eol}${close}`;
+    },
+  );
+}
+
+/**
  * The indent level (in 4-space units) Visual Studio writes a method at, by where the method lives.
  *
  * A class or table method sits one level in. A FORM nests its methods inside <SourceCode>, and the

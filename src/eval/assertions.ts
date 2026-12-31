@@ -184,6 +184,16 @@ export function leftoverLabels(modelDir: string): string[] {
   return [...new Set(ids)];
 }
 
+/** X++ that builds generated for data entities no longer in the sandbox. No build removes it. */
+export function leftoverGeneratedSources(modelDir: string): string[] {
+  const dir = path.join(path.dirname(modelDir), 'bin', 'GeneratedXppSource');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(f => {
+    const entity = /^DataEntityView_(\w+)\+__Persister__\.xpp$/.exec(f)?.[1];
+    return entity !== undefined && !fs.existsSync(path.join(modelDir, 'AxDataEntityView', `${entity}.xml`));
+  });
+}
+
 async function checkObject(modelDir: string, expectation: ObjectExpectation): Promise<string[]> {
   const { object } = expectation;
   const files = findObjects(modelDir, object);

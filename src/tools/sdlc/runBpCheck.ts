@@ -614,6 +614,7 @@ function structuredBp(
   model: string,
   checked: number,
   notChecked: number,
+  uncheckable: Array<{ names: string[] }>,
   delta: KeyedDelta<ParsedBpFinding> | undefined,
   facts: ListFacts,
   listed: ReplyFinding[],
@@ -629,6 +630,7 @@ function structuredBp(
     model,
     checked,
     notChecked,
+    ...(uncheckable.length > 0 ? { notCheckable: uncheckable.reduce((n, kind) => n + kind.names.length, 0) } : {}),
     ...(delta ? { newFindings: delta.fresh.length, knownFindings: delta.knownCount } : {}),
     ...facts,
     findings: listed.map(({ finding, known }) => ({ ...entry(finding), ...(known ? { known: true } : {}) })),
@@ -1236,7 +1238,7 @@ export const runBpCheckTool = async (
                   (withRaw ? renderFindingsSection(combined) : findingsSection(fresh))) +
               parity.notes[0],
           }],
-          structuredContent: structuredBp(modelName, 1, 0, view?.delta, facts, listed),
+          structuredContent: structuredBp(modelName, 1, 0, uncheckable, view?.delta, facts, listed),
         };
       });
     }
@@ -1308,7 +1310,7 @@ export const runBpCheckTool = async (
             : '') +
           `\n\n${groupsOf(listed, withRaw).join('\n\n')}`
       }],
-      structuredContent: structuredBp(modelName, runTargets.length - notRunCount, notRunCount, view?.delta, facts, listed),
+      structuredContent: structuredBp(modelName, runTargets.length - notRunCount, notRunCount, uncheckable, view?.delta, facts, listed),
       ...(notRunCount > 0 ? { isError: true } : {}),
     }));
   } catch (error: any) {

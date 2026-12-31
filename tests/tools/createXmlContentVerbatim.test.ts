@@ -233,6 +233,26 @@ describe('xmlContent over an existing object', () => {
     expect(r.text).not.toContain('BP defaults');
   });
 
+  it('adds no blank line between the methods', async () => {
+    const method = (name: string) =>
+      `\t\t\t<Method>\n\t\t\t\t<Name>${name}</Name>\n\t\t\t\t<Source><![CDATA[\n    public void ${name}()\n    {\n    }\n\n]]></Source>\n\t\t\t</Method>`;
+    const table = lf(TABLE).replace(/\t\t<Methods \/>|\t\t<Methods>[\s\S]*?<\/Methods>/,
+      `\t\t<Methods>\n${method('insert')}\n${method('update')}\n\t\t</Methods>`);
+    expect(table).toContain('update');
+    const r = await write('table', 'ContosoRentStaging', { xmlContent: table, overwrite: true }, TABLE);
+    expect(r.xml).toBe(table);
+  });
+
+  it('ends each method with the blank line the editor shows between methods', async () => {
+    const table = (gap: string) => lf(TABLE).replace(/\t\t<Methods \/>|\t\t<Methods>[\s\S]*?<\/Methods>/,
+      `\t\t<Methods>\n\t\t\t<Method>\n\t\t\t\t<Name>insert</Name>\n\t\t\t\t<Source><![CDATA[\n    void insert()\n    {\n    }${gap}]]></Source>\n\t\t\t</Method>\n\t\t</Methods>`);
+    for (const gap of ['', '\n', '\n\n']) {
+      files.clear();
+      const r = await write('table', 'ContosoRentStaging', { xmlContent: table(gap), overwrite: true }, TABLE);
+      expect(r.xml).toBe(table('\n\n'));
+    }
+  });
+
   it('writes a menu item as sent', async () => {
     const r = await write('menu-item-action', 'ContosoRentPost', { xmlContent: MENU_ITEM, overwrite: true }, MENU_ITEM);
     expect(r.isError, r.text).toBeFalsy();

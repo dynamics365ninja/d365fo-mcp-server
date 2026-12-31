@@ -17,7 +17,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseArgs } from 'util';
 import { readSessionLog } from '../cli/session/sessionLog.js';
-import { leftoverLabels, sandboxResidue } from './assertions.js';
+import { leftoverGeneratedSources, leftoverLabels, sandboxResidue } from './assertions.js';
 import {
   DEFECT_CLASSES, evaluateRun, readRuns, reasons, renderReport, type DefectClass, type Effort,
 } from './run.js';
@@ -123,6 +123,8 @@ async function main(argv: string[]): Promise<number> {
     console.log(residue.length === 0 ? 'Sandbox is clean.' : `Sandbox holds ${residue.length} object(s):\n${residue.join('\n')}`);
     const labels = leftoverLabels(modelDir);
     if (labels.length > 0) console.log(`Note: its label files hold ${labels.length} label(s) that a task may reuse: ${labels.join(', ')}`);
+    const generated = leftoverGeneratedSources(modelDir);
+    if (generated.length > 0) console.log(`Note: bin/GeneratedXppSource holds ${generated.length} file(s) of deleted data entities: ${generated.join(', ')}`);
     return residue.length === 0 ? 0 : 1;
   }
 

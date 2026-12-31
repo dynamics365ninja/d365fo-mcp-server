@@ -114,7 +114,20 @@ those are called out explicitly below.
 - **Creating a table names every property it set by itself,** read from the finished file. The
   reply listed five of them.
 - **The contract of a scaffolded report starts its members lower case,** so a parameter
-  `CustGroupId` no longer gives `CustGroupId CustGroupId`.
+  `CustGroupId` no longer gives `CustGroupId CustGroupId`. The code that reads the
+  parameters is a comment until the query is written, so xppbp no longer reports a
+  `BPLocalVariableNotUsed` for each of them.
+- **Methods are always one blank line apart in the editor.** The methods a form pattern
+  brings and those of XML sent in `xmlContent` could follow each other directly, and a table
+  created with `properties.methods` got two blank lines. The blank line is now always at the
+  end of the method's source, where Visual Studio keeps it, and no longer also between the
+  `<Method>` elements, where it never is.
+- **Deleting a data entity also removes the X++ a build generated for it**
+  (`bin/GeneratedXppSource`). No build removes that file.
+- **`run_bp_check` counts the objects xppbp cannot check** in the new result field
+  `notCheckable`. Only the text named them.
+- **`prepare(mode="create")` finds similar objects by whole words:** a name with "Live" got
+  `RetailDeliveryMode` as an example.
 - **Smaller corrections:** `delete` offers an undo only in a git repository, a create with
   `addToProject=false` no longer asks for the project entry, a search for several labels says
   once that the search budget is used up, a preview from `d365fo_file(action="generate")`
