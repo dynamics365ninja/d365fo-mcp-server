@@ -28,6 +28,12 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+## [1.29.0] — 2026-12-31
+
+Update all servers that share a symbol index together (see *Breaking*). Then rebuild the C# bridge
+(`d365fo-mcp update` offers it), extract the metadata again and rebuild the symbol index: several
+entries below take effect only then, and each of those says so.
+
 ### Breaking
 
 - **Update all servers that share a symbol index together; 1.28 and older cannot use an index
