@@ -482,8 +482,8 @@ export interface OperationRecord {
 }
 
 /**
- * The most recent operations of the environment, newest first. Read-only, asked once without
- * retries, for status displays that must stay quick.
+ * The most recent operations of the environment, newest first. Read-only and without retries,
+ * for status displays that must stay quick; asked a second time only for an unknown column.
  */
 export async function recentOperations(client: DataverseClient, top = 15): Promise<OperationRecord[]> {
   const read = (optional = '') => call(client, 'GET',
