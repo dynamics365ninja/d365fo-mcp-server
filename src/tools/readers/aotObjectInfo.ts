@@ -48,6 +48,16 @@ export const AX_OBJECT_KINDS: Readonly<Record<string, AxKind[]>> = {
   workflow: WORKFLOW_KINDS,
   tile: [{ folder: 'AxTile', symbolTypes: ['tile'], title: 'Tile' }],
   kpi: [{ folder: 'AxKPI', symbolTypes: ['kpi'], title: 'KPI' }],
+  cue: [
+    { folder: 'AxPartCue', symbolTypes: ['cue'], title: 'Cue' },
+    { folder: 'AxPartCueGroup', symbolTypes: ['cue-group'], title: 'Cue group' },
+  ],
+  aggregate: [
+    { folder: 'AxAggregateMeasurement', symbolTypes: ['aggregate-measurement'], title: 'Aggregate measurement' },
+    { folder: 'AxAggregateDimension', symbolTypes: ['aggregate-dimension'], title: 'Aggregate dimension' },
+    { folder: 'AxAggregateDataEntity', symbolTypes: ['aggregate-data-entity'], title: 'Aggregate data entity' },
+  ],
+  skill: [{ folder: 'AxSkill', symbolTypes: ['skill'], title: 'Business skill' }],
   'service-group': [{ folder: 'AxServiceGroup', symbolTypes: ['service-group'], title: 'Service group' }],
 };
 
@@ -234,6 +244,9 @@ export const viewExtensionInfoTool = makeAxExtensionInfoTool('view-extension');
 export const menuItemExtensionInfoTool = makeAxExtensionInfoTool('menu-item-extension');
 export const tileInfoTool = makeAxObjectInfoTool('tile');
 export const kpiInfoTool = makeAxObjectInfoTool('kpi');
+export const cueInfoTool = makeAxObjectInfoTool('cue');
+export const aggregateInfoTool = makeAxObjectInfoTool('aggregate');
+export const skillInfoTool = makeAxObjectInfoTool('skill');
 export const serviceGroupInfoTool = makeAxObjectInfoTool('service-group');
 
 // ---------------------------------------------------------------------------

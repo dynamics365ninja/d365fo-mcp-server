@@ -9,12 +9,9 @@
  */
 import { maskXpp } from '../../utils/xppLexer.js';
 import type { ValidationViolation } from './validateXpp.js';
+import { lineNumber } from '../../utils/lineNumber.js';
 
 const LEARN_REF = 'https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/';
-
-function lineNumber(code: string, index: number): number {
-  return code.slice(0, index).split('\n').length;
-}
 
 /**
  * Blank the regions where `%` is macro syntax rather than an operator: #define

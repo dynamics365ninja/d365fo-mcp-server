@@ -3,12 +3,12 @@
  *
  * A table field with SaveContents = No has no database column. From 10.0.50 the compiler
  * rejects an index that contains one (IndexCannotContainVirtualField); before that, the
- * index failed or lost the field at database synchronization. Of 18,474 shipped tables 163
- * have such a field, and the only index that names one is disabled, so a disabled index is
- * not reported.
+ * index failed or lost the field at database synchronization. A disabled index is rejected
+ * too (xppc 7.0.8358.21), although one of the 18,858 shipped tables still has one.
  * https://learn.microsoft.com/dynamics365/fin-ops-core/fin-ops/get-started/whats-new-platform-updates-10-0-50
  */
 import { firstChild, parseNodes, textValueOf, type XmlNode } from '../../utils/xmlNodeTree.js';
+import { lineNumber } from '../../utils/lineNumber.js';
 import type { ValidationViolation } from './validateXpp.js';
 
 export function checkIndexOnUnsavedField(code: string): ValidationViolation[] {
@@ -26,17 +26,16 @@ export function checkIndexOnUnsavedField(code: string): ValidationViolation[] {
     .map(f => value(f, 'Name').toLowerCase()));
   const violations: ValidationViolation[] = [];
   for (const index of children(firstChild(root, 'Indexes'), 'AxTableIndex')) {
-    if (value(index, 'Enabled') === 'No') continue;
     for (const field of children(firstChild(index, 'Fields'), 'AxTableIndexField')) {
       const name = value(field, 'DataField');
       if (!unsaved.has(name.toLowerCase())) continue;
       violations.push({
         rule: 'XML013',
         severity: 'error',
-        line: code.slice(0, field.start).split('\n').length,
+        line: lineNumber(code, field.start),
         excerpt: `index "${value(index, 'Name')}": field ${name} has SaveContents = No`,
         fix: `${name} has no database column, so it cannot be part of an index (the compiler rejects it ` +
-          'from 10.0.50 on: IndexCannotContainVirtualField). Remove it from the index, or set ' +
+          'from 10.0.50 on, also when the index is disabled: IndexCannotContainVirtualField). Remove it from the index, or set ' +
           'SaveContents to Yes.',
       });
     }

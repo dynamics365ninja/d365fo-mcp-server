@@ -255,6 +255,7 @@ describe('aggregate data entity XML has the shipped shape', () => {
     expect(b({ fields: [{ name: 'F', measure: 'M', attribute: 'A' }] })).toThrow(/exactly one of measure/);
     expect(b({ fields: [{ name: 'F', measure: 'M', dimension: 'D' }] })).toThrow(/takes no dimension/);
     expect(b({ measureGroup: undefined })).toThrow(/needs measureGroup/);
+    expect(b({ fields: [{ name: 'F', measure: 'M' }] })).toThrow(/needs edt/);
     expect(b({ keyFields: ['Nope'] })).toThrow(/not one of the entity's fields/);
     expect(b({ isPublic: true, publicEntityName: 'R', publicCollectionName: 'Rs' })).toThrow(/needs keyFields/);
     expect(b({ isPublic: true, keyFields: ['RentalId'] })).toThrow(/publicEntityName and publicCollectionName/);
@@ -267,7 +268,7 @@ describe('create writes the aggregate objects into their folders', () => {
     expect(d.isError, d.content[0].text as string).toBeFalsy();
     const e = await createInContoso('aggregate-data-entity', 'ContosoRentalAggregateEntity', {
       measurement: 'ContosoRentalMeasure', measureGroup: 'ContosoRentalMeasureGroup',
-      fields: [{ name: 'RentalAmount', measure: 'RentalAmount' }],
+      fields: [{ name: 'RentalAmount', measure: 'RentalAmount', edt: 'AmountMST' }],
     });
     expect(e.isError, e.content[0].text as string).toBeFalsy();
     const paths = [...files.keys()];

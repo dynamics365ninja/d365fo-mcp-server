@@ -22,6 +22,7 @@ const PROJECT_XML = [
 
 // Every spelling of the one project file reads the same text, as on Windows.
 vi.mock('fs/promises', () => ({
+  stat: vi.fn(async () => ({ size: PROJECT_XML.length, mtimeMs: 0, ctimeMs: 0 })),
   readFile: vi.fn(async (p: string) => {
     if (path.win32.normalize(p.replace(/\//g, '\\')).toLowerCase() === 'k:\\vsprojects\\contosocore\\contosocore.rnrproj') return PROJECT_XML;
     throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });

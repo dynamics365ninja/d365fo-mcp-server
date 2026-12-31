@@ -139,8 +139,8 @@ describe('prepare(create) grounds an extension in its base object', () => {
  *
  * Both come from one fact about the index: an extension row does NOT carry
  * `parent_name IS NULL`. It records the object it EXTENDS there instead — all 278
- * enum extensions in a production index do. Every helper in symbolLookup requires
- * the NULL, so extensions are invisible to all of them.
+ * enum extensions in a production index do. A lookup that requires the NULL does not
+ * see them, so symbolLookup drops that condition for a name with a dot.
  *
  * Consequences, both measured against a real index:
  *   • `prepare` answered "greenfield" for NumberSeqModule.ConDemoRent while 25
@@ -163,7 +163,7 @@ describe('prepare(create) sees extension rows (#995)', () => {
       all: vi.fn((..._p: unknown[]) => {
         if (sql.includes('parent_name IS NULL')) return [];
         if (sql.includes('parent_name = ?')) return opts.siblings ?? [];
-        if (sql.includes('parent_name IS NOT NULL')) return opts.taken ?? [];
+        if (sql.includes('s.name = ?')) return opts.taken ?? [];
         return [];
       }),
       get: vi.fn(() => undefined),
@@ -205,11 +205,8 @@ describe('prepare(create) sees extension rows (#995)', () => {
     expect(text).toContain('Kitting');
   });
 
-  it('does not run the child probe for an undotted name', async () => {
-    const db = extensionAwareDb();
-    await runWith(db, 'ImportParameters', 'table');
-    const childProbes = (db.prepare as any).mock.calls
-      .filter((c: unknown[]) => String(c[0]).includes('parent_name IS NOT NULL'));
-    expect(childProbes).toHaveLength(0);
+  it('looks only at top-level objects for a name without a dot', async () => {
+    const db = extensionAwareDb({ taken: [{ name: 'ImportParameters', type: 'method', model: 'X', extends_class: null, file_path: null }] });
+    expect(await runWith(db, 'ImportParameters', 'table')).not.toContain('already exists as method');
   });
 });

@@ -52,6 +52,7 @@ import {
   platformVersions,
   type PlatformPatternDefinition,
 } from '../knowledge/formPatterns/platform.js';
+import { findControlElementOrderViolations } from './formControlElementOrder.js';
 import { matchPlatformPattern, type PatternTarget, type PlatformIssueKind } from './platformPatternMatcher.js';
 
 // Types
@@ -320,6 +321,25 @@ export function validateFormTree(facts: FormFacts): FormPatternReport {
 }
 
 /** Parse AxForm XML and validate it against the platform pattern definitions. */
+/**
+ * Remove the properties the platform does not see. The metadata reader drops an element
+ * that comes after one it belongs before, so the compiler checks the pattern against the
+ * default value: a shipped form has HeightMode after Pattern, and its value is ignored.
+ * validate_code reports the order itself (XML010).
+ */
+function forgetDroppedProperties(controls: FormControlNode[], xml: string): void {
+  const dropped = new Map<string, string[]>();
+  for (const v of findControlElementOrderViolations(xml)) {
+    if (v.kind === 'order') dropped.set(v.controlName, [...(dropped.get(v.controlName) ?? []), v.element]);
+  }
+  if (!dropped.size) return;
+  const visit = (node: FormControlNode): void => {
+    for (const element of dropped.get(node.name) ?? []) delete node.properties[element];
+    node.children.forEach(visit);
+  };
+  controls.forEach(visit);
+}
+
 export async function validateFormPatternXml(xml: string): Promise<FormPatternReport> {
   const parser = new Parser({ explicitArray: false, mergeAttrs: true, trim: true });
   let parsed: any;
@@ -357,6 +377,7 @@ export async function validateFormPatternXml(xml: string): Promise<FormPatternRe
   }
 
   const design = walkFormDesign(axForm.Design);
+  forgetDroppedProperties(design.controls, xml);
 
   let dataSourceCount = 0;
   const dataSourcesNode = axForm.DataSources;

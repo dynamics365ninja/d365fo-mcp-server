@@ -165,7 +165,7 @@ export function buildAxAggregateDataEntityXml(name: string, properties?: Record<
   const defaultGroup = isBlank(p.measureGroup) ? '' : aotName(p.measureGroup, 'measureGroup');
 
   const raw = list(p.fields).map(f => (f ?? {}) as Record<string, unknown>);
-  if (!raw.length) refuse('properties.fields is REQUIRED: [{name, measure | attribute, measureGroup?, dimension?, edt?, label?}]');
+  if (!raw.length) refuse('properties.fields is REQUIRED: [{name, measure | attribute, edt, measureGroup?, dimension?, label?}]');
   const seen = new Set<string>();
   const fields = raw.map(f => {
     const fieldName = aotName(f.name, 'field name');
@@ -179,6 +179,8 @@ export function buildAxAggregateDataEntityXml(name: string, properties?: Record<
     if (hasMeasure && !isBlank(f.dimension)) refuse(`field '${fieldName}' is a measure, so it takes no dimension`);
     const group = isBlank(f.measureGroup) ? defaultGroup : aotName(f.measureGroup, `measureGroup of '${fieldName}'`);
     if (!group) refuse(`field '${fieldName}' needs measureGroup (or give properties.measureGroup for all fields)`);
+    // xppc: "The Extended Data Type property of 'X' must not be empty".
+    if (isBlank(f.edt ?? f.extendedDataType)) refuse(`field '${fieldName}' needs edt: the compiler rejects an aggregate field without one`);
     const d = '\t\t\t<d3p1:';
     return (
       `\t\t<AxAggregateDataEntityField xmlns:d3p1="Microsoft.Dynamics.AX.Metadata.V2"\n` +
@@ -187,9 +189,7 @@ export function buildAxAggregateDataEntityXml(name: string, properties?: Record<
       opt('\t\t\t', 'Label', f.label) +
       (hasAttribute ? `${d}Attribute>${aotName(f.attribute, `attribute of '${fieldName}'`)}</d3p1:Attribute>\n` : '') +
       (isBlank(f.dimension) ? '' : `${d}Dimension>${aotName(f.dimension, `dimension of '${fieldName}'`)}</d3p1:Dimension>\n`) +
-      (isBlank(f.edt ?? f.extendedDataType)
-        ? ''
-        : `${d}ExtendedDataType>${aotName(f.edt ?? f.extendedDataType, `edt of '${fieldName}'`)}</d3p1:ExtendedDataType>\n`) +
+      `${d}ExtendedDataType>${aotName(f.edt ?? f.extendedDataType, `edt of '${fieldName}'`)}</d3p1:ExtendedDataType>\n` +
       (hasMeasure ? `${d}Measure>${aotName(f.measure, `measure of '${fieldName}'`)}</d3p1:Measure>\n` : '') +
       `${d}MeasureGroup>${group}</d3p1:MeasureGroup>\n` +
       `\t\t</AxAggregateDataEntityField>\n`

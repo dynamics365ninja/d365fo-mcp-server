@@ -66,6 +66,8 @@ export interface WalkOptions {
   packages?: readonly string[];
   /** Stop after this many files (0 = no limit). Applied after filtering. */
   limit?: number;
+  /** Read only every `count`-th file, starting at `index`: the share of one worker. */
+  shard?: { index: number; count: number };
   /** Root override; defaults to PACKAGES_ROOT (or FIXTURE_ROOT when `dry`). */
   root?: string;
 }
@@ -87,6 +89,7 @@ export function* walkAot(options: WalkOptions = {}): Generator<AotFile> {
   const wantPackages = options.packages ? new Set(options.packages) : undefined;
   const limit = options.limit ?? 0;
   let emitted = 0;
+  let seen = 0;
 
   if (!fs.existsSync(root)) {
     throw new Error(
@@ -114,6 +117,7 @@ export function* walkAot(options: WalkOptions = {}): Generator<AotFile> {
         const typeDir = path.join(modelDir, type);
         for (const entry of safeFiles(typeDir)) {
           if (!entry.toLowerCase().endsWith('.xml')) continue;
+          if (options.shard && seen++ % options.shard.count !== options.shard.index) continue;
           let xml: string;
           try {
             xml = fs.readFileSync(path.join(typeDir, entry), 'utf-8');
