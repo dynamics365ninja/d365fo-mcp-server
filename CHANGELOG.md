@@ -97,8 +97,10 @@ those are called out explicitly below.
   replacement key. A table with more than 12 field groups lists their names only;
   `options:{"compact":false}` adds the fields.
 - **`get_object_info` reads `includeCocTemplate`,** the option its own hint recommends for a
-  method. It was dropped before the method was read. The template names the class and gives the
-  wrapper the access of its target; without `protected` it did not compile.
+  method. It was dropped before the method was read. The template names the object with
+  the function for its kind (`tableStr`, `viewStr`, `dataEntityViewStr`, `mapStr`) and gives
+  the wrapper the access of its target; without `protected` it did not compile. A method of
+  a map gets a template too.
 - **The best-practice step of a build names the objects xppbp does not check.** Only
   `run_bp_check` said so.
 - **Advice in generated code is correct:** the event handler points to `DataEventHandler` for
@@ -126,6 +128,8 @@ those are called out explicitly below.
   (`bin/GeneratedXppSource`). No build removes that file.
 - **`run_bp_check` counts the objects xppbp cannot check** in the new result field
   `notCheckable`. Only the text named them.
+- **`run_bp_check` says where a finding of severity Information is.** Those lines of xppbp
+  were not read, so the reply could only count the rule and had no path for it.
 - **`prepare(mode="create")` finds similar objects by whole words:** a name with "Live" got
   `RetailDeliveryMode` as an example.
 - **Smaller corrections:** `delete` offers an undo only in a git repository, a create with

@@ -124,7 +124,7 @@ async function main(argv: string[]): Promise<number> {
     const labels = leftoverLabels(modelDir);
     if (labels.length > 0) console.log(`Note: its label files hold ${labels.length} label(s) that a task may reuse: ${labels.join(', ')}`);
     const generated = leftoverGeneratedSources(modelDir);
-    if (generated.length > 0) console.log(`Note: bin/GeneratedXppSource holds ${generated.length} file(s) of deleted data entities: ${generated.join(', ')}`);
+    if (generated.length > 0) console.log(`Note: bin/GeneratedXppSource holds ${generated.length} file(s) an earlier build made for data entities that are not in the model: ${generated.join(', ')}`);
     return residue.length === 0 ? 0 : 1;
   }
 

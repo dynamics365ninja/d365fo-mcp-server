@@ -184,7 +184,10 @@ export function leftoverLabels(modelDir: string): string[] {
   return [...new Set(ids)];
 }
 
-/** X++ that builds generated for data entities no longer in the sandbox. No build removes it. */
+/**
+ * X++ that builds generated for data entities that are not in the sandbox: deleted ones, and those
+ * of other models that a class extended. No build removes it.
+ */
 export function leftoverGeneratedSources(modelDir: string): string[] {
   const dir = path.join(path.dirname(modelDir), 'bin', 'GeneratedXppSource');
   if (!fs.existsSync(dir)) return [];
