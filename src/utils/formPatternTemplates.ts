@@ -514,7 +514,8 @@ ${tabFieldControls}\t\t\t\t\t\t\t\t</Controls>
       ? `\t\t<Caption xmlns="">${caption}</Caption>\n`
       : '';
 
-    // Two tabs of one page: each field is on one of them.
+    // Two tabs of one page: each field is on one of them. A group bound to a field group has all
+    // fields of it, so the overview group is bound only when it holds them all.
     const overviewCount = gridFields.length > 1 ? Math.ceil(gridFields.length / 2) : gridFields.length;
     const overviewFieldControls = gridFields.slice(0, overviewCount).map(f =>
       FormPatternTemplates.fieldControl(f, dsName, '\t\t\t\t\t\t\t\t\t\t', 'Overview_', opt.fieldTypes)
@@ -730,7 +731,7 @@ ${detailTitleXml}\t\t\t\t\t\t\t\t</Controls>
 \t\t\t\t\t\t\t\t\t\t\t\t\ti:nil="true" />
 \t\t\t\t\t\t\t\t\t\t\t\t<Controls>
 ${overviewFieldControls}\t\t\t\t\t\t\t\t\t\t\t\t</Controls>
-${dataGroupLine(gridDataGroup, '\t\t\t\t\t\t\t\t\t\t\t\t')}\t\t\t\t\t\t\t\t\t\t\t\t<DataSource>${dsName}</DataSource>
+${dataGroupLine(overviewCount === gridFields.length ? gridDataGroup : false, '\t\t\t\t\t\t\t\t\t\t\t\t')}\t\t\t\t\t\t\t\t\t\t\t\t<DataSource>${dsName}</DataSource>
 \t\t\t\t\t\t\t\t\t\t\t</AxFormControl>
 \t\t\t\t\t\t\t\t\t\t</Controls>
 \t\t\t\t\t\t\t\t\t\t<ColumnsMode>Fill</ColumnsMode>

@@ -166,6 +166,24 @@ export function sandboxResidue(modelDir: string): string[] {
     .flatMap(d => findObjects(modelDir, `${d.name}/*`).map(f => `${d.name}/${path.basename(f)}`));
 }
 
+/**
+ * Ids of the labels in the sandbox's label files. They do not make it dirty, because the files
+ * belong to the model, but a later task finds them and may reuse them.
+ */
+export function leftoverLabels(modelDir: string): string[] {
+  const root = path.join(modelDir, 'AxLabelFile', 'LabelResources');
+  if (!fs.existsSync(root)) return [];
+  const ids = fs.readdirSync(root).flatMap(language => {
+    const dir = path.join(root, language);
+    return fs.statSync(dir).isDirectory()
+      ? fs.readdirSync(dir).filter(f => /\.label\.txt$/i.test(f)).flatMap(f =>
+          fs.readFileSync(path.join(dir, f), 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)
+            .filter(line => /^[A-Za-z_@]\w*=/.test(line)).map(line => line.slice(0, line.indexOf('='))))
+      : [];
+  });
+  return [...new Set(ids)];
+}
+
 async function checkObject(modelDir: string, expectation: ObjectExpectation): Promise<string[]> {
   const { object } = expectation;
   const files = findObjects(modelDir, object);

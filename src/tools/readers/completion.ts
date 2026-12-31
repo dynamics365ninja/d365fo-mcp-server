@@ -17,6 +17,19 @@ const CompletionArgsSchema = z.object({
   workspacePath: z.string().optional().describe('Workspace path to search'),
 });
 
+/** Method signatures of a class or table as the index has them, by lower-case name. */
+function indexedSignatures(symbolIndex: XppServerContext['symbolIndex'], owner: string): Map<string, string> {
+  try {
+    const rows = symbolIndex.getReadDb().prepare(
+      `SELECT name, signature FROM symbols INDEXED BY idx_type_parent
+       WHERE type = 'method' AND parent_name = ? AND signature IS NOT NULL`,
+    ).all(owner) as Array<{ name: string; signature: string }>;
+    return new Map(rows.map(r => [r.name.toLowerCase(), r.signature]));
+  } catch {
+    return new Map(); // No index: the bridge's own lines remain.
+  }
+}
+
 export async function completionTool(request: CallToolRequest, context: XppServerContext) {
   try {
     const args = CompletionArgsSchema.parse(request.params.arguments);
@@ -33,6 +46,7 @@ export async function completionTool(request: CallToolRequest, context: XppServe
     } catch { /* DB unavailable — fall back to declared members only */ }
     const bridgeResult = await tryBridgeCompletion(
       context.bridge, args.className, args.prefix || undefined, ancestors,
+      owner => indexedSignatures(symbolIndex, owner),
     );
     if (bridgeResult) return bridgeResult;
 

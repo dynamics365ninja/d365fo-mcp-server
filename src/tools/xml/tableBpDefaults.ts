@@ -582,6 +582,18 @@ export function applyNewMemberDefaults(
   return { xml: crlf ? x.replace(/\n/g, '\r\n') : x, notes };
 }
 
+/**
+ * Every property of a new table that the caller did not ask for, as `Name=value`. Read from the
+ * finished file, because several writers add defaults and none knows those of the others.
+ */
+export function unaskedTableProperties(xml: string, asked: Record<string, unknown> | undefined): string[] {
+  const known = new Set(['name', ...Object.keys(asked ?? {}).map(k => k.toLowerCase())]);
+  return xml.split(/\r?\n/)
+    .map(line => /^(?:\t| {2})<(\w+)>([^<]+)<\/(\w+)>$/.exec(line))
+    .filter(m => m !== null && m[1] === m[3] && !known.has(m[1].toLowerCase()))
+    .map(m => `${m![1]}=${m![2]}`);
+}
+
 /** Caller-facing note for the create response, or '' when nothing changed. */
 export function renderTableBpDefaultsNote(r: TableBpDefaultsResult): string {
   if (r.notes.length === 0) return '';

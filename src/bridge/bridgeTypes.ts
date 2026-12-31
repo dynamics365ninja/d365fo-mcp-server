@@ -70,6 +70,7 @@ export interface BridgeTableInfo {
   instanceRelationType?: string;
   model?: string;
   fields: BridgeFieldInfo[];
+  fieldGroups?: Array<{ name: string; label?: string; fields: string[] }>;
   indexes: BridgeIndexInfo[];
   relations: BridgeRelationInfo[];
   methods: BridgeMethodInfo[];
@@ -90,6 +91,7 @@ export interface BridgeFieldInfo {
 export interface BridgeIndexInfo {
   name: string;
   allowDuplicates: boolean;
+  alternateKey?: boolean;
   /** The bridge sends { dataField, includedColumn } per field (IndexFieldModel); older payloads sent names. */
   fields: Array<string | { dataField: string; includedColumn?: boolean }>;
 }

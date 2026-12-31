@@ -71,7 +71,8 @@ describe('#32 form scaffold produces a buildable design', () => {
 
   for (const pattern of ['SimpleListDetails', 'DetailsMaster'] as const) {
     it(`${pattern}: every <DataGroup> has a sibling <DataSource>`, () => {
-      const xml = FormPatternTemplates.build(pattern, opts);
+      // The overview group of a DetailsMaster is bound only when it holds all fields.
+      const xml = FormPatternTemplates.build(pattern, pattern === 'DetailsMaster' ? { ...opts, gridFields: ['Alpha'] } : opts);
       const groups = [...xml.matchAll(/<DataGroup>([^<]+)<\/DataGroup>\s*\n\s*(<[^>\s]+)/g)];
       expect(groups.length).toBeGreaterThan(0);
       for (const g of groups) {

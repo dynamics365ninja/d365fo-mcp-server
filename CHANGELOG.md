@@ -88,6 +88,39 @@ those are called out explicitly below.
 - **A scaffolded report defines its contract parameters the same way in both places.** The RDL
   allowed an empty value and had the type `String` for every parameter; the parameter of the
   report object did not. Now text and dates may be empty in both, and the RDL has the real type.
+- **A method whose attributes go over several lines gets its documentation and keeps its
+  indentation.** `[`, one attribute per line and `]` were read as the start of the method, so
+  the `///` comment was left out (an xppbp finding) and the signature moved one level in. The
+  same attributes are now laid out as in shipped code.
+- **`get_object_info` on a table shows more:** the enum of an enum field, the field groups,
+  the alternate key, the table type, the configuration key, the title fields and the
+  replacement key. A table with more than 12 field groups lists their names only;
+  `options:{"compact":false}` adds the fields.
+- **`get_object_info` reads `includeCocTemplate`,** the option its own hint recommends for a
+  method. It was dropped before the method was read. The template names the class and gives the
+  wrapper the access of its target; without `protected` it did not compile.
+- **The best-practice step of a build names the objects xppbp does not check.** Only
+  `run_bp_check` said so.
+- **Advice in generated code is correct:** the event handler points to `DataEventHandler` for
+  more table events, the test scaffold asks for a `TestEssentials` reference only with the
+  attributes that need it, and raw texts are named as placeholders for labels.
+- **`prepare(mode="create")` offers only labels the model can use** and no longer looks for
+  words like "over".
+- **`get_knowledge` puts the topic first whose keyword is the whole query.** "data contracts"
+  answered with SSRS reports and "string functions" with data types.
+- **`members="names"` shows whole signatures.** Inherited methods and those with a macro, an
+  attribute list or parameters over several lines had a cut-off signature or none; the
+  symbol index now completes them.
+- **Creating a table names every property it set by itself,** read from the finished file. The
+  reply listed five of them.
+- **The contract of a scaffolded report starts its members lower case,** so a parameter
+  `CustGroupId` no longer gives `CustGroupId CustGroupId`.
+- **Smaller corrections:** `delete` offers an undo only in a git repository, a create with
+  `addToProject=false` no longer asks for the project entry, a search for several labels says
+  once that the search budget is used up, a preview from `d365fo_file(action="generate")`
+  points to `create` instead of a list of manual steps, security duties ending in Enable,
+  Review, Submit, Inquiry, Configure or Duty get no naming warning, and the overview group of
+  a DetailsMaster form is bound to a field group only when it holds all its fields.
 - **XML001 no longer asks for an alternate key on a TempDB or InMemory table.** 1,766 of the
   1,933 temporary tables in Application Suite have none.
 - **Kernel types are no longer reported as unknown.** `validate_code(mode="references")`

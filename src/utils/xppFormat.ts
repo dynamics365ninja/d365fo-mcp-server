@@ -133,6 +133,12 @@ function scanLine(line: string, inBlockCommentAtStart = false): LineScan {
   return { braces, leadingCloses, code: code.join('').trim(), blockCommentOpen: inBlockComment };
 }
 
+/** `[` less `]` in a line's code, outside string literals. */
+function bracketBalance(code: string): number {
+  const bare = code.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '');
+  return bare.split('[').length - bare.split(']').length;
+}
+
 /** A `case X:` or `default:` label — the statements after it belong one level in. */
 function isCaseLabel(trimmed: string): boolean {
   return /^(case\b|default\s*:)/.test(trimmed);
@@ -204,6 +210,8 @@ export function reindentXppSource(source: string, baseDepth = 1): string {
   let statementStartWidth = 0;
   /** The block depth the current statement's first line was written at. */
   let statementStartDepth = 0;
+  /** `[` still open of an attribute list that goes on over the next lines. */
+  let openAttribute = 0;
 
   for (const raw of lines) {
     const trimmed = raw.trim();
@@ -225,6 +233,21 @@ export function reindentXppSource(source: string, baseDepth = 1): string {
       if (top?.isSwitch && top.caseOpen) top.caseOpen = false;
       blocks.pop();
       braceIdx++;
+    }
+
+    // An attribute list over several lines: its `]` stands under its `[`, and what follows the
+    // list starts anew. Inside a body `[a,` is a container assignment, a statement like others.
+    if (openAttribute > 0 || (!continues && blocks.length === 0 && code.startsWith('[') && bracketBalance(code) > 0)) {
+      if (openAttribute === 0) statementStartWidth = leadingWidth(raw);
+      // Cut out of a class, the first line often lost the indent the other lines still have.
+      const lost = statementStartWidth === 0 && leadingWidth(raw) > INDENT_UNIT.length * baseDepth ? INDENT_UNIT.length * baseDepth : 0;
+      const inner = leadingWidth(raw) - statementStartWidth - lost;
+      const pad = openAttribute === 0 || code.startsWith(']') ? '' : inner > 0 ? ' '.repeat(inner) : INDENT_UNIT;
+      out.push(INDENT_UNIT.repeat(depthNow()) + pad + trimmed);
+      openAttribute = Math.max(0, openAttribute + bracketBalance(code));
+      continues = openAttribute === 0 && !code.endsWith(']');
+      statementStartDepth = depthNow();
+      continue;
     }
 
     // The brace that opens or closes the wrapped statement's own block belongs

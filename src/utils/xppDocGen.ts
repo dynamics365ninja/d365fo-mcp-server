@@ -120,14 +120,23 @@ interface SigExtraction {
  * leading doc comments, regular comments, and attribute lines. Signatures whose
  * parameter list spans multiple lines are joined into a single logical line.
  */
+/** `[` less `]` on one line, outside string literals and a trailing comment. */
+function openBracketsIn(line: string): number {
+  const code = line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '').replace(/\/\/.*$/, '');
+  return code.split('[').length - code.split(']').length;
+}
+
 function extractSig(lines: string[]): SigExtraction | null {
   const attributeLines: string[] = [];
   let start = -1;
+  /** `[` of an attribute list that goes on over the next lines. */
+  let openBrackets = 0;
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].trim();
     if (!t || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*')) continue;
-    if (t.startsWith('[')) {
+    if (t.startsWith('[') || openBrackets > 0) {
       attributeLines.push(t);
+      openBrackets = Math.max(0, openBrackets + openBracketsIn(t));
       continue;
     }
     start = i;

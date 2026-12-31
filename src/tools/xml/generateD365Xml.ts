@@ -222,35 +222,14 @@ export async function handleGenerateD365Xml(
 📋 Model: ${target.modelName}
 📁 Recommended path: ${recommendedPath}
 
-⚠️ CRITICAL NEXT STEPS (GitHub Copilot MUST do this):
-
-1. **Create the file** using create_file tool:
-   - Path: ${recommendedPath}
-   - Content: Use the XML content below (between xml markers)
-   - ⚠️ IMPORTANT: D365FO requires UTF-8 with BOM encoding!
-   - VS Code create_file uses UTF-8 without BOM by default, which may cause "unicode substitution character" errors
-
-2. **If you see encoding errors**, manually add UTF-8 BOM:
-   - Open file in hex editor
-   - Ensure first 3 bytes are: EF BB BF (UTF-8 BOM)
-   - Or use d365fo_file(action="create") tool instead (if MCP server runs on local Windows)
-
-3. **Add to Visual Studio project** (.rnrproj):
-   <Content Include="${recommendedPath.replace(/\\/g, '\\\\')}" />
-   
-4. **Build the project** to synchronize with AOT
-
----
+Nothing was written. To write it, call \`d365fo_file(action="create")\` with the same arguments: it fills in more defaults, checks references and adds the file to the project.
+Only when this server has no access to the packages folder: save the XML below under the path above, as UTF-8 with BOM, and add \`<Content Include="${recommendedPath.replace(/\\/g, '\\\\')}" />\` to the .rnrproj.
 
 📄 XML Content (copy exactly, do not modify):
 
 \`\`\`xml
 ${xmlContent}
-\`\`\`
-
----
-
-💡 **Alternative:** If MCP server runs on local Windows, use \`d365fo_file(action="create")\` tool instead - it handles UTF-8 BOM automatically and adds to VS project.`;
+\`\`\``;
 
     return {
       content: [
