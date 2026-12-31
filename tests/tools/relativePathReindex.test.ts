@@ -104,6 +104,24 @@ describe('a deleted file whose path is stored relative', () => {
     expect(indexedNames()).toEqual(['ContosoKept']);
   });
 
+  it.each(['relative', 'full'])('is removed once when it is a label file stored with its %s path', async form => {
+    const relative = 'ContosoExt/ContosoExt/AxLabelFile/LabelResources/en-US/ContosoExt.en-US.label.txt';
+    const filePath = form === 'relative' ? relative : path.join(packages.root, relative);
+    index.addLabel({ labelId: 'Gone', labelFileId: 'ContosoExt', model: 'ContosoExt', language: 'en-US', text: 'Gone', filePath });
+
+    expect(await reindexChangedModels(['ContosoExt'], context())).toEqual(['ContosoExt: 0 changed or new, 1 deleted']);
+    expect(index.searchLabels('Gone', { language: 'en-US' })).toEqual([]);
+    expect(await reindexChangedModels(['ContosoExt'], context())).toEqual([]);
+  });
+
+  it('is left alone when the model folder has no source, as with an index built on another machine', async () => {
+    fs.rmSync(path.join(packages.root, 'ContosoExt'), { recursive: true });
+    fs.mkdirSync(path.join(packages.root, 'ContosoExt', 'ContosoExt'), { recursive: true });
+
+    expect(await reindexChangedModels(['ContosoExt'], context())).toEqual([]);
+    expect(indexedNames()).toEqual(['ContosoKept']);
+  });
+
   it('counts as deleted although another packages folder has a file at that path', async () => {
     indexAsBuilt('ContosoGone');
     writeEnum('ContosoGone', 'Open', 2 * HOUR, packages.other);

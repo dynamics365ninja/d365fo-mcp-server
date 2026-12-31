@@ -3195,6 +3195,15 @@ export class XppSymbolIndex {
     }
   }
 
+  /** Does the labels DB still hold labels of this file? Its row in label_files outlives them. */
+  hasLabelsOfFile(filePath: string): boolean {
+    const forms = this.filePathForms(filePath);
+    return this.labelsDb.prepare(
+      `SELECT 1 FROM label_files lf WHERE lf.file_path COLLATE NOCASE IN (${forms.map(() => '?').join(', ')})
+         AND EXISTS (SELECT 1 FROM labels WHERE file_path_id = lf.id) LIMIT 1`,
+    ).get(...forms) !== undefined;
+  }
+
   /** ISO timestamp of the last full or incremental index update, or null. */
   /**
    * The moment up to which this model's files are known to be in the index: the start of

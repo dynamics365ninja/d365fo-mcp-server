@@ -160,7 +160,8 @@ those are called out explicitly below.
   a full build.** A full build stores the files of a custom model relative to
   `PackagesLocalDirectory`, but only full paths were checked. `search` kept listing a deleted
   object, marked STALE for its exact name, and `validate_object_naming` reported the name as
-  taken. No new build is needed.
+  taken. A deleted label file is reported once, not at every start. A model with no source on
+  this machine keeps its objects. No new build is needed.
 
 ## [1.29.0] — 2026-12-31
 
