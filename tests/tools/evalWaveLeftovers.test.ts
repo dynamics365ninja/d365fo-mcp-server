@@ -155,6 +155,26 @@ describe('generated code', () => {
     expect(text).not.toContain('repeating the [SubscribesTo]');
   });
 
+  it('handles the table events asked for, and only those', async () => {
+    const text = await generate({ pattern: 'event-handler', name: 'ContosoRent', events: ['onInserting', 'DataEventType::ModifiedField', 'validatingwrite'] });
+    expect([...text.matchAll(/DataEventType::(\w+)\)\]/g)].map(m => m[1])).toEqual(['Inserting', 'ModifiedField', 'ValidatingWrite']);
+    expect(text).toContain('ModifyFieldEventArgs modifyArgs = _e as ModifyFieldEventArgs;');
+    expect(text).toContain('ValidateEventArgs validateArgs = _e as ValidateEventArgs;');
+    expect(text).toContain('Handles Inserting, ModifiedField, ValidatingWrite of');
+  });
+
+  it('keeps its two events without a list, and says how to choose', async () => {
+    const text = await generate({ pattern: 'event-handler', name: 'ContosoRent' });
+    expect([...text.matchAll(/DataEventType::(\w+)\)\]/g)].map(m => m[1])).toEqual(['Inserted', 'ValidatedWrite']);
+    expect(text).toContain('params: {"events": ["Inserting"]}');
+  });
+
+  it('refuses an event that no table has', async () => {
+    const text = await generate({ pattern: 'event-handler', name: 'ContosoRent', events: 'Inserting, onInitValue' });
+    expect(text).toContain('Not an event of a table: onInitValue. Nothing was generated.');
+    expect(text).toContain('InitializedRecord');
+  });
+
   it('says that raw texts are placeholders for labels', async () => {
     expect(await generate({ pattern: 'sysoperation', name: 'ContosoRentJob' })).toContain('replace them with labels');
   });

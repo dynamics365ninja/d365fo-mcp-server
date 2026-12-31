@@ -97,7 +97,7 @@ const STRATEGY_RULES: readonly StrategyRule[] = [
     nextSteps: [
       'extension_info(mode="points", target="TableName") — available events and existing extensions',
       'extension_info(mode="events", target="TableName") — see if someone already handles the same event',
-      'generate_object(mode="pattern", pattern="event-handler", name="TableName") — handler skeleton',
+      'generate_object(mode="pattern", pattern="event-handler", name="TableName", params={"events":["Inserting"]}) — handler skeleton',
     ],
     antiPatterns: [
       { wrong: 'Business Event', why: 'Business Events are for outbound notifications, not validation logic' },

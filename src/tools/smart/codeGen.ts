@@ -3,6 +3,7 @@
  * Generate X++ code templates for common patterns
  */
 
+import { TABLE_EVENTS, eventKey } from '../knowledge/eventHandlerRows.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { atlNodesForTable, atlArrangeLine } from '../../knowledge/atlNodes.generated.js';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -64,6 +65,8 @@ const CodeGenArgsSchema = z.object({
       'For form-datasource-extension: data source name within the form (e.g. "CustTable"). Defaults to form name if omitted. ' +
       'For form-control-extension: control name within the form (e.g. "AccountNum", "CustAccount").'
     ),
+  /** event-handler: values of DataEventType; one string or several. */
+  events: z.union([z.string(), z.array(z.string())]).optional(),
   testMethods: z.array(z.string()).optional()
     .describe(
       'For the systest pattern: the target methods to write a test for. ' +
@@ -1142,11 +1145,10 @@ function lcFirst(name: string): string {
   return name.charAt(0).toLowerCase() + name.slice(1);
 }
 
-/** (baseName, className) — className unused by event-handler, which is not an extension class. */
+/** (baseName, className); event-handler, which is no extension class, is eventHandlerTemplate. */
 const extensionTemplates: Record<string, (baseName: string, className: string) => string> = {
   'form-handler': formHandlerTemplate,
   'table-extension': tableExtensionTemplate,
-  'event-handler': eventHandlerTemplate,
   'class-extension': classExtensionTemplate,
   'map-extension': mapExtensionTemplate,
 };
@@ -1467,45 +1469,79 @@ class ${name}Service extends SysOperationServiceBase
 }`;
 }
 
-// Event handler pattern: class with SubscribesTo handlers
-function eventHandlerTemplate(baseName: string, _prefix: string): string {
+/** The events the skeleton handles when the caller names none. */
+const DEFAULT_TABLE_EVENTS = ['Inserted', 'ValidatedWrite'];
+
+/**
+ * The event arguments each kind of event brings, as the handlers in Application Suite read them
+ * (ValidateEventArgs in 40 of 46 handlers, ValidateFieldEventArgs in 17 of 19). The others get
+ * DataEventArgs, which says nothing more.
+ */
+function eventArgsOf(event: string): { type: string; field?: 'parmFieldId' | 'parmFieldName' } | null {
+  if (/^Validat(?:ing|ed)(?:Write|Delete)$/.test(event)) return { type: 'ValidateEventArgs' };
+  if (/^Validat(?:ing|ed)Field$/.test(event)) return { type: 'ValidateFieldEventArgs', field: 'parmFieldId' };
+  if (/^Validat(?:ing|ed)FieldValue$/.test(event)) return { type: 'ValidateFieldValueEventArgs', field: 'parmFieldName' };
+  if (/^Modif(?:ying|ied)Field$/.test(event)) return { type: 'ModifyFieldEventArgs', field: 'parmFieldId' };
+  if (/^Modif(?:ying|ied)FieldValue$/.test(event)) return { type: 'ModifyFieldValueEventArgs', field: 'parmFieldName' };
+  return null;
+}
+
+function tableEventHandlerMethod(table: string, event: string): string {
+  const args = eventArgsOf(event);
+  const validates = event.startsWith('Validat');
+  const varName = validates ? 'validateArgs' : 'modifyArgs';
+  const lines = [`${table} record = _sender as ${table};`];
+  if (args) lines.push(`${args.type} ${varName} = _e as ${args.type};`);
+  if (validates) lines.push('boolean result = validateArgs.parmValidateResult();');
+  lines.push('');
+  const todo = validates ? '// TODO: Add validation logic, e.g. result = checkFailed("@MyModel:Reason");' : '// TODO: Add event handling logic';
+  const condition = args?.field
+    ? `${varName}.${args.field}() == ${args.field === 'parmFieldId' ? 'fieldNum' : 'fieldStr'}(${table}, RecId)`
+    : '';
+  const test = [validates ? 'result' : '', condition].filter(Boolean).join(' && ');
+  if (condition) lines.push('// TODO: replace RecId with the field to react to.');
+  if (test) lines.push(`if (${test})`, '{', `    ${todo}`, '}');
+  else lines.push(todo);
+  if (validates) lines.push('', 'validateArgs.parmValidateResult(result);');
+  return `    /// <summary>
+    /// Handles the ${event} data event of ${table}.
+    /// </summary>
+    /// <param name="_sender">The record that raised the event.</param>
+    /// <param name="_e">The arguments of the event.</param>
+    [DataEventHandler(tableStr(${table}), DataEventType::${event})]
+    public static void ${table}_on${event}(Common _sender, DataEventArgs _e)
+    {
+${lines.map(l => (l ? `        ${l}` : '')).join('\n')}
+    }`;
+}
+
+// Event handler pattern: one [DataEventHandler] method per event
+function eventHandlerTemplate(baseName: string, events: readonly string[]): string {
   return `
 /// <summary>
 /// Event handler class for ${baseName} data events.
-/// Uses [DataEventHandler] for standard table events (onInserted, onValidatedWrite, etc.).
+/// Uses [DataEventHandler] for table events.
 /// For custom delegates, use [SubscribesTo(tableStr(X), delegateStr(X, myDelegate))] instead.
 /// </summary>
 public final class ${baseName}EventHandler
 {
-    /// <summary>
-    /// Handles the onInserted data event of ${baseName}.
-    /// </summary>
-    [DataEventHandler(tableStr(${baseName}), DataEventType::Inserted)]
-    public static void ${baseName}_onInserted(Common _sender, DataEventArgs _e)
-    {
-        ${baseName} record = _sender;
-
-        // TODO: Add event handling logic
-    }
-
-    /// <summary>
-    /// Handles the onValidatedWrite data event of ${baseName}.
-    /// </summary>
-    [DataEventHandler(tableStr(${baseName}), DataEventType::ValidatedWrite)]
-    public static void ${baseName}_onValidatedWrite(Common _sender, DataEventArgs _e)
-    {
-        ${baseName} record = _sender;
-        ValidateEventArgs validateArgs = _e;
-        boolean result = validateArgs.parmValidateResult();
-
-        if (result)
-        {
-            // TODO: Add validation logic
-        }
-
-        validateArgs.parmValidateResult(result);
-    }
+${events.map(event => tableEventHandlerMethod(baseName, event)).join('\n\n')}
 }`;
+}
+
+/** The events asked for, spelled as in DataEventType; the ones it does not have for a table in `unknown`. */
+function requestedTableEvents(asked: string | string[] | undefined): { events: string[]; unknown: string[] } {
+  const names = (typeof asked === 'string' ? asked.split(',') : asked ?? []).map(e => e.trim()).filter(Boolean);
+  if (names.length === 0) return { events: DEFAULT_TABLE_EVENTS, unknown: [] };
+  const events: string[] = [];
+  const unknown: string[] = [];
+  for (const name of names) {
+    const key = eventKey(name.replace(/^DataEventType::/i, ''));
+    const event = TABLE_EVENTS.find(e => e.toLowerCase() === key);
+    if (!event) unknown.push(name);
+    else if (!events.includes(event)) events.push(event);
+  }
+  return { events, unknown };
 }
 
 // Security privilege XML pattern
@@ -3016,7 +3052,19 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
       } else {
         // Generic 2-param extension templates
         const baseName = args.pattern === 'event-handler' ? (args.baseName || args.name) : args.name;
-        const extTemplate = extensionTemplates[args.pattern];
+        const { events, unknown } = requestedTableEvents(args.pattern === 'event-handler' ? args.events : undefined);
+        if (unknown.length > 0) {
+          return {
+            content: [{
+              type: 'text',
+              text: `❌ Not an event of a table: ${unknown.join(', ')}. Nothing was generated.\nDataEventType has: ${TABLE_EVENTS.join(', ')}`,
+            }],
+            isError: true,
+          };
+        }
+        const extTemplate = args.pattern === 'event-handler'
+          ? (base: string) => eventHandlerTemplate(base, events)
+          : extensionTemplates[args.pattern];
         if (!extTemplate) {
           return {
             content: [{ type: 'text', text: `Unknown extension pattern: ${args.pattern}` }],
@@ -3030,7 +3078,8 @@ export async function codeGenTool(request: CallToolRequest, context?: { symbolIn
 
         if (args.pattern === 'event-handler') {
           namingNote = `📌 **Generated class:** \`${baseName}EventHandler\`\n` +
-            `  Handles onInserted and onValidatedWrite events of \`${baseName}\`\n` +
+            `  Handles ${events.join(', ')} of \`${baseName}\`` +
+            `${args.events?.length ? '' : ' (the default; name others in params: {"events": ["Inserting"]})'}\n` +
             `  Add more handlers by repeating the [DataEventHandler] method with another DataEventType. ` +
             `[SubscribesTo] is for delegates.`;
         } else if (args.pattern === 'class-extension') {

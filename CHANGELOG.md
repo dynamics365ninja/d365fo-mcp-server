@@ -28,6 +28,21 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Added
+
+- **The event handler skeleton writes the table events you name.**
+  `generate_object(mode="pattern", pattern="event-handler", name="CustTable",
+  params={"events":["Inserting","ModifiedField"]})` gives one method per event with the
+  event arguments that belong to it. It always wrote `Inserted` and `ValidatedWrite`, and a
+  handler left in by mistake runs with every write. Without `events` it still writes those
+  two. A name that `DataEventType` does not have for a table is refused with the list.
+
+### Fixed
+
+- **The parameter spec of `generate_object(mode="pattern")` lists `arrange` and `attributes`.**
+  Both options of the `systest` pattern worked, but
+  `get_knowledge(kind="op-spec", topic="pattern")` never named them.
+
 ## [1.29.1] — 2026-12-31
 
 Updating the package is enough: the C# bridge and the symbol index are the same as in 1.29.0.

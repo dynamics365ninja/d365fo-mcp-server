@@ -20,6 +20,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { KNOWLEDGE_BASE } from '../../src/tools/knowledge/xppKnowledge.js';
+import { TABLE_EVENTS } from '../../src/tools/knowledge/eventHandlerRows.js';
 import { XmlTemplateGenerator } from '../../src/tools/xml/xmlTemplateGenerator.js';
 import { splitTopLevelMethodBodies } from '../../src/tools/write/ops/methods/methodSource.js';
 import { maskXpp } from '../../src/utils/xppLexer.js';
@@ -134,7 +135,7 @@ function knowledgeExamples(topic: unknown): Example[] {
 const TEMPLATE_TARGETS: Record<string, Record<string, unknown>> = {
   'form-handler': { name: 'CustGroup' },
   'table-extension': { name: 'CustGroup' },
-  'event-handler': { name: 'CustGroup', baseName: 'CustGroup' },
+  'event-handler': { name: 'CustGroup', baseName: 'CustGroup', events: [...TABLE_EVENTS] },
   'class-extension': { name: 'SalesTableType' },
   'form-datasource-extension': { name: 'CustGroup', baseName: 'CustGroup' },
   'form-control-extension': { name: 'CustGroup', baseName: 'CustGroup_CustGroup' },

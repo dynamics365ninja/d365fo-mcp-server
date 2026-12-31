@@ -56,6 +56,12 @@ export const GENERATE_OBJECT_PARAM_SPECS: Record<string, { type: string; descrip
       'event-handler: base class/table. form-datasource-extension: data source name (defaults to form name). ' +
       'form-control-extension: exact control name (find via get_object_info(objectType="form")).',
   },
+  events: {
+    type: 'string[]',
+    description:
+      'event-handler: the table events to handle, as DataEventType names them (Inserting, Inserted, ValidatingWrite, ' +
+      'ModifiedField, …) — one method each. Default: Inserted and ValidatedWrite.',
+  },
   className: {
     type: 'string',
     description:
@@ -320,7 +326,7 @@ export const GENERATE_OBJECT_MODE_SPECS: Record<string, GenerateObjectModeSpec> 
     required: ['name', 'pattern'],
     optional: [
       'menuItemType', 'baseName', 'targetObject', 'serviceMethod', 'testMethods', 'testTargetType',
-      'modelName', 'datasetAccessor', 'documentType', 'designName', 'className',
+      'modelName', 'datasetAccessor', 'documentType', 'designName', 'className', 'events', 'arrange', 'attributes',
     ],
     note:
       'Text only, no write. Call analyze_code(mode="patterns") first, then generate_object(mode="pattern"), ' +
