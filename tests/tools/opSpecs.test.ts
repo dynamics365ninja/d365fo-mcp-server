@@ -14,7 +14,7 @@ import { getKnowledgeTool } from '../../src/tools/knowledge/getKnowledge';
 import { d365foFileTool } from '../../src/server/toolSchemas/d365foFile';
 import { generateObjectTool as generateObjectSchema } from '../../src/server/toolSchemas/generateObject';
 import { D365FO_FILE_OP_SPECS } from '../../src/tools/specs/d365foFileOpSpecs';
-import { GENERATE_OBJECT_MODE_SPECS } from '../../src/tools/specs/generateObjectOpSpecs';
+import { GENERATE_OBJECT_MODE_SPECS, GENERATE_OBJECT_PARAM_SPECS } from '../../src/tools/specs/generateObjectOpSpecs';
 
 function callKnowledge(args: Record<string, unknown>) {
   return getKnowledgeTool({ method: 'tools/call', params: { name: 'get_knowledge', arguments: args } } as any);
@@ -165,5 +165,13 @@ describe('the SDLC resolution overrides are reachable', () => {
         expect(src, `${tool} no longer reads packagePath — the op-spec is now lying`).toContain('packagePath');
       }
     }
+  });
+});
+
+describe('generate_object parameters', () => {
+  // `arrange` and `attributes` were described and worked, but no mode listed them.
+  it('are each listed by a mode', () => {
+    const listed = new Set(Object.values(GENERATE_OBJECT_MODE_SPECS).flatMap(m => [...m.required, ...m.optional]));
+    expect(Object.keys(GENERATE_OBJECT_PARAM_SPECS).filter(p => !listed.has(p))).toEqual([]);
   });
 });
