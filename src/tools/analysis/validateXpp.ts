@@ -3985,9 +3985,9 @@ export function ruleContextFor(
 }
 
 /**
- * The X++ of a table's XML on the lines it has there: everything outside the CDATA sections is
- * left out, and the class ends after its last method. The X++ rules read text, and the XML
- * around it is no X++ (`<![CDATA[` is an unclosed bracket).
+ * The X++ of an object's XML (table, class, form) on the lines it has there: everything
+ * outside the CDATA sections is left out, and the class ends after its last method. The X++
+ * rules read text, and the XML around it is no X++ (`<![CDATA[` is an unclosed bracket).
  */
 export function xppOfTableXml(xml: string): string {
   // Only the line ends: some rules take quadratic time on a long run of spaces.
