@@ -28,6 +28,16 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`validate_code` no longer reports correct macros and protected calls when the index keeps
+  no stored source.** With `index.storeObjectSource=false`, `mode="references"` took a missing
+  copy for "nothing there": a macro of an indexed library gave "No macro and no macro library
+  in view is called …", and a call to a protected method declared two or more levels up gave
+  "is protected". It now reads the AOT file instead, which also brings back the errors it
+  missed there, such as an undeclared field. When the file cannot be read either, it reports
+  nothing that depends on it. No re-index is needed. (#1617)
+
 ## [1.29.1] — 2026-12-31
 
 Updating the package is enough: the C# bridge and the symbol index are the same as in 1.29.0.

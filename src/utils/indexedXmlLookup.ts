@@ -19,12 +19,12 @@
 
 import * as fs from 'fs';
 import { promises as fsp } from 'fs';
-import { lookupSymbolNocase } from './symbolLookup.js';
+import { lookupSymbolNocase, type SymbolHit } from './symbolLookup.js';
 import * as path from 'path';
 import { resolveDbPathLocally, remapDbPathLocally } from './metadataResolver.js';
 import { additionalMetadataRoots } from './additionalMetadataPaths.js';
 import { getConfigManager, fallbackPackagePath } from './configManager.js';
-import { isAotSourcePath } from './packagesRoot.js';
+import { isAotSourcePath, resolveIndexedFilePath } from './packagesRoot.js';
 import { bridgeStartupState, type BridgeReadinessSource } from '../bridge/bridgeReadiness.js';
 import { gunzipSync } from 'node:zlib';
 
@@ -312,6 +312,24 @@ export function readStoredObjectXml(
   } catch {
     return null;
   }
+}
+
+/** The AOT file of an index row, or null when it cannot be read here. */
+export function readIndexedFileSync(filePath: string | null): string | null {
+  if (!isAotSourcePath(filePath)) return null;
+  try {
+    return fs.readFileSync(resolveIndexedFilePath(filePath), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The XML of an index row for a synchronous check: the stored copy, or the file when the
+ * index keeps none (index.storeObjectSource=false). Null means unknown, not "nothing there".
+ */
+export function readStoredOrFileXml(db: unknown, hit: SymbolHit): string | null {
+  return readStoredObjectXml(db, hit.type, hit.name, hit.model ?? '')?.xml ?? readIndexedFileSync(hit.file_path);
 }
 
 /**

@@ -6,13 +6,14 @@
  * Every ERROR is a message of xppc 7.0.8358.21 (npm run oracle:recall), and the shapes are
  * measured against the X++ shipped with 10.0.50, where they must not occur. Silent whenever
  * the index cannot answer: a kernel class, a base class outside the index, a member that an
- * extension contributes, a variable with two types in one method, a body with macros in it.
+ * extension contributes, a variable with two types in one method, a body with macros in it,
+ * an object whose XML is neither stored in the index nor readable as a file.
  */
 import { parseXppDeclaration, type XppDeclaration } from '../../metadata/xppDeclaration.js';
 import { isUnknownFunction, intrinsicInfo, runtimeFunctionInfo } from '../../knowledge/compilerFacts.js';
-import { readStoredObjectXml } from '../../utils/indexedXmlLookup.js';
+import { readStoredOrFileXml } from '../../utils/indexedXmlLookup.js';
 import { lineNumber } from '../../utils/lineNumber.js';
-import { distinctSymbolTypesNocase, lookupSymbolNocase, type DbLike } from '../../utils/symbolLookup.js';
+import { distinctSymbolTypesNocase, lookupSymbolNocase, type DbLike, type SymbolHit } from '../../utils/symbolLookup.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import {
   type XppClass, type XppMethod, closingBracketOf, methodsWithOwner, readMembers, splitTopLevel,
@@ -35,11 +36,42 @@ const MAX_CHAIN = 15;
 const definedIn = (masked: string): string[] =>
   [...masked.matchAll(/#(?:define|localmacro|globalmacro|globaldefine|macro)\s*\.\s*(\w+)/gi)].map(m => m[1].toLowerCase());
 
+type StoredType = 'class' | 'edt' | 'enum' | 'macro';
+
 /** Answers from the index, each asked once per call. */
 class Index {
   private readonly classes = new Map<string, ClassInfo | null>();
   private readonly kinds = new Map<string, string[]>();
+  private readonly hits = new Map<string, SymbolHit | null>();
+  private readonly xml = new Map<string, string | null>();
   constructor(readonly db: DbLike, readonly kernel: KernelMethodSets) {}
+
+  private hitOf(type: StoredType, name: string): SymbolHit | null {
+    const key = `${type}:${name.toLowerCase()}`;
+    let hit = this.hits.get(key);
+    if (hit === undefined) {
+      hit = lookupSymbolNocase(this.db, name, [type]) ?? null;
+      this.hits.set(key, hit);
+    }
+    return hit;
+  }
+
+  /** The XML of an object; null when it is not in the index or cannot be read. */
+  private xmlOf(type: StoredType, name: string): string | null {
+    const key = `${type}:${name.toLowerCase()}`;
+    let xml = this.xml.get(key);
+    if (xml === undefined) {
+      const hit = this.hitOf(type, name);
+      xml = hit ? readStoredOrFileXml(this.db, hit) : null;
+      this.xml.set(key, xml);
+    }
+    return xml;
+  }
+
+  /** In the index, but neither stored nor readable as a file: what it holds is unknown. */
+  isUnread(type: StoredType, name: string): boolean {
+    return !!this.hitOf(type, name) && this.xmlOf(type, name) === null;
+  }
 
   /** The declaration of a class or interface; null for a kernel class and everything unread. */
   classInfo(name: string): ClassInfo | null {
@@ -47,8 +79,8 @@ class Index {
     let info = this.classes.get(key);
     if (info === undefined) {
       info = null;
-      const hit = lookupSymbolNocase(this.db, name, ['class']);
-      const xml = hit ? readStoredObjectXml(this.db, 'class', hit.name, hit.model ?? '')?.xml : undefined;
+      const hit = this.hitOf('class', name);
+      const xml = this.xmlOf('class', name);
       const declaration = xml ? extractDeclaration(xml) : null;
       const cls = declaration ? readMembers(maskXpp(declaration)).classes[0] : undefined;
       if (hit && cls) {
@@ -77,17 +109,20 @@ class Index {
     return kinds.includes('class') && !kinds.some(k => /^(?:table|view|map|data-entity|enum|edt)$/.test(k));
   }
 
-  /** The class and its base classes; `complete` when the chain ends inside the index. */
-  chain(name: string): { list: ClassInfo[]; complete: boolean } {
+  /**
+   * The class and its base classes; `complete` when the chain ends inside the index.
+   * `unread`: it stops at a class whose XML cannot be read (isUnread).
+   */
+  chain(name: string): { list: ClassInfo[]; complete: boolean; unread: boolean } {
     const list: ClassInfo[] = [];
     let next: string | null = name;
     while (next && next.toLowerCase() !== 'object') {
       const info: ClassInfo | null = list.length < MAX_CHAIN ? this.classInfo(next) : null;
-      if (!info || list.includes(info)) return { list, complete: false };
+      if (!info || list.includes(info)) return { list, complete: false, unread: this.isUnread('class', next) };
       list.push(info);
       next = info.base;
     }
-    return { list, complete: true };
+    return { list, complete: true, unread: false };
   }
 
   /** str, int, … of an EDT; '' when it is none or its root is not in the index. */
@@ -101,7 +136,7 @@ class Index {
           .get(name) as { edt_name: string; extends: string | null; model: string } | undefined;
         if (!row) return '';
         if (row.extends) { name = row.extends; continue; }
-        const xml = readStoredObjectXml(this.db, 'edt', row.edt_name, row.model)?.xml ?? '';
+        const xml = this.xmlOf('edt', row.edt_name) ?? '';
         const kind = /<AxEdt\b[^>]*\btype="AxEdt(\w+)"/.exec(xml)?.[1]?.toLowerCase() ?? '';
         return kind === 'string' ? 'str' : kind === 'int' || kind === 'int64' || kind === 'real' ? kind : '';
       }
@@ -109,16 +144,12 @@ class Index {
     return '';
   }
 
-  private edtXml(name: string): string {
-    const hit = lookupSymbolNocase(this.db, name, ['edt']);
-    return hit ? readStoredObjectXml(this.db, 'edt', hit.name, hit.model ?? '')?.xml ?? '' : '';
-  }
-
-  /** An EDT, or one it extends, whose XML says so. */
-  edtHas(type: string, pattern: RegExp): boolean {
+  /** An EDT, or one it extends, whose XML says so; null when one of them cannot be read. */
+  edtHas(type: string, pattern: RegExp): boolean | null {
     let name = type;
     for (let i = 0; i < MAX_CHAIN; i++) {
-      const xml = this.edtXml(name);
+      const xml = this.xmlOf('edt', name);
+      if (xml === null) return null;
       if (pattern.test(xml)) return true;
       const base = /<Extends>\s*(\w+)\s*<\/Extends>/.exec(xml)?.[1];
       if (!base) return false;
@@ -128,24 +159,24 @@ class Index {
   }
 
   isExtensibleEnum(name: string): boolean {
-    const hit = lookupSymbolNocase(this.db, name, ['enum']);
-    const xml = hit ? readStoredObjectXml(this.db, 'enum', hit.name, hit.model ?? '')?.xml ?? '' : '';
-    return /<IsExtensible>\s*true\s*</i.test(xml);
+    return /<IsExtensible>\s*true\s*</i.test(this.xmlOf('enum', name) ?? '');
   }
 
-  /** The classes that extend this one with [ExtensionOf]: their fields belong to it too. */
-  extensionsOf(name: string): ClassInfo[] {
+  /**
+   * The classes that extend this one with [ExtensionOf]: their fields belong to it too.
+   * `unread`: one of them cannot be read.
+   */
+  extensionsOf(name: string): { list: ClassInfo[]; unread: boolean } {
     try {
       const rows = this.db.prepare("SELECT extension_name AS name FROM extension_metadata WHERE base_object_name = ? AND extension_type = 'class-extension'")
         .all(name) as Array<{ name: string }>;
-      return rows.flatMap(r => this.classInfo(r.name) ?? []);
-    } catch { return []; }
+      return { list: rows.flatMap(r => this.classInfo(r.name) ?? []), unread: rows.some(r => this.isUnread('class', r.name)) };
+    } catch { return { list: [], unread: false }; }
   }
 
-  /** The text of a macro library, or null when there is none of this name. */
+  /** The text of a macro library; null when there is none of this name or it cannot be read. */
   macroLibrary(name: string): string | null {
-    const hit = lookupSymbolNocase(this.db, name, ['macro']);
-    return hit ? readStoredObjectXml(this.db, 'macro', hit.name, hit.model ?? '')?.xml ?? '' : null;
+    return this.xmlOf('macro', name);
   }
 
   isEnum(name: string): boolean {
@@ -317,6 +348,8 @@ interface Scope {
   types: Map<string, string>;
   /** The class being written with the classes whose protected members it may use; null for a loose method. */
   family: Set<string> | null;
+  /** A base class in the index could not be read, so `family` may be incomplete. */
+  familyUnread: boolean;
   self: string;
   /** What the class extends, by extends or [ExtensionOf]. */
   target: string;
@@ -346,13 +379,16 @@ function scopeOf(method: XppMethod, owner: XppClass | undefined, index: Index, u
   }
   for (const [name, type] of local) types.set(name, type);
   let family: Set<string> | null = null;
+  let familyUnread = false;
   let extended = '';
   if (owner) {
     const target = /\bExtensionOf\s*\(\s*classStr\s*\(\s*(\w+)/i.exec(owner.attributes)?.[1] ?? /\bextends\s+(\w+)/i.exec(owner.tail)?.[1];
     extended = target?.toLowerCase() ?? '';
-    family = new Set([owner.name.toLowerCase(), ...(target ? [target.toLowerCase(), ...index.chain(target).list.map(c => c.name.toLowerCase())] : [])]);
+    const chain = target ? index.chain(target) : null;
+    familyUnread = chain?.unread ?? false;
+    family = new Set([owner.name.toLowerCase(), ...(target ? [target.toLowerCase()] : []), ...(chain?.list ?? []).map(c => c.name.toLowerCase())]);
   }
-  return { usings, types, family, self: owner?.name.toLowerCase() ?? '', target: extended };
+  return { usings, types, family, familyUnread, self: owner?.name.toLowerCase() ?? '', target: extended };
 }
 
 const literalType = (argument: string): string =>
@@ -381,10 +417,11 @@ function checkCalls(method: XppMethod, scope: Scope, index: Index, add: Add): vo
   const at = method.bodyOffset + 1;
   const mayUse = (access: readonly string[], owner: string, type = owner): string => {
     // A base class, and an extension of it, may use what a subclass declares.
-    if (!scope.family || scope.usings || index.chain(type).list.some(c => [scope.self, scope.target].includes(c.name.toLowerCase()))) return '';
+    const { list, unread } = index.chain(type);
+    if (!scope.family || scope.usings || unread || list.some(c => [scope.self, scope.target].includes(c.name.toLowerCase()))) return '';
     const lower = access.map(a => a.toLowerCase());
     if (lower.includes('private') && scope.self !== owner.toLowerCase()) return 'private';
-    if (lower.includes('protected') && !lower.includes('internal') && !scope.family.has(owner.toLowerCase())) return 'protected';
+    if (lower.includes('protected') && !lower.includes('internal') && !scope.familyUnread && !scope.family.has(owner.toLowerCase())) return 'protected';
     return '';
   };
   const argsAt = (open: number): string[] | null => {
@@ -483,7 +520,7 @@ function checkCalls(method: XppMethod, scope: Scope, index: Index, add: Add): vo
     for (const n of s.names) {
       if (/^\s*\[/.test(body.slice(n.offset + n.name.length)) || scope.types.get(n.name.toLowerCase()) !== s.type) continue;
       const use = [...body.matchAll(/(?<![\w.:#])([A-Za-z_]\w*)\[/g)].find(u => u[1].toLowerCase() === n.name.toLowerCase());
-      if (use && index.primitiveOf(s.type) === 'str' && s.type.toLowerCase() !== 'str' && !index.edtHas(s.type, /<AxEdtArrayElement\b/)) {
+      if (use && index.primitiveOf(s.type) === 'str' && s.type.toLowerCase() !== 'str' && index.edtHas(s.type, /<AxEdtArrayElement\b/) === false) {
         add('call-target', at + use.index, `${use[1]}[`, `${s.type} is one string, not an array: read a character with subStr(${use[1]}, pos, 1).`);
       }
     }
@@ -547,7 +584,9 @@ function checkNames(method: XppMethod, owner: XppClass | undefined, scope: Scope
   if (chain.list.some(c => c.cls.conditional)) return;
   // A field this cannot read, like "System.Int32[,] matrix", is a field all the same.
   if ([owner, ...chain.list.map(c => c.cls)].some(c => c.fields.some(f => !fieldNames(f.text).length))) return;
-  const fields = new Set([...chain.list, ...chain.list.flatMap(c => index.extensionsOf(c.name))].flatMap(c => c.cls.fields.flatMap(f => fieldNames(f.text).map(n => n.toLowerCase()))));
+  const extensions = chain.list.map(c => index.extensionsOf(c.name));
+  if (extensions.some(e => e.unread)) return;
+  const fields = new Set([...chain.list, ...extensions.flatMap(e => e.list)].flatMap(c => c.cls.fields.flatMap(f => fieldNames(f.text).map(n => n.toLowerCase()))));
   for (const s of statements) {
     if (s.kind !== 'other') continue;
     const name = /^([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)?(?:=(?!=)|\+=|-=)/.exec(s.text)?.[1];
@@ -669,6 +708,8 @@ function checkMacros(masked: string, classes: XppClass[], index: Index, add: Add
       if (DIRECTIVE.test(m[1])) continue;
       if (i === 0 && !used.has(key) && !inMacro(m.index)) used.set(key, { name: m[1], offset: m.index });
       if (libraries.has(key) || defined.has(key)) continue;
+      // Any macro may be in a library that cannot be read.
+      if (index.isUnread('macro', m[1])) return;
       const library = index.macroLibrary(m[1]);
       if (library === null) continue;
       libraries.add(key);
