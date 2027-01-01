@@ -81,6 +81,7 @@ vi.mock('fs', async (orig) => {
 
 import { getObjectInfoTool } from '../../src/tools/readers/getObjectInfo';
 import { dataEntityInfoTool } from '../../src/tools/readers/dataEntityInfo';
+import { readViewMetadata } from '../../src/utils/metadataResolver';
 
 const req = (name: string, args: Record<string, unknown>): CallToolRequest => ({
   method: 'tools/call',
@@ -178,6 +179,19 @@ describe('get_object_info — symbol-index fallback when the bridge is silent', 
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toContain('CustCustomerV3Entity');
     expect(result.content[0].text).toContain('AccountNum');
+  });
+
+  it('data entity: shows the fields of the primary key', async () => {
+    vi.mocked(readViewMetadata).mockResolvedValueOnce({
+      name: 'ContosoRentEntity', model: 'ContosoExt', sourcePath: '', type: 'data-entity',
+      primaryKey: 'EntityKey', primaryKeyFields: ['CustomerAccount', 'FromDate'],
+      fields: [], relations: [], methods: [],
+    });
+    const result = await dataEntityInfoTool(
+      req('get_data_entity_info', { entityName: 'ContosoRentEntity' }),
+      buildContext(indexWith('ContosoRentEntity', 'view', 'ContosoExt')),
+    );
+    expect(result.content[0].text).toContain('**Primary Key:** EntityKey (CustomerAccount, FromDate)');
   });
 
   it('still reports not-found (with a bridge note) when the index is empty', async () => {

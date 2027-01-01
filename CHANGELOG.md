@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`get_object_info` for a data entity shows its keys with their fields.** The C# bridge read
+  them from a property that an entity does not have, so the reply had no keys and the XML had
+  to be opened to see what identifies a record. It now lists every key, for example
+  `EntityKey (primary): CustomerAccount, FromDate`. Without the bridge, the reply shows the
+  fields of the primary key, not only its name. Rebuild or update the C# bridge to get the
+  list of keys.
+
 ## [1.29.1] — 2026-12-31
 
 Updating the package is enough: the C# bridge and the symbol index are the same as in 1.29.0.
