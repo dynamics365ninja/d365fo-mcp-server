@@ -19,6 +19,7 @@
  * EDTs, enums, form extensions and everything else are not listed, as in Visual Studio.
  */
 import { readFile } from 'fs/promises';
+import { inheritanceParent } from '../../utils/parentTables.js';
 
 /** The `.rnrproj` settings that make Visual Studio deploy and sync on build. */
 export interface ProjectDeploySettings {
@@ -126,14 +127,6 @@ export function projectSyncLists(rnrprojXml: string): IncrementalSyncLists {
     lists[target.list].push(name);
   }
   return lists;
-}
-
-/** The table a table extends, when it supports inheritance; undefined otherwise. */
-export function inheritanceParent(tableXml: string): string | undefined {
-  // Table-level properties come before the field list; a field never has <Extends>.
-  const head = tableXml.split(/<Fields[\s>]/i)[0];
-  if (!/<SupportInheritance>\s*Yes\s*<\/SupportInheritance>/i.test(head)) return undefined;
-  return elementValues(head, 'Extends')[0] || undefined;
 }
 
 /**

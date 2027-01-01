@@ -7,12 +7,12 @@ import {
   describeSyncLists,
   emptySyncLists,
   incrementalSyncArgument,
-  inheritanceParent,
   projectSyncLists,
   projectSyncScope,
   readProjectDeploySettings,
   syncListEntries,
 } from '../../src/tools/sdlc/udeProjectSync';
+import { inheritanceParent } from '../../src/utils/parentTables';
 
 /** A .rnrproj as Visual Studio writes it: DeployOnline in the first group, DBSyncInBuild per configuration. */
 function rnrproj(items: string[], { deployOnline = 'True', dbSync = ['True'], model = 'ContosoExt' } = {}) {
