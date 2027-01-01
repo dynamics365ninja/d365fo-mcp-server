@@ -53,6 +53,7 @@ import type {
   BridgeQueryInfo,
   BridgeQueryDataSource,
   BridgeViewInfo,
+  BridgeDataEntityDataSource,
   BridgeDataEntityInfo,
   BridgeReportInfo,
   BridgeEdtInfo,
@@ -1474,6 +1475,11 @@ export async function tryBridgeDataEntity(
   }
 }
 
+/** The name is what the field mappings use; the table only when it is another name. */
+function dataSourceWithTable(ds: BridgeDataEntityDataSource): string {
+  return ds.table && ds.table.toLowerCase() !== ds.name.toLowerCase() ? `${ds.name} (${ds.table})` : ds.name;
+}
+
 function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter?: string): string {
   let out = `DataEntity: ${e.name}\n`;
   if (e.model) out += `Model: ${e.model}\n`;
@@ -1489,7 +1495,7 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
   out += `_Source: C# bridge (IMetadataProvider)_\n`;
 
   if (e.dataSources.length > 0) {
-    out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(ds => ds.table || ds.name).join(', ')}\n`;
+    out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(dataSourceWithTable).join(', ')}\n`;
   }
 
   // Fields page like table fields (fieldsOffset / fieldFilter), each with its mapping.
