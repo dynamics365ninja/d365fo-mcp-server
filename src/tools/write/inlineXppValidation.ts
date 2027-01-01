@@ -10,13 +10,12 @@
 import { runRules, ruleContextFor, maskStringsAndComments, type ValidationViolation } from '../analysis/validateXpp.js';
 import type { DbLike } from '../../utils/symbolLookup.js';
 import { decodeXmlEntitiesFromXppSource } from '../../utils/xmlEscape.js';
-
-/** Lines prepended by `withClassContext`; subtracted again before reporting. */
-const SYNTHETIC_HEADER_LINES = 3;
+import { readMembers } from '../../utils/xppMembers.js';
+import { COMPLETE_CODE_RULES, introducedViolations } from './introducedViolations.js';
 
 /**
  * Pull the `<Declaration>` out of an AOT class/table XML — never the methods:
- * only code the caller sent in this call is validated.
+ * a snippet is validated without the rest of the object.
  */
 export function extractDeclaration(xml: string): string | null {
   const m = /<Declaration>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/Declaration>/.exec(xml);
@@ -27,13 +26,18 @@ export function extractDeclaration(xml: string): string | null {
 
 /**
  * Wrap a bare snippet in its class header so COC004/COC005 can see the context
- * they gate on. The on-disk declaration has an empty `{}` body, so an
- * equivalent header is synthesised rather than prepended verbatim.
+ * they gate on, and RET001 that a method without a body belongs to an interface.
+ * The on-disk declaration has an empty `{}` body, so an equivalent header is
+ * synthesised rather than prepended verbatim. `offset` is the number of lines
+ * prepended; it is subtracted again before reporting.
  */
 function withClassContext(snippet: string, declaration: string | null): { code: string; offset: number } {
   if (!declaration) return { code: snippet, offset: 0 };
   // Already a whole class (the create path passes one) — nothing to add.
   if (/\bclass\s+\w+/i.test(snippet)) return { code: snippet, offset: 0 };
+
+  const [owner] = readMembers(maskStringsAndComments(declaration)).classes;
+  if (owner?.kind === 'interface') return { code: `public interface ${owner.name}\n{\n${snippet}\n}`, offset: 2 };
 
   const extensionOf = /^\s*\[ExtensionOf\s*\([^\]]*\)\]/im.exec(declaration);
   const className = /\bclass\s+(\w+)/i.exec(declaration);
@@ -41,7 +45,7 @@ function withClassContext(snippet: string, declaration: string | null): { code: 
 
   return {
     code: `${extensionOf[0].trim()}\nfinal class ${className[1]}\n{\n${snippet}\n}`,
-    offset: SYNTHETIC_HEADER_LINES,
+    offset: 3,
   };
 }
 
@@ -63,8 +67,8 @@ function isJson(source: string): boolean {
   }
 }
 
-/** Violations rendered as the note that rides along with a write's reply. */
-function render(violations: ValidationViolation[]): string {
+/** Violations rendered as the note that rides along with a write's reply; `linesOf` says what their lines count. */
+function render(violations: ValidationViolation[], linesOf: 'the code you sent' | 'the file'): string {
   if (violations.length === 0) return '';
 
   const errors = violations.filter(v => v.severity === 'error');
@@ -80,7 +84,7 @@ function render(violations: ValidationViolation[]): string {
   );
   for (const v of violations) {
     const icon = v.severity === 'error' ? '🔴' : '🟡';
-    const where = v.line ? ` (line ${v.line} of the code you sent)` : '';
+    const where = v.line ? ` (line ${v.line} of ${linesOf})` : '';
     lines.push(`${icon} [${v.rule}]${where} \`${v.excerpt}\``);
     lines.push(`   ${v.fix}`);
   }
@@ -97,9 +101,11 @@ function render(violations: ValidationViolation[]): string {
  * Validate the X++ a write is carrying.
  *
  * @param suppliedSource  the caller's own text (sourceCode / methodCode / newCode).
- *                        Nothing else is inspected — never the rest of the file.
+ *                        Nothing else is reported on — never the rest of the file, except
+ *                        what a replace-code broke there (see beforeXml).
  * @param declarationXml  raw XML of the target object, when the write has one on
- *                        disk; used only to recover the enclosing class header.
+ *                        disk; used to recover the enclosing class header, and with
+ *                        beforeXml as the object after the edit.
  * @param replacedCode    for replace-code, the oldCode that suppliedSource replaced.
  *                        TTS001 counts ttsbegin/ttscommit in the text it is given,
  *                        and a replace-code newCode is a fragment of a method: adding
@@ -109,6 +115,10 @@ function render(violations: ValidationViolation[]): string {
  * @param symbolIndex   the symbol index, when the caller has one: COC004 asks it whether
  *                        a wrapped method is [Replaceable], as validate_code does. Without
  *                        it a wrapper of a Replaceable method is reported as a build error.
+ * @param beforeXml     for replace-code, the object as it was before the edit. With it the
+ *                        whole methods the edit changed are checked, and only what it
+ *                        introduced is reported. Without it the fragment is checked
+ *                        alone, without the rules that need complete code.
  * @returns a markdown note to append to the write's reply, or '' when clean.
  */
 export function validateWrittenXpp(
@@ -116,6 +126,7 @@ export function validateWrittenXpp(
   declarationXml?: string | null,
   replacedCode?: string,
   symbolIndex?: { getReadDb?: () => DbLike },
+  beforeXml?: string | null,
 ): string {
   if (!suppliedSource || suppliedSource.trim().length === 0) return '';
   // XML as "X++" is reported upstream by assertCleanXppSource.
@@ -123,6 +134,15 @@ export function validateWrittenXpp(
   // A table create passes field definitions as JSON here. Sniffed by parsing:
   // a bare `[` test would exempt every `[ExtensionOf(...)]` class.
   if (isJson(suppliedSource)) return '';
+
+  if (replacedCode !== undefined && beforeXml && declarationXml) {
+    try {
+      const introduced = introducedViolations(beforeXml, declarationXml, symbolIndex);
+      if (introduced) return render(introduced, 'the file');
+    } catch {
+      return ''; // as below: a lint never fails a write
+    }
+  }
 
   const declaration = declarationXml ? extractDeclaration(declarationXml) : null;
   const { code, offset } = withClassContext(suppliedSource, declaration);
@@ -138,6 +158,7 @@ export function validateWrittenXpp(
   const keepTts = replacedCode === undefined || ttsBalance(suppliedSource) !== ttsBalance(replacedCode);
   const rebased = violations
     .filter(v => v.rule !== 'TTS001' || keepTts)
+    .filter(v => replacedCode === undefined || !COMPLETE_CODE_RULES.has(v.rule))
     // TTS001 reports a region at the line that opens it. With a synthetic header
     // that is the class line, but the region is the caller's snippet: keep it on
     // line 1 instead of dropping it, which silenced TTS001 on every extension class.
@@ -145,5 +166,5 @@ export function validateWrittenXpp(
     // Any other violation inside the synthetic header is the header's, not the caller's.
     .filter(v => v.line === undefined || v.line > 0);
 
-  return render(rebased);
+  return render(rebased, 'the code you sent');
 }
