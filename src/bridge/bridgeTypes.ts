@@ -304,6 +304,8 @@ export interface BridgeDataEntityInfo {
   entityCategory?: string;
   dataManagementEnabled?: boolean;
   stagingTable?: string;
+  /** Name of the primary key; in a few shipped entities no key in `keys` has it. */
+  primaryKey?: string;
   keys?: BridgeDataEntityKey[];
   fieldMappings?: BridgeDataEntityFieldMapping[];
   computedColumns?: string[];

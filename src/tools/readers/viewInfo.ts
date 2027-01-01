@@ -48,6 +48,7 @@ interface ViewLike {
   isPublic?: boolean;
   isReadOnly?: boolean;
   primaryKey?: string;
+  primaryKeyFields?: string[];
   publicEntityName?: string;
   publicCollectionName?: string;
   dataManagementEnabled?: boolean;
@@ -229,7 +230,10 @@ function formatViewLike(
     out += `**Public:** ${v.isPublic ? 'Yes' : 'No'}\n`;
   }
   if (v.isReadOnly != null) out += `**Read-Only:** ${v.isReadOnly ? 'Yes' : 'No'}\n`;
-  if (v.primaryKey) out += `**Primary Key:** ${v.primaryKey}\n`;
+  if (v.primaryKey) {
+    const keyFields = v.primaryKeyFields?.length ? ` (${v.primaryKeyFields.join(', ')})` : '';
+    out += `**Primary Key:** ${v.primaryKey}${keyFields}\n`;
+  }
   out += indexedSourceNote(source, ref);
 
   const dataSources = v.dataSources ?? [];

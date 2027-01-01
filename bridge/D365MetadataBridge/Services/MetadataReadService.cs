@@ -1014,27 +1014,15 @@ namespace D365MetadataBridge.Services
             // each data source's own DataSources collection.
             try { dynamic de = e; AddQueryDataSources(de.ViewMetadata?.DataSources, null, result.DataSources); } catch (Exception ex) { Warn("dataSources", entityName, ex); }
 
-            // Keys / indexes
+            // An entity has Keys, not Indexes like a table or a view.
             try
             {
-                dynamic de2 = e;
-                if (de2.Indexes != null)
-                    foreach (dynamic idx in de2.Indexes)
-                    {
-                        var ki = new IndexInfoModel { Name = Safe(() => (string)idx.Name) ?? "" };
-                        try { ki.AllowDuplicates = idx.AllowDuplicates?.ToString() == "Yes"; } catch { }
-                        try { ki.AlternateKey = idx.AlternateKey?.ToString() == "Yes"; } catch { }
-                        try
-                        {
-                            if (idx.Fields != null)
-                                foreach (dynamic fld in idx.Fields)
-                                    ki.Fields.Add(new IndexFieldModel { DataField = Safe(() => (string)fld.DataField) ?? "" });
-                        }
-                        catch { }
-                        result.Keys.Add(ki);
-                    }
+                foreach (var key in e.Keys)
+                    result.Keys.Add(new DataEntityKeyModel { Name = key.Name, Fields = key.Fields.Select(f => f.DataField).ToList() });
+                // Last: after a failed read of the keys, no reply may say that the primary key names none.
+                result.PrimaryKey = Safe(() => e.PrimaryKey);
             }
-            catch { }
+            catch (Exception ex) { Warn("keys", entityName, ex); }
 
             return result;
         }

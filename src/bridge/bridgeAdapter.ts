@@ -1516,9 +1516,16 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
   }
 
   // Keys
-  if (e.keys && e.keys.length > 0) {
-    out += `\nKeys: ${e.keys.map(k => k.name).join(', ')}\n`;
+  const keys = e.keys ?? [];
+  const primary = keys.find(k => k.name.toLowerCase() === e.primaryKey?.toLowerCase());
+  if (keys.length > 0) {
+    out += `\nKeys (${keys.length}):\n`;
+    for (const k of keys) {
+      const mark = k === primary ? ' (primary)' : '';
+      out += `  ${k.name}${mark}: ${k.fields.join(', ') || 'no fields'}\n`;
+    }
   }
+  if (e.primaryKey && !primary) out += `\nPrimaryKey ${e.primaryKey} names none of the entity's keys\n`;
 
   return out;
 }
