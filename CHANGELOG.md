@@ -28,6 +28,15 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`get_object_info` for a data entity shows the names of its data sources.** The list had
+  only their tables, so a table that is joined twice appeared twice under the same name
+  (`DimensionSetEntity, DimensionSetEntity`), and the names that the field mappings use were
+  not in it. It now says `DimensionDefaultShipFromDAVS (DimensionSetEntity)`, with the table
+  in brackets when it differs from the name. The reply without the C# bridge already had
+  both.
+
 ## [1.29.1] — 2026-12-31
 
 Updating the package is enough: the C# bridge and the symbol index are the same as in 1.29.0.
