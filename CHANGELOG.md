@@ -30,6 +30,12 @@ those are called out explicitly below.
 
 ### Fixed
 
+- **`get_object_info` for a data entity shows the names of its data sources.** The list had
+  only their tables, so a table that is joined twice appeared twice under the same name
+  (`DimensionSetEntity, DimensionSetEntity`), and the names that the field mappings use were
+  not in it. It now says `DimensionDefaultShipFromDAVS (DimensionSetEntity)`, with the table
+  in brackets when it differs from the name. The reply without the C# bridge already had
+  both.
 - **`get_object_info` for a data entity shows its keys with their fields.** The C# bridge read
   them from a property that an entity does not have, so the reply had no keys and the XML had
   to be opened to see what identifies a record. It now lists every key, for example
