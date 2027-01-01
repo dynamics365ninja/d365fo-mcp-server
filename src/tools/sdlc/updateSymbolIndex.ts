@@ -416,10 +416,14 @@ function recordIndexed(filePath: string, model: string, symbolIndex: XppServerCo
  *
  * Exported so the create/modify paths can do this in-process (see inlineIndexUpsert.ts)
  * instead of the agent spending a round trip on update_symbol_index.
+ *
+ * `storedPath`: the path the index has for this file, when a caller found the file through
+ * it. Its rows are replaced too: removal by `filePath` does not find every other form.
  */
 export async function indexOneFile(
   filePath: string,
   context: XppServerContext,
+  storedPath: string = filePath,
 ): Promise<{ text: string; isError: boolean; skipped?: boolean }> {
   const ok = (text: string) => ({ text, isError: false });
   const err = (text: string) => ({ text, isError: true });
@@ -565,6 +569,7 @@ export async function indexOneFile(
     let insertedCount = 0;
     symbolIndex.db.transaction(() => {
       deletedCount = symbolIndex.removeSymbolsByFile(filePath).deletedCount;
+      if (storedPath !== filePath) deletedCount += symbolIndex.removeSymbolsByFile(storedPath).deletedCount;
       const name: string = data?.name || objectName;
       const target = { type: objectType, name, model, filePath, xml: sourceXml };
       if (!data) {

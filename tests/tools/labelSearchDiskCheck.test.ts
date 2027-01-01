@@ -21,6 +21,12 @@ const { mockStat, mockReadFile } = vi.hoisted(() => ({
 
 vi.mock('fs/promises', () => ({ stat: mockStat, readFile: mockReadFile }));
 
+// Its drive scan and configuration read the disk through the mock above.
+vi.mock('../../src/utils/indexedFilePath', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/indexedFilePath')>()),
+  loadIndexedFileRoots: async () => [],
+}));
+
 import { searchLabelsTool, REUSABLE_MARKER, STALE_MARKER } from '../../src/tools/analysis/searchLabels';
 import { resetLabelSearchHistory } from '../../src/utils/labelSearchHistory';
 import type { XppServerContext } from '../../src/types/context';

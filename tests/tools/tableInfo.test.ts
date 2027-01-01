@@ -26,10 +26,9 @@ vi.mock('../../src/tools/write/modifyD365File', () => ({
   findD365FileOnDisk: vi.fn(async () => null), // no disk fallback hit either
 }));
 
-vi.mock('../../src/utils/metadataResolver', async (orig) => ({
-  ...(await orig<any>()),
-  remapDbPathLocally: vi.fn(async () => null), // no local packages root
-  resolveDbPathLocally: vi.fn(async () => null),
+vi.mock('../../src/utils/indexedFilePath', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/indexedFilePath')>()),
+  loadIndexedFileRoots: async () => [],
 }));
 
 vi.mock('../../src/utils/symbolLookup', async (orig) => ({

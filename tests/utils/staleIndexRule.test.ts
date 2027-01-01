@@ -34,13 +34,20 @@ vi.mock('../../src/utils/configManager', async (orig) => ({
   fallbackPackagePath: () => '',
 }));
 
+// No packages folder but the configured ones, whatever this machine has.
+vi.mock('../../src/utils/packagesRoot', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/packagesRoot')>()),
+  packagesRoots: () => [],
+}));
+
 const mockLookup = vi.fn();
 vi.mock('../../src/utils/symbolLookup', async (orig) => ({
   ...(await orig<any>()),
   lookupSymbolNocase: (...args: unknown[]) => mockLookup(...args),
 }));
 
-import { indexedPathIsMissing, resolveIndexedObject, resetStaleRootCache } from '../../src/utils/indexedXmlLookup';
+import { resetStaleRootCache } from '../../src/utils/indexedFilePath';
+import { indexedPathIsMissing, resolveIndexedObject } from '../../src/utils/indexedXmlLookup';
 
 function touch(p: string): string {
   fs.mkdirSync(path.dirname(p), { recursive: true });

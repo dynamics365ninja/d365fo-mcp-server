@@ -59,7 +59,7 @@ export async function getMapInfoTool(request: CallToolRequest, context: XppServe
       ),
     ]);
     try {
-      // File first (indexed path, local remap, configured model), the copy the index
+      // File first (indexed path, packages folders, configured model), the copy the index
       // stored last, so a local edit since indexing wins.
       const model = symbol.model ?? undefined;
       const ref = await resolveIndexedObject(db, symbol.name, ['map'], model);

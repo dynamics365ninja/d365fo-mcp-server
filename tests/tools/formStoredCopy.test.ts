@@ -9,11 +9,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
-// A remap onto a configured packages root would make the file "reachable" on a dev box.
-vi.mock('../../src/utils/metadataResolver', async (orig) => ({
-  ...(await orig<typeof import('../../src/utils/metadataResolver')>()),
-  resolveDbPathLocally: async () => null,
-  remapDbPathLocally: async () => null,
+// A configured packages folder would make the file "reachable" on a dev box.
+vi.mock('../../src/utils/indexedFilePath', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/indexedFilePath')>()),
+  loadIndexedFileRoots: async () => [],
 }));
 
 // The configured model's folder is probed first; keep the test off the developer's config.

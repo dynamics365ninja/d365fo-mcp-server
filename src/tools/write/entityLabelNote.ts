@@ -9,7 +9,7 @@
  */
 import { readFileSync } from 'fs';
 import type { XppSymbolIndex } from '../../metadata/symbolIndex.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { rootChild } from '../../utils/rootElementEdit.js';
 import { rootElementOf } from './serializerOmittedDefaults.js';
 

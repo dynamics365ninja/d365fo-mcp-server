@@ -20,6 +20,7 @@ import * as path from 'path';
 import type { XppServerContext } from '../../types/context.js';
 import { parseLabelFile } from '../../metadata/labelParser.js';
 import { formatLabelReference } from '../../utils/labelReference.js';
+import { labelResourcesDir } from './labelFileDisk.js';
 
 const DEFAULT_MAX_RESULTS = 50;
 const MAX_MAX_RESULTS = 500;
@@ -90,7 +91,7 @@ export async function listLabelsTool(request: CallToolRequest, context: XppServe
     // Every language of the label file that exists on disk, not only the indexed
     // ones: LABEL_LANGUAGES can leave a language out of the index, and
     // missingLanguage must not call such a language "missing".
-    const resourcesDir = path.dirname(path.dirname(paths[0].filePath));
+    const resourcesDir = await labelResourcesDir(paths);
     const wantedName = (lang: string) => `${labelFileId}.${lang}.label.txt`.toLowerCase();
     const files: Array<{ language: string; file: string }> = [];
     let langDirs: string[] = [];

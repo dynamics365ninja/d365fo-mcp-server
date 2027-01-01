@@ -1708,6 +1708,11 @@ class ConfigManager {
     return this.getContext()?.customPackagesPath ?? this.xppConfig?.customPackagesPath ?? null;
   }
 
+  /** getMicrosoftPackagesPath without loading anything, see getLoadedCustomPackagesPath. */
+  getLoadedMicrosoftPackagesPath(): string | null {
+    return this.getContext()?.microsoftPackagesPath ?? this.xppConfig?.microsoftPackagesPath ?? null;
+  }
+
   async getCustomPackagesPath(): Promise<string | null> {
     // Priority 1: .mcp.json context
     const ctx = this.getContext();

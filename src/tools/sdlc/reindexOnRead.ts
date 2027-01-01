@@ -23,7 +23,8 @@ import { isCustomModel } from '../../utils/modelClassifier.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
 import { symbolTypesFor } from '../../utils/indexedXmlLookup.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
-import { isAotSourcePath, resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { isAotSourcePath } from '../../utils/packagesRoot.js';
+import { findIndexedFileAsync } from '../../utils/indexedFilePath.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { indexOneFile, isAotFolder } from './updateSymbolIndex.js';
 import { resolveModelFolder, workspaceCustomModels } from './modelReindex.js';
@@ -83,9 +84,10 @@ export async function reindexIfChangedOnRead(
     const hit = lookupSymbolNocase(context.symbolIndex.getReadDb(), name, types);
     if (!hit?.model || !isAotSourcePath(hit.file_path) || !isCustomModel(hit.model)) return null;
     // A full build stores the files of custom models relative to the packages folder.
-    const file = resolveIndexedFilePath(hit.file_path);
+    const file = await findIndexedFileAsync(hit.file_path);
+    if (!file) return null;
     if (!fileChangedSinceIndexed(context.symbolIndex, file, hit.model)) return null;
-    const result = await indexOneFile(file, context);
+    const result = await indexOneFile(file, context, hit.file_path);
     if (result.isError) return null;
     resetMetadataMtimeCache();
     return `> ℹ️ ${path.basename(file)} changed on disk since it was indexed: re-indexed before this read.\n\n`;

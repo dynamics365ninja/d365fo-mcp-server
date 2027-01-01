@@ -12,10 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relative-paths-'));
 
-vi.mock('../../src/utils/packagesRoot.js', async importOriginal => {
-  const actual = await importOriginal<typeof import('../../src/utils/packagesRoot.js')>();
-  return { ...actual, resolveIndexedFilePath: (file: string) => actual.resolveIndexedFilePath(file, { roots: [root] }) };
-});
+vi.stubEnv('D365FO_CUSTOM_PACKAGES_PATH', root);
 
 const { XppSymbolIndex } = await import('../../src/metadata/symbolIndex.js');
 const { XppMetadataParser } = await import('../../src/metadata/xmlParser.js');

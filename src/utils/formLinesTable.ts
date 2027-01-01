@@ -16,7 +16,8 @@
 import fs from 'fs';
 import path from 'path';
 import { lookupSymbolNocase } from './symbolLookup.js';
-import { isAotSourcePath, resolveIndexedFilePath } from './packagesRoot.js';
+import { indexedFileRoots } from './indexedFilePath.js';
+import { indexedPathIsMissingSync } from './indexedXmlLookup.js';
 
 /** Names a lines table commonly has, for a header table called `header`. */
 export function conventionalLinesNames(header: string): string[] {
@@ -52,12 +53,12 @@ export function pickLinesTable(header: string, related: readonly string[]): Line
 }
 
 /** A table row of the index whose file is still there (or cannot be judged). */
-function indexedTable(db: unknown, name: string): string | undefined {
+function indexedTable(db: unknown, name: string, roots: readonly string[]): string | undefined {
   try {
     const row = lookupSymbolNocase(db as any, name, ['table']);
     if (!row) return undefined;
     // table_relations is not cleared when a table is deleted, so a row alone proves nothing.
-    if (isAotSourcePath(row.file_path) && !fs.existsSync(resolveIndexedFilePath(row.file_path))) return undefined;
+    if (indexedPathIsMissingSync(row.file_path, roots)) return undefined;
     return row.name;
   } catch {
     return undefined;
@@ -80,7 +81,8 @@ export function findTablesRelatedTo(db: unknown, header: string, modelTableDir?:
     const rows = (db as any)
       .prepare('SELECT DISTINCT source_table FROM table_relations WHERE target_table = ?')
       .all(header) as Array<{ source_table: string }>;
-    for (const r of rows) add(indexedTable(db, r.source_table));
+    const roots = indexedFileRoots();
+    for (const r of rows) add(indexedTable(db, r.source_table, roots));
   } catch {
     /* no relation table in an old database — the disk scan below still answers */
   }

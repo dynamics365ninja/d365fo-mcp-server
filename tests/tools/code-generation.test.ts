@@ -8,6 +8,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { codeGenTool } from '../../src/tools/smart/codeGen';
 import { completionTool } from '../../src/tools/readers/completion';
 import { handleGenerateD365Xml, XmlTemplateGenerator as generateGenerator } from '../../src/tools/xml/generateD365Xml';
@@ -1211,9 +1214,10 @@ describe('generate_smart_form', () => {
     // check used to be a bare `SELECT 1 ... WHERE name = ?`, which matched the
     // stale row and silently skipped the warning — the scaffold then produced a
     // form bound to a table with no file on disk (4 build errors, no warning).
-    // No fs mocking needed: this fictional package path genuinely does not exist
-    // on the machine running the test, so the real fs.existsSync(...) === false
-    // check exercises the same "stale row" branch a rolled-back VM table would.
+    // The packages folder is here and holds another table, so the missing file was deleted.
+    const packages = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-table-'));
+    const tables = path.join(packages, 'MyModel', 'MyModel', 'AxTable');
+    fs.mkdirSync(tables, { recursive: true });
     const staleCtx = buildContext({
       symbolIndex: {
         ...ctx.symbolIndex,
@@ -1223,12 +1227,11 @@ describe('generate_smart_form', () => {
             // staleness check) probes via .all() with `parent_name IS NULL` and
             // carries file_path in the hit. Echo the stale row: it still matches
             // by name — same as a real un-invalidated `symbols` row would — and
-            // is only discovered to be gone by the fs.existsSync check on its
-            // file_path.
+            // is only discovered to be gone by the check on its file_path.
             all: vi.fn(() =>
               sql.includes('parent_name IS NULL')
                 ? [{ name: 'GoneTable', type: 'table', model: 'MyModel', extends_class: null,
-                     file_path: 'K:\\Definitely\\Does\\Not\\Exist\\GoneTable.xml' }]
+                     file_path: path.join(tables, 'GoneTable.xml') }]
                 : []),
             // "closest alternate name" suggestion lookup — no suggestion.
             get: vi.fn(() => undefined),
@@ -1241,6 +1244,7 @@ describe('generate_smart_form', () => {
       { name: 'MyStaleForm', modelName: 'MyModel', dataSource: 'GoneTable' },
       staleCtx.symbolIndex,
     );
+    fs.rmSync(packages, { recursive: true, force: true });
     const text = result?.content[0].text as string;
     expect(text).toContain('is stale in the index');
     expect(text).toContain('GoneTable');

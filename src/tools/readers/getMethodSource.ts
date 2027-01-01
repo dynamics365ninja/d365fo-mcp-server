@@ -11,13 +11,13 @@
 
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import * as fs from 'fs/promises';
 import type { XppServerContext } from '../../types/context.js';
 import type { XppMetadataParser } from '../../metadata/xmlParser.js';
 import { tryBridgeMethodSource } from '../../bridge/bridgeAdapter.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 import { inheritedOwnerCandidates } from '../../utils/inheritanceChain.js';
 import { readIndexedMethodSource, obsoleteWarning } from '../../utils/indexedMethodSource.js';
+import { findIndexedFileAsync } from '../../utils/indexedFilePath.js';
 import { findD365FileOnDisk } from '../../utils/objectFileLookup.js';
 
 const GetMethodSourceArgsSchema = z.object({
@@ -272,18 +272,11 @@ async function tryXmlMethodSource(
 
   if (!classRow?.file_path) return { status: 'unreachable' };
 
-  // The indexed path may be relative (post-extract dumps) or point at a build
-  // agent. If it is not readable as-is, rebuild it from the configured packages
-  // root before giving up — findD365FileOnDisk knows the Ax<Type> folder for
-  // every OBJECT_TYPES entry including map.
-  let filePath: string = classRow.file_path;
-  try {
-    await fs.access(filePath);
-  } catch {
-    const resolved = await findD365FileOnDisk(classRow.type, className, classRow.model);
-    if (!resolved) return { status: 'unreachable' };
-    filePath = resolved;
-  }
+  // An object that moved to another package since it was indexed is found by its model:
+  // findD365FileOnDisk knows the Ax<Type> folder for every OBJECT_TYPES entry including map.
+  const filePath = await findIndexedFileAsync(classRow.file_path)
+    ?? await findD365FileOnDisk(classRow.type, className, classRow.model);
+  if (!filePath) return { status: 'unreachable' };
 
   try {
     const parseResult = await Promise.race([

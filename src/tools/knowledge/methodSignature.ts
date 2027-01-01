@@ -18,7 +18,7 @@ import { parseXppDeclaration } from '../../metadata/xppDeclaration.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
 import { inheritedOwnerCandidates } from '../../utils/inheritanceChain.js';
 import { indexedPathIsMissing, renderStaleIndexNote } from '../../utils/indexedXmlLookup.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { hasTableDataMethods, lookupTableDataMethod } from '../../knowledge/tableDataMethods.js';
 
 /** Object types that can own methods. */

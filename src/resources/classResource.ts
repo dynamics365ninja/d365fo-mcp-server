@@ -6,7 +6,7 @@
  */
 
 import type { XppServerContext } from '../types/context.js';
-import { resolveIndexedFilePath } from '../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../utils/indexedFilePath.js';
 
 export const CLASS_URI_PREFIX = 'xpp://class/';
 

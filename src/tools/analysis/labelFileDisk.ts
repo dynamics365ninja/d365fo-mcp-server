@@ -8,6 +8,7 @@
  */
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import { findIndexedFileAsync, loadIndexedFileRoots } from '../../utils/indexedFilePath.js';
 import { parseLabelFile } from '../../metadata/labelParser.js';
 
 export interface LabelEntry { text: string; comment?: string }
@@ -30,6 +31,17 @@ export const normLang = (lang: string) => lang.toLowerCase().replace(/_/g, '-');
 interface LabelPathSource {
   getLabelFilePaths(labelFileId: string, model?: string): Array<{ language: string; filePath: string; model: string }>;
   getLabelFileIds(model?: string, labelFileId?: string): Array<{ labelFileId: string; model: string; languages: string }>;
+}
+
+/**
+ * The LabelResources folder on this machine of a label file, from its indexed paths: one
+ * per language, and any of them can be gone.
+ */
+export async function labelResourcesDir(paths: ReadonlyArray<{ filePath: string }>): Promise<string> {
+  const roots = await loadIndexedFileRoots();
+  let file: string | null = null;
+  for (const p of paths) if ((file = await findIndexedFileAsync(p.filePath, roots))) break;
+  return path.dirname(path.dirname(file ?? paths[0].filePath));
 }
 
 /** The label files of a model the index knows, by id. */
@@ -61,7 +73,7 @@ export async function readLabelFileOnDisk(
     return { error: `label file "${labelFileIdIn}" of model "${model}" is not in the index. ` +
       `labels(action="info", model="${model}") lists the label files of the model.` };
   }
-  const resourcesDir = path.dirname(path.dirname(paths[0].filePath));
+  const resourcesDir = await labelResourcesDir(paths);
   const wantedName = (lang: string) => `${labelFileId}.${lang}.label.txt`.toLowerCase();
   const files: Array<{ language: string; file: string }> = [];
   let langDirs: string[] = [];

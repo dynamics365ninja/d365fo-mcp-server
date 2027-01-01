@@ -19,6 +19,12 @@ vi.mock('fs/promises', () => ({
   readFile: mockReadFile,
 }));
 
+// The configuration would be read through the mock above.
+vi.mock('../../src/utils/indexedFilePath', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/indexedFilePath')>()),
+  loadIndexedFileRoots: async () => [],
+}));
+
 import {
   describeFieldGroupRendering,
   describeUnrenderedFieldGroup,

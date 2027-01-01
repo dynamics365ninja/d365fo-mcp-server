@@ -228,7 +228,7 @@ async function readObjectXmlCore(
     if (indexed) return renderObjectXml(indexed.filePath, objectType, objectName, options);
 
     // findD365FileViaIndex checks only the stored path, case-sensitively. readIndexedXml
-    // adds the local remap and, on a database-only host, the stored copy; it ignores
+    // adds the packages folders and, on a database-only host, the stored copy; it ignores
     // modelName, hence the filter.
     const found = await readIndexedXml(options.index.getReadDb(), objectName, symbolTypesFor(objectType));
     const modelOk = !options.modelName

@@ -409,65 +409,6 @@ export function describeDriveScan(found: string[], report: DriveScanReport | nul
 }
 
 /**
- * Absolute in the Windows sense as well as the POSIX one.
- *
- * `path.isAbsolute` on a POSIX host says `K:\AosService\…` is RELATIVE, so a
- * perfectly good absolute path gets joined onto a packages root — the server
- * can run on Linux while every path it handles comes from a Windows metadata
- * store. Mirrors the same check in modifyD365File.ts.
- */
-function isAbsoluteXPlat(p: string): boolean {
-  return path.isAbsolute(p) || /^[a-zA-Z]:[\\/]/.test(p) || /^\\\\/.test(p);
-}
-
-/**
- * Join a Windows-style root to a relative path without letting the host's
- * separator decide. `path.resolve` on POSIX would prefix the process cwd to a
- * `K:\…` root, producing `/home/runner/…/K:\…\K:\…`.
- */
-function joinXPlat(root: string, relative: string): string {
-  if (/^[a-zA-Z]:[\\/]/.test(root) || /^\\\\/.test(root)) {
-    return `${root.replace(/[\\/]+$/, '')}\\${relative.replace(/\//g, '\\')}`;
-  }
-  return path.resolve(root, relative);
-}
-
-/**
- * An absolute path for a `file_path` read out of the symbol index.
- *
- * The index holds both shapes. Most rows are absolute, but a full build stores the
- * files of custom models package-relative — `ContosoCore/ContosoCore/AxForm/Foo.xml` —
- * so that the index works on another machine (sourcePathReplacer in extract-metadata.ts).
- * Handing one of those to `fs.readFile` resolves it against the CURRENT cwd,
- * which for a server VS Code spawned is the user's home directory. The failure
- * is a puzzling ENOENT naming a path that could never exist:
- *
- *   C:\Users\<user>\ContosoCore\ContosoCore\AxForm\Foo.xml
- *
- * Absolute inputs are returned unchanged, so this is safe to apply everywhere a
- * file_path leaves the index — which is the only way to be sure a caller does
- * not hit a relative one.
- *
- * `roots` is injectable for tests; it defaults to the detected packages roots,
- * tried in order, with the first existing candidate winning.
- */
-export function resolveIndexedFilePath(
-  filePath: string,
-  opts: { roots?: readonly string[]; exists?: (p: string) => boolean } = {},
-): string {
-  if (!filePath || isAbsoluteXPlat(filePath)) return filePath;
-  const exists = opts.exists ?? fs.existsSync;
-  const roots = opts.roots ?? packagesRoots();
-  for (const root of roots) {
-    const candidate = joinXPlat(root, filePath);
-    if (exists(candidate)) return candidate;
-  }
-  // Nothing matched: resolve against the best-known root anyway, so the error
-  // names a path the user can recognise instead of one under their home.
-  return joinXPlat(roots[0] ?? FALLBACK_PACKAGES_ROOT, filePath);
-}
-
-/**
  * Is this indexed `file_path` actually an AOT source file, rather than one of
  * the pre-extracted JSON caches the indexer builds from?
  *

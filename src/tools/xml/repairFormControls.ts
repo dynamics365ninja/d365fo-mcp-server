@@ -21,7 +21,7 @@ import { validateFormPatternXml } from '../../validation/formPatternValidator.js
 import { repairFormXml } from '../../utils/formControlRepair.js';
 import { type ExpandFormOptions } from '../../utils/formControlExpander.js';
 import { lookupSymbolNocase } from '../../utils/symbolLookup.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 
 const RepairArgsSchema = z.object({
   xml: z.string().optional().describe('Complete AxForm XML to repair. Provide this OR formName/filePath.'),

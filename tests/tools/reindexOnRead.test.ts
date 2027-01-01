@@ -20,11 +20,6 @@ vi.mock('../../src/tools/sdlc/updateSymbolIndex', async (orig) => ({
   }),
 }));
 
-vi.mock('../../src/utils/packagesRoot', async (orig) => {
-  const actual = await orig<typeof import('../../src/utils/packagesRoot')>();
-  return { ...actual, resolveIndexedFilePath: (p: string) => actual.resolveIndexedFilePath(p, { roots: [path.join(root, 'Packages')] }) };
-});
-
 import {
   fileChangedSinceIndexed, isIndexablePath, reindexIfChangedOnRead, watchModelFolders,
 } from '../../src/tools/sdlc/reindexOnRead';
@@ -59,6 +54,7 @@ beforeEach(() => {
   indexed.index = index;
   registerCustomModel('ContosoExt');
   vi.stubEnv('REINDEX_ON_READ', 'true');
+  vi.stubEnv('D365FO_CUSTOM_PACKAGES_PATH', path.join(root, 'Packages'));
 });
 
 afterEach(() => {
