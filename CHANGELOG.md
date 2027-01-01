@@ -28,6 +28,28 @@ those are called out explicitly below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`validate_code(mode="references")` checks fields and methods of a table that shares its name
+  with a variable.** With `CustTable custTable;` in the code, `fieldNum(CustTable, NoSuchField)`,
+  `tableMethodStr` and every other intrinsic on `CustTable` were skipped and still counted as
+  verified; with a variable of another name the same call was an error. Both are checked now.
+  Writes with `GROUNDING_ENFORCE=true` use the same check: they refuse such a name too, and a
+  field of a map, whose fields the index does not hold.
+- **A field that a table inherits is no longer reported as unknown.** `Name` on `DirPerson` is
+  declared on its parent table `DirPartyTable`, and the check looked only at the table itself. It
+  now follows the parent tables, and names them when the field is on none of them. The parent is
+  read from the XML that the index stores, so an index built without it
+  (`index.storeObjectSource` off) still reports such a field.
+- **Fewer false errors on data entities and maps in `validate_code(mode="references")`.**
+  `delegateStr`, `staticDelegateStr`, `dataEntityDataSourceStr` and `tableFieldGroupStr` accept a
+  data entity, and `delegateStr` and `staticDelegateStr` a map. An unknown field of an entity that
+  has an extension is a warning, because the index does not hold the fields the extension adds.
+- **`d365fo_file(action="create")` with `GROUNDING_ENFORCE=true` accepts a new object whose code
+  names the object itself**, for example `tableNum(ContosoRentTable)` in the `find` method of the
+  new table `ContosoRentTable`. Pass the full object name: when the tool adds the model prefix,
+  the code is still refused.
+
 ## [1.29.1] — 2026-12-31
 
 Updating the package is enough: the C# bridge and the symbol index are the same as in 1.29.0.

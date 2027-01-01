@@ -45,6 +45,7 @@ import {
   indexedEnumValueNames,
   type EnumValueSet,
 } from './enumValueNames.js';
+import { parentTablesOf, type ParentTables } from '../../utils/parentTables.js';
 import { closestName, lookupClassConstant } from './classConstants.js';
 import { checkExtensionTargets, obsoleteCallViolation } from './extensionTargets.js';
 import { KERNEL_TYPE_NAMES } from '../../knowledge/kernelTypes.js';
@@ -138,6 +139,8 @@ export interface ResolverDeps {
    * Presence in the index is not visibility. Absent, the check is not run.
    */
   visibility?: ModelVisibility;
+  /** The object this write creates. Its members are not checked, unless the index has an object of this name. */
+  beingCreated?: string;
 }
 
 const XPP_KEYWORDS = new Set([
@@ -261,8 +264,9 @@ const INTRINSIC_TARGET_TYPES: Record<string, string[] | null> = {
   mapstr: ['map'],
   methodstr: ['class', 'table', 'form', 'class-extension'],
   staticmethodstr: ['class', 'class-extension'],
-  dataentitydatasourcestr: ['data-entity'],
-  tablefieldgroupstr: ['table', 'table-extension'],
+  // Here and below, 'view' stands for a data entity too: the index holds every entity as a view.
+  dataentitydatasourcestr: ['data-entity', 'view'],
+  tablefieldgroupstr: ['table', 'view', 'table-extension'],
   menuitemdisplaystr: null,
   menuitemactionstr: null,
   menuitemoutputstr: null,
@@ -272,8 +276,8 @@ const INTRINSIC_TARGET_TYPES: Record<string, string[] | null> = {
   // 2nd argument is the DESIGN name inside the report — not an indexed symbol,
   // so only the report itself is resolved here (design existence is a build check).
   ssrsreportstr: ['report'],
-  delegatestr: ['class', 'table', 'form', 'class-extension'],
-  staticdelegatestr: ['class', 'table', 'form', 'class-extension'],
+  delegatestr: ['class', 'table', 'map', 'view', 'form', 'class-extension'],
+  staticdelegatestr: ['class', 'table', 'map', 'view', 'form', 'class-extension'],
   attributestr: ['class', 'class-extension'],
   indexstr: ['table', 'view', 'data-entity', 'table-extension'],
   tablemethodstr: ['table', 'view', 'map', 'data-entity', 'table-extension'],
@@ -344,6 +348,15 @@ function symbolTypes(deps: ResolverDeps, name: string): string[] {
     return distinctSymbolTypesNocase(deps.db, name);
   } catch {
     return [];
+  }
+}
+
+/** Whether the name is taken; true when the index cannot be read, so that nothing is exempted. */
+function isIndexedObject(deps: ResolverDeps, name: string): boolean {
+  try {
+    return canonicalSymbolName(deps.db, name) !== undefined;
+  } catch {
+    return true;
   }
 }
 
@@ -526,52 +539,101 @@ function prefixVariantOf(wanted: string, candidates: readonly string[]): string 
   });
 }
 
+/** Why the index cannot tell, and where to look instead when it is not the table or its table extensions. */
+interface FieldListGap {
+  reason: string;
+  lookIn?: string;
+}
+
 /** What the index can say about `table.field`. */
 type FieldVerdict =
   | { found: true }
-  /**
-   * `judgeable` is the honest part: false means the index holds NO field list
-   * for this object at all (no columns, no field-adding extension), so "not
-   * found" is a statement about the index, not about the code. Reporting that
-   * as an error blocks a write over a gap in our own data.
-   */
-  | { found: false; judgeable: boolean; suggestion?: string };
+  | {
+    found: false;
+    /**
+     * Why the index cannot tell, when it cannot: "not found" is then a statement about the
+     * index, not about the code. Reporting that as an error blocks a write over a gap in our
+     * own data.
+     */
+    gap?: FieldListGap;
+    suggestion?: string;
+    /** The parent tables whose fields were checked too. */
+    parents: string[];
+  };
 
-/** Check a field on a table: indexed fields, system fields, extension fields. */
+function hasIndexedField(deps: ResolverDeps, table: string, fieldName: string): boolean {
+  const row = deps.db.prepare(
+    `SELECT 1 AS x FROM symbols
+     WHERE parent_name = ? AND type = 'field' AND name = ? COLLATE NOCASE
+     LIMIT 1`,
+  ).get(table, fieldName);
+  if (row !== undefined) return true;
+  const target = fieldName.toLowerCase();
+  return extensionAddedFields(deps, table).some(f => f.toLowerCase() === target);
+}
+
+/** Every field name the index holds for one table, its extensions included. */
+function indexedFieldNames(deps: ResolverDeps, table: string): string[] {
+  const own = deps.db.prepare(
+    `SELECT name FROM symbols
+     WHERE parent_name = ? AND type = 'field'
+     LIMIT 512`,
+  ).all(table) as Array<{ name: string }>;
+  return [...own.map(r => r.name), ...extensionAddedFields(deps, table)];
+}
+
+/** Whether a data entity is extended: the index has a row per extension, but not the fields it adds. */
+function hasExtensionWithUnknownFields(deps: ResolverDeps, table: string): boolean {
+  const row = deps.db.prepare(
+    `SELECT 1 AS x FROM extension_metadata
+     WHERE base_object_name = ? AND extension_type = 'data-entity-extension'
+       AND COALESCE(added_fields, '[]') = '[]'
+     LIMIT 1`,
+  ).get(table);
+  return row !== undefined;
+}
+
+/** Why the index cannot tell whether `table` has a field that is not among `names`; undefined when it can. */
+function fieldListGap(deps: ResolverDeps, table: string, names: string[], unknownParent?: ParentTables['stoppedAt']): FieldListGap | undefined {
+  if (names.length === 0) return { reason: `the index holds no column list for ${table} at all (0 fields, 0 field-adding extensions)` };
+  if (unknownParent) {
+    const missing = unknownParent.reason === 'not-indexed' ? '' : 'the parent of ';
+    return { reason: `the index does not hold ${missing}${unknownParent.table}, a table it extends` };
+  }
+  if (hasExtensionWithUnknownFields(deps, table)) {
+    return {
+      reason: 'the index does not hold the fields that its data entity extensions add',
+      lookIn: `\`search(query="${table}", type="data-entity-extension")\` finds the extensions; the fields they add are ` +
+        'only in their XML files.',
+    };
+  }
+  return undefined;
+}
+
+/** Check a field on a table: system fields, then the fields of the table, its extensions and its parent tables. */
 function fieldVerdict(deps: ResolverDeps, tableName: string, fieldName: string): FieldVerdict {
   if (TABLE_SYSTEM_FIELDS.has(fieldName.toLowerCase())) return { found: true };
   try {
     // Canonicalize the table once so the probes stay BINARY on the indexes
     // (see findMethod above for the rationale).
     const table = lookupSymbolNocase(deps.db, tableName)?.name ?? tableName;
-    const row = deps.db.prepare(
-      `SELECT 1 AS x FROM symbols
-       WHERE parent_name = ? AND type = 'field' AND name = ? COLLATE NOCASE
-       LIMIT 1`,
-    ).get(table, fieldName);
-    if (row !== undefined) return { found: true };
+    if (hasIndexedField(deps, table, fieldName)) return { found: true };
 
-    const extFields = extensionAddedFields(deps, table);
-    const target = fieldName.toLowerCase();
-    if (extFields.some(f => f.toLowerCase() === target)) return { found: true };
+    const { tables: parents, stoppedAt } = parentTablesOf(deps.db, table);
+    if (parents.some(parent => hasIndexedField(deps, parent, fieldName))) return { found: true };
 
     // Missed. Only now is it worth paying for the full column list — to decide
     // whether the index is even in a position to judge, and to name the field
     // the caller most likely meant.
-    const ownFields = (deps.db.prepare(
-      `SELECT name FROM symbols
-       WHERE parent_name = ? AND type = 'field'
-       LIMIT 512`,
-    ).all(table) as Array<{ name: string }>).map(r => r.name);
-
-    return {
-      found: false,
-      judgeable: ownFields.length > 0 || extFields.length > 0,
-      suggestion: prefixVariantOf(fieldName, [...ownFields, ...extFields]),
-    };
+    const names = [table, ...parents].flatMap(t => indexedFieldNames(deps, t));
+    // A stop at the table itself is no gap: a view has no parent, and an index built without the
+    // XML copies would give no error for any table.
+    const unknownParent = stoppedAt?.table.toLowerCase() === table.toLowerCase() ? undefined : stoppedAt;
+    const gap = fieldListGap(deps, table, names, unknownParent);
+    return { found: false, gap, suggestion: prefixVariantOf(fieldName, names), parents };
   } catch {
     // DB error — say we could not look, rather than that the field is missing.
-    return { found: false, judgeable: false };
+    return { found: false, gap: { reason: 'the index could not be read' }, parents: [] };
   }
 }
 
@@ -595,7 +657,12 @@ function unknownFieldViolation(
     `columns; a field a table or view EXTENSION adds is under ` +
     `\`get_object_info(objectType="table-extension", name="${tableName}")\`.`;
 
-  if (!verdict.judgeable) {
+  const didYouMean = verdict.suggestion
+    ? ` Did you mean \`${verdict.suggestion}\`? (A member added to another model's object carries ` +
+      `that model's prefix.)`
+    : '';
+
+  if (verdict.gap) {
     return {
       kind: 'unknown-field',
       severity: 'warning',
@@ -608,16 +675,10 @@ function unknownFieldViolation(
       line,
       identifier: `${tableName}.${fieldName}`,
       detail:
-        `Could not verify "${fieldName}" on ${tableName}: the index holds no column list for ` +
-        `${tableName} at all (0 fields, 0 field-adding extensions), so this is a gap in the ` +
-        `index, not evidence the field is missing. ${where}`,
+        `Could not verify "${fieldName}" on ${tableName}: ${verdict.gap.reason}, so this is a gap in the ` +
+        `index, not evidence the field is missing.${didYouMean} ${verdict.gap.lookIn ?? where}`,
     };
   }
-
-  const didYouMean = verdict.suggestion
-    ? ` Did you mean \`${verdict.suggestion}\`? (A member added to another model's object carries ` +
-      `that model's prefix.)`
-    : '';
 
   return {
     kind: 'unknown-field',
@@ -626,7 +687,8 @@ function unknownFieldViolation(
     identifier: `${tableName}.${fieldName}`,
     detail:
       `Field "${fieldName}" not found on ${tableName} (checked its own columns, the system ` +
-      `fields, and every table/view extension in the index).${didYouMean} ${where}`,
+      `fields, and every table/view extension in the index${verdict.parents.length > 0
+        ? `; the same for ${verdict.parents.join(', ')}, which it extends` : ''}).${didYouMean} ${where}`,
   };
 }
 
@@ -818,6 +880,10 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
   const selfDeclared = new Set<string>(
     [...cleaned.matchAll(/\b(?:class|interface)\s+([A-Za-z_]\w*)/g)].map(d => d[1].toLowerCase()),
   );
+  // Not when the name is taken: a form may be named after its table, and the table can be checked.
+  if (deps.beingCreated && !isIndexedObject(deps, deps.beingCreated)) {
+    selfDeclared.add(deps.beingCreated.toLowerCase());
+  }
   // Obsolete code may call obsolete code: the compiler stays silent (see obsoleteCallViolation).
   const callerObsolete = /\bSysObsolete/i.test(cleaned);
 
@@ -945,7 +1011,8 @@ export function resolveXppReferences(code: string, deps: ResolverDeps): ResolveR
     const member = m[3];
     const line = lineOf(cleaned, m.index ?? 0);
 
-    if (locals.declaredNames.has(target.toLowerCase())) { verifiedCount++; continue; }
+    // No declaredNames guard: the argument is always a type, and `CustTable custTable;`
+    // differs only in case. With the guard, no field or method of such a table was checked.
     // A kernel type has no metadata anywhere, so `methodStr(FormStringControl,
     // lookup)` can never resolve — and the DECLARED-type path already knows
     // that and only warns. Reporting the same name as an ERROR here was the two
@@ -1356,6 +1423,7 @@ export function gateOnReferenceErrors(
     getDistinctLabelFileIds?: ResolverDeps['getDistinctLabelFileIds'];
   } | undefined,
   operationDescription: string,
+  beingCreated?: string,
 ): { isError: true; content: [{ type: 'text'; text: string }] } | null {
   if (process.env.GROUNDING_ENFORCE !== 'true') return null;
   if (!code || !symbolIndex) return null;
@@ -1368,6 +1436,7 @@ export function gateOnReferenceErrors(
       hasLabelFileId: symbolIndex.hasLabelFileId?.bind(symbolIndex),
       getDistinctLabelFileIds: symbolIndex.getDistinctLabelFileIds?.bind(symbolIndex),
       visibility: resolverModelVisibility(),
+      beingCreated,
     });
   } catch {
     return null; // never block writes on resolver failure

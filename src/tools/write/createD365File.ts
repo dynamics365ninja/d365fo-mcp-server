@@ -1136,6 +1136,7 @@ async function runCreate(
     args.sourceCode,
     context?.symbolIndex,
     `d365fo_file(action="create", objectType="${args.objectType}", objectName="${args.objectName}")`,
+    args.objectName,
   );
   if (referenceError) return referenceError;
 

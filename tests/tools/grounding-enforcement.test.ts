@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
+import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { handleCreateD365File } from '../../src/tools/write/createD365File';
 import { modifyD365FileTool } from '../../src/tools/write/modifyD365File';
 import { createProvenanceToken } from '../../src/utils/provenanceStore';
@@ -66,6 +67,19 @@ describe('create_d365fo_file grounding enforcement', () => {
     }));
     // May fail later for other reasons (no model/path), but never for grounding.
     expect(result.content[0].text ?? '').not.toContain('Grounding required');
+  });
+
+  it('does not refuse the name of the object it creates, only unknown ones', async () => {
+    process.env.GROUNDING_ENFORCE = 'true';
+    const symbolIndex = new XppSymbolIndex(':memory:', ':memory:');
+    const result = await handleCreateD365File(createReq({
+      objectType: 'table',
+      objectName: 'ContosoRentTable',
+      sourceCode: 'public static TableId id()\n{\n    TableId other = tableNum(ContosoNoSuchTable);\n    return tableNum(ContosoRentTable);\n}',
+    }), { symbolIndex } as unknown as XppServerContext);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('tableNum(ContosoNoSuchTable)');
+    expect(result.content[0].text).not.toContain('tableNum(ContosoRentTable)');
   });
 });
 

@@ -5,6 +5,7 @@
  * invalid columns or a broken FTS query shape).
  */
 
+import { gzipSync } from 'node:zlib';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import {
@@ -254,6 +255,165 @@ describe('resolveXppReferences — hallucination detection', () => {
     const warnings = warningsOf('CustTable custTable;\ncustTable.fakeMethod();');
     expect(warnings).toHaveLength(1);
     expect(warnings[0].kind).toBe('unknown-method');
+  });
+});
+
+describe('resolveXppReferences — intrinsics on a table named like a variable', () => {
+  // `CustTable custTable;` used to switch the check off for every intrinsic on CustTable.
+  it.each([
+    ['fieldNum', 'fieldNum(CustTable, FakeField)', 'unknown-field'],
+    ['fieldStr', 'fieldStr(CustTable, FakeField)', 'unknown-field'],
+    ['tableMethodStr', 'tableMethodStr(CustTable, fakeMethod)', 'unknown-method'],
+    ['the wrong kind of object', 'classStr(CustTable)', 'unknown-intrinsic-target'],
+  ])('reports %s', (_case, call, kind) => {
+    expect(errorsOf(`CustTable custTable;\nvar x = ${call};`).map(e => e.kind)).toEqual([kind]);
+  });
+
+  it('accepts what the table has', () => {
+    const code = 'CustTable custTable;\nvar x = fieldNum(CustTable, AccountNum);\nvar y = tableMethodStr(CustTable, validateWrite);';
+    expect(resolveXppReferences(code, deps).violations).toEqual([]);
+  });
+
+  it('still accepts the class that the code declares', () => {
+    expect(errorsOf('class ContosoNew\n{\n    void run()\n    {\n        str s = methodStr(ContosoNew, run);\n    }\n}')).toEqual([]);
+  });
+});
+
+describe('resolveXppReferences — table inheritance', () => {
+  let inheritance: ResolverDeps;
+
+  beforeAll(() => {
+    const tables = new XppSymbolIndex(':memory:', ':memory:');
+    const tablesDb = tables.getReadDb();
+    const add = (name: string, type: string, parentName?: string) =>
+      tables.addSymbol({ name, type, parentName, filePath: '/x.xml', model: 'Test' } as any);
+    const store = (name: string, parent?: string) => (tablesDb as any)
+      .prepare("INSERT INTO object_source (object_type, name, model, xml_gz, indexed_at) VALUES ('table', ?, 'Test', ?, '')")
+      .run(name, gzipSync(`<AxTable><Name>${name}</Name>${parent ? `<Extends>${parent}</Extends>` : ''}<SupportInheritance>Yes</SupportInheritance></AxTable>`));
+    for (const [table, field] of [
+      ['ContosoAsset', 'AssetId'], ['ContosoVehicle', 'Plate'], ['ContosoTruck', 'Axles'],
+      ['ContosoLoopA', 'A'], ['ContosoLoopB', 'B'], ['ContosoOrphan', 'Own'],
+    ]) {
+      add(table, 'table');
+      add(field, 'field', table);
+    }
+    add('ContosoNoFields', 'table');
+    add('ContosoPlainChild', 'table');
+    add('Own', 'field', 'ContosoPlainChild');
+    store('ContosoAsset');
+    store('ContosoNoFields');
+    store('ContosoVehicle', 'ContosoAsset');
+    store('ContosoTruck', 'contosoVehicle');
+    store('ContosoLoopA', 'ContosoLoopB');
+    store('ContosoLoopB', 'ContosoLoopA');
+    store('ContosoPlainChild', 'ContosoNoFields');
+    add('ContosoStray', 'table');
+    add('Own', 'field', 'ContosoStray');
+    store('ContosoStray', 'ContosoElsewhere');
+    add('ContosoHalfChain', 'table');
+    add('Half', 'field', 'ContosoHalfChain');
+    store('ContosoHalfChain', 'ContosoOrphan');
+    inheritance = makeDeps(tablesDb);
+  });
+
+  const findings = (code: string) => resolveXppReferences(code, inheritance).violations;
+
+  it('finds a field of any parent table, in an intrinsic and on a buffer', () => {
+    expect(findings('ContosoTruck truck;\ntruck.AssetId = 1;\nvar x = fieldNum(ContosoTruck, Plate);')).toEqual([]);
+  });
+
+  it('reports a field that no table of the chain has, and names the chain', () => {
+    const [finding, ...more] = findings('fieldNum(ContosoTruck, Wings)');
+    expect(more).toEqual([]);
+    expect(finding).toMatchObject({ kind: 'unknown-field', severity: 'error', identifier: 'ContosoTruck.Wings' });
+    expect(finding.detail).toContain('the same for ContosoVehicle, ContosoAsset, which it extends');
+  });
+
+  it('does not find a field of a child table', () => {
+    expect(findings('fieldNum(ContosoAsset, Plate)')).toMatchObject([{ kind: 'unknown-field', severity: 'error' }]);
+  });
+
+  it('ends on a chain that runs in a circle', () => {
+    expect(findings('fieldNum(ContosoLoopA, Wings)')).toMatchObject([{ kind: 'unknown-field' }]);
+  });
+
+  it('reports a field when the parent declares no fields of its own', () => {
+    expect(findings('fieldNum(ContosoPlainChild, Wings)')).toMatchObject([{ kind: 'unknown-field', severity: 'error' }]);
+  });
+
+  it('only warns, and says why, when the parent is not in the index', () => {
+    const [finding] = findings('fieldNum(ContosoStray, Wings)');
+    expect(finding).toMatchObject({ severity: 'warning', unverifiable: true });
+    expect(finding.detail).toContain('the index does not hold ContosoElsewhere, a table it extends');
+  });
+
+  it('only warns when the chain stops at a parent without stored XML', () => {
+    const [finding] = findings('fieldNum(ContosoHalfChain, Wings)');
+    expect(finding).toMatchObject({ severity: 'warning', unverifiable: true });
+    expect(finding.detail).toContain('the index does not hold the parent of ContosoOrphan');
+  });
+
+  it('exempts nothing for the created object when the index cannot be read', () => {
+    const broken = { ...inheritance, db: { prepare: () => { throw new Error('damaged'); } }, beingCreated: 'ContosoNew' };
+    expect(resolveXppReferences('var x = tableNum(ContosoNew);', broken).violations).toHaveLength(1);
+  });
+
+  it('does not claim a parent was checked when the index keeps no copy of the table', () => {
+    const [finding] = findings('fieldNum(ContosoOrphan, Wings)');
+    expect(finding.severity).toBe('error');
+    expect(finding.detail).not.toContain('extends');
+  });
+});
+
+describe('resolveXppReferences — data entities and views', () => {
+  let views: ResolverDeps;
+
+  beforeAll(() => {
+    const entities = new XppSymbolIndex(':memory:', ':memory:');
+    const add = (name: string, type: string, parentName?: string) =>
+      entities.addSymbol({ name, type, parentName, filePath: '/x.xml', model: 'Test' } as any);
+    // The index holds a data entity as a view.
+    add('ContosoRentEntity', 'view');
+    add('RentId', 'field', 'ContosoRentEntity');
+    add('ContosoMap', 'map');
+    (entities.getReadDb() as any).prepare(
+      `INSERT INTO extension_metadata (extension_name, extension_type, base_object_name, added_fields, model)
+       VALUES ('ContosoRentEntity.Extension', 'data-entity-extension', 'ContosoRentEntity', '[]', 'Test')`,
+    ).run();
+    views = makeDeps(entities.getReadDb());
+  });
+
+  const findings = (code: string) => resolveXppReferences(code, views).violations;
+
+  it.each([
+    'dataEntityDataSourceStr(ContosoRentEntity, Rent)',
+    'delegateStr(ContosoRentEntity, validating)',
+    'staticDelegateStr(ContosoRentEntity, validating)',
+    'tableFieldGroupStr(ContosoRentEntity, Overview)',
+    'delegateStr(ContosoMap, changed)',
+  ])('accepts %s', call => {
+    expect(findings(call)).toEqual([]);
+  });
+
+  it('only warns about a field that an extension of the entity may add', () => {
+    const [finding] = findings('fieldNum(ContosoRentEntity, CalendarId)');
+    expect(finding).toMatchObject({ kind: 'unknown-field', severity: 'warning' });
+    expect(finding.detail).toContain('the fields that its data entity extensions add');
+    expect(finding.detail).toContain('type="data-entity-extension"');
+    expect(finding.detail).not.toContain('"table-extension"');
+  });
+
+  it('accepts an object that the write is creating', () => {
+    const code = 'ContosoNewTable contosoNewTable;\nvar x = fieldNum(ContosoNewTable, RentId);';
+    const creating = (beingCreated?: string) =>
+      resolveXppReferences(code, { ...views, beingCreated }).violations.filter(v => v.severity === 'error');
+    expect(creating()).toHaveLength(1);
+    expect(creating('ContosoNewTable')).toEqual([]);
+  });
+
+  it('still checks a table whose name the created object shares', () => {
+    expect(resolveXppReferences('var x = fieldNum(CustTable, FakeField);', { ...deps, beingCreated: 'CustTable' }).violations)
+      .toMatchObject([{ kind: 'unknown-field', severity: 'error' }]);
   });
 });
 
@@ -554,6 +714,13 @@ describe('gateOnReferenceErrors', () => {
   it('passes warning-only code when enforced', () => {
     process.env.GROUNDING_ENFORCE = 'true';
     expect(gateOnReferenceErrors('ContosoMissingType helper;', stubIndex, 'op')).toBeNull();
+  });
+
+  it('does not refuse the object that the write creates', () => {
+    process.env.GROUNDING_ENFORCE = 'true';
+    const code = 'ContosoNewTable contosoNewTable;\nvar x = tableNum(ContosoNewTable);';
+    expect(gateOnReferenceErrors(code, stubIndex, 'op')?.isError).toBe(true);
+    expect(gateOnReferenceErrors(code, stubIndex, 'op', 'ContosoNewTable')).toBeNull();
   });
 
   it('never blocks when no symbolIndex is available', () => {
