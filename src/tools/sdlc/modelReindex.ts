@@ -22,7 +22,7 @@ import { additionalMetadataRoots } from '../../utils/additionalMetadataPaths.js'
 import { getAutoDetectedCustomModels, getCustomModels, isCustomModel } from '../../utils/modelClassifier.js';
 import { getConfigManager } from '../../utils/configManager.js';
 import { resetMetadataMtimeCache } from '../../utils/indexStaleness.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { refreshSystemEnums } from '../../metadata/systemEnums.js';
 import { aotFolderIndex, indexOneFile, isAotFolder } from './updateSymbolIndex.js';
 

@@ -11,7 +11,7 @@ import { buildObjectTypeMismatchMessage } from '../../utils/metadataResolver.js'
 import { tryBridgeClass } from '../../bridge/bridgeAdapter.js';
 import { COMPACT_METHODS_HINT, SOURCE_UNAVAILABLE_HINT, INDEXED_BODIES_HINT, fullBodyHint } from '../../utils/methodBodyHint.js';
 import { readIndexedMethodSources } from '../../utils/indexedMethodSource.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { isBinaryIsvPath } from '../../metadata/binaryModelImport.js';
 import { methodOffsetPastEndNote, methodRangeText } from '../../utils/payloadBudget.js';
 import { diskFallbackNote, indexFromDisk, prependNote } from './diskFallback.js';

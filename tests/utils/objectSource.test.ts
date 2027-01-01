@@ -10,11 +10,9 @@ import * as path from 'path';
 import { gunzipSync } from 'node:zlib';
 
 // A remap onto a configured packages root would make the file "reachable" on a dev box.
-vi.mock('../../src/utils/metadataResolver', async (orig) => ({
-  ...(await orig<typeof import('../../src/utils/metadataResolver')>()),
-  resolveDbPathLocally: async () => null,
-  remapDbPathLocally: async () => null,
-  readViewMetadata: async () => null,
+vi.mock('../../src/utils/indexedFilePath', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/indexedFilePath')>()),
+  loadIndexedFileRoots: async () => [],
 }));
 
 // The configured model's folder is probed first; keep the test off the developer's config.
@@ -25,7 +23,8 @@ vi.mock('../../src/utils/objectFileLookup', async (orig) => ({
 
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
 import { XppMetadataParser } from '../../src/metadata/xmlParser';
-import { readIndexedXml, resetStaleRootCache } from '../../src/utils/indexedXmlLookup';
+import { readIndexedXml } from '../../src/utils/indexedXmlLookup';
+import { resetStaleRootCache } from '../../src/utils/indexedFilePath';
 import { findD365FileOnDisk } from '../../src/utils/objectFileLookup';
 import { readObjectXml } from '../../src/tools/readers/objectXml';
 import { getViewInfoTool } from '../../src/tools/readers/viewInfo';

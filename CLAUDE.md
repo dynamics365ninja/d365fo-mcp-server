@@ -84,11 +84,12 @@ or column has no example. Add to its exception lists only what does not come fro
 
 `file_path` can be relative to the packages folder
 (`ContosoExt/ContosoExt/AxEnum/ContosoStatus.xml`): a full build stores custom models that
-way, while a re-index of one file stores the full path. Never open it as it is. Resolve it
-with `resolveIndexedFilePath` (`src/utils/packagesRoot.ts`), or read the object with
+way, while a re-index of one file stores the full path. In a downloaded index it is the path
+of the build agent. Never open it as it is. Resolve it with a function of
+`src/utils/indexedFilePath.ts`, the one lookup for all of them, or read the object with
 `readIndexedXml` (`src/utils/indexedXmlLookup.ts`). A file that cannot be read means
-"unknown", not "nothing found". Test with a relative path, as in
-`tests/tools/relativeIndexedPaths.test.ts`.
+"unknown", not "nothing found"; `indexedPathIsMissing` tells when it was deleted. Test with
+both shapes, as in `tests/tools/indexedPathsInConfiguredFolders.test.ts`.
 
 ## Changing a table of the symbol index that older servers read
 

@@ -7,7 +7,7 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { GetPromptRequestSchema, ListPromptsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../types/context.js';
-import { resolveIndexedFilePath } from '../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../utils/indexedFilePath.js';
 import { getSystemInstructionsPromptDefinition, handleSystemInstructionsPrompt } from './systemInstructions.js';
 
 const CodeReviewArgsSchema = z.object({

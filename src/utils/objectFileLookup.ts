@@ -11,6 +11,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { additionalMetadataRoots } from './additionalMetadataPaths.js';
 import { getConfigManager, fallbackPackagePath } from './configManager.js';
+import { findIndexedFileAsync, loadIndexedFileRoots } from './indexedFilePath.js';
 import { PackageResolver } from './packageResolver.js';
 import { findDescriptorPath } from '../metadata/modelDescriptor.js';
 import { aotFolderFor } from '../metadata/aotFolders.js';
@@ -312,35 +313,13 @@ export async function findD365FileViaIndex(
   }
   if (rows.length === 0) return null;
 
-  // Resolved on first need: most rows carry an absolute path (60,336 of 60,918
-  // classes on the production DB), and those need no config at all.
-  let roots: string[] | null = null;
-  const packageRoots = async (): Promise<string[]> => {
-    if (roots) return roots;
-    const configManager = getConfigManager();
-    await configManager.ensureLoaded();
-    roots = [
-      await configManager.getCustomPackagesPath(),
-      ...additionalMetadataRoots(),
-      configManager.getPackagePath() || fallbackPackagePath(),
-      await configManager.getMicrosoftPackagesPath(),
-    ].filter((r): r is string => !!r);
-    return roots;
-  };
-
+  const roots = await loadIndexedFileRoots();
   for (const row of rows) {
     // A binary ISV model's row carries a binary-isv:// marker, not a path: there is
     // no file to find under any packages root (see readObjectXml).
     if (isBinaryIsvPath(row.file_path)) continue;
-    const candidates = path.isAbsolute(row.file_path)
-      ? [row.file_path]
-      : (await packageRoots()).map(root => path.join(root, row.file_path));
-    for (const candidate of candidates) {
-      try {
-        await fs.access(candidate);
-        return { filePath: candidate, model: row.model };
-      } catch { /* next candidate */ }
-    }
+    const filePath = await findIndexedFileAsync(row.file_path, roots);
+    if (filePath) return { filePath, model: row.model };
   }
   return null;
 }

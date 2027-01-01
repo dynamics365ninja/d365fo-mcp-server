@@ -17,14 +17,14 @@ import * as path from 'path';
 import { gzipSync } from 'node:zlib';
 
 // The remap consults the configured packages root; a test must not depend on one.
-vi.mock('../../src/utils/metadataResolver', async (orig) => ({
-  ...(await orig<typeof import('../../src/utils/metadataResolver')>()),
-  resolveDbPathLocally: async () => null,
-  remapDbPathLocally: async () => null,
+vi.mock('../../src/utils/indexedFilePath', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/indexedFilePath')>()),
+  loadIndexedFileRoots: async () => [],
 }));
 
 import { XppSymbolIndex } from '../../src/metadata/symbolIndex';
-import { readIndexedXml, resetStaleRootCache } from '../../src/utils/indexedXmlLookup';
+import { readIndexedXml } from '../../src/utils/indexedXmlLookup';
+import { resetStaleRootCache } from '../../src/utils/indexedFilePath';
 
 const XML = '<AxForm><Name>SalesTable</Name></AxForm>';
 // A CI-agent spelling: absolute on its own host, nothing like it here.

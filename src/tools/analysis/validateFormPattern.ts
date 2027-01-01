@@ -19,7 +19,7 @@ import {
 } from '../../validation/formPatternValidator.js';
 import { resolveSubPattern } from '../../knowledge/formPatterns/index.js';
 import { canonicalSymbolName } from '../../utils/symbolLookup.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { readXmlFile } from '../../utils/indexedXmlLookup.js';
 import { dataMethodViolation, findFormDataMethodErrors } from '../write/formDataMethodGate.js';
 import {

@@ -4,10 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
-vi.mock('../../src/utils/metadataResolver', async orig => ({
-  ...(await orig<typeof import('../../src/utils/metadataResolver')>()),
-  resolveDbPathLocally: async () => null,
-  remapDbPathLocally: async () => null,
+vi.mock('../../src/utils/indexedFilePath', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/indexedFilePath')>()),
+  loadIndexedFileRoots: async () => [],
 }));
 vi.mock('../../src/utils/objectFileLookup', async orig => ({
   ...(await orig<typeof import('../../src/utils/objectFileLookup')>()),

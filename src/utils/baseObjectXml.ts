@@ -9,9 +9,7 @@
  */
 
 import * as fs from 'fs/promises';
-import * as path from 'path';
-import { getConfigManager, fallbackPackagePath } from './configManager.js';
-import { resolveDbPathLocally } from './metadataResolver.js';
+import { indexedFileCandidates, loadIndexedFileRoots } from './indexedFilePath.js';
 import { findAotFilesInAllPackages, findD365FileOnDisk } from './objectFileLookup.js';
 import { readIndexedXml, symbolTypesFor } from './indexedXmlLookup.js';
 
@@ -34,6 +32,8 @@ export async function findBaseObjectXml(
   objectName: string,
   symbolIndex: any,
 ): Promise<string | null> {
+  const roots = await loadIndexedFileRoots();
+
   // Helper: read a file, transparently following JSON metadata proxies.
   async function tryRead(p: string): Promise<string | null> {
     try {
@@ -41,7 +41,9 @@ export async function findBaseObjectXml(
       if (raw.trimStart().startsWith('{')) {
         const data = JSON.parse(raw);
         if (data.sourcePath) {
-          try { return await fs.readFile(data.sourcePath, 'utf-8'); } catch { return null; }
+          for (const source of indexedFileCandidates(data.sourcePath, roots)) {
+            try { return await fs.readFile(source, 'utf-8'); } catch { /* next candidate */ }
+          }
         }
         return null;
       }
@@ -60,23 +62,8 @@ export async function findBaseObjectXml(
   } catch { /* ignore */ }
 
   if (dbFilePath) {
-    // Try absolute DB path as-is
-    const direct = await tryRead(dbFilePath);
-    if (direct) return direct;
-
-    // DB stored a relative path — join with configured packagePath
-    if (!path.isAbsolute(dbFilePath)) {
-      const cm = getConfigManager();
-      await cm.ensureLoaded();
-      const pkgPath = cm.getPackagePath() || fallbackPackagePath();
-      const abs = await tryRead(path.join(pkgPath, dbFilePath));
-      if (abs) return abs;
-    }
-
-    // Build-agent path remapping (e.g. /home/vsts/... → local PackagesLocalDirectory)
-    const remapped = await resolveDbPathLocally(dbFilePath);
-    if (remapped) {
-      const content = await tryRead(remapped);
+    for (const candidate of indexedFileCandidates(dbFilePath, roots)) {
+      const content = await tryRead(candidate);
       if (content) return content;
     }
   }

@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { resolveIndexedFilePath } from '../../src/utils/packagesRoot.js';
+import { findIndexedFile, resolveIndexedFilePath } from '../../src/utils/indexedFilePath.js';
 
 const K = 'K:\\AosService\\PackagesLocalDirectory';
 const C = 'C:\\AosService\\PackagesLocalDirectory';
@@ -67,5 +67,15 @@ describe('resolveIndexedFilePath', () => {
 
   it('passes an empty path through rather than inventing one', () => {
     expect(resolveIndexedFilePath('', { roots: [K], exists: () => true })).toBe('');
+  });
+
+  it('looks for a path of another machine in the packages folders of this one', () => {
+    const wanted = joined(K, REL);
+    const exists = (p: string) => p === wanted;
+    for (const agent of ['/home/vsts/work/1/PackagesLocalDirectory/', 'Q:\\agent\\1\\PackagesLocalDirectory\\']) {
+      expect(resolveIndexedFilePath(agent + REL, { roots: [C, K], exists })).toBe(wanted);
+      expect(resolveIndexedFilePath(agent + REL, { roots: [C], exists })).toBe(agent + REL);
+      expect(findIndexedFile(agent + REL, { roots: [C], exists })).toBeNull();
+    }
   });
 });

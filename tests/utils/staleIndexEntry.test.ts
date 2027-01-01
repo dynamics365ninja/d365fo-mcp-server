@@ -24,16 +24,6 @@ import * as realFs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-const mockResolveDbPathLocally = vi.fn(async (_p: string): Promise<string | null> => null);
-vi.mock('../../src/utils/metadataResolver', () => ({
-  resolveDbPathLocally: (p: string) => mockResolveDbPathLocally(p),
-  // The real remap: the part after PackagesLocalDirectory, under the configured root.
-  remapDbPathLocally: async (p: string) => {
-    const m = p.replace(/\\/g, '/').match(/PackagesLocalDirectory\/(.+)$/i);
-    return m && packagesRoot.value ? path.join(packagesRoot.value, ...m[1].split('/')) : null;
-  },
-}));
-
 /** An existing directory stands in for a reachable PackagesLocalDirectory. */
 const REACHABLE_ROOT = realFs.mkdtempSync(path.join(os.tmpdir(), 'stale-index-root-'));
 const UNREACHABLE_ROOT = path.join(REACHABLE_ROOT, 'not-mounted', 'PackagesLocalDirectory');
@@ -51,6 +41,12 @@ afterAll(() => {
   realFs.rmSync(REACHABLE_ROOT, { recursive: true, force: true });
 });
 
+// No packages folder but the configured ones, whatever this machine has.
+vi.mock('../../src/utils/packagesRoot', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/packagesRoot')>()),
+  packagesRoots: () => [],
+}));
+
 const mockLookupSymbolNocase = vi.fn();
 vi.mock('../../src/utils/symbolLookup', () => ({
   lookupSymbolNocase: (...args: unknown[]) => mockLookupSymbolNocase(...args),
@@ -66,13 +62,18 @@ import {
 
 // A path that is under PackagesLocalDirectory and certainly not on this machine.
 const GHOST = 'Q:\\NoSuchDrive\\PackagesLocalDirectory\\GhostModel\\GhostModel\\AxEnum\\Ghost_QualityTier.xml';
+/** The file behind GHOST, in the packages folder of this machine. */
+function ghostFileHere(): string {
+  const file = path.join(REACHABLE_ROOT, 'GhostModel', 'GhostModel', 'AxEnum', 'Ghost_QualityTier.xml');
+  realFs.mkdirSync(path.dirname(file), { recursive: true });
+  realFs.writeFileSync(file, '<AxEnum/>');
+  return file;
+}
 // A build-agent path the DB may legitimately store; unreachable here, not deleted.
 const BUILD_AGENT = '/mnt/vss/_work/1/s/Metadata/Foundation/AxEnum/NoYes.xml';
 
 describe('indexedPathIsMissing', () => {
   beforeEach(() => {
-    mockResolveDbPathLocally.mockReset();
-    mockResolveDbPathLocally.mockResolvedValue(null);
     packagesRoot.value = REACHABLE_ROOT;
   });
 
@@ -106,8 +107,12 @@ describe('indexedPathIsMissing', () => {
   });
 
   it('does not report one that remaps onto a file that is here', async () => {
-    mockResolveDbPathLocally.mockResolvedValue('K:\\other\\ConSK_QualityTier.xml');
-    expect(await indexedPathIsMissing(GHOST)).toBe(false);
+    ghostFileHere();
+    try {
+      expect(await indexedPathIsMissing(GHOST)).toBe(false);
+    } finally {
+      realFs.rmSync(path.join(REACHABLE_ROOT, 'GhostModel'), { recursive: true, force: true });
+    }
   });
 
   it('does not flag a build-agent path outside PackagesLocalDirectory', async () => {
@@ -125,8 +130,6 @@ describe('indexedPathIsMissing', () => {
 
 describe('resolveIndexedObject — sourceFileMissing', () => {
   beforeEach(() => {
-    mockResolveDbPathLocally.mockReset();
-    mockResolveDbPathLocally.mockResolvedValue(null);
     mockLookupSymbolNocase.mockReset();
     packagesRoot.value = REACHABLE_ROOT;
   });
@@ -157,12 +160,15 @@ describe('resolveIndexedObject — sourceFileMissing', () => {
 
   it('does not flag a row that resolves to a readable file', async () => {
     mockLookupSymbolNocase.mockReturnValue({ name: 'NoYes', model: 'Foundation', file_path: GHOST });
-    mockResolveDbPathLocally.mockResolvedValue('K:\\real\\NoYes.xml');
+    const file = ghostFileHere();
+    try {
+      const ref = await resolveIndexedObject({}, 'NoYes', ['enum']);
 
-    const ref = await resolveIndexedObject({}, 'NoYes', ['enum']);
-
-    expect(ref?.sourceFileMissing).toBe(false);
-    expect(ref?.localPath).toBe('K:\\real\\NoYes.xml');
+      expect(ref?.sourceFileMissing).toBe(false);
+      expect(ref?.localPath).toBe(file);
+    } finally {
+      realFs.rmSync(path.join(REACHABLE_ROOT, 'GhostModel'), { recursive: true, force: true });
+    }
   });
 
   it('does not flag an unreachable build-agent row', async () => {

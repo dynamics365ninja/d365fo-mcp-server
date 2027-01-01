@@ -7,10 +7,10 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { XppServerContext } from '../../types/context.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { loadIndexedFileRoots, resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { formatLabelReference } from '../../utils/labelReference.js';
 import { getConfigManager } from '../../utils/configManager.js';
-import { labelMissingOnDisk } from '../../utils/labelDiskCheck.js';
+import { labelMissingOnDisk, missingLabelAdvice } from '../../utils/labelDiskCheck.js';
 import { existsSync } from 'fs';
 
 /** Label files described in full when nothing narrows the list. */
@@ -32,11 +32,12 @@ const GetLabelInfoArgsSchema = z.object({
 });
 
 /** Label files on disk without a single label: they have no row to list. */
-function emptyLabelFiles(symbolIndex: XppServerContext['symbolIndex'], model?: string, labelFileId?: string): string[] {
+async function emptyLabelFiles(symbolIndex: XppServerContext['symbolIndex'], model?: string, labelFileId?: string): Promise<string[]> {
   if (!model) return [];
   try {
     const paths = [...(symbolIndex.getIndexedFilePaths?.(model) ?? []), ...(symbolIndex.getAllLabelFilePaths?.() ?? [])];
-    return [...new Set(paths.map(p => resolveIndexedFilePath(p)))].filter(p => {
+    const roots = await loadIndexedFileRoots();
+    return [...new Set(paths.map(p => resolveIndexedFilePath(p, { roots })))].filter(p => {
       const m = /[\\/]([^\\/]+)[\\/]AxLabelFile[\\/]LabelResources[\\/][^\\/]+[\\/]([^\\/.]+)\.[^\\/]*\.label\.txt$/i.exec(p);
       return m !== null && m[1].toLowerCase() === model.toLowerCase() &&
         (!labelFileId || m[2].toLowerCase() === labelFileId.toLowerCase()) && existsSync(p);
@@ -70,7 +71,7 @@ export async function getLabelInfoTool(request: CallToolRequest, context: XppSer
       }
 
       if (files.length === 0) {
-        const empty = emptyLabelFiles(symbolIndex, model, labelFileId);
+        const empty = await emptyLabelFiles(symbolIndex, model, labelFileId);
         if (empty.length > 0) {
           return { content: [{ type: 'text', text:
             `The label file exists but holds no labels yet:\n${empty.map(f => `  ${f}`).join('\n')}\n` +
@@ -220,9 +221,10 @@ export async function getLabelInfoTool(request: CallToolRequest, context: XppSer
     // would have switched the check off in the one place it had to fire. What
     // makes the big files affordable is the read budget in labelMissingOnDisk:
     // the @SYS sweep that measured 17 s now gives up at 218 ms with no verdict.
+    const labelRoots = await loadIndexedFileRoots();
     const indexedPaths = symbolIndex
       .getLabelFilePaths(first.labelFileId, first.model)
-      .map(p => p.filePath);
+      .map(p => resolveIndexedFilePath(p.filePath, { roots: labelRoots }));
     //
     // The STORED id goes to the disk check, never the caller's (#888). The file
     // holds `@GLS4170035=Accountants`, so probing it with the bare `GLS4170035`
@@ -237,10 +239,9 @@ export async function getLabelInfoTool(request: CallToolRequest, context: XppSer
             `treat it as NOT existing.\n` +
             `Checked: ${indexedPaths.join(', ')}\n\n` +
             `The index is ahead of the file system (a rolled-back run, a rebuild outside this ` +
-            `server, or a checkout). Using this reference compiles to a best-practice error ` +
+            `server, a checkout, an index of another version). Using this reference compiles to a best-practice error ` +
             `"Unknown label '${ref}'".\n\n` +
-            `Create it: labels(action="create", labelId="${first.labelId}", labelFileId="${first.labelFileId}", ` +
-            `model="${first.model}", translations=[{language:"en-US", text:"…"}])`,
+            missingLabelAdvice(first),
         }],
         isError: true,
       };

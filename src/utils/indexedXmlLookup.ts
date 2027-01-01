@@ -10,20 +10,18 @@
  *
  * This module resolves an indexed object to a readable local XML string:
  *   1. symbol index row (case-insensitive, index-safe via lookupSymbolNocase)
- *   2. the indexed file path if it exists on this machine
- *   3. the same path remapped onto the configured packages root (the DB may store
- *      Azure DevOps build-agent paths)
- *   4. extracted-metadata JSON files, which wrap the XML in a `raw` property
- *   5. the gzipped copy the index build stored (object_source)
+ *   2. the file behind the indexed path on this machine (see indexedFilePath.ts)
+ *   3. extracted-metadata JSON files, which wrap the XML in a `raw` property
+ *   4. the gzipped copy the index build stored (object_source)
  */
 
 import * as fs from 'fs';
 import { promises as fsp } from 'fs';
-import { lookupSymbolNocase } from './symbolLookup.js';
-import * as path from 'path';
-import { resolveDbPathLocally, remapDbPathLocally } from './metadataResolver.js';
-import { additionalMetadataRoots } from './additionalMetadataPaths.js';
-import { getConfigManager, fallbackPackagePath } from './configManager.js';
+import { lookupSymbolNocase, type SymbolHit } from './symbolLookup.js';
+import {
+  findIndexedFile, indexedFileRoots, isAbsoluteAnyHost, loadIndexedFileRoots, packageRelativePath, resolveIndexedFilePath,
+  rootIsPopulatedHere, slashed,
+} from './indexedFilePath.js';
 import { isAotSourcePath } from './packagesRoot.js';
 import { bridgeStartupState, type BridgeReadinessSource } from '../bridge/bridgeReadiness.js';
 import { gunzipSync } from 'node:zlib';
@@ -41,10 +39,10 @@ export interface IndexedObjectRef {
   indexedModel: string;
   /** Path recorded in the symbol index — may point at a build agent. */
   indexedPath: string | null;
-  /** Readable path on this machine (indexed or remapped), null when unreachable. */
+  /** Readable path on this machine (see findIndexedFile), null when unreachable. */
   localPath: string | null;
   /**
-   * The indexed file is gone from BOTH the recorded location and the local remap,
+   * The indexed file is neither at its recorded location nor in a packages folder here,
    * and this machine can tell that means deleted — see isStaleIndexedPath. A
    * foreign build-agent path that simply is not here is unreachable, not deleted,
    * and must not be reported as stale.
@@ -70,7 +68,8 @@ export async function resolveIndexedObject(
   // stub can never make a reader render an unrelated object under the asked name.
   if (hit.name?.toLowerCase() !== name.toLowerCase()) return null;
 
-  const localPath = await resolveLocalPath(hit.file_path);
+  const roots = await loadIndexedFileRoots();
+  const localPath = findIndexedFile(hit.file_path, { roots });
   return {
     name: hit.name,
     type: hit.type,
@@ -78,39 +77,8 @@ export async function resolveIndexedObject(
     indexedModel: hit.model || '',
     indexedPath: hit.file_path,
     localPath,
-    sourceFileMissing: await isStaleIndexedPath(hit.file_path, localPath),
+    sourceFileMissing: isStaleIndexedPath(hit.file_path, localPath, roots),
   };
-}
-
-/** Resolve an indexed file path to something readable here, or null. */
-async function resolveLocalPath(indexedPath: string | null): Promise<string | null> {
-  if (!indexedPath) return null;
-  if (!isAbsoluteAnyHost(slashed(indexedPath))) {
-    // Package-relative row (`Pkg/Model/AxTable/X.xml`): it names no root, so try the
-    // local metadata roots — never the process cwd, which is the user's home.
-    for (const root of await localMetadataRoots()) {
-      const candidate = path.join(root, ...slashed(indexedPath).split('/'));
-      if (fs.existsSync(candidate)) return candidate;
-    }
-    return null;
-  }
-  try {
-    if (fs.existsSync(indexedPath)) return indexedPath;
-  } catch { /* ignore */ }
-  return resolveDbPathLocally(indexedPath);
-}
-
-/** Forward-slash form of an indexed path, whichever host wrote it. */
-function slashed(p: string): string {
-  return p.trim().replace(/\\/g, '/');
-}
-
-/**
- * Absolute on ANY host. `path.isAbsolute` on Linux calls `K:\AosService\…` relative,
- * and the hosted (Linux) server reads indexes built on Windows.
- */
-function isAbsoluteAnyHost(slashedPath: string): boolean {
-  return slashedPath.startsWith('/') || /^[a-zA-Z]:\//.test(slashedPath);
 }
 
 /** Parent of a slashed path, or '' at the top. Host-independent, unlike path.dirname. */
@@ -139,58 +107,6 @@ function isPackageRelativeAotPath(slashedPath: string): boolean {
 }
 
 /**
- * The metadata roots configured or detected on this machine: the packages root and,
- * on UDE, the custom and Microsoft roots. Only ones that exist are returned.
- */
-async function localMetadataRoots(): Promise<string[]> {
-  const roots: string[] = [];
-  try {
-    const cm = getConfigManager() as ReturnType<typeof getConfigManager> & {
-      getCustomPackagesPath?: () => Promise<string | null>;
-      getMicrosoftPackagesPath?: () => Promise<string | null>;
-    };
-    await cm.ensureLoaded();
-    const candidates = [
-      cm.getPackagePath() || fallbackPackagePath(),
-      await cm.getCustomPackagesPath?.().catch(() => null),
-      ...additionalMetadataRoots(),
-      await cm.getMicrosoftPackagesPath?.().catch(() => null),
-    ];
-    for (const r of candidates) {
-      if (r && !roots.includes(r) && fs.existsSync(r)) roots.push(r);
-    }
-  } catch { /* config unavailable — no roots */ }
-  return roots;
-}
-
-/**
- * Was the index built from THIS root? A root that is here and holds packages is
- * where the indexer read the file from, so a file missing under it was deleted.
- *
- * "Holds packages", not just "exists": UDE boxes routinely carry an EMPTY
- * C:\AosService\PackagesLocalDirectory stub, and an index built on a C: VM must not
- * be judged against it. Cached briefly — search judges a page of rows at once.
- */
-const ROOT_VERDICT_TTL_MS = 30_000;
-const rootVerdicts = new Map<string, { at: number; populated: boolean }>();
-function rootIsPopulatedHere(root: string): boolean {
-  const now = Date.now();
-  const cached = rootVerdicts.get(root);
-  if (cached && now - cached.at < ROOT_VERDICT_TTL_MS) return cached.populated;
-  let populated = false;
-  try {
-    populated = fs.readdirSync(root).length > 0;
-  } catch { /* not here */ }
-  rootVerdicts.set(root, { at: now, populated });
-  return populated;
-}
-
-/** Test seam — forget cached root verdicts. */
-export function resetStaleRootCache(): void {
-  rootVerdicts.clear();
-}
-
-/**
  * The lenient test for a path whose root is NOT here: the object's own folder
  * (Ax<Type>) or its model folder exists, yet the file does not. A missing model
  * folder under a foreign root is indistinguishable from "package not installed".
@@ -206,7 +122,7 @@ function objectFolderPresent(slashedPath: string): boolean {
  * readers, the raw-path ones, search row marking and the bridge-less table reader,
  * so none of them can answer differently about one row.
  *
- * Called only once no file was found at the recorded path or its local remap.
+ * Called only once no file was found at the recorded path or in the packages folders.
  * Whether that absence means "deleted" depends on where the index was built:
  *
  * - BUILT HERE — the recorded path's metadata root (the folder holding the package
@@ -217,7 +133,7 @@ function objectFolderPresent(slashedPath: string): boolean {
  * - BUILT ELSEWHERE — a CI agent (`/home/vsts/...`, `C:\home\vsts\...`) or an old
  *   UDE version folder. The shipped index records those for every standard object,
  *   so absence proves nothing by itself; only the object's own (Ax<Type>) or model
- *   folder being present at the recorded path or the local remap does. A missing
+ *   folder being present at the recorded path or in a packages folder does. A missing
  *   package there is "not installed" as often as "deleted", and calling every such
  *   row a ghost made the bridge-less reader answer "not found" for CustTable.
  * - Package-relative rows (`Pkg/Model/AxTable/X.xml`) name no root; they get the
@@ -227,26 +143,27 @@ function objectFolderPresent(slashedPath: string): boolean {
  * - A path to the extracted-metadata JSON cache is not the AOT source and proves
  *   nothing either way (see isAotSourcePath).
  */
-async function isStaleIndexedPath(
+function isStaleIndexedPath(
   indexedPath: string | null | undefined,
   localPath: string | null,
-): Promise<boolean> {
+  roots: readonly string[],
+): boolean {
   if (localPath !== null) return false;
   if (!isAotSourcePath(indexedPath)) return false;
   const recorded = slashed(indexedPath);
+  const folderPresentInRoots = (relative: string): boolean =>
+    roots.some(r => objectFolderPresent(`${slashed(r).replace(/\/+$/, '')}/${relative}`));
 
   if (!isAbsoluteAnyHost(recorded)) {
-    if (!isPackageRelativeAotPath(recorded)) return false;
-    const roots = await localMetadataRoots();
-    return roots.some(r => objectFolderPresent(`${slashed(r).replace(/\/+$/, '')}/${recorded}`));
+    return isPackageRelativeAotPath(recorded) && folderPresentInRoots(recorded);
   }
 
   const root = metadataRootOf(recorded);
   if (root && rootIsPopulatedHere(root)) return true;
 
   if (objectFolderPresent(recorded)) return true;
-  const remapped = await remapDbPathLocally(indexedPath);
-  return !!remapped && objectFolderPresent(slashed(remapped));
+  const relative = packageRelativePath(recorded);
+  return !!relative && folderPresentInRoots(relative);
 }
 
 /**
@@ -314,6 +231,24 @@ export function readStoredObjectXml(
   }
 }
 
+/** The AOT file of an index row, or null when it cannot be read here. */
+export function readIndexedFileSync(filePath: string | null): string | null {
+  if (!isAotSourcePath(filePath)) return null;
+  try {
+    return fs.readFileSync(resolveIndexedFilePath(filePath), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The XML of an index row for a synchronous check: the stored copy, or the file when the
+ * index keeps none (index.storeObjectSource=false). Null means unknown, not "nothing there".
+ */
+export function readStoredOrFileXml(db: unknown, hit: SymbolHit): string | null {
+  return readStoredObjectXml(db, hit.type, hit.name, hit.model ?? '')?.xml ?? readIndexedFileSync(hit.file_path);
+}
+
 /**
  * Symbol-index lookup + XML read in one step. Returns null when either step fails.
  *
@@ -379,7 +314,7 @@ export function indexedSourceNote(source: string, ref?: IndexedObjectRef | null)
  * a ghost, and only then started the real work.
  *
  * The bridge disagreeing with the cache is the tell, and it is available right here:
- * bridge silent + no file at either the recorded or the remapped location + a
+ * bridge silent + no file at the recorded path or in the packages folders + a
  * place where its absence is observable (see isStaleIndexedPath) means the row
  * outlived the object.
  */
@@ -396,8 +331,15 @@ export function staleIndexNote(ref: IndexedObjectRef): string {
  * `isStaleIndexedPath`, so the two can never answer differently about one row.
  */
 export async function indexedPathIsMissing(indexedPath: string | null | undefined): Promise<boolean> {
-  if (!indexedPath) return false;
-  return isStaleIndexedPath(indexedPath, await resolveLocalPath(indexedPath));
+  return !!indexedPath && indexedPathIsMissingSync(indexedPath, await loadIndexedFileRoots());
+}
+
+/** indexedPathIsMissing for a synchronous caller. */
+export function indexedPathIsMissingSync(
+  indexedPath: string | null | undefined,
+  roots: readonly string[] = indexedFileRoots(),
+): boolean {
+  return isStaleIndexedPath(indexedPath, findIndexedFile(indexedPath, { roots }), roots);
 }
 
 /**
@@ -415,7 +357,7 @@ export async function indexedPathIsMissing(indexedPath: string | null | undefine
  */
 export function renderStaleSearchRowsNote(count: number): string {
   return `\n⚠️ ${count} result${count === 1 ? '' : 's'} marked STALE: the symbol index records a ` +
-    `path with no file there or at its local remap, so ${count === 1 ? 'it is' : 'they are'} ` +
+    `path with no file there or in the packages folders here, so ${count === 1 ? 'it is' : 'they are'} ` +
     `an index row without an object on this machine — either deleted without the index being rebuilt ` +
     `(a workspace reset, a rolled-back run), or belonging to a package this machine does not have ` +
     `installed. ${count === 1 ? 'It is' : 'They are'} listed last and ${count === 1 ? 'is' : 'are'} NOT ` +
@@ -429,8 +371,8 @@ export const STALE_ROW_MARKER = '⚠️ STALE index row — no file on this mach
 /** The warning text both stale-row paths render. */
 export function renderStaleIndexNote(name: string, indexedPath: string): string {
   return `⚠️ STALE INDEX ENTRY — everything above is a cache read, not a live object. ` +
-    `The symbol index records \`${indexedPath}\`, and there is no file there or at ` +
-    `the local remap of that path. The object was almost certainly deleted (a workspace ` +
+    `The symbol index records \`${indexedPath}\`, and there is no file there or in ` +
+    `the packages folders of this machine. The object was almost certainly deleted (a workspace ` +
     `reset, a rolled-back run) without the index being rebuilt.\n` +
     `➡️  Treat \`${name}\` as NOT EXISTING and create it. Do not spend calls proving ` +
     `this — the file has already been checked on disk. Run \`update_symbol_index\` to ` +

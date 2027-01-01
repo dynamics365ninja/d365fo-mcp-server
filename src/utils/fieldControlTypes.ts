@@ -14,7 +14,8 @@
 import fs from 'fs';
 import path from 'path';
 import { lookupSymbolNocase } from './symbolLookup.js';
-import { packagesRoots, resolveIndexedFilePath } from './packagesRoot.js';
+import { indexedFileRoots, resolveIndexedFilePath } from './indexedFilePath.js';
+import { readIndexedFileSync } from './indexedXmlLookup.js';
 
 export interface ControlTypeInfo {
   /** AxForm control i:type attribute, e.g. 'AxFormComboBoxControl' */
@@ -130,13 +131,7 @@ export function parseViewQueryName(viewXml: string): string | undefined {
 /** AOT XML of a top-level object, via the symbol index. Empty string when unavailable. */
 function readIndexedObjectXml(db: any, name: string, types: readonly string[]): string {
   const hit = lookupSymbolNocase(db, name, types);
-  const p = hit?.file_path;
-  if (!p || !fs.existsSync(p)) return '';
-  try {
-    return fs.readFileSync(p, 'utf-8');
-  } catch {
-    return '';
-  }
+  return readIndexedFileSync(hit?.file_path ?? null) ?? '';
 }
 
 /**
@@ -280,7 +275,7 @@ const tableXmlIndexByRoot = new Map<string, Map<string, string>>();
 export function findTableXmlPath(table: string, roots?: readonly string[]): string | undefined {
   if (!table?.trim()) return undefined;
   const wanted = table.trim().toLowerCase();
-  for (const root of roots ?? packagesRoots()) {
+  for (const root of roots ?? indexedFileRoots()) {
     const hit = tableXmlIndex(root).get(wanted);
     if (hit && fs.existsSync(hit)) return hit;
   }
@@ -289,7 +284,7 @@ export function findTableXmlPath(table: string, roots?: readonly string[]): stri
 
 /** Every table on disk, spelled as its file is. */
 export function listTableNames(roots?: readonly string[]): string[] {
-  return (roots ?? packagesRoots())
+  return (roots ?? indexedFileRoots())
     .flatMap(root => [...tableXmlIndex(root).values()].map(file => path.basename(file).slice(0, -4)));
 }
 

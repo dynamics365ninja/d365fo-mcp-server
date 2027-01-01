@@ -13,11 +13,10 @@ import { mkdtemp, writeFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
 
-// A remap onto a configured packages root would make a file "reachable" on a dev box.
-vi.mock('../../src/utils/metadataResolver', async (orig) => ({
-  ...(await orig<typeof import('../../src/utils/metadataResolver')>()),
-  resolveDbPathLocally: async () => null,
-  remapDbPathLocally: async () => null,
+// A configured packages folder would make a file "reachable" on a dev box.
+vi.mock('../../src/utils/indexedFilePath', async (orig) => ({
+  ...(await orig<typeof import('../../src/utils/indexedFilePath')>()),
+  loadIndexedFileRoots: async () => [],
 }));
 
 // The configured model's folder is probed first; keep the test off the developer's config.

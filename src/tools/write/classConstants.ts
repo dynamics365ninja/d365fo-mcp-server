@@ -14,11 +14,9 @@
  * of the classes that extend it with [ExtensionOf].
  */
 
-import fs from 'fs';
 import { splitTopLevelParams } from '../../metadata/xppDeclaration.js';
 import { levenshteinDistance } from '../../utils/fuzzyMatching.js';
-import { readStoredObjectXml } from '../../utils/indexedXmlLookup.js';
-import { isAotSourcePath, resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { readIndexedFileSync, readStoredObjectXml } from '../../utils/indexedXmlLookup.js';
 import { lookupSymbolsNocase, type DbLike, type SymbolHit } from '../../utils/symbolLookup.js';
 import { maskXpp } from '../../utils/xppLexer.js';
 import { extractDeclaration } from './inlineXppValidation.js';
@@ -81,7 +79,7 @@ export function lookupClassConstant(db: DbLike, className: string, member: strin
 
   let unreadable = missingParent;
   for (const owner of owners) {
-    const found = namesIn(readFile(owner.file_path));
+    const found = namesIn(readIndexedFileSync(owner.file_path));
     if (found && has(found)) return { status: 'found' };
     if (found) found.forEach(n => names.add(n));
     else if (withoutCopy.has(owner)) unreadable ??= owner.name;
@@ -128,15 +126,6 @@ function extensionClassesOf(db: DbLike, baseName: string): string[] {
 function namesIn(xml: string | null | undefined): string[] | null {
   const declaration = xml ? extractDeclaration(xml) : null;
   return declaration === null ? null : staticMemberNames(declaration);
-}
-
-function readFile(filePath: string | null): string | null {
-  if (!filePath || !isAotSourcePath(filePath)) return null;
-  try {
-    return fs.readFileSync(resolveIndexedFilePath(filePath), 'utf8');
-  } catch {
-    return null;
-  }
 }
 
 /** The declared name closest to a misspelled one: at most two letters differ. */

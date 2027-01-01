@@ -15,7 +15,6 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { getConfigManager, fallbackPackagePath } from './configManager.js';
 
 // Resolve path relative to this file, not to process.cwd().
 // METADATA_PATH env var allows multi-instance setups to point at different folders.
@@ -143,53 +142,6 @@ export async function readViewMetadata(
   } catch {
     return null;
   }
-}
-
-/**
- * Attempt to remap a build-agent file path to the locally configured packages path.
- *
- * The SQLite index stores paths from the Azure DevOps CI build agent, e.g.:
- *   Linux:   /home/vsts/work/1/PackagesLocalDirectory/applicationsuite/Foundation/AxForm/CustTable.xml
- *   Windows: C:\home\vsts\work\1\PackagesLocalDirectory\applicationsuite\Foundation\AxForm\CustTable.xml
- *
- * This extracts the relative part after "PackagesLocalDirectory" and joins it with
- * the locally configured packagePath, so tools can read the XML from a local D365FO
- * installation even though the DB path itself points to a non-existent CI machine.
- *
- * Returns null when the path cannot be remapped or the remapped file does not exist.
- */
-export async function resolveDbPathLocally(dbFilePath: string): Promise<string | null> {
-  const localPath = await remapDbPathLocally(dbFilePath);
-  if (!localPath) return null;
-  try {
-    await fs.access(localPath);
-    return localPath;
-  } catch {
-    return null; // File does not exist locally
-  }
-}
-
-/**
- * Where a DB path would live under the local packages root — without checking that
- * the file is there. Null when the path has no PackagesLocalDirectory segment.
- */
-export async function remapDbPathLocally(dbFilePath: string): Promise<string | null> {
-  // Normalise separators so the regex matches both Linux and Windows DB paths
-  const normalised = dbFilePath.replace(/\\/g, '/');
-
-  const match = normalised.match(/PackagesLocalDirectory\/(.+)$/i);
-  if (!match) return null;
-
-  const relativePart = match[1]; // e.g. "applicationsuite/Foundation/AxForm/CustTable.xml"
-
-  const configManager = getConfigManager();
-  await configManager.ensureLoaded();
-  const localPackagePath =
-    configManager.getPackagePath() || fallbackPackagePath();
-  if (!localPackagePath) return null;
-
-  // Convert forward slashes back to the OS separator
-  return path.join(localPackagePath, ...relativePart.split('/'));
 }
 
 /**

@@ -16,7 +16,7 @@
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { promises as fs } from 'fs';
 import type { XppServerContext } from '../../types/context.js';
-import { resolveIndexedFilePath } from '../../utils/packagesRoot.js';
+import { loadIndexedFileRoots, resolveIndexedFilePath } from '../../utils/indexedFilePath.js';
 import { labelFileIdsOfModel, normLang, readLabelFileOnDisk, type LabelFileOnDisk } from './labelFileDisk.js';
 
 const DEFAULT_SAMPLE = 10;
@@ -56,12 +56,13 @@ async function scanCustomModelRefs(symbolIndex: RefSource): Promise<{ refs: Map<
   try { models = symbolIndex.getCustomModels?.() ?? []; } catch { models = []; }
   const files: string[] = [];
   const seen = new Set<string>();
+  const roots = await loadIndexedFileRoots();
   for (const model of models) {
     let paths: string[] = [];
     try { paths = symbolIndex.getModelFilePaths?.(model) ?? []; } catch { paths = []; }
     for (const p of paths) {
       if (!p.toLowerCase().endsWith('.xml')) continue;
-      const file = resolveIndexedFilePath(p);
+      const file = resolveIndexedFilePath(p, { roots });
       const key = file.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
