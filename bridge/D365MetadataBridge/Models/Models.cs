@@ -579,14 +579,39 @@ namespace D365MetadataBridge.Models
         [JsonPropertyName("stagingTable")]
         public string? StagingTable { get; set; }
 
+        [JsonPropertyName("primaryKey")]
+        public string? PrimaryKey { get; set; }
+
         [JsonPropertyName("keys")]
-        public List<IndexInfoModel> Keys { get; set; } = new List<IndexInfoModel>();
+        public List<DataEntityKeyModel> Keys { get; set; } = new List<DataEntityKeyModel>();
 
         [JsonPropertyName("fieldMappings")]
         public List<DataEntityFieldMappingModel> FieldMappings { get; set; } = new List<DataEntityFieldMappingModel>();
 
-        [JsonPropertyName("computedColumns")]
-        public List<string> ComputedColumns { get; set; } = new List<string>();
+        [JsonPropertyName("unmappedFields")]
+        public List<DataEntityUnmappedFieldModel> UnmappedFields { get; set; } = new List<DataEntityUnmappedFieldModel>();
+    }
+
+    public class DataEntityKeyModel
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = "";
+
+        [JsonPropertyName("fields")]
+        public List<string> Fields { get; set; } = new List<string>();
+    }
+
+    /// <summary>A field without a source field: computed by a method, or virtual (not in the database).</summary>
+    public class DataEntityUnmappedFieldModel
+    {
+        [JsonPropertyName("fieldName")]
+        public string FieldName { get; set; } = "";
+
+        [JsonPropertyName("computedFieldMethod")]
+        public string? ComputedFieldMethod { get; set; }
+
+        [JsonPropertyName("isVirtual")]
+        public bool IsVirtual { get; set; }
     }
 
     public class DataEntityFieldMappingModel

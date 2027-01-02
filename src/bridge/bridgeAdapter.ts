@@ -53,6 +53,7 @@ import type {
   BridgeQueryInfo,
   BridgeQueryDataSource,
   BridgeViewInfo,
+  BridgeDataEntityUnmappedField,
   BridgeDataEntityInfo,
   BridgeReportInfo,
   BridgeEdtInfo,
@@ -1422,9 +1423,9 @@ function formatView(v: BridgeViewInfo): string {
 
     if (computed.length > 0) {
       out += `### Computed Fields (${computed.length})\n\n`;
-      out += `| Field Name | Data Method | Type |\n|---|---|---|\n`;
+      out += `| Field Name | Method | Type |\n|---|---|---|\n`;
       for (const f of computed) {
-        out += `| ${f.name} | ${f.dataMethod ?? '—'} | ${f.fieldType} |\n`;
+        out += `| ${f.name} | ${f.dataMethod || '—'} | ${f.fieldType} |\n`;
       }
       out += '\n';
     }
@@ -1474,6 +1475,12 @@ export async function tryBridgeDataEntity(
   }
 }
 
+/** Where the value of a field without a source field comes from. */
+function unmappedFieldSource(field: BridgeDataEntityUnmappedField): string {
+  if (field.isVirtual) return 'virtual (not in the database)';
+  return field.computedFieldMethod ? `computed by ${field.computedFieldMethod}()` : 'computed, names no method';
+}
+
 function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter?: string): string {
   let out = `DataEntity: ${e.name}\n`;
   if (e.model) out += `Model: ${e.model}\n`;
@@ -1494,14 +1501,20 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
 
   // Fields page like table fields (fieldsOffset / fieldFilter), each with its mapping.
   // The list used to stop at 8 names and the mappings at 20, with no way to the rest.
-  const mappingOf = new Map((e.fieldMappings ?? []).map(fm => [fm.fieldName, fm]));
+  const sourceOf = new Map([
+    ...(e.fieldMappings ?? []).map(fm => [fm.fieldName, `${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}`] as const),
+    ...(e.unmappedFields ?? []).map(uf => [uf.fieldName, unmappedFieldSource(uf)] as const),
+  ]);
   if (e.fields && e.fields.length > 0) {
     const page = pageFields(e.fields, fieldsOffset, fieldFilter);
     out += `\n${fieldsHeading(page)}:\n`;
     for (const f of page.visible) {
-      const fm = mappingOf.get(f.name);
-      out += fm ? `  ${f.name} → ${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}\n` : `  ${f.name}\n`;
+      const source = sourceOf.get(f.name);
+      out += source ? `  ${f.name} → ${source}\n` : `  ${f.name}\n`;
     }
+    // "virtual" names no method, and agents that guessed postLoad missed a second one.
+    const virtual = page.visible.find(f => e.unmappedFields?.some(uf => uf.isVirtual && uf.fieldName === f.name));
+    if (virtual) out += `Virtual fields can be set or read in several places: find_references("${e.name}.${virtual.name}")\n`;
     out += fieldsFooter(page);
   } else if (e.fieldMappings && e.fieldMappings.length > 0) {
     const page = pageFields(e.fieldMappings.map(fm => ({ ...fm, name: fm.fieldName })), fieldsOffset, fieldFilter);
@@ -1510,15 +1523,17 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
     out += fieldsFooter(page);
   }
 
-  // Computed columns
-  if (e.computedColumns && e.computedColumns.length > 0) {
-    out += `\nComputed/Virtual Columns (${e.computedColumns.length}): ${e.computedColumns.join(', ')}\n`;
-  }
-
   // Keys
-  if (e.keys && e.keys.length > 0) {
-    out += `\nKeys: ${e.keys.map(k => k.name).join(', ')}\n`;
+  const keys = e.keys ?? [];
+  const primary = keys.find(k => k.name.toLowerCase() === e.primaryKey?.toLowerCase());
+  if (keys.length > 0) {
+    out += `\nKeys (${keys.length}):\n`;
+    for (const k of keys) {
+      const mark = k === primary ? ' (primary)' : '';
+      out += `  ${k.name}${mark}: ${k.fields.join(', ') || 'no fields'}\n`;
+    }
   }
+  if (e.primaryKey && !primary) out += `\nPrimaryKey ${e.primaryKey} names none of the entity's keys\n`;
 
   return out;
 }
