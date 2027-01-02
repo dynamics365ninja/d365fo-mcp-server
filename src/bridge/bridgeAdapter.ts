@@ -53,6 +53,8 @@ import type {
   BridgeQueryInfo,
   BridgeQueryDataSource,
   BridgeViewInfo,
+  BridgeDataEntityDataSource,
+  BridgeDataEntityUnmappedField,
   BridgeDataEntityInfo,
   BridgeReportInfo,
   BridgeEdtInfo,
@@ -1422,9 +1424,9 @@ function formatView(v: BridgeViewInfo): string {
 
     if (computed.length > 0) {
       out += `### Computed Fields (${computed.length})\n\n`;
-      out += `| Field Name | Data Method | Type |\n|---|---|---|\n`;
+      out += `| Field Name | Method | Type |\n|---|---|---|\n`;
       for (const f of computed) {
-        out += `| ${f.name} | ${f.dataMethod ?? '—'} | ${f.fieldType} |\n`;
+        out += `| ${f.name} | ${f.dataMethod || '—'} | ${f.fieldType} |\n`;
       }
       out += '\n';
     }
@@ -1474,6 +1476,73 @@ export async function tryBridgeDataEntity(
   }
 }
 
+/**
+ * Whether the entity leaves out a record without a match in this data source. An outer
+ * join keeps it, unless an inner join below needs the match again.
+ */
+function needsMatch(ds: BridgeDataEntityDataSource, all: BridgeDataEntityDataSource[]): boolean {
+  return ds.linkType !== 'OuterJoin' || all.some(child => child.joinSource === ds.name && needsMatch(child, all));
+}
+
+/** The name is what the field mappings use; the table only when it is another name. */
+function describeDataSource(ds: BridgeDataEntityDataSource, all: BridgeDataEntityDataSource[]): string {
+  const details: string[] = [];
+  if (ds.table && ds.table.toLowerCase() !== ds.name.toLowerCase()) details.push(ds.table);
+  if (ds.linkType) details.push(ds.linkType.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase());
+  if (ds.linkType === 'OuterJoin' && needsMatch(ds, all)) details.push('match required');
+  return details.length > 0 ? `${ds.name} (${details.join(', ')})` : ds.name;
+}
+
+/**
+ * `Parent.Field = Child.Field`, or the table relation that the join uses. With both, the
+ * platform joins on the relation and ignores the fields, which can differ from it.
+ */
+function joinConditions(ds: BridgeDataEntityDataSource): string {
+  const conditions = (ds.relations ?? []).map(r => {
+    const from = r.joinDataSource || ds.joinSource;
+    const fields = r.field && r.relatedField ? `${from}.${r.field} = ${ds.name}.${r.relatedField}` : '';
+    if (!r.relationName) return fields || 'table relation (no name)';
+    if (fields) return `${fields} (table relation ${r.relationName} decides)`;
+    const fromParent = from?.toLowerCase() === ds.joinSource?.toLowerCase();
+    return `table relation ${fromParent ? '' : `${from}.`}${r.relationName}`;
+  });
+  if (conditions.length === 0 && ds.useRelations) return ': table relation';
+  return conditions.length > 0 ? `: ${conditions.join(', ')}` : '';
+}
+
+/** One line when the bridge sent no join conditions, else one per data source, below its parent. */
+function dataSourceLines(all: BridgeDataEntityDataSource[]): string {
+  const title = `\nData Sources (${all.length}):`;
+  if (!all.some(ds => ds.relations || ds.useRelations)) {
+    return `${title} ${all.map(ds => describeDataSource(ds, all)).join(', ')}\n`;
+  }
+  const depths = new Map<string, number>();
+  const lines = all.map(ds => {
+    const depth = ds.joinSource === undefined ? 1 : (depths.get(ds.joinSource) ?? 0) + 1;
+    depths.set(ds.name, depth);
+    return `${'  '.repeat(depth)}${describeDataSource(ds, all)}${joinConditions(ds)}\n`;
+  });
+  return `${title}\n${lines.join('')}`;
+}
+
+/**
+ * One line per range, marked when it cannot limit the records of the entity: a range on an
+ * outer join stands in the ON clause, and a record without a match stays.
+ */
+function rangeLines(dataSources: BridgeDataEntityDataSource[]): string[] {
+  return dataSources.flatMap(ds => {
+    if (!ds.ranges?.length) return [];
+    const note = needsMatch(ds, dataSources) ? '' : ' (outer join: does not limit the records)';
+    return ds.ranges.map(r => `  ${ds.name}.${r.field}: ${r.value || '(any)'}${note}\n`);
+  });
+}
+
+/** Where the value of a field without a source field comes from. */
+function unmappedFieldSource(field: BridgeDataEntityUnmappedField): string {
+  if (field.isVirtual) return 'virtual (not in the database)';
+  return field.computedFieldMethod ? `computed by ${field.computedFieldMethod}()` : 'computed, names no method';
+}
+
 function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter?: string): string {
   let out = `DataEntity: ${e.name}\n`;
   if (e.model) out += `Model: ${e.model}\n`;
@@ -1489,19 +1558,27 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
   out += `_Source: C# bridge (IMetadataProvider)_\n`;
 
   if (e.dataSources.length > 0) {
-    out += `\nData Sources (${e.dataSources.length}): ${e.dataSources.map(ds => ds.table || ds.name).join(', ')}\n`;
+    out += dataSourceLines(e.dataSources);
   }
+  const ranges = rangeLines(e.dataSources);
+  if (ranges.length > 0) out += `Ranges (${ranges.length}):\n${ranges.join('')}`;
 
   // Fields page like table fields (fieldsOffset / fieldFilter), each with its mapping.
   // The list used to stop at 8 names and the mappings at 20, with no way to the rest.
-  const mappingOf = new Map((e.fieldMappings ?? []).map(fm => [fm.fieldName, fm]));
+  const sourceOf = new Map([
+    ...(e.fieldMappings ?? []).map(fm => [fm.fieldName, `${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}`] as const),
+    ...(e.unmappedFields ?? []).map(uf => [uf.fieldName, unmappedFieldSource(uf)] as const),
+  ]);
   if (e.fields && e.fields.length > 0) {
     const page = pageFields(e.fields, fieldsOffset, fieldFilter);
     out += `\n${fieldsHeading(page)}:\n`;
     for (const f of page.visible) {
-      const fm = mappingOf.get(f.name);
-      out += fm ? `  ${f.name} → ${fm.dataSource ?? '?'}.${fm.dataField ?? '?'}\n` : `  ${f.name}\n`;
+      const source = sourceOf.get(f.name);
+      out += source ? `  ${f.name} → ${source}\n` : `  ${f.name}\n`;
     }
+    // "virtual" names no method, and agents that guessed postLoad missed a second one.
+    const virtual = page.visible.find(f => e.unmappedFields?.some(uf => uf.isVirtual && uf.fieldName === f.name));
+    if (virtual) out += `Virtual fields can be set or read in several places: find_references("${e.name}.${virtual.name}")\n`;
     out += fieldsFooter(page);
   } else if (e.fieldMappings && e.fieldMappings.length > 0) {
     const page = pageFields(e.fieldMappings.map(fm => ({ ...fm, name: fm.fieldName })), fieldsOffset, fieldFilter);
@@ -1510,15 +1587,17 @@ function formatDataEntity(e: BridgeDataEntityInfo, fieldsOffset = 0, fieldFilter
     out += fieldsFooter(page);
   }
 
-  // Computed columns
-  if (e.computedColumns && e.computedColumns.length > 0) {
-    out += `\nComputed/Virtual Columns (${e.computedColumns.length}): ${e.computedColumns.join(', ')}\n`;
-  }
-
   // Keys
-  if (e.keys && e.keys.length > 0) {
-    out += `\nKeys: ${e.keys.map(k => k.name).join(', ')}\n`;
+  const keys = e.keys ?? [];
+  const primary = keys.find(k => k.name.toLowerCase() === e.primaryKey?.toLowerCase());
+  if (keys.length > 0) {
+    out += `\nKeys (${keys.length}):\n`;
+    for (const k of keys) {
+      const mark = k === primary ? ' (primary)' : '';
+      out += `  ${k.name}${mark}: ${k.fields.join(', ') || 'no fields'}\n`;
+    }
   }
+  if (e.primaryKey && !primary) out += `\nPrimaryKey ${e.primaryKey} names none of the entity's keys\n`;
 
   return out;
 }

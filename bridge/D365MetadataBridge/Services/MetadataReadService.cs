@@ -896,15 +896,24 @@ namespace D365MetadataBridge.Services
                     foreach (var f in v.Fields)
                     {
                         var vf = new ViewFieldModel { Name = f.Name, FieldType = f.GetType().Name.Replace("AxViewField", "") };
-                        try { vf.DataSource = Safe(() => ((dynamic)f).DataSource); } catch { }
-                        try { vf.DataField = Safe(() => ((dynamic)f).DataField); } catch { }
-                        try { vf.DataMethod = Safe(() => ((dynamic)f).DataMethod); } catch { }
-                        try { vf.Label = Safe(() => ((dynamic)f).Label); } catch { }
-                        vf.IsComputed = !string.IsNullOrEmpty(vf.DataMethod) && string.IsNullOrEmpty(vf.DataField);
+                        vf.Label = Safe(() => f.Label);
+                        if (f is AxViewFieldBound bound)
+                        {
+                            vf.DataSource = bound.DataSource;
+                            vf.DataField = bound.DataField;
+                        }
+                        else if (f is AxViewFieldComputed computed)
+                        {
+                            // ViewMethod is a method of the view. Method, in a few views, is one of SysComputedColumn or names its class.
+                            vf.DataMethod = !string.IsNullOrEmpty(computed.ViewMethod) ? computed.ViewMethod
+                                : string.IsNullOrEmpty(computed.Method) || computed.Method.Contains("::") ? computed.Method
+                                : "SysComputedColumn::" + computed.Method;
+                            vf.IsComputed = true;
+                        }
                         result.Fields.Add(vf);
                     }
             }
-            catch { }
+            catch (Exception ex) { Warn("fields", viewName, ex); }
 
             // Relations
             try
@@ -985,28 +994,21 @@ namespace D365MetadataBridge.Services
                     foreach (var f in e.Fields)
                     {
                         var fi = new FieldInfoModel { Name = f.Name, FieldType = f.GetType().Name.Replace("AxDataEntityViewField", "").Replace("AxViewField", "") };
-                        try { fi.Label = Safe(() => ((dynamic)f).Label); } catch { }
+                        fi.Label = Safe(() => f.Label);
                         result.Fields.Add(fi);
 
-                        // Field mappings
-                        try
-                        {
-                            string? ds = Safe(() => ((dynamic)f).DataSource);
-                            string? df = Safe(() => ((dynamic)f).DataField);
-                            if (!string.IsNullOrEmpty(ds) || !string.IsNullOrEmpty(df))
-                                result.FieldMappings.Add(new DataEntityFieldMappingModel { FieldName = f.Name, DataSource = ds, DataField = df });
-                            else
+                        if (f is AxDataEntityViewMappedField mapped && !(string.IsNullOrEmpty(mapped.DataSource) && string.IsNullOrEmpty(mapped.DataField)))
+                            result.FieldMappings.Add(new DataEntityFieldMappingModel { FieldName = f.Name, DataSource = mapped.DataSource, DataField = mapped.DataField });
+                        else if (f is AxDataEntityViewUnmappedField unmapped)
+                            result.UnmappedFields.Add(new DataEntityUnmappedFieldModel
                             {
-                                // Computed column: has DataMethod but no DataField
-                                string? dm = Safe(() => ((dynamic)f).DataMethod);
-                                if (!string.IsNullOrEmpty(dm))
-                                    result.ComputedColumns.Add(f.Name);
-                            }
-                        }
-                        catch { }
+                                FieldName = f.Name,
+                                ComputedFieldMethod = unmapped.ComputedFieldMethod,
+                                IsVirtual = !IsYes(() => unmapped.IsComputedField),
+                            });
                     }
             }
-            catch { }
+            catch (Exception ex) { Warn("fields", entityName, ex); }
 
             // Data sources
             // AxDataEntityView keeps its data sources on ViewMetadata (an AxQuerySimple),
@@ -1014,27 +1016,15 @@ namespace D365MetadataBridge.Services
             // each data source's own DataSources collection.
             try { dynamic de = e; AddQueryDataSources(de.ViewMetadata?.DataSources, null, result.DataSources); } catch (Exception ex) { Warn("dataSources", entityName, ex); }
 
-            // Keys / indexes
+            // An entity has Keys, not Indexes like a table or a view.
             try
             {
-                dynamic de2 = e;
-                if (de2.Indexes != null)
-                    foreach (dynamic idx in de2.Indexes)
-                    {
-                        var ki = new IndexInfoModel { Name = Safe(() => (string)idx.Name) ?? "" };
-                        try { ki.AllowDuplicates = idx.AllowDuplicates?.ToString() == "Yes"; } catch { }
-                        try { ki.AlternateKey = idx.AlternateKey?.ToString() == "Yes"; } catch { }
-                        try
-                        {
-                            if (idx.Fields != null)
-                                foreach (dynamic fld in idx.Fields)
-                                    ki.Fields.Add(new IndexFieldModel { DataField = Safe(() => (string)fld.DataField) ?? "" });
-                        }
-                        catch { }
-                        result.Keys.Add(ki);
-                    }
+                foreach (var key in e.Keys)
+                    result.Keys.Add(new DataEntityKeyModel { Name = key.Name, Fields = key.Fields.Select(f => f.DataField).ToList() });
+                // Last: after a failed read of the keys, no reply may say that the primary key names none.
+                result.PrimaryKey = Safe(() => e.PrimaryKey);
             }
-            catch { }
+            catch (Exception ex) { Warn("keys", entityName, ex); }
 
             return result;
         }
@@ -1105,25 +1095,7 @@ namespace D365MetadataBridge.Services
             try { model.JoinMode = Safe(() => ds.JoinMode?.ToString()); } catch { }
             try { model.FetchMode = Safe(() => ds.FetchMode?.ToString()); } catch { }
 
-            // Ranges
-            try
-            {
-                if (ds.Ranges != null)
-                {
-                    model.Ranges = new List<QueryRangeModel>();
-                    foreach (dynamic range in ds.Ranges)
-                    {
-                        model.Ranges.Add(new QueryRangeModel
-                        {
-                            Field = Safe(() => (string)range.Field) ?? "",
-                            Value = Safe(() => (string)range.Value),
-                            Status = Safe(() => range.Status?.ToString()),
-                        });
-                    }
-                    if (model.Ranges.Count == 0) model.Ranges = null;
-                }
-            }
-            catch { }
+            model.Ranges = ReadRanges(ds, model.Name);
 
             // Fields
             try
@@ -1945,11 +1917,53 @@ namespace D365MetadataBridge.Services
                     Table = Safe(() => (string)ds.Table) ?? "",
                     JoinSource = parent,
                     LinkType = parent == null ? null : Safe(() => (string)ds.JoinMode.ToString()),
+                    Ranges = ReadRanges(ds, name),
+                    Relations = parent == null ? null : ReadJoinRelations(ds, name),
+                    UseRelations = parent != null && IsYes(() => ds.UseRelations) ? true : (bool?)null,
                 });
                 dynamic? children = null;
                 try { children = ds.DataSources; } catch { }
                 AddQueryDataSources(children, name, into);
             }
+        }
+
+        /// <summary>The ranges of one query data source, null when it has none.</summary>
+        private static List<QueryRangeModel>? ReadRanges(dynamic ds, string dataSourceName)
+        {
+            var ranges = new List<QueryRangeModel>();
+            try
+            {
+                if (ds.Ranges != null)
+                    foreach (dynamic range in ds.Ranges)
+                        ranges.Add(new QueryRangeModel
+                        {
+                            Field = Safe(() => (string)range.Field) ?? "",
+                            Value = Safe(() => (string)range.Value),
+                            Status = Safe(() => range.Status?.ToString()),
+                        });
+            }
+            catch (Exception ex) { Warn("ranges", dataSourceName, ex); }
+            return ranges.Count > 0 ? ranges : null;
+        }
+
+        /// <summary>The join conditions of one query data source, null when it has none.</summary>
+        private static List<QueryJoinRelationModel>? ReadJoinRelations(dynamic ds, string dataSourceName)
+        {
+            var relations = new List<QueryJoinRelationModel>();
+            try
+            {
+                if (ds.Relations != null)
+                    foreach (dynamic relation in ds.Relations)
+                        relations.Add(new QueryJoinRelationModel
+                        {
+                            JoinDataSource = Safe(() => (string)relation.JoinDataSource),
+                            Field = Safe(() => (string)relation.Field),
+                            RelatedField = Safe(() => (string)relation.RelatedField),
+                            RelationName = Safe(() => (string)relation.JoinRelationName),
+                        });
+            }
+            catch (Exception ex) { Warn("join relations", dataSourceName, ex); }
+            return relations.Count > 0 ? relations : null;
         }
 
         private static void Warn(string section, string obj, Exception ex) => Console.Error.WriteLine($"[WARN] Error reading {section} for {obj}: {ex.Message}");

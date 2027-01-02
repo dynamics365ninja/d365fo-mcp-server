@@ -81,6 +81,7 @@ vi.mock('fs', async (orig) => {
 
 import { getObjectInfoTool } from '../../src/tools/readers/getObjectInfo';
 import { dataEntityInfoTool } from '../../src/tools/readers/dataEntityInfo';
+import { readViewMetadata } from '../../src/utils/metadataResolver';
 
 const req = (name: string, args: Record<string, unknown>): CallToolRequest => ({
   method: 'tools/call',
@@ -178,6 +179,39 @@ describe('get_object_info — symbol-index fallback when the bridge is silent', 
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toContain('CustCustomerV3Entity');
     expect(result.content[0].text).toContain('AccountNum');
+  });
+
+  it('data entity: shows the fields of the primary key', async () => {
+    vi.mocked(readViewMetadata).mockResolvedValueOnce({
+      name: 'ContosoRentEntity', model: 'ContosoExt', sourcePath: '', type: 'data-entity',
+      primaryKey: 'EntityKey', primaryKeyFields: ['CustomerAccount', 'FromDate'],
+      fields: [], relations: [], methods: [],
+    });
+    const result = await dataEntityInfoTool(
+      req('get_data_entity_info', { entityName: 'ContosoRentEntity' }),
+      buildContext(indexWith('ContosoRentEntity', 'view', 'ContosoExt')),
+    );
+    expect(result.content[0].text).toContain('**Primary Key:** EntityKey (CustomerAccount, FromDate)');
+  });
+
+  it('data entity: lists computed fields with their method, and virtual ones apart', async () => {
+    vi.mocked(readViewMetadata).mockResolvedValueOnce({
+      name: 'ContosoRentEntity', model: 'ContosoExt', sourcePath: '', type: 'data-entity',
+      fields: [
+        { name: 'RentNumber', dataSource: 'ContosoRentTable', dataField: 'RentId', isComputed: false, isVirtual: false },
+        { name: 'IsOverdue', dataMethod: 'computeIsOverdue', isComputed: true, isVirtual: false },
+        { name: 'Comment', dataMethod: 'computeComment', isComputed: false, isVirtual: true },
+      ],
+      relations: [], methods: [],
+    });
+    const result = await dataEntityInfoTool(
+      req('get_data_entity_info', { entityName: 'ContosoRentEntity' }),
+      buildContext(indexWith('ContosoRentEntity', 'view', 'ContosoExt')),
+    );
+    const text = result.content[0].text;
+    expect(text).toContain('### Mapped Fields (1)');
+    expect(text).toContain('### Computed Fields (1)\n\n| Field Name | Method |\n|---|---|\n| IsOverdue | computeIsOverdue |\n');
+    expect(text).toContain('### Virtual Fields, not in the database (1)\n\nComment\n');
   });
 
   it('still reports not-found (with a bridge note) when the index is empty', async () => {

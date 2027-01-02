@@ -371,6 +371,18 @@ namespace D365MetadataBridge.Models
         [JsonPropertyName("linkType")]
         public string? LinkType { get; set; }
 
+        /// <summary>Only for the data sources of a view or data entity; a form has none here.</summary>
+        [JsonPropertyName("ranges")]
+        public List<QueryRangeModel>? Ranges { get; set; }
+
+        /// <summary>The join conditions, only for the data sources of a view or data entity.</summary>
+        [JsonPropertyName("relations")]
+        public List<QueryJoinRelationModel>? Relations { get; set; }
+
+        /// <summary>The join uses a table relation; Relations can still name it.</summary>
+        [JsonPropertyName("useRelations")]
+        public bool? UseRelations { get; set; }
+
         // --- New gap-fill properties ---
 
         [JsonPropertyName("allowEdit")]
@@ -479,6 +491,24 @@ namespace D365MetadataBridge.Models
         public string? Status { get; set; }
     }
 
+    /// <summary>One join condition: two fields, the name of a table relation, or both; the relation then decides.</summary>
+    public class QueryJoinRelationModel
+    {
+        /// <summary>The data source that <see cref="Field"/> belongs to, usually the parent.</summary>
+        [JsonPropertyName("joinDataSource")]
+        public string? JoinDataSource { get; set; }
+
+        [JsonPropertyName("field")]
+        public string? Field { get; set; }
+
+        /// <summary>A field of the joined data source itself.</summary>
+        [JsonPropertyName("relatedField")]
+        public string? RelatedField { get; set; }
+
+        [JsonPropertyName("relationName")]
+        public string? RelationName { get; set; }
+    }
+
     public class ViewInfoModel
     {
         [JsonPropertyName("name")]
@@ -579,14 +609,39 @@ namespace D365MetadataBridge.Models
         [JsonPropertyName("stagingTable")]
         public string? StagingTable { get; set; }
 
+        [JsonPropertyName("primaryKey")]
+        public string? PrimaryKey { get; set; }
+
         [JsonPropertyName("keys")]
-        public List<IndexInfoModel> Keys { get; set; } = new List<IndexInfoModel>();
+        public List<DataEntityKeyModel> Keys { get; set; } = new List<DataEntityKeyModel>();
 
         [JsonPropertyName("fieldMappings")]
         public List<DataEntityFieldMappingModel> FieldMappings { get; set; } = new List<DataEntityFieldMappingModel>();
 
-        [JsonPropertyName("computedColumns")]
-        public List<string> ComputedColumns { get; set; } = new List<string>();
+        [JsonPropertyName("unmappedFields")]
+        public List<DataEntityUnmappedFieldModel> UnmappedFields { get; set; } = new List<DataEntityUnmappedFieldModel>();
+    }
+
+    public class DataEntityKeyModel
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = "";
+
+        [JsonPropertyName("fields")]
+        public List<string> Fields { get; set; } = new List<string>();
+    }
+
+    /// <summary>A field without a source field: computed by a method, or virtual (not in the database).</summary>
+    public class DataEntityUnmappedFieldModel
+    {
+        [JsonPropertyName("fieldName")]
+        public string FieldName { get; set; } = "";
+
+        [JsonPropertyName("computedFieldMethod")]
+        public string? ComputedFieldMethod { get; set; }
+
+        [JsonPropertyName("isVirtual")]
+        public bool IsVirtual { get; set; }
     }
 
     public class DataEntityFieldMappingModel
