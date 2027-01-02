@@ -315,6 +315,24 @@ export interface BridgeDataEntityInfo {
 export interface BridgeDataEntityDataSource {
   name: string;
   table: string;
+  /** Name of the parent data source; missing for the root. */
+  joinSource?: string;
+  /** Join mode, such as InnerJoin or OuterJoin; missing for the root. */
+  linkType?: string;
+  ranges?: BridgeQueryRange[];
+  relations?: BridgeJoinRelation[];
+  /** The join uses a table relation; `relations` can still name it. */
+  useRelations?: boolean;
+}
+
+/** Two fields, the name of a table relation, or both; the relation then decides. */
+export interface BridgeJoinRelation {
+  /** The data source that `field` belongs to, usually the parent. */
+  joinDataSource?: string;
+  field?: string;
+  /** A field of the joined data source itself. */
+  relatedField?: string;
+  relationName?: string;
 }
 
 export interface BridgeDataEntityKey {

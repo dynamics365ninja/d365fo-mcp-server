@@ -371,6 +371,18 @@ namespace D365MetadataBridge.Models
         [JsonPropertyName("linkType")]
         public string? LinkType { get; set; }
 
+        /// <summary>Only for the data sources of a view or data entity; a form has none here.</summary>
+        [JsonPropertyName("ranges")]
+        public List<QueryRangeModel>? Ranges { get; set; }
+
+        /// <summary>The join conditions, only for the data sources of a view or data entity.</summary>
+        [JsonPropertyName("relations")]
+        public List<QueryJoinRelationModel>? Relations { get; set; }
+
+        /// <summary>The join uses a table relation; Relations can still name it.</summary>
+        [JsonPropertyName("useRelations")]
+        public bool? UseRelations { get; set; }
+
         // --- New gap-fill properties ---
 
         [JsonPropertyName("allowEdit")]
@@ -477,6 +489,24 @@ namespace D365MetadataBridge.Models
 
         [JsonPropertyName("status")]
         public string? Status { get; set; }
+    }
+
+    /// <summary>One join condition: two fields, the name of a table relation, or both; the relation then decides.</summary>
+    public class QueryJoinRelationModel
+    {
+        /// <summary>The data source that <see cref="Field"/> belongs to, usually the parent.</summary>
+        [JsonPropertyName("joinDataSource")]
+        public string? JoinDataSource { get; set; }
+
+        [JsonPropertyName("field")]
+        public string? Field { get; set; }
+
+        /// <summary>A field of the joined data source itself.</summary>
+        [JsonPropertyName("relatedField")]
+        public string? RelatedField { get; set; }
+
+        [JsonPropertyName("relationName")]
+        public string? RelationName { get; set; }
     }
 
     public class ViewInfoModel
