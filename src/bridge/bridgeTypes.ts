@@ -308,7 +308,8 @@ export interface BridgeDataEntityInfo {
   primaryKey?: string;
   keys?: BridgeDataEntityKey[];
   fieldMappings?: BridgeDataEntityFieldMapping[];
-  computedColumns?: string[];
+  /** Not sent by bridges before this property. */
+  unmappedFields?: BridgeDataEntityUnmappedField[];
 }
 
 export interface BridgeDataEntityDataSource {
@@ -319,6 +320,13 @@ export interface BridgeDataEntityDataSource {
 export interface BridgeDataEntityKey {
   name: string;
   fields: string[];
+}
+
+/** A field without a source field: computed by a method, or virtual (not in the database). */
+export interface BridgeDataEntityUnmappedField {
+  fieldName: string;
+  computedFieldMethod?: string;
+  isVirtual: boolean;
 }
 
 export interface BridgeDataEntityFieldMapping {

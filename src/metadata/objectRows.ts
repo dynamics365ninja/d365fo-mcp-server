@@ -195,7 +195,9 @@ function writeView(w: RowWriter): void {
       name: field.name,
       type: 'field',
       parentName: name,
-      signature: field.dataMethod || field.dataField || undefined,
+      // Not the method of a computed field: other tools read a field's signature as its type,
+      // and over 100 such methods are named as an EDT.
+      signature: field.dataField || undefined,
     });
   }
   writeMethods(w);

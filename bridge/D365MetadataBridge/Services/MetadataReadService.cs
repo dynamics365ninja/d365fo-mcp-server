@@ -896,15 +896,24 @@ namespace D365MetadataBridge.Services
                     foreach (var f in v.Fields)
                     {
                         var vf = new ViewFieldModel { Name = f.Name, FieldType = f.GetType().Name.Replace("AxViewField", "") };
-                        try { vf.DataSource = Safe(() => ((dynamic)f).DataSource); } catch { }
-                        try { vf.DataField = Safe(() => ((dynamic)f).DataField); } catch { }
-                        try { vf.DataMethod = Safe(() => ((dynamic)f).DataMethod); } catch { }
-                        try { vf.Label = Safe(() => ((dynamic)f).Label); } catch { }
-                        vf.IsComputed = !string.IsNullOrEmpty(vf.DataMethod) && string.IsNullOrEmpty(vf.DataField);
+                        vf.Label = Safe(() => f.Label);
+                        if (f is AxViewFieldBound bound)
+                        {
+                            vf.DataSource = bound.DataSource;
+                            vf.DataField = bound.DataField;
+                        }
+                        else if (f is AxViewFieldComputed computed)
+                        {
+                            // ViewMethod is a method of the view. Method, in a few views, is one of SysComputedColumn or names its class.
+                            vf.DataMethod = !string.IsNullOrEmpty(computed.ViewMethod) ? computed.ViewMethod
+                                : string.IsNullOrEmpty(computed.Method) || computed.Method.Contains("::") ? computed.Method
+                                : "SysComputedColumn::" + computed.Method;
+                            vf.IsComputed = true;
+                        }
                         result.Fields.Add(vf);
                     }
             }
-            catch { }
+            catch (Exception ex) { Warn("fields", viewName, ex); }
 
             // Relations
             try
@@ -985,28 +994,21 @@ namespace D365MetadataBridge.Services
                     foreach (var f in e.Fields)
                     {
                         var fi = new FieldInfoModel { Name = f.Name, FieldType = f.GetType().Name.Replace("AxDataEntityViewField", "").Replace("AxViewField", "") };
-                        try { fi.Label = Safe(() => ((dynamic)f).Label); } catch { }
+                        fi.Label = Safe(() => f.Label);
                         result.Fields.Add(fi);
 
-                        // Field mappings
-                        try
-                        {
-                            string? ds = Safe(() => ((dynamic)f).DataSource);
-                            string? df = Safe(() => ((dynamic)f).DataField);
-                            if (!string.IsNullOrEmpty(ds) || !string.IsNullOrEmpty(df))
-                                result.FieldMappings.Add(new DataEntityFieldMappingModel { FieldName = f.Name, DataSource = ds, DataField = df });
-                            else
+                        if (f is AxDataEntityViewMappedField mapped && !(string.IsNullOrEmpty(mapped.DataSource) && string.IsNullOrEmpty(mapped.DataField)))
+                            result.FieldMappings.Add(new DataEntityFieldMappingModel { FieldName = f.Name, DataSource = mapped.DataSource, DataField = mapped.DataField });
+                        else if (f is AxDataEntityViewUnmappedField unmapped)
+                            result.UnmappedFields.Add(new DataEntityUnmappedFieldModel
                             {
-                                // Computed column: has DataMethod but no DataField
-                                string? dm = Safe(() => ((dynamic)f).DataMethod);
-                                if (!string.IsNullOrEmpty(dm))
-                                    result.ComputedColumns.Add(f.Name);
-                            }
-                        }
-                        catch { }
+                                FieldName = f.Name,
+                                ComputedFieldMethod = unmapped.ComputedFieldMethod,
+                                IsVirtual = !IsYes(() => unmapped.IsComputedField),
+                            });
                     }
             }
-            catch { }
+            catch (Exception ex) { Warn("fields", entityName, ex); }
 
             // Data sources
             // AxDataEntityView keeps its data sources on ViewMetadata (an AxQuerySimple),

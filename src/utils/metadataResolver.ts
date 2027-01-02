@@ -36,6 +36,8 @@ export interface ExtractedViewField {
   dataMethod?: string;
   labelId?: string;
   isComputed: boolean;
+  /** Not in metadata extracted by older versions. */
+  isVirtual?: boolean;
 }
 
 export interface ExtractedViewRelationField {

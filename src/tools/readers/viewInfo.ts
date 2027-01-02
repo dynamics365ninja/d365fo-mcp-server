@@ -61,6 +61,7 @@ interface ViewLike {
     dataMethod?: string;
     labelId?: string;
     isComputed?: boolean;
+    isVirtual?: boolean;
   }>;
   relations?: Array<{
     name: string;
@@ -249,8 +250,9 @@ function formatViewLike(
 
   const fields = v.fields ?? [];
   if (fields.length > 0) {
-    const computed = fields.filter(f => f.isComputed || (!!f.dataMethod && !f.dataField));
-    const mapped = fields.filter(f => !computed.includes(f));
+    const virtual = fields.filter(f => f.isVirtual);
+    const computed = fields.filter(f => f.isComputed && !f.isVirtual);
+    const mapped = fields.filter(f => !computed.includes(f) && !virtual.includes(f));
 
     out += `## 📊 Fields (${fields.length})\n\n`;
     if (mapped.length > 0) {
@@ -263,9 +265,12 @@ function formatViewLike(
     }
     if (computed.length > 0) {
       out += `### Computed Fields (${computed.length})\n\n`;
-      out += `| Field Name | Data Method |\n|---|---|\n`;
+      out += `| Field Name | Method |\n|---|---|\n`;
       for (const f of computed) out += `| ${f.name} | ${f.dataMethod ?? '—'} |\n`;
       out += '\n';
+    }
+    if (virtual.length > 0) {
+      out += `### Virtual Fields, not in the database (${virtual.length})\n\n${virtual.map(f => f.name).join(', ')}\n\n`;
     }
   }
 
